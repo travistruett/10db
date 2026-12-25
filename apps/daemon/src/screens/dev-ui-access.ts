@@ -61,6 +61,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/radar/search',
   '/settings/radar',
   '/tasks/:taskId/radar-finding',
+  '/tasks/:taskId/open-checks',
   '/tasks/:taskId/ship-together',
   '/passes',
   '/passes/:passId',

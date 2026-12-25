@@ -1,13 +1,16 @@
 import {
+  AcceptanceVerdict,
   CriterionVerifier,
   reviewRounds,
   Verdict,
   WorkstreamState,
   type CriterionMark,
+  type OpenCheckDto,
   type TaskDto,
 } from '@10db/contracts';
 import { Button, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconCircleCheck } from '@tabler/icons-react';
+import { IconCircleCheck, IconCircleX } from '@tabler/icons-react';
+import { useOpenChecks } from '../../daemon/open-check-queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { criterionMarkLabel } from './criterion-mark-label';
 import { SuggestedCriteriaList } from './suggested-criteria';
@@ -27,6 +30,12 @@ function reviewed(run: RunWithSteps | undefined): 'passed' | 'refused' | null {
   return last.result.verdict === Verdict.Reject ? 'refused' : 'passed';
 }
 
+/** What a merged change left open of a criterion, and what was found: a review that passed does not make it met. */
+function openLine(check: OpenCheckDto): string {
+  const what = check.verdict === AcceptanceVerdict.NotMet ? 'Not met' : 'Not confirmed';
+  return `${what}: ${check.found}`;
+}
+
 /** What must be true when the task is done, one line each, with whether its last review accepted them. */
 function Criteria({
   task,
@@ -43,6 +52,15 @@ function Criteria({
   );
   // One checker for all of them is said once, over the list.
   const all = checks.every((who) => who === checks[0]) ? (checks[0] ?? null) : null;
+  const left = useOpenChecks(task.id, task.workstreamId !== null).data ?? [];
+  // One the builder checks, or nobody can, already says so.
+  const open = task.acceptanceCriteria.map((line, index) =>
+    checks[index] === null ? left.find((check) => check.criterion === line) : undefined,
+  );
+  const openCount = open.filter((check) => check !== undefined).length;
+  const allNotMet = open.every(
+    (check) => check === undefined || check.verdict === AcceptanceVerdict.NotMet,
+  );
   return (
     <Stack gap="xs">
       <Group justify="space-between" gap="sm">
@@ -52,6 +70,10 @@ function Criteria({
         {all !== null ? (
           <Text size="xs" c="dimmed">
             {all}
+          </Text>
+        ) : openCount > 0 ? (
+          <Text size="xs" c="orange">
+            {`${String(openCount)} of ${String(open.length)} ${allNotMet ? 'not met' : 'not confirmed'}`}
           </Text>
         ) : review === null ? null : (
           <Text size="xs" c={review === 'passed' ? 'green' : 'dimmed'}>
@@ -66,13 +88,16 @@ function Criteria({
         m={0}
         aria-label="Acceptance criteria"
         className={classes['promises']}
-        {...(review === 'passed' && checks.includes(null) ? { 'data-checked': true } : {})}
+        {...(openCount > 0 || (review === 'passed' && checks.includes(null))
+          ? { 'data-checked': true }
+          : {})}
       >
         {task.acceptanceCriteria.map((line, index) => {
           const mark = task.criterionMarks.find((m) => m.criterion === line);
           const who = checks[index] ?? null;
           // A review accepts what it could check; what waits on the builder stays open.
-          const accepted = review === 'passed' && who === null;
+          const check = open[index];
+          const accepted = review === 'passed' && who === null && check === undefined;
           return (
             <li key={`${String(index)}:${line}`} className={classes['promise']}>
               <Tooltip
@@ -83,7 +108,9 @@ function Criteria({
                 maw={280}
               >
                 <span className={classes['mark']} aria-hidden>
-                  {accepted ? (
+                  {check !== undefined ? (
+                    <IconCircleX size={16} stroke={1.75} color="var(--mantine-color-orange-text)" />
+                  ) : accepted ? (
                     <IconCircleCheck
                       size={16}
                       stroke={1.75}
@@ -99,6 +126,11 @@ function Criteria({
                 {who === null || all !== null ? null : (
                   <Text span size="xs" c="dimmed" ml={8}>
                     {who}
+                  </Text>
+                )}
+                {check === undefined ? null : (
+                  <Text span display="block" size="xs" c="dimmed">
+                    {openLine(check)}
                   </Text>
                 )}
               </Text>

@@ -81,7 +81,7 @@ describe('rulesets', () => {
 
   it('requires exactly the checks that ci.yml reports, but desktop-scope, the informational test report and the rerun jobs, then pr-title', () => {
     // desktop-scope is not required: the required desktop check is skipped, which counts as
-    // passing, when it says no macOS runner is needed. rerun-e2e and rerun-desktop only ask for a rerun. Each test shard
+    // passing, when it says no macOS runner is needed. main-red and rerun-desktop only ask for a rerun or a report. Each test shard
     // is a required check of its own, so 10db reads the failing job's own log and cancelled state.
     const main = byName('main-protection');
     const checks = (rule(main, 'required_status_checks')?.parameters?.['required_status_checks'] ??
@@ -98,7 +98,7 @@ describe('rulesets', () => {
             'release-scope',
             'test-report',
             'test-report-post',
-            'rerun-e2e',
+            'main-red',
             'rerun-desktop',
           ].includes(name),
       ),

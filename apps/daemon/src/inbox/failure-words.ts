@@ -328,10 +328,7 @@ export function couldNotFinishWords(
   /** The question, when it is too long for a card's sentence: the card then shows it whole. */
   readonly question: string | null;
 } {
-  const did =
-    tries === 0
-      ? ''
-      : `10db tried it again ${tries === 1 ? 'once' : tries === 2 ? 'twice' : `${String(tries)} times`} by itself. `;
+  const did = tries === 0 ? '' : `It has run ${String(tries + 1)} times. `;
   const question =
     parked.needs === ParkedNeed.Answer && parked.why.length > CARD_SENTENCE_LIMIT
       ? parked.why

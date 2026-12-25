@@ -1,11 +1,11 @@
 name: ci-rerun
 
-# Runs the failed jobs of one run again: once for a ci run on main whose e2e jobs alone failed (ci.yml's rerun-e2e
-# job asks), up to three times for a run with a job no macOS runner took (ci.yml's rerun-desktop job, and the
-# rerun job of release-dry-run.yml and release.yml). A run can't be rerun while it is in progress, and the job
+# Runs the failed jobs of one run again: once for a ci run on main that failed (ci.yml's main-red job asks), up to
+# three times for a run with a job no macOS runner took (main-red, ci.yml's rerun-desktop job for a pull request,
+# and the rerun job of release-dry-run.yml and release.yml). A run can't be rerun while it is in progress, and the job
 # that asks is part of it.
 # A green rerun turns the run's conclusion to success, which is what install-app.sh reads
-# (decisions/2026-12-07-main-reruns-failed-e2e-once.md).
+# (decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md).
 
 on:
   workflow_dispatch:

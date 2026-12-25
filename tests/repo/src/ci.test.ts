@@ -43,9 +43,10 @@ const GATE_JOBS = ['gate-static', 'gate-test', 'gate-e2e'];
 const CONTAINER_JOBS = ['gate-e2e'];
 /** The informational jobs that comment on a pull request, which no ruleset may require. */
 const REPORT_JOBS = ['test-report', 'test-report-post'];
-/** The job that asks for main's failed e2e jobs to run again, and the workflow that runs them. */
-const RERUN_JOB = 'rerun-e2e';
-/** The job that asks for a desktop job to run again that no macOS runner took. */
+/** The job that asks for a red main's failed jobs to run again, then for the report. */
+const MAIN_RED_JOB = 'main-red';
+const MAIN_FAILURES = '.github/workflows/main-failures.yml';
+/** The job that asks for a pull request's desktop job to run again that no macOS runner took. */
 const RERUN_DESKTOP_JOB = 'rerun-desktop';
 const CI_RERUN = '.github/workflows/ci-rerun.yml';
 /** The note GitHub leaves on a job no hosted runner took. */
@@ -56,6 +57,36 @@ const StepMinutes = z.number().positive();
 function containerOf(job: string): { image?: string | undefined; options?: string | undefined } {
   const container = readWorkflow(CI).jobs[job]?.container;
   return typeof container === 'string' ? { image: container } : (container ?? {});
+}
+
+/** Runs the step of a job that asks for another workflow, against a gh that answers from `env`. */
+function runAskingStep(job: string, workflow: string, env: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), '10db-rerun-'));
+  try {
+    writeFileSync(
+      join(root, 'gh'),
+      `#!/bin/bash
+case "$*" in
+  *annotations*) echo "$NOTE" ;;
+  *jobs*) echo "$JOBS" ;;
+  workflow*) echo "asked: $*" ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const script = readWorkflow(`.github/workflows/${workflow}.yml`).jobs[job]?.steps?.[0]?.run;
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', script ?? 'exit 1'], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${root}:${process.env['PATH'] ?? ''}`,
+        GH_REPO: 'o/r',
+        GITHUB_RUN_ID: '42',
+        ...env,
+      },
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 // actionlint and zizmor fail when a repository has no workflow, so the throwaway repo needs one.
@@ -81,45 +112,58 @@ describe('CI workflow', () => {
       'policy',
       'dependency-review',
       'cargo-deny',
-      RERUN_JOB,
+      MAIN_RED_JOB,
       RERUN_DESKTOP_JOB,
       ...REPORT_JOBS,
     ]);
   });
 
-  it('reruns main’s e2e jobs once, and only when nothing else failed', () => {
-    // A flaky WebKit test on main must not keep a build from installing, and a second failure or
-    // any other job's failure must stay red.
+  it('looks at every push to main that a required job left red', () => {
     const { jobs } = readWorkflow(CI);
-    const job = jobs[RERUN_JOB];
-    const others = Object.keys(jobs).filter(
-      (name) =>
-        ![RERUN_JOB, RERUN_DESKTOP_JOB, 'gate-e2e', 'release-scope', ...REPORT_JOBS].includes(name),
+    const job = jobs[MAIN_RED_JOB];
+    const required = Object.keys(jobs).filter(
+      (name) => ![MAIN_RED_JOB, RERUN_DESKTOP_JOB, 'release-scope', ...REPORT_JOBS].includes(name),
     );
-    expect([job?.needs].flat().sort()).toEqual(['gate-e2e', ...others].sort());
-    const conditions = (job?.if ?? '')
-      .replace(/^\$\{\{|\}\}$/g, '')
-      .split('&&')
-      .map((condition) => condition.trim());
-    expect(conditions.sort()).toEqual(
-      [
-        '!cancelled()',
-        "github.event_name == 'push'",
-        "github.ref == 'refs/heads/main'",
-        'github.run_attempt == 1',
-        "needs.gate-e2e.result == 'failure'",
-        "!contains(needs.*.result, 'cancelled')",
-        ...others.map((name) => `needs.${name}.result != 'failure'`),
-      ].sort(),
+    expect([job?.needs].flat().sort()).toEqual(required.sort());
+    // A job no runner took reads as failed or as cancelled, and may make cancelled() true.
+    expect(job?.if?.replace(/\s+/g, ' ')).toBe(
+      "${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && " +
+        "(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}",
     );
     // A run can't rerun itself while this job is part of it, so another workflow does it.
-    expect(job?.permissions).toEqual({ actions: 'write' });
+    expect(job?.permissions).toEqual({ actions: 'write', checks: 'read' });
     expect(job?.steps?.filter((step) => step.uses !== undefined)).toEqual([]);
-    const rerun = readWorkflow(CI_RERUN);
-    expect(Object.keys(rerun.on)).toEqual(['workflow_dispatch']);
-    const steps = Object.values(rerun.jobs).flatMap((each) => stepsOf(each));
+    expect(Object.keys(readWorkflow(CI_RERUN).on)).toEqual(['workflow_dispatch']);
     // The run id is an input: spliced into `run:` it could run code.
+    const steps = [CI_RERUN, MAIN_FAILURES].flatMap((path) =>
+      Object.values(readWorkflow(path).jobs).flatMap((each) => stepsOf(each)),
+    );
     expect(steps.filter((step) => step.run?.includes('${{'))).toEqual([]);
+  });
+
+  it.each([
+    ['a first failure', 1, 'failure 7', '', 'ci-rerun.yml'],
+    ['a first try no Mac took', 1, 'cancelled 7', NO_RUNNER, 'ci-rerun.yml'],
+    ['a failure that came back', 2, 'failure 7', '', 'main-failures.yml'],
+    ['a second try no Mac took', 2, 'cancelled 7', NO_RUNNER, 'ci-rerun.yml'],
+    [
+      'a failure beside a job no Mac took',
+      2,
+      'cancelled 7\nfailure 8',
+      NO_RUNNER,
+      'main-failures.yml',
+    ],
+    ['a job cancelled for another reason', 2, 'cancelled 7', 'Timed out.', 'main-failures.yml'],
+    ['a last try no Mac took', 4, 'cancelled 7', NO_RUNNER, 'main-failures.yml'],
+  ])('main is red after %s (attempt %i): asks once, for the right workflow', (...row) => {
+    const [, attempt, ended, note, workflow] = row;
+    const step = runAskingStep(MAIN_RED_JOB, 'ci', {
+      GITHUB_RUN_ATTEMPT: String(attempt),
+      JOBS: ended,
+      NOTE: note,
+    });
+    expect(step.status).toBe(0);
+    expect(step.stdout).toBe(`asked: workflow run ${workflow} --ref main -f run_id=42\n`);
   });
 
   it.each([
@@ -134,35 +178,11 @@ describe('CI workflow', () => {
     // Such a job fails its run, so a condition on needs' "cancelled" or on cancelled() may never hold.
     expect(job?.if).toContain('always()');
     expect(job?.if).not.toContain('cancelled');
-    const root = mkdtempSync(join(tmpdir(), '10db-rerun-'));
-    try {
-      writeFileSync(
-        join(root, 'gh'),
-        `#!/bin/bash
-case "$*" in
-  *annotations*) echo "$NOTE" ;;
-  *jobs*) echo 7 ;;
-  workflow*) echo "asked: $*" ;;
-esac
-`,
-        { mode: 0o755 },
-      );
-      const step = spawnSync('bash', ['-eo', 'pipefail', '-c', job?.steps?.[0]?.run ?? 'exit 1'], {
-        encoding: 'utf8',
-        env: {
-          PATH: `${root}:${process.env['PATH'] ?? ''}`,
-          GH_REPO: 'o/r',
-          GITHUB_RUN_ID: '42',
-          NOTE: note,
-        },
-      });
-      expect(step.status).toBe(0);
-      expect(step.stdout.includes('asked: workflow run ci-rerun.yml --ref main -f run_id=42')).toBe(
-        reruns,
-      );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const step = runAskingStep(name, workflow, { JOBS: '7', NOTE: note });
+    expect(step.status).toBe(0);
+    expect(step.stdout.includes('asked: workflow run ci-rerun.yml --ref main -f run_id=42')).toBe(
+      reruns,
+    );
   });
 
   it('runs the test report on pull requests only, after a failed shard too, without blocking', () => {
@@ -346,7 +366,7 @@ esac
     // No required job may be limited to other events, except dependency-review (next test). desktop
     // has an `if` too, but on desktop-scope's answer from the files, never on the event. The report
     // jobs and the jobs that ask for a rerun are required by no ruleset.
-    const unrequired = [...REPORT_JOBS, RERUN_JOB, RERUN_DESKTOP_JOB];
+    const unrequired = [...REPORT_JOBS, MAIN_RED_JOB, RERUN_DESKTOP_JOB];
     const limited = Object.entries(parsed.jobs)
       .filter(([name, job]) => job.if !== undefined && !unrequired.includes(name))
       .map(([name]) => name);

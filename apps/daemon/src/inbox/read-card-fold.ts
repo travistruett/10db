@@ -23,6 +23,9 @@ export function secretReadCardFoldKey(real: string): string {
   return `${SECRET_PREFIX}${real}`;
 }
 
+/** The fold-key prefixes of every Read card, for closing one whose runs are finished. */
+export const READ_CARD_PREFIXES = [PREFIX, SECRET_PREFIX] as const;
+
 const pathOf = (foldKey: string): string => foldKey.slice(PREFIX.length);
 
 /**

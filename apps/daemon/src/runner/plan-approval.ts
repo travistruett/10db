@@ -122,7 +122,12 @@ export type PlanGate =
   | { readonly kind: 'replan'; readonly reason: string };
 
 const callLines = (calls: readonly BuilderCall[]): string =>
-  calls.map((c) => `${c.call} (${BUILDER_OWNS_LABELS[c.owns]})`).join('; ');
+  calls
+    .map((c) => {
+      const owns = BUILDER_OWNS_LABELS[c.owns];
+      return owns === null ? c.call : `${c.call} (${owns})`;
+    })
+    .join('; ');
 
 const cardFor = (reason: string, owns: BuilderOwns = BuilderOwns.ProductAndTaste): PlanGate => ({
   kind: 'card',

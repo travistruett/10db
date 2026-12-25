@@ -113,14 +113,18 @@ describe('file events that stop arriving', () => {
     expect(stallCards(['OPEN', 'RESOLVED'])).toEqual([]);
   });
 
-  // Value: protects=a stall of file events is told to the builder, closes itself when events return, and a
-  // write made during it is flagged once they do; fails_when=the card never opens, never closes, or the write
-  // made while events were stopped is never looked at again; why_new=core (the watcher): the 2026-11-05
-  // fseventsd stall dropped every event for hours; no_claim=that events resume the same way on a real Mac
+  // Value: protects=a stall of file events is told to the builder only once it has lasted ten minutes, closes itself
+  // when events return, and a write made during it is flagged once they do; fails_when=a stall that ends sooner is
+  // told, the card never opens, never closes, or the write made while events were stopped is never looked at again;
+  // why_new=core (the watcher): the 2026-11-05 fseventsd stall dropped every event for hours, and 20 cards for stalls
+  // of under five minutes followed; no_claim=that events resume the same way on a real Mac
   it('tells the builder events stopped, flags a write made meanwhile once they return, and closes itself', async () => {
     watcher.sync();
-    clock.advance(45_000);
-    const [card] = stallCards(['OPEN']);
+    clock.advance(9 * 60_000);
+    expect(stallCards(['OPEN', 'RESOLVED'])).toEqual([]);
+    clock.advance(2 * 60_000);
+    const [card, ...others] = stallCards(['OPEN']);
+    expect(others).toEqual([]);
     expect(card?.title).toBe('Your Mac has stopped telling 10db about file changes');
     expect(card?.body).toContain('restarting your Mac');
     expect(card?.body).toContain('flagged late rather than lost');

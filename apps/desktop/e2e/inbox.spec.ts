@@ -245,9 +245,7 @@ test('questions a run already went ahead on share one row under Updates that no 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('a product call reads as the builder’s call, and an unproven out of moves card names its attempts', async ({
-  page,
-}) => {
+test('a product call reads as the builder’s call', async ({ page }) => {
   const title = 'Your call: Greet by name';
   runSeed(
     'seed-question-card',
@@ -292,44 +290,6 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(page.getByRole('button', { name: /^Change It/ })).toBeVisible();
   await page.getByRole('button', { name: /^Right As It Is/ }).click();
   await expect(card).toHaveCount(0);
-
-  // A landed run's checks that 10db could not prove after its fix tasks: the card names the attempts and offers
-  // File a Fix Task (Spend More Attempts), File a Fix With a Note (Change the Task) and Stop Checking These
-  // (Drop It). Only the builder answers it.
-  const unproven =
-    'Landed, but "The greeting names the user" on Greet by name is unproven after 3 attempts';
-  runSeed(
-    'seed-question-card',
-    resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({
-      projectId,
-      title: unproven,
-      body: 'Seeded for the unproven check.',
-      unproven: { criteria: ['The greeting names the user'], attempts: 3 },
-    }),
-  );
-  await page.goto(inboxUrl(''));
-  const unprovenRow = rowsOf(page).filter({ hasText: unproven });
-  await unprovenRow.click();
-  await expect(page.getByTestId('card-owns')).toContainText('Out of Moves');
-  // The sentence adds to the title, so it shows first; what 10db did folds away under Details.
-  await expect(page.getByTestId('brief-happened')).toBeVisible();
-  await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
-  await expect(page.getByTestId('brief-did')).toBeHidden();
-  await page.getByRole('button', { name: 'Details' }).click();
-  await expect(page.getByTestId('brief-did')).toBeVisible();
-  await expect(page.getByTestId('brief-happened')).toBeVisible();
-  // The list row previews the body too, so the line is read inside the Details region.
-  await expect(
-    page
-      .getByRole('region', { name: 'Details' })
-      .getByText('they are still not met after 3 attempts'),
-  ).toBeVisible();
-  await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /File a Fix With a Note/ })).toBeVisible();
-  await page.getByRole('radio', { name: /Stop Checking These/ }).click();
-  await page.getByRole('button', { name: /^Send Answer/ }).click();
-  await expect(unprovenRow).toHaveCount(0);
 });
 
 test('a builder card opens with its four lines and plain buttons, on the desktop and a phone', async ({

@@ -19,7 +19,7 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
   `reachesSecretOnCard`) folds only with asks for the same path (`secretReadCardFoldKey`, `read-secret:<path>`), and
   only when the call names one path, so no folder's card joins it or closes it, and no rule for a folder above it
   answers it (the broker keeps only rules whose pattern `isSecretOnCard`). A request for a folder on the read list
-  that holds the secret is answered "already readable", its secret files staying closed. It answers at once and never waits or withdraws: the card outlives the session. Like
+  that holds the secret is answered "already readable", its secret files staying closed. It answers at once and never waits; the card closes once the runs that asked are finished (`resolveFinishedReadCards`). Like
   `judgeHost`'s card, an answer can wake a lane parked on another card (`deliverParkedAnswer`).
 
 ## A cause card carries the symptoms attached to it

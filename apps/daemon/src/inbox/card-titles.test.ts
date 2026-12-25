@@ -1,10 +1,4 @@
-import {
-  briefOf,
-  HazardEntryKind,
-  mintId,
-  WorkstreamFailure,
-  type McpServerReview,
-} from '@10db/contracts';
+import { briefOf, HazardEntryKind, WorkstreamFailure, type McpServerReview } from '@10db/contracts';
 import { createTestStore, listInbox, seedProject } from '@10db/db';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { gitRefusalWords } from '../daemon';
@@ -29,7 +23,6 @@ import {
   strayBulkTitle,
   STRAY_TITLE,
 } from './stray-words';
-import { unprovenCardFields, UnprovenWhy } from './out-of-moves-card';
 
 /** Text no card's own words may carry: a task's title, a deep path, a hidden character, a cut-off end. */
 const LONG_TASK = `Replace the legacy webhook retry queue ${'and move the nightly invoice export '.repeat(8)}`;
@@ -172,24 +165,6 @@ describe('the words of cards', () => {
       const happened = briefOf(card)?.happened ?? null;
       expectPlain({ title: card.title, happened });
     }
-  });
-
-  it("the unproven card counts its checks and carries none of the task's or the check's words", () => {
-    const hostile = `${LONG_TASK}\n\u202E${DEEP_PATH} ${'h'.repeat(253)}.example`;
-    for (const why of Object.values(UnprovenWhy))
-      for (const rows of [1, 3]) {
-        const card = unprovenCardFields(
-          Array.from({ length: rows }, () => ({
-            workstreamId: mintId('Workstream'),
-            taskTitle: hostile,
-            why,
-            attempts: why === UnprovenWhy.RoundsSpent ? 3 : null,
-            criteria: [{ criterion: hostile, note: hostile }],
-          })),
-        );
-        expectPlain({ title: card.title, happened: card.brief.happened });
-        expect(card.title.endsWith('?')).toBe(true);
-      }
   });
 
   // Each module's writers are added below as their own `it`, given LONG_TASK and DEEP_PATH as inputs.

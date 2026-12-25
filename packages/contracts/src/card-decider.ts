@@ -29,15 +29,18 @@ export const BuilderOwns = {
 } as const;
 export type BuilderOwns = (typeof BuilderOwns)[keyof typeof BuilderOwns];
 
-/** What a builder card says its owner is, in the words the Inbox shows. */
-export const BUILDER_OWNS_LABELS: Record<BuilderOwns, string> = {
+/**
+ * What a builder card says its owner is, in the words the Inbox shows. Null shows nothing: that 10db stopped is no
+ * reason to the builder, so such a card says only what they are choosing between.
+ */
+export const BUILDER_OWNS_LABELS: Record<BuilderOwns, string | null> = {
   [BuilderOwns.Money]: 'Money',
   [BuilderOwns.OneWayDoor]: 'A One-Way Door',
   [BuilderOwns.Guardrails]: 'Your Guardrails',
   [BuilderOwns.ProductAndTaste]: 'Product and Taste',
   [BuilderOwns.Promise]: 'A Promise in Your Name',
   [BuilderOwns.YourHands]: 'Your Hands',
-  [BuilderOwns.OutOfMoves]: 'Out of Moves',
+  [BuilderOwns.OutOfMoves]: null,
 };
 
 /**

@@ -175,6 +175,8 @@ export function baseHandlers(
     ),
     // A model's drawer asks for its stored OpenRouter rows; none yet.
     http.get(daemonUrl('/models/measures', base), () => HttpResponse.json(modelMeasuresDto())),
+    // A task's drawer asks which checks are open; none are.
+    http.get(daemonUrl('/tasks/:taskId/open-checks', base), () => HttpResponse.json([])),
     // Settings › General says how the browser for pictures stands; off until a project needs it.
     http.get(daemonUrl('/projects/:projectId/pictures', base), () =>
       HttpResponse.json(

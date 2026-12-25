@@ -2451,6 +2451,9 @@ export function createApp(deps: ApiDeps) {
       await deps.services.discardKeptWork(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);
     })
+    .get('/tasks/:taskId/open-checks', (c) =>
+      c.json(deps.services.openChecks(TaskId.parse(c.req.param('taskId')))),
+    )
     .get('/tasks/:taskId/ship-together', (c) =>
       c.json(deps.services.shipTogether(TaskId.parse(c.req.param('taskId')))),
     )

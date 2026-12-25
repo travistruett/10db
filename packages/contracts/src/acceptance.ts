@@ -39,6 +39,17 @@ export const AcceptanceCriterionResult = z.object({
 });
 export type AcceptanceCriterionResult = z.infer<typeof AcceptanceCriterionResult>;
 
+/**
+ * One check a merged change left open, on `GET /tasks/:taskId/open-checks`: what the last read made of it and what it
+ * found, ready to print. The task's drawer is the only place that says it.
+ */
+export const OpenCheckDto = z.object({
+  criterion: z.string(),
+  verdict: z.enum(['not_met', 'unclear', 'unread']),
+  found: z.string(),
+});
+export type OpenCheckDto = z.infer<typeof OpenCheckDto>;
+
 export const AcceptanceDetail = z.object({
   criteria: z.array(AcceptanceCriterionResult),
   /** Set when the change likely does something the task didn't ask for. */

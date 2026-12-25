@@ -8,8 +8,8 @@ export {
   raiseProductCallCard,
 } from './card';
 export {
-  createUnprovenMoves,
   landedRunsDueHourly,
+  openChecksOf,
   recentlyLandedRuns,
   runLanded,
   settleFixTaskSource,

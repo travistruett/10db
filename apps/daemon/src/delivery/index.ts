@@ -216,7 +216,9 @@ export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 export {
   resolveCoveredFindingCards,
+  closeOpenCheckCards,
   resolveFinishedAssumptionCards,
+  resolveFinishedReadCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,

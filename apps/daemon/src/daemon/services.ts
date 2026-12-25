@@ -190,6 +190,7 @@ import {
   writeProjectWatchpoints,
   writeYourWatchpoints,
 } from '@10db/db';
+import { openChecksOf } from '../acceptance';
 import {
   MoveCause,
   type AccountMoves,
@@ -1273,6 +1274,7 @@ export function createServices(deps: {
       return passView(db, passId, waitOf, setupActionOf);
     },
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
+    openChecks: (taskId) => openChecksOf(db, getTask(db, taskId).id),
     shipTogether: (taskId) => shipTogetherOf(db, getTask(db, taskId).id),
     async splitPullRequest(taskId) {
       refuseArchived(db, getTask(db, taskId).projectId);

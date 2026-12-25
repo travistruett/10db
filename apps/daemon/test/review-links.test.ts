@@ -98,6 +98,7 @@ import {
   startStandinRouter,
   type MemoryKeychain,
   type RoadWorld,
+  UNTIL_TEST_RUN_ENDS,
 } from './review-road-flow';
 
 /**
@@ -215,7 +216,7 @@ describe('review links', () => {
     marks = join(root, 'marks');
     mkdirSync(marks);
     script = join(root, 'app-server.mjs');
-    writeFileSync(script, APP_SERVER);
+    writeFileSync(script, APP_SERVER + UNTIL_TEST_RUN_ENDS);
     const started = await startStandinRouter(root);
     ({ child: router, url: address, setupKey, port } = started);
   }, 120_000);
