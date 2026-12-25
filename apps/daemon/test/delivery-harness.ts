@@ -197,7 +197,7 @@ const installSandbox: GateSandbox = {
 };
 
 /** The shortest run of allowed transitions from `from` to `to`, as the runner would take it. */
-function pathBetween(from: WorkstreamState, to: WorkstreamState): WorkstreamState[] {
+export function pathBetween(from: WorkstreamState, to: WorkstreamState): WorkstreamState[] {
   const previous = new Map<WorkstreamState, WorkstreamState>();
   const queue: WorkstreamState[] = [from];
   for (let state = queue.shift(); state !== undefined; state = queue.shift()) {
