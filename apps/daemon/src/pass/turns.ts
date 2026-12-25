@@ -10,6 +10,7 @@ import {
   type PassTurnWithFilesDto,
   type TaskId,
   type TurnActivityDto,
+  unquotePath,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -25,7 +26,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { GitError, unquotePath, type Git } from '../git';
+import { GitError, type Git } from '../git';
 import { hunksOfPatch } from '../sessions';
 import { pathInFolder } from './open-in-editor';
 import { pageMatcher } from './kept-work';

@@ -1,4 +1,4 @@
-import { unquotePath } from '../git';
+import { unquotePath } from '@10db/contracts';
 
 /** A test case found in a test file: a call of `it` or `test`, with the lines of its body. */
 export interface TestCase {
