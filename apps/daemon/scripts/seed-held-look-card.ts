@@ -9,7 +9,6 @@ import {
 } from '@10db/contracts';
 import {
   createStore,
-  getTask,
   insertBatch,
   insertWorkstream,
   openDatabase,
@@ -88,7 +87,6 @@ store.write((ctx) => {
   raiseLookCard(ctx, {
     workstreamId: workstream.id,
     projectId: seed.projectId,
-    taskTitle: getTask(ctx.tx, seed.taskId).title,
     detail,
     landing: { batchId: batch.id, prUrl: seed.prUrl, alsoWaiting: [] },
   });

@@ -3502,7 +3502,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         raiseWarnedLookCard(ctx, {
           workstreamId: id,
           projectId: task.projectId,
-          taskTitle: task.title,
           landing: heldLandingOf(ctx.tx, id),
           warnings: warningsIn(step.result?.watchpointNotes ?? []),
         });

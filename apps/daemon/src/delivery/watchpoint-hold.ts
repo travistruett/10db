@@ -169,7 +169,6 @@ export function ensureHeldCards(w: WriteContext, root: BatchDto, prUrl: string |
     raiseLookCard(w, {
       workstreamId: task.workstreamId,
       projectId: root.projectId,
-      taskTitle: task.taskTitle,
       detail: task.detail,
       landing: {
         batchId: root.id,

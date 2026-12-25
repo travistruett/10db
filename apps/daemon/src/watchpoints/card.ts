@@ -157,7 +157,6 @@ export function raiseWarnedLookCard(
   input: {
     workstreamId: WorkstreamId;
     projectId: ProjectId;
-    taskTitle: string;
     landing: HeldLanding | null;
     /** What the step that was at the limit found wrong, per file. */
     warnings: ReadonlyMap<string, string>;
@@ -257,7 +256,6 @@ export function raiseLookCard(
   input: {
     workstreamId: WorkstreamId;
     projectId: ProjectId;
-    taskTitle: string;
     detail: WatchpointDetail | null;
     landing: HeldLanding | null;
     /**
