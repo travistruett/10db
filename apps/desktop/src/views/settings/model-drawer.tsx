@@ -234,7 +234,6 @@ function DrawerBody({
   const plot = rightsizingSeries({
     rows: [row],
     picks: picks.filter((p) => p.model === row.model),
-    role: null,
     dots: DotsMode.Every,
   });
   return (

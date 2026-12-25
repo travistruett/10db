@@ -97,7 +97,7 @@ export function AgentModelsView({ account }: { readonly account: AccountDto }) {
   const drawnPicks = settling
     ? []
     : (picks.data?.picks ?? []).filter((p) => runs === null || runs.includes(p.role));
-  const result = rightsizingSeries({ rows: accountRows, picks: drawnPicks, role: null, dots });
+  const result = rightsizingSeries({ rows: accountRows, picks: drawnPicks, dots });
   const usedBy = new Map<string, string[]>();
   for (const pick of drawnPicks)
     if (pick.model !== null)
