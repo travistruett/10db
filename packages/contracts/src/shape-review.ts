@@ -60,9 +60,7 @@ export const ShapeRehearsalDto = z.object({
   proposalId: ShapeProposalId,
   /** The task's key: the proposal's own for a loose task, the goal task's inside a goal. */
   key: z.string(),
-  /** The task's content hash now. */
-  hash: z.string(),
-  /** A mark exists for this hash: the rehearsal read it and reported (zero questions included). */
+  /** A mark exists for the task's content now: the rehearsal read it and reported (zero questions included). */
   rehearsed: z.boolean(),
 });
 export type ShapeRehearsalDto = z.infer<typeof ShapeRehearsalDto>;
@@ -76,8 +74,6 @@ export type ShapeRehearseInput = z.infer<typeof ShapeRehearseInput>;
 /** `started`: a rehearsal turn is queued; `running`: one already is; `nothing`: every task has its mark. */
 export const ShapeRehearseResult = z.object({
   status: z.enum(['started', 'running', 'nothing']),
-  /** How many tasks the turn was told to read. */
-  tasks: z.int().min(0),
 });
 export type ShapeRehearseResult = z.infer<typeof ShapeRehearseResult>;
 

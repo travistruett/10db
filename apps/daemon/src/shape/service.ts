@@ -240,7 +240,7 @@ export interface ShapeService {
   rehearse(
     shapeId: ShapeId,
     proposalIds?: readonly ShapeProposalId[],
-  ): { status: 'started' | 'running' | 'nothing'; tasks: number };
+  ): { status: 'started' | 'running' | 'nothing' };
   /**
    * Plan review: has each goal and loose task (`proposalIds` when given, else every pending one) reviewed
    * for scope and engineering: a turn in which the session launches both reviewers, or, where the account's
@@ -250,7 +250,7 @@ export interface ShapeService {
   review(
     shapeId: ShapeId,
     proposalIds?: readonly ShapeProposalId[],
-  ): { status: 'started' | 'running' | 'nothing'; tasks: number };
+  ): { status: 'started' | 'running' | 'nothing' };
   /**
    * Design review: for each pending task (`proposalIds` when given) that has a mock-up and a page area,
    * draws the mock-up and shoots the page as it is now, then has them compared with the app and the project's
@@ -261,7 +261,7 @@ export interface ShapeService {
   designReview(
     shapeId: ShapeId,
     proposalIds?: readonly ShapeProposalId[],
-  ): Promise<{ status: 'started' | 'running' | 'nothing'; tasks: number }>;
+  ): Promise<{ status: 'started' | 'running' | 'nothing' }>;
   /** The picture of a mock-up image, as stored; NotFoundError when the row is no image of the plan. */
   mockupImage(
     shapeId: ShapeId,
@@ -825,7 +825,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         });
         if (checked.mediaType === ShapeFileKind.Pdf)
           readPdfText(storedPath, checked.name, checked.bytes);
-        return fileDtoOf({ ...row, shapeId });
+        return fileDtoOf(row);
       } catch (error) {
         rmSync(storedPath, { force: true });
         throw error;
@@ -834,10 +834,9 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
     chatFiles(chatId) {
       const { conversationId } = getChat(state.db, chatId);
-      const shapeId = planIdOfChat(chatId);
       return listFiles(state.db, conversationId)
         .filter((row) => row.itemId === null)
-        .map((row) => fileDtoOf({ ...row, shapeId }));
+        .map(fileDtoOf);
     },
 
     removeChatFile(chatId, fileId) {
@@ -910,12 +909,12 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     rehearse(shapeId, proposalIds) {
       if (getShape(state.db, shapeId).importedAt !== null) throw new InvalidError(IMPORTED);
       const tasks = unrehearsedTasks(state.db, shapeId, proposalIds);
-      if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
+      if (tasks.length === 0) return { status: 'nothing' };
       if (
         pressPending(shapeId, ShapeEventKind.Rehearse) ||
         reviewerRuns.running(shapeId, ShapeReviewer.Rehearsal)
       )
-        return { status: 'running', tasks: tasks.length };
+        return { status: 'running' };
       const { note, instruction } = rehearseNote(tasks);
       if (separateReviewers(shapeId)) {
         // The note only records the press; each task is read by a rehearsal session 10db starts, at its hash.
@@ -930,7 +929,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
             tasks: [{ effortKey: t.effortKey, taskKey: t.taskKey, hash: t.hash }],
           })),
         );
-        return { status: 'started', tasks: tasks.length };
+        return { status: 'started' };
       }
       // The note is a row in the transcript, and the turn lists each task at the hash it was read at.
       state.write((ctx) =>
@@ -943,12 +942,12 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         }),
       );
       engine.queued(conversationOf(shapeId));
-      return { status: 'started', tasks: tasks.length };
+      return { status: 'started' };
     },
 
     review(shapeId, proposalIds) {
       const rows = reviewEfforts(state.db, shapeId, proposalIds);
-      if (rows.length === 0) return { status: 'nothing', tasks: 0 };
+      if (rows.length === 0) return { status: 'nothing' };
       const conversation = conversationOf(shapeId);
       const specTurn = specTurns.get(shapeId);
       // A spec turn whose press no longer waits and whose turn no longer runs was taken off the queue.
@@ -964,7 +963,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         reviewerRuns.running(shapeId, ShapeReviewer.Scope) ||
         reviewerRuns.running(shapeId, ShapeReviewer.Engineering)
       )
-        return { status: 'running', tasks: rows.length };
+        return { status: 'running' };
       const { note, instruction } = reviewNote(rows);
       if (separateReviewers(shapeId)) {
         const specs = new Set(
@@ -977,7 +976,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           // The note only records the press: the reviewers are sessions 10db starts, not a turn of this one.
           say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Review, note);
           startPlanReviewers(shapeId, rows);
-          return { status: 'started', tasks: rows.length };
+          return { status: 'started' };
         }
         // The plan's own session writes the specs it owes; its reviewers start once that turn ends.
         const pressed = state.write((ctx) =>
@@ -993,7 +992,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           effortKeys: rows.map((r) => r.effortKey),
         });
         engine.queued(conversation);
-        return { status: 'started', tasks: rows.length };
+        return { status: 'started' };
       }
       state.write((ctx) =>
         insertShapeMessage(ctx, shapeId, {
@@ -1004,21 +1003,20 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         }),
       );
       engine.queued(conversationOf(shapeId));
-      return { status: 'started', tasks: rows.length };
+      return { status: 'started' };
     },
 
     async designReview(shapeId, proposalIds) {
       const { projectId } = getShape(state.db, shapeId);
       const project = getProject(state.db, projectId);
       const targets = designTargets(state.db, shapeId, project.areas, proposalIds);
-      if (targets.length === 0 || deps.pictures === undefined)
-        return { status: 'nothing', tasks: 0 };
+      if (targets.length === 0 || deps.pictures === undefined) return { status: 'nothing' };
       if (
         takingPictures.has(shapeId) ||
         pressPending(shapeId, ShapeEventKind.DesignReview) ||
         reviewerRuns.running(shapeId, ShapeReviewer.Design)
       )
-        return { status: 'running', tasks: targets.length };
+        return { status: 'running' };
       const separate = separateReviewers(shapeId);
       takingPictures.add(shapeId);
       const job = await runDesignReview(
@@ -1035,7 +1033,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       });
       if (separate) reviewerRuns.start(shapeId, projectId, [job]);
       else engine.queued(conversationOf(shapeId));
-      return { status: 'started', tasks: targets.length };
+      return { status: 'started' };
     },
 
     figma(shapeId, attachmentId, input) {

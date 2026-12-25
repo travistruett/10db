@@ -548,9 +548,7 @@ const NOTHING_TO_SAY: Record<ReviewKind, string> = {
 
 /** What a review press came to, in words. */
 function reviewWords(
-  answer:
-    | { readonly kind: ReviewKind; readonly result: { status: string; tasks: number } }
-    | undefined,
+  answer: { readonly kind: ReviewKind; readonly result: { status: string } } | undefined,
   turning: boolean,
 ): string {
   if (answer === undefined) return '';

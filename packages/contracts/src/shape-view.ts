@@ -12,7 +12,6 @@ import {
   ShapeId,
   ConversationItemId,
   ShapeProposalId,
-  ShapeQuestionId,
   TaskId,
 } from './ids';
 import {
@@ -53,8 +52,6 @@ export const ShapeConvertedDto = z.object({
   decisionId: DecisionId.nullable(),
   /** The principle Convert wrote; absent for every other kind. */
   principleId: PrincipleId.nullable().optional(),
-  /** The question Convert stored; absent for every other kind. */
-  questionId: ShapeQuestionId.nullable().optional(),
   /** The converted decision or principle was withdrawn (Withdraw Decision, Withdraw Principle); absent for every other kind. */
   withdrawn: z.boolean().optional(),
   /** The converted decision or principle was replaced by a later one that still stands; absent for every other kind. */
@@ -258,9 +255,6 @@ export const ShapeConvertedRow = z.object({
   kind: z.enum(ShapeProposalKind),
   goalId: GoalId.optional(),
   taskIds: z.array(TaskId),
-  decisionId: DecisionId.optional(),
-  principleId: PrincipleId.optional(),
-  questionId: ShapeQuestionId.optional(),
 });
 export type ShapeConvertedRow = z.infer<typeof ShapeConvertedRow>;
 
