@@ -4569,6 +4569,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const evalSuggester = createEvalSuggester({
     db: state.db,
     git,
+    evals: evalsService,
     asker: areaNamer,
     logger: logger.child({ module: 'evals' }),
   });

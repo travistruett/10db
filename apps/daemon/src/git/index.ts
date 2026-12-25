@@ -52,6 +52,7 @@ export {
   type SwitchBack,
   type UnresolvedConflict,
 } from './git';
+export type { HistoryCommit } from './inspect';
 export { GitNetworkError, GitNetworkFailure, type NetworkCall } from './network';
 export { SecretHandling, secretRefusal } from './secret-paths';
 export { unquotePath } from './quoted-path';

@@ -1,5 +1,5 @@
 import { NewEvalOrigin, type PlanEval, type ProjectId, type TaskDto } from '@10db/contracts';
-import { Anchor, Button, Stepper, Text, Tooltip } from '@mantine/core';
+import { Anchor, Button, Stepper, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useNewEvalTask } from '../../daemon/evals-queries';
@@ -18,7 +18,7 @@ import {
   type NewEvalPrefill,
 } from './new-eval-draft';
 import { useSuggestions } from './new-eval-suggest';
-import { CheckingStep, ExamplesStep, GoalStep, ModelsStep, ReviewStep } from './new-eval-steps';
+import { CheckingStep, ExamplesStep, GoalStep, ReviewStep } from './new-eval-steps';
 
 export { asBehavior, type NewEvalPrefill };
 
@@ -39,7 +39,6 @@ const STEPS = [
   ['Goal', WizardStep.Goal],
   ['Examples', WizardStep.Examples],
   ['Checking', WizardStep.Checking],
-  ['Models', WizardStep.Models],
   ['Review', WizardStep.Review],
 ] as const;
 
@@ -50,11 +49,13 @@ function Wizard({
   projectId,
   prefill,
   onClose,
+  onSuggest,
   onFiled,
 }: {
   readonly projectId: ProjectId;
   readonly prefill: NewEvalPrefill;
   readonly onClose: () => void;
+  readonly onSuggest: (() => void) | undefined;
   readonly onFiled: (task: TaskDto) => void;
 }) {
   const file = useNewEvalTask(projectId);
@@ -90,15 +91,20 @@ function Wizard({
   const body = (() => {
     switch (step) {
       case WizardStep.Goal:
-        return <GoalStep {...stepProps} suggestions={suggestions} />;
+        return (
+          <GoalStep
+            {...stepProps}
+            suggestions={suggestions}
+            // Only a blank start needs one: every other way in already says what to test.
+            onSuggest={prefill.origin === NewEvalOrigin.Page ? onSuggest : undefined}
+          />
+        );
       case WizardStep.Examples:
         return <ExamplesStep {...stepProps} suggestions={suggestions} />;
       case WizardStep.Checking:
         return <CheckingStep {...stepProps} suggestions={suggestions} />;
-      case WizardStep.Models:
-        return <ModelsStep {...stepProps} models={listed} />;
       case WizardStep.Review:
-        return <ReviewStep draft={draft} prefill={prefill} models={modelRows} />;
+        return <ReviewStep {...stepProps} prefill={prefill} models={listed} />;
     }
   })();
   const last = step === LAST_STEP;
@@ -109,6 +115,9 @@ function Wizard({
       title="New Eval"
       size={640}
       error={file.error?.message ?? null}
+      // An empty first field says by itself what is missing.
+      note={step === WizardStep.Goal && draft.goal.trim() === '' ? null : problem}
+      step={step}
       actions={
         <>
           {step === WizardStep.Goal ? null : (
@@ -121,30 +130,26 @@ function Wizard({
               Back
             </Button>
           )}
-          <Tooltip label={problem} disabled={problem === null} withArrow>
-            <span>
-              {last ? (
-                <Button
-                  disabled={problem !== null}
-                  loading={file.isPending}
-                  onClick={() => {
-                    file.mutate(toRequest(draft, prefill), { onSuccess: onFiled });
-                  }}
-                >
-                  Create Task
-                </Button>
-              ) : (
-                <Button
-                  disabled={problem !== null}
-                  onClick={() => {
-                    goTo(STEPS[step + 1]?.[1] ?? step);
-                  }}
-                >
-                  Next
-                </Button>
-              )}
-            </span>
-          </Tooltip>
+          {last ? (
+            <Button
+              disabled={problem !== null}
+              loading={file.isPending}
+              onClick={() => {
+                file.mutate(toRequest(draft, prefill), { onSuccess: onFiled });
+              }}
+            >
+              Create Task
+            </Button>
+          ) : (
+            <Button
+              disabled={problem !== null}
+              onClick={() => {
+                goTo(STEPS[step + 1]?.[1] ?? step);
+              }}
+            >
+              Next
+            </Button>
+          )}
         </>
       }
     >
@@ -166,11 +171,6 @@ function Wizard({
         ))}
       </Stepper>
       {body}
-      {problem === null ? null : (
-        <Text size="xs" c="dimmed" mt="md">
-          {problem}
-        </Text>
-      )}
       {suggestions.unavailableNote === null ? null : (
         <Text size="xs" c="dimmed" mt="xs">
           {suggestions.unavailableNote}
@@ -186,19 +186,24 @@ function Wizard({
 }
 
 /**
- * New Eval: a short stepper that asks, in plain words, what good looks like, for real examples, how to
- * check them and which models to try, then files a task whose brief is the answers. The agent that takes the
+ * New Eval: a short stepper that asks, in plain words, what good looks like, for examples of it and how to
+ * check them, then files a task whose brief is the answers. The agent that takes the
  * task writes the cases and checks by the project's own eval skill and never runs a paid model.
  */
 export function NewEvalModal({
   projectId,
   prefill,
   onClose,
+  onSuggest,
+  onFiled,
 }: {
   readonly projectId: ProjectId;
   /** Null while closed. */
   readonly prefill: NewEvalPrefill | null;
   readonly onClose: () => void;
+  /** Opens the suggested evals instead, where the page has them. */
+  readonly onSuggest?: () => void;
+  readonly onFiled?: (prefill: NewEvalPrefill) => void;
 }) {
   const [filed, setFiled] = useState<TaskDto | null>(null);
   const close = (): void => {
@@ -227,5 +232,16 @@ export function NewEvalModal({
         </Text>
       </FormModal>
     );
-  return <Wizard projectId={projectId} prefill={prefill} onClose={close} onFiled={setFiled} />;
+  return (
+    <Wizard
+      projectId={projectId}
+      prefill={prefill}
+      onClose={close}
+      onSuggest={onSuggest}
+      onFiled={(task) => {
+        setFiled(task);
+        onFiled?.(prefill);
+      }}
+    />
+  );
 }
