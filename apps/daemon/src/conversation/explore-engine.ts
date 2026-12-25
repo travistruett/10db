@@ -79,12 +79,8 @@ export const stoppedJobsNotice = (jobs: readonly { readonly description: string 
   return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
 };
 export const pausedNotice = (until: Date, now: Date): string => {
-  // The Mac's own time, 24-hour, with the day when it isn't today.
-  const time = until.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
+  // The Mac's own time, with the day when it isn't today.
+  const time = until.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const day = until.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const when = until.toDateString() === now.toDateString() ? time : `${day} at ${time}`;
   return `Paused for the account's usage limit until ${when}. What you send waits, and runs then.`;

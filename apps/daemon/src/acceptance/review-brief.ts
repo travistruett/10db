@@ -10,8 +10,7 @@ export function acceptanceBrief(detail: AcceptanceDetail | null): string | null 
   const unclear = detail.criteria.filter((c) => c.verdict === AcceptanceVerdict.Unclear);
   if (unclear.length === 0 && detail.unasked === null) return null;
   // `unasked` only says the check saw a likelihood, never what, so its value is not printed.
-  const unasked =
-    detail.unasked === null ? [] : ["It may also do something the task didn't ask for."];
+  const unasked = detail.unasked === null ? [] : ["It may do something the task didn't ask for."];
   return [
     unclear.length === 0
       ? 'A check read the change against its task. It is input, not a finding: read the change yourself.'

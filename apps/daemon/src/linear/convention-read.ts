@@ -126,7 +126,11 @@ export function createConventionReader(deps: ConventionReaderDeps): ConventionRe
         conventionReadOf(deps.state.db, projectId)?.kind !== LinearConventionReadKind.Found
       )
         return none(error.message, commit);
-      throw new ConflictError("10db couldn't read the docs just now. Try again.");
+      throw new ConflictError(
+        error instanceof CompletionError
+          ? `10db couldn't read the docs. ${error.message}`
+          : "10db couldn't read the docs just now. Try again.",
+      );
     }
     if (reply === null)
       throw new ConflictError('The model was not available in time, so nothing changed.');

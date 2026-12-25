@@ -112,7 +112,7 @@ export function AcceptanceCard({
                     </List>
                   )}
                   {detail.success && detail.data.unasked !== null ? (
-                    <Text size="sm">It may also do something the task didn't ask for.</Text>
+                    <Text size="sm">It may do something the task didn't ask for.</Text>
                   ) : null}
                 </Stack>
               </Accordion.Panel>

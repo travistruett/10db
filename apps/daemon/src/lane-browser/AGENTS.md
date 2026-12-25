@@ -108,8 +108,8 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   pass unless they are a main-frame navigation; every other scheme is aborted. WebSockets connect only to a
   loopback target. A main-frame navigation the route cannot see (to a scheme other than http(s)) is sent to
   `about:blank`. Each refusal goes in the next answer's `refused` as `<method> <origin><path>: <why>`; the
-  proxy's own 403 (marked `PROXY_DENIED`, which it strips from an app's answers) and a bare `ERR_FAILED` or tunnel failure are read as proxy
-  refusals.
+  proxy's own 403 (marked `PROXY_DENIED`, which it strips from an app's plain-HTTP answers; an https answer passes
+  through the tunnel unread) and a bare `ERR_FAILED` or tunnel failure are read as proxy refusals.
 - **Pages, dialogs, snapshot**: a popup or new tab becomes current; past `BROWSER_MAX_PAGES` the oldest closes
   with a note. `alert` and `beforeunload` are accepted; `confirm` and `prompt` are dismissed unless the
   `browser_act` in flight said `dialog: "accept"`; each is reported in `dialogs`. A snapshot is
