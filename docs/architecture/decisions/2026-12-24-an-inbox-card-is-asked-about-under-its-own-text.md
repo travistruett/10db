@@ -13,8 +13,8 @@
   there is no account to pick and no setting. A card has one ongoing chat, so a second question knows the first. It
   takes no tab in Sessions until Open in Sessions gives it one, whose ⋯ leads back with Open in Inbox.
 - **The agent looks the card up; it is not told it.** The chat's system prompt names the card by id and says to read it
-  with `get_inbox_card`. An agent wrote most of a card's words, so they never enter the prompt. The tool answers for the
-  chat's own project only.
+  with `get_inbox_card`. An agent wrote most of a card's words, so they never enter the prompt. Any chat may
+  call the tool, as it may `get_task`, for a card of its own project only.
 - **It explains and recommends; the builder answers.** No tool of the chat answers a card.
 - **Not on updates, 10db's own cards or a pass's Ready pages.** An update asks nothing, 10db's own cards belong to no
   project, and a Ready page has its pass to talk to.

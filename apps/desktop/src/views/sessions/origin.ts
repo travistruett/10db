@@ -42,7 +42,7 @@ export function useOpenOrigin(): (from: ChatOrigin, projectId: ProjectId) => voi
         void openTask({ taskId: from.taskId, projectId });
         return;
       case ChatOriginKind.InboxCard:
-        void openCard(from.cardId);
+        void openCard(from);
         return;
       case ChatOriginKind.RadarReport:
       case ChatOriginKind.RadarFinding:

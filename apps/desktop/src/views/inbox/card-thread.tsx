@@ -7,12 +7,17 @@ import { useDiscussionEntries } from '../radar/discussion-entries';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import classes from './card-actions.module.css';
 import { useHasWindowPages } from './update-page';
+import { KEYS_IGNORE_ATTRIBUTE } from './use-inbox-keys';
+
+/** The question asked last, as the page draws it. */
+const lastQuestion = (el: HTMLElement): Element | undefined =>
+  [...el.querySelectorAll('[data-question]')].at(-1);
 
 /**
  * What was asked about a card and answered, as the end of the card's own text: the words alone, in the page's
  * scroll. What the agent read to answer is in Sessions. `asked` counts the questions sent from this window: each
  * brings its question into view, and the page follows the answer until the question is at the top or the builder
- * takes the scroll.
+ * moves the page.
  */
 export function CardThread({
   item,
@@ -25,22 +30,35 @@ export function CardThread({
   const chat = useCardDiscussion(item.id);
   useEffect(() => {
     const el = box.current;
-    const scroller = el?.closest('main') ?? null;
-    if (el === null || scroller === null || asked === 0) return;
+    if (el === null || asked === 0) return;
+    // The question just sent is not drawn yet, so the page stays where it is until one after this one is.
+    const before = lastQuestion(el);
     // The page can't scroll past its end, so a short answer leaves the page there, its question in view.
     const follow = new ResizeObserver(() => {
-      [...el.querySelectorAll('[data-question]')].at(-1)?.scrollIntoView({ block: 'start' });
+      const question = lastQuestion(el);
+      if (question !== before) question?.scrollIntoView({ block: 'start' });
     });
     follow.observe(el);
+    const stopped = new AbortController();
     const leave = (): void => {
       follow.disconnect();
+      stopped.abort();
     };
-    const taken = ['wheel', 'touchmove', 'pointerdown'] as const;
-    for (const event of taken) scroller.addEventListener(event, leave, { passive: true });
-    return () => {
-      leave();
-      for (const event of taken) scroller.removeEventListener(event, leave);
-    };
+    const heard = { capture: true, passive: true, signal: stopped.signal };
+    for (const moves of ['wheel', 'touchmove', 'pointerdown'] as const)
+      document.addEventListener(moves, leave, heard);
+    // Writing the next question moves nothing; any other key may.
+    document.addEventListener(
+      'keydown',
+      ({ target }) => {
+        if (target instanceof Element && target.closest(`[${KEYS_IGNORE_ATTRIBUTE}]`) !== null)
+          return;
+        leave();
+      },
+      heard,
+    );
+    window.addEventListener('resize', leave, heard);
+    return leave;
   }, [asked]);
   return (
     <div ref={box} className={classes['thread']}>
