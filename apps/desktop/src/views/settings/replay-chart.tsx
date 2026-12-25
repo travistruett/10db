@@ -7,7 +7,7 @@ import { useJudgeReplays } from '../../daemon/judge-queries';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { DECISIONS } from './decision-catalogue';
 import { costAxis } from './decision-model-series';
-import { formatDecisionUsd, modelName } from './decision-numbers';
+import { formatDecisionUsd, modelName, secondsLabel } from './decision-numbers';
 import { PICK_COLOR } from './pick-color';
 import { ReplayAxis, replaySeries, type ReplayPoint } from './replay-series';
 import { costTickLabel, costTicks } from './rightsizing-series';
@@ -16,9 +16,6 @@ import { SectionHeading } from './section-heading';
 const TooltipPoint = z.object({ id: z.number() });
 
 const DECISION_VALUES = Object.values(ReplayDecision);
-
-const secondsLabel = (value: number): string =>
-  value < 1 ? `${String(Math.round(value * 1000))} ms` : `${String(value)} s`;
 
 const percent = (value: number): string => `${String(Math.round(value))}%`;
 
