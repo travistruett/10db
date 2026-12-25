@@ -71,31 +71,33 @@ export async function matchReply(
         result.set(message.ts, cached);
       continue;
     }
-    const only = eligible.length === 1 ? eligible[0] : undefined;
-    const asked = deps.state.asked.get(input.channel);
-    const chosen = Number(NUMBER.exec(message.text)?.[1] ?? 0);
-    // The number is read against the list as it was posted. With one question open, only one that was on the
-    // list is being chosen among: a number to a later question is its answer.
-    const sendId =
-      asked !== undefined &&
-      compareTs(message.ts, asked.postTs) > 0 &&
-      (only === undefined || asked.sendIds.includes(only.id))
-        ? asked.sendIds[chosen - 1]
-        : undefined;
-    if (sendId !== undefined) {
-      deps.state.assigned.set(message.ts, CONSUMED);
-      // A number for a question closed since chooses nothing, and the words before it stay unassigned.
-      const target = eligible.find((o) => o.id === sendId);
-      for (const earlier of pending.splice(0)) {
-        if (target === undefined) continue;
-        deps.state.assigned.set(earlier.message.ts, target.id);
-        result.set(earlier.message.ts, target.id);
-      }
-      continue;
-    }
-    if (only) {
+    const only = eligible[0];
+    if (eligible.length === 1 && only) {
       result.set(message.ts, only.id);
       continue;
+    }
+    const asked = deps.state.asked.get(input.channel);
+    if (asked !== undefined && compareTs(message.ts, asked.postTs) > 0) {
+      const chosen = Number(NUMBER.exec(message.text)?.[1] ?? 0);
+      // The number is read against the list as it was posted; a line stored without one lists the open sends.
+      const listed = asked.sendIds.length > 0 ? asked.sendIds : eligible.map((o) => o.id);
+      const sendId = listed[chosen - 1];
+      const target = eligible.find((o) => o.id === sendId);
+      if (target !== undefined) {
+        deps.state.assigned.set(message.ts, CONSUMED);
+        for (const earlier of pending.splice(0)) {
+          deps.state.assigned.set(earlier.message.ts, target.id);
+          result.set(earlier.message.ts, target.id);
+        }
+        continue;
+      }
+      // A number for a question closed since chooses nothing: the words waiting on it are asked about again.
+      // With none waiting, the number is a message of its own.
+      if (sendId !== undefined && pending.length > 0) {
+        deps.state.assigned.set(message.ts, CONSUMED);
+        deps.state.asked.delete(input.channel);
+        continue;
+      }
     }
     pending.push({ message, eligible });
   }

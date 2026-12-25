@@ -394,5 +394,10 @@ describe('a numbered reply to "Which one is this for?"', () => {
     await matchReply(deps, { channel: CHANNEL, bot: BOT, opens, messages: [words] });
     const later = { channel: CHANNEL, bot: BOT, opens: opens.slice(1), messages: [words, two] };
     expect([...(await matchReply(deps, later))]).toEqual([['2.0', 'b']]);
+
+    // With one question left, a number that names a closed one is that question's answer.
+    const three = { ts: '5.0', user: MARK, botId: null, text: '3' } as SlackMessage;
+    const last = { ...later, opens: opens.slice(1, 2), messages: [three] };
+    expect([...(await matchReply(deps, last))]).toEqual([['5.0', 'b']]);
   });
 });
