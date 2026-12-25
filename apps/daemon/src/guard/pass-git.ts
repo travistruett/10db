@@ -246,7 +246,7 @@ function mergeCall(argv: readonly string[]): PassGitCall {
 function ghCall(argv: readonly string[]): PassGitCall | null {
   if (argv[1] !== 'pr' || argv[2] !== 'merge') {
     // gh's flags before the group (`gh -R other pr merge`) name another repository.
-    return argv.includes('merge') && argv.includes('pr')
+    return ghRunsMerge(argv)
       ? refuse(`${SPELL_IT_OUT} gh's flags go after \`gh pr merge\`.`)
       : null;
   }
@@ -258,6 +258,92 @@ function ghCall(argv: readonly string[]): PassGitCall | null {
       'gh pr merge is offered in a pass only for a pull request of this repository, by its number: `gh pr merge 12`.',
     );
   return { kind: 'run', argv, push: null };
+}
+
+/** git's own options that take the next word as their value. */
+const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set([
+  '-C',
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--super-prefix',
+  '--config-env',
+]);
+/**
+ * git commands that only read and run no other command, so a `merge`, `commit` or `push` among their
+ * words is a search term or a path.
+ */
+const READS_ONLY: ReadonlySet<string> = new Set([
+  'blame',
+  'cat-file',
+  'describe',
+  'diff',
+  'grep',
+  'log',
+  'ls-files',
+  'ls-remote',
+  'ls-tree',
+  'rev-list',
+  'rev-parse',
+  'shortlog',
+  'show',
+  'status',
+]);
+/** `gh pr` subcommands that are not a merge. */
+const OTHER_PR_COMMANDS: ReadonlySet<string> = new Set([
+  'checkout',
+  'checks',
+  'close',
+  'comment',
+  'create',
+  'diff',
+  'edit',
+  'list',
+  'ready',
+  'reopen',
+  'review',
+  'status',
+  'view',
+]);
+/** `gh` command groups other than `pr`. */
+const OTHER_GH_COMMANDS: ReadonlySet<string> = new Set([
+  'issue',
+  'release',
+  'repo',
+  'run',
+  'search',
+  'workflow',
+]);
+
+/** Whether git's words may run a commit, a push or a merge. */
+function gitRunsVerb(words: readonly string[], certain: (at: number) => boolean): boolean {
+  let at = 1;
+  while (at < words.length && (words[at] ?? '').startsWith('-')) {
+    at += GIT_VALUE_OPTIONS.has(words[at] ?? '') ? 2 : 1;
+  }
+  const verb = words[at] ?? '';
+  if (VERBS.has(verb)) return true;
+  // A word the shell fills in, at or before the command, may move where the command stands.
+  let readable = true;
+  for (let i = 1; i <= at && i < words.length; i += 1) readable &&= certain(i);
+  if (readable && READS_ONLY.has(verb)) return false;
+  // Any other command may run one (`submodule foreach`, `bisect run`, an alias).
+  return words.slice(1).some((word) => VERBS.has(word));
+}
+
+/** Whether gh's words may run `gh pr merge`; `-R`, `--repo` and other flags may stand before it. */
+function ghRunsMerge(words: readonly string[]): boolean {
+  const operands: string[] = [];
+  for (let at = 1; at < words.length && operands.length < 2; at += 1) {
+    const word = words[at] ?? '';
+    if (word === '-R' || word === '--repo') at += 1;
+    else if (!word.startsWith('-')) operands.push(word);
+  }
+  const [group, command] = operands;
+  if (group !== undefined && OTHER_GH_COMMANDS.has(group)) return false;
+  if (group === 'pr' && command !== undefined && OTHER_PR_COMMANDS.has(command)) return false;
+  return words.includes('pr') && words.includes('merge');
 }
 
 /**
@@ -272,8 +358,11 @@ function runsCommitPushOrMerge(segments: readonly ShellSegment[]): boolean {
       skipRedirections: true,
     });
     const program = commandName(words[0] ?? '');
-    if (program === 'gh') return words.includes('pr') && words.includes('merge');
-    return program === 'git' && words.slice(1).some((word) => VERBS.has(word));
+    if (program === 'gh') return ghRunsMerge(words);
+    if (program !== 'git') return false;
+    // The stripped words are the segment's last ones, so their flags line up from the end.
+    const offset = segment.words.length - words.length;
+    return gitRunsVerb(words, (at) => segment.dynamicWords[offset + at] === false);
   });
 }
 

@@ -170,6 +170,13 @@ describe('passGitCall', () => {
       ['a test run', 'pnpm test', null],
       ['a line with no git', 'ls && pwd', null],
       ['a log piped into a search for merges', 'git log --oneline | grep merge', null],
+      ['a log searched for merges', 'git log --grep merge 2>/dev/null', null],
+      ['a log of a path named commit, piped', 'git log -- commit | head', null],
+      ["a log in a subfolder, behind git's own option", 'git -C sub log --grep merge', null],
+      ['a search of pull requests for merges', 'gh pr list --search merge', null],
+      ['a commit a submodule loop runs', 'git submodule foreach git commit -m x | cat', REFUSE],
+      ['a push behind a word the shell fills in', 'git -C $dir log push', REFUSE],
+      ['a merge after a repository flag, piped', 'gh pr -R someone/else merge 1 | cat', REFUSE],
       ['a status beside a commit message file', 'git status && cat commit.txt', null],
     ];
     for (const [name, command, expected] of rows) {
