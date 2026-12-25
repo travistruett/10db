@@ -155,7 +155,7 @@ export function knowledgeList(
     everywhere:
       q.everywhere === undefined
         ? null
-        : { placed: project.areas.filter((a) => partsOfArea(a).length > 0).map((a) => a.name) },
+        : { whole: project.areas.filter((a) => partsOfArea(a).length === 0).map((a) => a.name) },
     ...listedKinds(q.kind),
     shelf: q.shelf,
     search: searching ? { text, match: q.match ?? SearchMatch.AllPrefixes } : null,

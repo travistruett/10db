@@ -245,13 +245,15 @@ function useTagSuggestions(projectId: ProjectId, ask: TagSuggestionAsk | null, s
 export const useDraftTags = (projectId: ProjectId, text: string) =>
   useTagSuggestions(projectId, text.trim() === '' ? null : { text, ofProject: true }, true);
 
+/** A question about stored records of a kind: those nobody has said the place of, or those of areas that are gone. */
+export type RecordsAsk = Exclude<TagSuggestionAsk, { readonly text: string }>;
+
 /**
- * Tags for a kind's records that nobody has said the place of; null asks nothing. A question goes on when the dialog
- * that asked closes, and its answer waits there. `forget` drops it, so that the next one asks about the records left.
+ * Tags for the records asked about. A question goes on when the dialog that asked closes, and its answer waits there.
+ * `forget` drops it, so that the next one asks about the records left.
  */
-export function useUntaggedTags(projectId: ProjectId, kind: KnowledgeItemKind | null) {
+export function useRecordTags(projectId: ProjectId, ask: RecordsAsk) {
   const queryClient = useQueryClient();
-  const ask = kind === null ? null : { untagged: kind };
   const { data, error, isFetching, refetch } = useTagSuggestions(projectId, ask, false);
   return {
     data: data ?? undefined,
