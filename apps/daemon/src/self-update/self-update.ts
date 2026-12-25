@@ -627,7 +627,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       line: `An update waits for a quiet moment until ${at}; then new lanes are held so it can install`,
       details: `An update to ${short(available ?? '')} installs the moment nothing is running. Until ${at} nothing is held back: its merges come in one install, and lanes keep starting. After that, new lanes, sessions, gates and ships wait until what runs has finished, for at most ${String(DRAIN_HOLD_CAP_MS / 60_000)} minutes at a time.`,
       busiest: [],
-      culprits: [],
     });
   }
 
@@ -648,7 +647,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
             : `Holding new work: an update waits for ${waitsOn} to finish. ${INSTALL_NOW_ENDS_WAIT}.`,
         details: `An update to ${short(available ?? '')} installs once what runs has finished, and no new lane, session, check or ship starts meanwhile. Running steps get up to ${String(DRAIN_LIMIT_MS / 60_000)} minutes, or until Install Now; then it installs over them, and recovery puts them first in line after the restart. A running check is not cut off.`,
         busiest: [],
-        culprits: [],
       },
       { atOnce: true },
     );
@@ -718,7 +716,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         line: `Holding new work: an update waits for the gate of ${names}`,
         details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit or Install Now, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends. Nothing new starts meanwhile, but after ${String(DRAIN_HOLD_CAP_MS / 60_000)} minutes work starts again and the update waits for a quiet moment.`,
         busiest: [],
-        culprits: [],
       });
     }
     return true;
@@ -759,7 +756,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       line: `Holding new tasks: an update waits for ${names}`,
       details: shapeHoldDetails(names, drainingSince),
       busiest: [],
-      culprits: [],
     });
   }
 
