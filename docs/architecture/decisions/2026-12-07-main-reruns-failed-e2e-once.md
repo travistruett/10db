@@ -1,6 +1,7 @@
 # Main reruns failed e2e jobs once
 
 - **Date:** 2026-12-07
+- **Amended by:** `decisions/2026-12-24-a-mac-check-no-runner-took-asks-again.md`, for a `desktop` job no runner took
 
 ## Decision
 

@@ -429,6 +429,46 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: gh workflow run ci-rerun.yml --ref main -f run_id="$RUN_ID"
 
+  # As in release-dry-run.yml: a desktop job no macOS runner took within 15 minutes gets up to three more tries,
+  # when nothing else failed. 10db reruns the pull requests of its own tasks (branches 10db/...) itself. A fork's
+  # token can't ask (decisions/2026-12-24-a-mac-check-no-runner-took-asks-again.md).
+  rerun-desktop:
+    needs: [gate-static, gate-test, gate-e2e, desktop, policy, dependency-review, cargo-deny]
+    if: >-
+      ${{ always()
+      && (github.ref == 'refs/heads/main'
+      || (github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && !startsWith(github.head_ref, '10db/')))
+      && github.run_attempt <= 3
+      && needs.desktop.result != 'success'
+      && needs.desktop.result != 'skipped'
+      && needs.gate-static.result == 'success'
+      && needs.gate-test.result == 'success'
+      && needs.gate-e2e.result == 'success'
+      && needs.policy.result == 'success'
+      && needs.cargo-deny.result == 'success'
+      && needs.dependency-review.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id')"
+          for job in $jobs; do
+            notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+            if grep -q 'not acquired by Runner' <<< "$notes"; then
+              gh workflow run ci-rerun.yml --ref main -f run_id="$GITHUB_RUN_ID"
+              exit 0
+            fi
+          done
+          echo "No job of this run lacked a runner; nothing to rerun"
+
   # Comments on a pull request with its tests added, seconds added and test lines per code line, and
   # the e2e seconds per spec file (decisions/2026-11-06-pull-requests-report-their-test-cost.md,
   # decisions/2026-12-18-the-test-report-shows-e2e-seconds-per-spec.md). It waits for gate-e2e to

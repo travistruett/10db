@@ -46,7 +46,11 @@ const CONTAINER_JOBS = ['gate-e2e'];
 const REPORT_JOBS = ['test-report', 'test-report-post'];
 /** The job that asks for main's failed e2e jobs to run again, and the workflow that runs them. */
 const RERUN_JOB = 'rerun-e2e';
+/** The job that asks for a desktop job to run again that no macOS runner took. */
+const RERUN_DESKTOP_JOB = 'rerun-desktop';
 const CI_RERUN = '.github/workflows/ci-rerun.yml';
+/** The note GitHub leaves on a job no hosted runner took. */
+const NO_RUNNER = 'The job was not acquired by Runner of type hosted even after multiple attempts';
 const Permissions = z.record(z.string(), z.string());
 const StepMinutes = z.number().positive();
 
@@ -79,6 +83,7 @@ describe('CI workflow', () => {
       'dependency-review',
       'cargo-deny',
       RERUN_JOB,
+      RERUN_DESKTOP_JOB,
       ...REPORT_JOBS,
     ]);
   });
@@ -89,7 +94,8 @@ describe('CI workflow', () => {
     const { jobs } = readWorkflow(CI);
     const job = jobs[RERUN_JOB];
     const others = Object.keys(jobs).filter(
-      (name) => ![RERUN_JOB, 'gate-e2e', 'release-scope', ...REPORT_JOBS].includes(name),
+      (name) =>
+        ![RERUN_JOB, RERUN_DESKTOP_JOB, 'gate-e2e', 'release-scope', ...REPORT_JOBS].includes(name),
     );
     expect([job?.needs].flat().sort()).toEqual(['gate-e2e', ...others].sort());
     const conditions = (job?.if ?? '')
@@ -118,20 +124,14 @@ describe('CI workflow', () => {
   });
 
   it.each([
-    [
-      'release-dry-run',
-      'The job was not acquired by Runner of type hosted even after multiple attempts',
-      true,
-    ],
-    ['release-dry-run', 'The run was canceled by @builder.', false],
-    [
-      'release',
-      'The job was not acquired by Runner of type hosted even after multiple attempts',
-      true,
-    ],
-    ['release', 'The run was canceled by @builder.', false],
-  ])('reruns %s when GitHub says "%s": %s', (workflow, note, reruns) => {
-    const job = readWorkflow(`.github/workflows/${workflow}.yml`).jobs['rerun'];
+    ['release-dry-run', 'rerun', NO_RUNNER, true],
+    ['release-dry-run', 'rerun', 'The run was canceled by @builder.', false],
+    ['release', 'rerun', NO_RUNNER, true],
+    ['release', 'rerun', 'The run was canceled by @builder.', false],
+    ['ci', RERUN_DESKTOP_JOB, NO_RUNNER, true],
+    ['ci', RERUN_DESKTOP_JOB, 'The run was canceled by @builder.', false],
+  ])('%s: %s, when GitHub says "%s": %s', (workflow, name, note, reruns) => {
+    const job = readWorkflow(`.github/workflows/${workflow}.yml`).jobs[name];
     // Such a job fails its run, so a condition on needs' "cancelled" or on cancelled() may never hold.
     expect(job?.if).toContain('always()');
     expect(job?.if).not.toContain('cancelled');
@@ -346,8 +346,8 @@ esac
     expect(parsed.on['merge_group']).toEqual({ types: ['checks_requested'] });
     // No required job may be limited to other events, except dependency-review (next test). desktop
     // has an `if` too, but on desktop-scope's answer from the files, never on the event. The report
-    // jobs and the e2e rerun are required by no ruleset.
-    const unrequired = [...REPORT_JOBS, RERUN_JOB];
+    // jobs and the jobs that ask for a rerun are required by no ruleset.
+    const unrequired = [...REPORT_JOBS, RERUN_JOB, RERUN_DESKTOP_JOB];
     const limited = Object.entries(parsed.jobs)
       .filter(([name, job]) => job.if !== undefined && !unrequired.includes(name))
       .map(([name]) => name);
