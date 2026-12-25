@@ -593,6 +593,17 @@ describe('shell commands', () => {
         decision: 'deny',
       },
       {
+        name: 'a harmless script in bash -c whose cluster takes a value',
+        command: "bash -ceuo pipefail 'git status'",
+        decision: 'allow',
+      },
+      // zsh's -O takes no value, its -o may hold one, and a digit is a flag too: it runs each of these scripts.
+      ...['-cO', '-c -O', '-coerrexit', '-cO -o errexit', '-c5', '-5c'].map((flags) => ({
+        name: `push in zsh ${flags}`,
+        command: `zsh ${flags} 'git push --force origin main'`,
+        decision: 'deny' as const,
+      })),
+      {
         name: 'push in bash -c after a lone dash',
         command: "bash -c - 'git push --force origin main'",
         decision: 'deny',
