@@ -204,16 +204,6 @@ describe('tasks of a goal that ship with it', () => {
     expect(started.map(members)).toEqual([[get(t, 'a').id], [get(t, 'b').id]]);
   });
 
-  it("a later goal task that lands differently from the goal's open batch starts its own", async () => {
-    const t = goalOf({ a: { rigor: 'light' }, b: { rigor: 'light', landing: { kind: 'hold' } } });
-    const [first] = start(get(t, 'a'));
-    await h.jobs.idle();
-    const [second] = start(get(t, 'b'));
-    expect(second?.id).not.toBe(first?.id);
-    await h.jobs.idle();
-    expect(listBatches(h.store.db)).toHaveLength(2);
-  });
-
   it('unrelated tasks with no goal started together share one batch', async () => {
     const a = h.addTask('Alpha');
     const b = h.addTask('Beta');

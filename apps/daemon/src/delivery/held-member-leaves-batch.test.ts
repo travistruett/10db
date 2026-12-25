@@ -4,7 +4,6 @@ import {
   HoldCause,
   mintId,
   WorkstreamState,
-  type TaskDto,
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -16,12 +15,11 @@ import {
   insertSkipFollowUp,
   insertToolOp,
   listWorkstreams,
-  patchTask,
   patchWorkstream,
 } from '@10db/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { commitIn } from '../../test/delivery-worlds';
+import { commitIn, inCopy } from '../../test/delivery-worlds';
 import { flagFailedRun, planAttach, SymptomKind } from '../inbox';
 import { raiseHeldCard } from '../runner';
 import { batchCardFields } from './batch-card';
@@ -34,18 +32,12 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-function inCopy(title: string): TaskDto {
-  const task = h.addTask(title);
-  h.store.write((w) => patchTask(w, task.id, { workspaceMode: 'worktree' }));
-  return { ...task, workspaceMode: 'worktree' };
-}
-
 /** A batch of `titles` as separate runs, the first started and the rest joining it as follow-ups. */
 async function batchOf(titles: readonly string[]): Promise<{
   batchId: WorkstreamDto['batchId'] & string;
   runs: WorkstreamDto[];
 }> {
-  const [first, ...rest] = titles.map(inCopy);
+  const [first, ...rest] = titles.map((title) => inCopy(h, title));
   if (!first) throw new Error('no titles');
   const started = h.starter.startTask(first.id);
   await h.jobs.idle();
@@ -188,7 +180,7 @@ describe('a run held on its branch', () => {
   });
 
   it('is waited on by its dependents through its one card, which their stall attaches to', async () => {
-    const alpha = inCopy('Alpha');
+    const alpha = inCopy(h, 'Alpha');
     const started = h.starter.startTask(alpha.id);
     await h.jobs.idle();
     const [a] = listWorkstreams(h.store.db, { batchId: started.id });

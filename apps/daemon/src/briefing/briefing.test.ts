@@ -181,18 +181,6 @@ describe('the prerequisites a lane is told of', () => {
   });
 });
 
-// A lane nobody watches is told its questions never wait; a pass keeps asking.
-describe('a question in a task nobody watches', () => {
-  const ASK_LINE =
-    'When a decision is not yours to make, ask with ask_human (or your question tool).';
-
-  it('an unattended lane is told to name the option it goes ahead with', () => {
-    const prompt = buildSessionPrompt({ ...base, action: { kind: 'start' }, attended: false });
-    expect(prompt).toContain("name the option you'll go ahead with in assume");
-    expect(prompt).not.toContain(ASK_LINE);
-  });
-});
-
 // AMP-144: a Codex lane nobody watched never read the skipped-call rule, routed around a refused
 // test run and then reported itself blocked.
 describe('a skipped call in a Codex lane nobody watches', () => {

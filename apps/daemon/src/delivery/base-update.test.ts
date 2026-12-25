@@ -27,6 +27,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { decidedByBuilder } from '../inbox';
+import { journal } from '../../test/drizzle-kit';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { gitIn } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
@@ -869,8 +870,6 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
 
     it('shows one notice with the renumber steps when an ordinary file also conflicts beside a migration collision', async () => {
       h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-      const journal = (...tags: string[]): string =>
-        `${JSON.stringify({ version: '7', dialect: 'sqlite', entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })) }, null, 2)}\n`;
       h.commit(
         'packages/db/package.json',
         `${JSON.stringify({ name: '@10db/db', scripts: { generate: 'drizzle-kit generate' } })}\n`,
@@ -1384,21 +1383,9 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
 
     it('hides the regenerate notice once a gate finds the journal holds the branch’s migration', async () => {
       h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-      // Journals drizzle can read, so the gate can tell which migrations the branch's journal holds.
-      const journalOf = (...tags: string[]): string =>
-        `${JSON.stringify({
-          version: '7',
-          dialect: 'sqlite',
-          entries: tags.map((tag, idx) => ({
-            idx,
-            version: '6',
-            when: idx,
-            tag,
-            breakpoints: true,
-          })),
-        })}\n`;
       seedMain(true);
-      h.commit(`${DB}/meta/_journal.json`, journalOf('0000_init'));
+      // Journals drizzle can read, so the gate can tell which migrations the branch's journal holds.
+      h.commit(`${DB}/meta/_journal.json`, journal('0000_init'));
       h.git$('push', '-q', 'origin', 'main');
       const { batch } = await opened(h, { sessionStarted: true });
       await commitOnBatch(
@@ -1406,19 +1393,19 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         'src/index.ts',
         "import a from './a';\nimport b from './b';\nexport {};\n",
       );
-      await commitOnBatch(batch, `${DB}/meta/_journal.json`, journalOf('0000_init', '0001_mine'));
+      await commitOnBatch(batch, `${DB}/meta/_journal.json`, journal('0000_init', '0001_mine'));
       await commitOnBatch(batch, `${DB}/0001_mine.sql`, MINE);
       h.teammatePush(
         'main',
         'src/index.ts',
         "import a from './a';\nimport c from './c';\nexport {};\n",
       );
-      h.teammatePush('main', `${DB}/meta/_journal.json`, journalOf('0000_init', '0001_theirs'));
+      h.teammatePush('main', `${DB}/meta/_journal.json`, journal('0000_init', '0001_theirs'));
       h.teammatePush('main', `${DB}/0001_theirs.sql`, 'alter table a add c;\n');
       const updates = createBaseUpdates({
         ...h.ctx,
         generators: generating({
-          [`${DB}/meta/_journal.json`]: journalOf('0000_init', '0001_theirs'),
+          [`${DB}/meta/_journal.json`]: journal('0000_init', '0001_theirs'),
           [`${DB}/0002_other.sql`]: 'something else entirely;\n',
         }),
       });
@@ -1430,7 +1417,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       await commitOnBatch(
         batch,
         `${DB}/meta/_journal.json`,
-        journalOf('0000_init', '0001_theirs', '0002_mine'),
+        journal('0000_init', '0001_theirs', '0002_mine'),
         '-again',
       );
 
@@ -1964,18 +1951,6 @@ describe('a migration numbered the same as one the base added since the batch wa
   // a generated directory is settled by regenerating it (the settled-conflicts tests above).
   const DRIZZLE = 'apps/api/drizzle';
   const JOURNAL = `${DRIZZLE}/meta/_journal.json`;
-
-  /** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
-  function journal(...tags: string[]): string {
-    const entries = tags.map((tag, idx) => ({
-      idx,
-      version: '6',
-      when: idx,
-      tag,
-      breakpoints: true,
-    }));
-    return `${JSON.stringify({ version: '7', dialect: 'sqlite', entries }, null, 2)}\n`;
-  }
 
   /** The batch generated 0001 on its old base; main gained its own 0001 meanwhile. */
   async function collided(): Promise<BatchDto> {

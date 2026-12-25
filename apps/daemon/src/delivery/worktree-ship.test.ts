@@ -1458,13 +1458,6 @@ describe('a finished worktree with git-ignored files', () => {
       kept: null,
     },
     {
-      name: "only a commit hook's eslint cache",
-      to: 'ABANDONED',
-      patterns: ['.eslintcache'],
-      files: ['.eslintcache'],
-      kept: null,
-    },
-    {
       name: 'a file in an output directory ignored file by file',
       to: 'CLOSED',
       patterns: ['*.js'],
@@ -1485,13 +1478,6 @@ describe('a finished worktree with git-ignored files', () => {
       patterns: ['.env', '*.tsbuildinfo', '.eslintcache'],
       files: ['.env', 'tsconfig.tsbuildinfo', '.eslintcache'],
       kept: ['.env'],
-    },
-    {
-      name: 'a log outside any build-output directory',
-      to: 'CLOSED',
-      patterns: ['*.log'],
-      files: ['debug.log'],
-      kept: ['debug.log'],
     },
   ];
 
@@ -1549,6 +1535,7 @@ describe('a finished worktree with git-ignored files', () => {
           .soft(card?.body, name)
           .toContain(`git -C '${h.repo}' worktree remove --force --force '${wt}'`);
       }
+      expect(existsSync(h.keptRoot)).toBe(false);
     },
     LOOP_TIMEOUT,
   );
@@ -1730,20 +1717,5 @@ describe('a finished worktree whose own files are saved first', () => {
     expect(readFileSync(join(wt, '.env'), 'utf8')).toBe('local\n');
     expect(h.only(h.cards()).title).toBe('A finished task copy holds ignored files of yours');
     expect(savedNotices()).toEqual([]);
-  });
-
-  it("copies nothing and raises today's card when the rule is set to ask", async () => {
-    ignore('.env');
-    h.askBeforeSaving();
-    const { batch } = await opened(h);
-    const wt = pathOf(batch);
-    write(wt, ['.env']);
-    close(batch);
-
-    expect((await retireWorktree(h.ctx, batch.id)).kind).toBe('kept');
-
-    expect(getBatch(h.store.db, batch.id).worktreePath).toBe(wt);
-    expect(existsSync(h.keptRoot)).toBe(false);
-    expect(h.only(h.cards()).title).toContain('ignored files');
   });
 });

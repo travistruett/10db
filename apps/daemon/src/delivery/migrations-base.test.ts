@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getBatch } from '@10db/db';
 import { describe, expect, it } from 'vitest';
+import { journal } from '../../test/drizzle-kit';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { checkoutOf, commitIn, opened as openedWorld } from '../../test/delivery-worlds';
 import { gitIn } from '../../test/fixtures';
@@ -12,18 +13,6 @@ let h: DeliveryHarness;
 const signal = new AbortController().signal;
 const DRIZZLE = 'packages/db/drizzle';
 const JOURNAL = `${DRIZZLE}/meta/_journal.json`;
-
-/** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
-function journal(...tags: string[]): string {
-  const entries = tags.map((tag, idx) => ({
-    idx,
-    version: '6',
-    when: idx,
-    tag,
-    breakpoints: true,
-  }));
-  return `${JSON.stringify({ version: '7', dialect: 'sqlite', entries }, null, 2)}\n`;
-}
 
 const tagsIn = (path: string): unknown =>
   (

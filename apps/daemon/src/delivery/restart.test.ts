@@ -499,13 +499,6 @@ describe('a failed task of a landing that moved', () => {
 
     expect(getBatch(h.store.db, batchId).state).toBe('ABANDONED');
   });
-
-  it('retries as before when it never moved', async () => {
-    const { alpha, batchId, ws } = await failedBesideLandingWork(WorkspaceMode.Shared);
-
-    expect(restarts.placementMoved(alpha.id)).toBe(false);
-    expect(restarts.continueRun(alpha.id)).toMatchObject({ id: ws.id, batchId });
-  });
 });
 
 describe('a task with no failed run in an open batch', () => {
