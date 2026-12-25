@@ -17,6 +17,7 @@ import { STALL, STALL_MINUTE_MS, UNCOUNTED_WAITS } from './thresholds';
 /** The ways out a Stuck card offers, as its option labels. */
 export const StallAction = {
   CancelRun: 'Cancel Run',
+  RetryDependency: CauseChoice.RetryDependency,
   CancelWaiting: CauseChoice.CancelWaiting,
   DropDependency: CauseChoice.DropDependency,
   CancelBlocker: 'Cancel Blocking Run',
@@ -91,6 +92,8 @@ export interface Stall {
   /** What the card says apart from the time: a card whose fingerprint differs is written again. */
   readonly fingerprint: string;
   readonly actions: readonly StallAction[];
+  /** The failed run Retry Dependency retries. */
+  readonly dependencyRunId: WorkstreamId | null;
   /** The queued runs Cancel Waiting Tasks cancels. */
   readonly waitingRunIds: readonly WorkstreamId[];
   /** The step of a wait cycle that Drop Dependency and Cancel Blocking Run take out. */
@@ -146,6 +149,7 @@ export function findStalls(input: StallInput): Stall[] {
     const counts =
       wait.endless || (!UNCOUNTED_WAITS.has(wait.kind) && older(wait.since, STALL.queuedMs));
     if (!counts) continue;
+    const retry = wait.kind === QueueWaitKind.Dependency ? (wait.on?.workstreamId ?? null) : null;
     const abandon = wait.kind === QueueWaitKind.Copy && wait.endless && run.batchId !== null;
     runStalls.set(
       run.id,
@@ -163,8 +167,10 @@ export function findStalls(input: StallInput): Stall[] {
         actions: [
           StallAction.CancelRun,
           ...wayOut(cycle),
+          ...(retry !== null ? [StallAction.RetryDependency] : []),
           ...(abandon ? [StallAction.AbandonBatch] : []),
         ],
+        dependencyRunId: retry,
         waitingRunIds: [run.id],
         cycle,
       }),
@@ -206,6 +212,7 @@ export function findStalls(input: StallInput): Stall[] {
             StallAction.AbandonBatch,
             ...wayOut(cycle),
           ],
+          dependencyRunId: null,
           waitingRunIds: unfinished.map((m) => m.id),
           cycle,
         }),
@@ -230,6 +237,7 @@ export function findStalls(input: StallInput): Stall[] {
               : 'It is still shipping.',
           since: counted(batch.updatedAt),
           actions: [StallAction.KeepWaiting, StallAction.AbandonBatch],
+          dependencyRunId: null,
           waitingRunIds: [],
         }),
       );
@@ -258,6 +266,7 @@ export function findStalls(input: StallInput): Stall[] {
         reason: `It is ${run.state.toLowerCase()} but has shown no activity.${gateNote(gate)}`,
         since: at,
         actions: [StallAction.CancelRun],
+        dependencyRunId: null,
         waitingRunIds: [],
       }),
     );

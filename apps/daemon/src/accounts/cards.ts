@@ -24,7 +24,6 @@ import {
   type SupportedAccountKind,
   type ProjectDto,
   Urgency,
-  titleCase,
 } from '@10db/contracts';
 import type { AccountRow, Json, TaskWithChosenModel } from '@10db/db';
 import {
@@ -247,7 +246,13 @@ export function limitName(limitType: string | null, models: readonly NamedModel[
   const named = models.filter((m) => keyOf(m.id) === tail);
   const [only] = named;
   if (only !== undefined && named.length === 1) return `weekly ${only.name} limit`;
-  return `weekly ${titleCase(tail)} limit`;
+  // Only an underscore ends a word of a limit's key, so `titleCase`, which also splits at hyphens and spaces,
+  // is not used.
+  const words = tail
+    .split('_')
+    .filter((word) => word !== '')
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`);
+  return `weekly ${words.join(' ')} limit`;
 }
 
 /** "is at 96% of its 5-hour limit", or "reached its 5-hour limit" at the limit itself. */
