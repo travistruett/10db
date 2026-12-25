@@ -18,6 +18,13 @@ describe('readStartCheck', () => {
         [...SEEN, 'AMP-13', 'AMP-14'],
       ),
     ).toEqual({ planFirst: true, blockedBy: ['AMP-12'] });
+    // The brief shows the lines as a list, and an answer may copy that.
+    expect(
+      readStartCheck(
+        `${START_CHECK_FIRST_LINE}\n- Plan first: yes\n* Blocked by: AMP-12 started`,
+        SEEN,
+      ),
+    ).toEqual({ planFirst: true, blockedBy: ['AMP-12'] });
   });
 
   it('holds nothing for a clear issue, an unparsable answer or a blocker Linear never showed', () => {
