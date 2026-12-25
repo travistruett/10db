@@ -84,9 +84,9 @@ a session with no MCP server. 10db writes and links it itself, so leave `~/.clau
 
 ## When it fails
 
-| Error                                            | Meaning                                                             |
-| ------------------------------------------------ | ------------------------------------------------------------------- |
-| 10db is not running                              | The app is closed, or its daemon stopped. Open it and call again.   |
-| 10db refused the token                           | The daemon is restarting. Call again in a moment.                   |
-| `create_task` (or another old name) is a command | The tools before these two are gone. The message names the command. |
-| This 10db is older than this skill               | The bridge and the app are different versions. Reinstall the app.   |
+| Error                                                       | Meaning                                                                           |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 10db is not running                                         | The app is closed, or its daemon stopped. Open it and call again.                 |
+| 10db refused the token                                      | The daemon is restarting. Call again in a moment.                                 |
+| Commands do the work of `create_task` (or another old name) | The tools before these two are gone. The message gives the calls to make instead. |
+| This 10db is older than this skill                          | The bridge and the app are different versions. Reinstall the app.                 |
