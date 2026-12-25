@@ -17,6 +17,7 @@ export function daemonEnv(
     // Playwright merges the caller's environment in; blank values are dropped by the daemon's env
     // parser, so nothing from the caller's shell reaches the E2E daemon.
     TENDB_PARENT_STDIN: '',
+    TENDB_WINDOW_TOKEN_STDIN: '',
     // Blank: the bundle finds the addon, migrations and harness beside itself.
     TENDB_SQLITE_BINDING: '',
     TENDB_CLAUDE_PATH: '',

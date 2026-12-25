@@ -1013,6 +1013,8 @@ export interface DaemonOptions {
   readonly devUiOrigin?: string;
   /** A fixed UI token (dev and Playwright); otherwise a random one per start. */
   readonly uiToken?: string;
+  /** `uiToken` came from the app over stdin, so no file may hold it: `ui-token` gets the agents' token instead. */
+  readonly uiTokenHandedOver?: boolean;
   readonly caffeinate?: CaffeinateSpawner;
   /** The system check, given the git and gh the daemon resolved so it reports the ones it runs. */
   readonly systemCheck?: (
@@ -5912,7 +5914,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startedAt: startedAt.toISOString(),
       mailbox: skillMailbox?.dir ?? null,
     },
-    token,
+    opts.uiTokenHandedOver === true ? agentSkillToken : token,
     agentSkillToken,
   );
   // Once the daemon listens, off the event loop, which a lane can fill with names; `stop()` ends it.

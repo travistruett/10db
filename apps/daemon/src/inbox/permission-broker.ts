@@ -1,5 +1,8 @@
 import { inputLines } from './call-rows';
 import {
+  agentAnswererOf,
+  isFromAgent,
+  type RecordedAnswer,
   Answerer,
   Approval,
   approvalOf,
@@ -15,7 +18,6 @@ import {
   UNSANDBOXED_DETAIL,
   QuestionCategory,
   Urgency,
-  type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
   type HazardDef,
@@ -95,6 +97,7 @@ import {
   limitCardTitle,
   limitOptions,
   NOTE_NEEDED_DETAIL,
+  PLAIN_CALL_DETAIL,
 } from './limit-card';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import {
@@ -312,27 +315,36 @@ function passGitCardBody(call: Extract<PassGitCall, { kind: 'run' }>): string {
 const LOOP_CARD_BODY =
   'This command runs something that never ends (a loop with no exit, `yes`, or the like) in the background, behind an `&` or the Bash tool’s own background flag: the lane goes on working while it holds a core, until something stops it. Behind an `&` it also outlives the command and the session that started it. 10db tries to stop what a session leaves when the session ends, but it cannot promise to find all of it (a job that leaves the command’s process tree and group within a second, with no file open in the lane’s temp dir, escapes), and until then a loop like this holds the Mac busy and makes gates and tests fail on timeouts. Allowing it covers this call only: the next one is asked about again.';
 
+/** Who refused a call on its card, and the note they gave. */
+type Refusal = Pick<RecordedAnswer, 'answerer' | 'onBehalfOf' | 'note'>;
+
+/** The note under a refusal; an agent's carries its own mark. */
+const refusalNote = (note: string): string =>
+  isFromAgent(note) ? note : `Note from the builder: ${note}`;
+
 /** What a chat is told when the builder says no: it invites another way, and carries their note. */
-function chatDenialMessage(toolName: string, summary: string, note: string | undefined): string {
+function chatDenialMessage(toolName: string, summary: string, given: Refusal): string {
   const call = summary.length > 300 ? `${summary.slice(0, 300)}…` : summary;
-  const parts = [`The builder said no to this ${toolName} call: ${call}`];
-  if (note) parts.push(`Note from the builder: ${note}`);
-  parts.push('Try another way, or ask them.');
+  const parts = [
+    `${agentAnswererOf(given) ?? 'The builder'} said no to this ${toolName} call: ${call}`,
+  ];
+  if (given.note) parts.push(refusalNote(given.note));
+  parts.push('Try another way, or ask the builder.');
   return parts.join('\n');
 }
 
 /**
- * What a lane is told when the builder denies a call. It names the call and says the denial covers
+ * What a lane is told when a call is denied on its card. It names the call and says the denial covers
  * its equivalents, because a lane that reads a refusal as being about one spelling tries the next
  * (a `yes` loop denied, then a `while :` loop).
  */
-export function denialMessage(toolName: string, summary: string, note: string | undefined): string {
+export function denialMessage(toolName: string, summary: string, given: Refusal): string {
   const call = summary.length > 300 ? `${summary.slice(0, 300)}…` : summary;
   const parts = [
-    `The builder denied this ${toolName} call: ${call}`,
+    `${agentAnswererOf(given) ?? 'The builder'} denied this ${toolName} call: ${call}`,
     'The denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not retry it or a variant of it; work without it, or ask the builder with ask_human what they would allow.',
   ];
-  if (note) parts.push(`Note from the builder: ${note}`);
+  if (given.note) parts.push(refusalNote(given.note));
   return parts.join('\n');
 }
 
@@ -371,6 +383,11 @@ interface Ask {
   readonly chatOnce?: Provider;
   /** A Read of the checkout's secret: its card is the builder's alone, never an agent's to answer. */
   readonly secret?: boolean;
+  /**
+   * A command that runs inside the sandbox and hits no hazard, or an edit in the session's own copy: the only
+   * calls whose Allow once the builder can hand to an agent. Set where the call is judged, never worked out after.
+   */
+  readonly plain?: boolean;
 }
 
 /** Why an unattended lane skipped what would have been a card, by kind; null where the kind says it. */
@@ -513,8 +530,8 @@ export function createPermissionBroker(
     const outside = ctx.sandbox?.unsandboxed;
     return outside === undefined ? OUTSIDE_NOT_AVAILABLE : outside.mayRun();
   };
-  const denied = (toolName: string, summary: string, note: string | undefined): string =>
-    isChat ? chatDenialMessage(toolName, summary, note) : denialMessage(toolName, summary, note);
+  const denied = (toolName: string, summary: string, given: Refusal): string =>
+    isChat ? chatDenialMessage(toolName, summary, given) : denialMessage(toolName, summary, given);
   const owner: AskOwner =
     ctx.workstreamId === null
       ? {
@@ -530,7 +547,10 @@ export function createPermissionBroker(
       (o) => ctx.workstreamId !== null || o.label !== PermissionChoice.AllowWorkstream,
     );
 
-  async function wait(item: InboxItemDto, answer: Promise<InboxAnswer>): Promise<InboxAnswer> {
+  async function wait(
+    item: InboxItemDto,
+    answer: Promise<RecordedAnswer>,
+  ): Promise<RecordedAnswer> {
     ctx.observer.onWaitStart(item);
     const result = await answer;
     ctx.observer.onWaitEnd(item);
@@ -547,9 +567,9 @@ export function createPermissionBroker(
 
   async function waitOrWithdraw(
     item: InboxItemDto,
-    answer: Promise<InboxAnswer>,
+    answer: Promise<RecordedAnswer>,
     withCall = ctx.workstreamId === null,
-  ): Promise<InboxAnswer> {
+  ): Promise<RecordedAnswer> {
     try {
       return await wait(item, answer);
     } catch (error) {
@@ -589,7 +609,13 @@ export function createPermissionBroker(
         signal: ctx.signal,
       });
       const result = await wait(item, answer);
-      answers[q.question] = result.note ? `${result.choice} (${result.note})` : result.choice;
+      const agent = agentAnswererOf(result);
+      answers[q.question] =
+        agent !== null
+          ? [result.choice, `${agent} answered this.`, result.note].filter(Boolean).join('\n')
+          : result.note
+            ? `${result.choice} (${result.note})`
+            : result.choice;
     }
     return { behavior: 'allow', updatedInput: { ...req.input, answers } };
   }
@@ -787,6 +813,9 @@ export function createPermissionBroker(
       ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
       ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
       ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
+      ...(ask?.plain === true && !judged && !onceOnly && !chatOnce && grant === null
+        ? { [PLAIN_CALL_DETAIL]: true }
+        : {}),
     };
     const brief = permissionBrief({
       subject: subjectOf(req, ask),
@@ -846,8 +875,8 @@ export function createPermissionBroker(
     }
     return {
       behavior: 'deny',
-      message: denied(req.toolName, summary, result.note),
-      // The builder answered the card with Deny: the one refusal that is theirs.
+      message: denied(req.toolName, summary, result),
+      // The card was answered with Deny: the one refusal that is the builder's or an agent's for them.
       by: DeniedBy.Builder,
     };
   }
@@ -1019,13 +1048,14 @@ export function createPermissionBroker(
         kind: SkipKind.EndlessLoop,
       };
     }
-    if (sandbox.commandsAsk === true) return { summary: command };
+    const plain = hit === null;
+    if (sandbox.commandsAsk === true) return { summary: command, plain };
     if (hit === null && !req.escalated && unread === null && unreadable === null)
       return { behavior: 'allow' };
     const kind = hit !== null ? SkipKind.HazardCard : SkipKind.UnreadHazard;
     return hit?.name === DEPS_HAZARD && hit.words[0] === 'pnpm'
       ? { summary: command, body: [PNPM_CARD_BODY, commandParagraph(command)].join('\n\n'), kind }
-      : { summary: command, kind };
+      : { summary: command, kind, plain };
   }
 
   /**
@@ -1123,6 +1153,7 @@ export function createPermissionBroker(
         summary: realPath,
         realPaths: [realPath],
         ...(editor ? { kind: SkipKind.EditorConfigWrite } : {}),
+        plain: !editor && access === 'ok' && isEqualOrUnder(realPath, sandbox.fileAccess.checkout),
       };
     } catch {
       return UNJUDGED_PATH;
@@ -1173,7 +1204,7 @@ export function createPermissionBroker(
     if (!ALLOWING.includes(result.choice)) {
       return {
         behavior: 'deny',
-        message: denialMessage(req.toolName, command, result.note),
+        message: denialMessage(req.toolName, command, result),
         by: DeniedBy.Builder,
       };
     }

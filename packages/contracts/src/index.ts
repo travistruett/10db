@@ -160,6 +160,7 @@ export * from './list-reach';
 export * from './queue-wait';
 export * from './agent-capabilities';
 export * from './agent-skill';
+export * from './agent-words';
 export * from './steps';
 export * from './system';
 export * from './project-hooks';

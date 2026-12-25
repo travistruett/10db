@@ -6,6 +6,7 @@ import {
   KeepAwakeStatus,
   LanePermissionsDto,
   InboxDelegationDto,
+  NONE_ANSWERED_BY_AGENTS,
   OffsiteBackupStatus,
   PicturesStatusDto,
   ProjectId,
@@ -273,7 +274,9 @@ export function baseHandlers(
       HttpResponse.json(LanePermissionsDto.parse({ autoMode: true })),
     ),
     http.get(daemonUrl('/settings/inbox-delegation', base), () =>
-      HttpResponse.json(InboxDelegationDto.parse({ delegation: null })),
+      HttpResponse.json(
+        InboxDelegationDto.parse({ delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS }),
+      ),
     ),
     http.get(daemonUrl('/system', base), () =>
       HttpResponse.json(

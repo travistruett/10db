@@ -39,6 +39,7 @@ const DaemonEnv = z.object({
   // to the tools that read them. Absent is `full`; the lane-pipeline eval sets it to compare the two.
   TENDB_LANE_BRIEF: z.enum(LaneBrief).optional(),
   TENDB_PARENT_STDIN: z.enum(['0', '1']).optional(),
+  TENDB_WINDOW_TOKEN_STDIN: z.enum(['0', '1']).optional(),
   TENDB_WATCHDOG: z.enum(['on', 'off']).optional(),
   TENDB_BENCHMARKS: z.enum(['on', 'off']).optional(),
   TENDB_CATALOGUE: z.enum(['on', 'off']).optional(),

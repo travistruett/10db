@@ -5,6 +5,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { projectScopedHazards } from '../copy-setup';
 import {
+  agentAnswererOf,
+  agentWordsOf,
+  isFromAgent,
   TrustSurface,
   BuilderOwns,
   phasesOf,
@@ -583,6 +586,7 @@ import {
   actionEntering,
   advanceSteps,
   builderNotesOf,
+  planCheckNote,
   countSendBack,
   failStep,
   isOursToFinish,
@@ -1295,9 +1299,12 @@ function needsOneTimeAllowance(choice: string, toolName: string, summary: string
   return stored && storableRule(toolName, summary) === undefined;
 }
 
+/** Who sent work back with a note, as the failure card says. */
+const senderOf = (note: string): string => (isFromAgent(note) ? 'An agent' : 'The builder');
+
 /** A permission card answered while the workstream was parked, as prompt text plus any one-time allowance. */
 function permissionAnswer(item: InboxItemDto): {
-  prompt: { question: string; answer: string; note: string | null };
+  prompt: { question: string; answer: string; note: string | null; answeredBy: string | null };
   allowOnce: { toolName: string; summary: string; cardId: InboxItemId } | null;
 } | null {
   const toolName = item.detail?.['toolName'];
@@ -1308,6 +1315,7 @@ function permissionAnswer(item: InboxItemDto): {
       question: `${item.title} ${summary}`,
       answer: PERMISSION_ANSWER_TEXT[item.answer.choice] ?? item.answer.choice,
       note: item.answer.note ?? null,
+      answeredBy: agentAnswererOf(item.answer),
     },
     allowOnce: needsOneTimeAllowance(item.answer.choice, toolName, summary)
       ? { toolName, summary, cardId: item.id }
@@ -3384,7 +3392,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       kind: EvidenceKind.Builder,
       command: null,
       exitCode: null,
-      summary: `10db's plan check, not the builder, found this: ${reason}. Plan it again, and say in your result which calls are the builder's, or that there are none.`,
+      summary: planCheckNote(reason),
       logPath: null,
       commitShas: [],
     });
@@ -10396,7 +10404,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const target = row.steps[targetIndex];
       if (!target) throw new ConflictError(`Workstream ${id} has no plan step to run again`);
       if (attempt > opts.limits.maxFixAttempts) {
-        const reason = `The builder sent the plan back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        const reason = `${senderOf(note)} sent the plan back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${agentWordsOf(note)}`;
         failIn(
           ctx,
           id,
@@ -10518,7 +10526,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
         // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
-        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
+        const reason = `${senderOf(how.note)} sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${agentWordsOf(how.note)}`;
         failIn(
           ctx,
           id,
@@ -10566,7 +10574,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // last step, which may be a read-only review.
       const targetIndex = row.steps.length > 0 ? sendBackTarget(row.steps, row.stepIndex) : null;
       if (attempt > opts.limits.maxFixAttempts) {
-        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        const reason = `${senderOf(note)} sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${agentWordsOf(note)}`;
         // The failure sits on the step the work was sent back to, so a retry restarts it with the note
         // on that step's own model and effort.
         const failedTarget = targetIndex === null ? undefined : row.steps[targetIndex];

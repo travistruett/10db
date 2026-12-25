@@ -1660,17 +1660,45 @@ export interface ApiServices extends PlanRecordServices {
   ): Promise<TagSuggestionsDto>;
   /** Tags several current records in one write, in place. */
   tagRecords(projectId: ProjectId, body: TagRecords): TagRecordsDto;
-  /** Records a decision; with `dryRun` writes nothing and says what would be written. */
-  recordDecision(projectId: ProjectId, body: DecisionWrite): DecisionItem | KnowledgeDryRunDto;
+  /** Records a decision as made by `by`; with `dryRun` writes nothing and says what would be written. */
+  recordDecision(
+    projectId: ProjectId,
+    body: DecisionWrite,
+    by: Answerer,
+  ): DecisionItem | KnowledgeDryRunDto;
   /** Replaces a current decision; a decision that isn't current is a ConflictError naming the one that is. */
-  supersedeDecision(id: DecisionId, body: DecisionEdit): DecisionItem | KnowledgeDryRunDto;
-  withdrawDecision(id: DecisionId, body: KnowledgeReason): DecisionItem | KnowledgeDryRunDto;
+  supersedeDecision(
+    id: DecisionId,
+    body: DecisionEdit,
+    by: Answerer,
+  ): DecisionItem | KnowledgeDryRunDto;
+  withdrawDecision(
+    id: DecisionId,
+    body: KnowledgeReason,
+    by: Answerer,
+  ): DecisionItem | KnowledgeDryRunDto;
   decisionProvenance(id: DecisionId): ProvenanceDto;
-  createPrinciple(projectId: ProjectId, body: PrincipleWrite): PrincipleItem | KnowledgeDryRunDto;
-  supersedePrinciple(id: PrincipleId, body: PrincipleEdit): PrincipleItem | KnowledgeDryRunDto;
-  retirePrinciple(id: PrincipleId, body: KnowledgeReason): PrincipleItem | KnowledgeDryRunDto;
+  createPrinciple(
+    projectId: ProjectId,
+    body: PrincipleWrite,
+    by: Answerer,
+  ): PrincipleItem | KnowledgeDryRunDto;
+  supersedePrinciple(
+    id: PrincipleId,
+    body: PrincipleEdit,
+    by: Answerer,
+  ): PrincipleItem | KnowledgeDryRunDto;
+  retirePrinciple(
+    id: PrincipleId,
+    body: KnowledgeReason,
+    by: Answerer,
+  ): PrincipleItem | KnowledgeDryRunDto;
   /** A proposed principle is a ConflictError naming the proposal to reject. */
-  withdrawPrinciple(id: PrincipleId, body: KnowledgeReason): PrincipleItem | KnowledgeDryRunDto;
+  withdrawPrinciple(
+    id: PrincipleId,
+    body: KnowledgeReason,
+    by: Answerer,
+  ): PrincipleItem | KnowledgeDryRunDto;
   principleProvenance(id: PrincipleId): ProvenanceDto;
   /** A project's principle proposals in one status, oldest first. */
   listProposals(projectId: ProjectId, query: ProposalListQuery): ProposalDto[];
