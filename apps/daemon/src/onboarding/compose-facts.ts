@@ -43,7 +43,8 @@ function portNumber(text: string): number | null {
 /** The host port a `ports` entry publishes; null when it leaves the host port to Docker or is a range. */
 function publishedPort(entry: unknown): number | null {
   if (typeof entry === 'string') {
-    const parts = entry.split('/', 1)[0]?.split(':') ?? [];
+    // A colon inside `${PORT:-8080}` belongs to its variable, not to the entry.
+    const parts = entry.split('/', 1)[0]?.match(/(?:\$\{[^}]*\}|[^:])+/g) ?? [];
     const host = parts.length >= 2 ? parts[parts.length - 2] : undefined;
     return host === undefined ? null : portNumber(host);
   }
