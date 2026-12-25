@@ -131,7 +131,7 @@ function CoveredFiles({ coverage }: { readonly coverage: WatchpointCoverage }) {
 
 /**
  * A watchpoint to change, or a new one when `watchpoint` is null. Save hands the page the watchpoint, which the
- * page writes to its own list; an unchanged one saves nothing.
+ * page writes to its own list; an unchanged one saves nothing, unless the page says what saving it does.
  */
 export function WatchpointDrawer({
   watchpoint,
@@ -144,6 +144,7 @@ export function WatchpointDrawer({
   onRemove,
   offUnavailable,
   onSave,
+  onUnchangedSave,
   onClose,
   onDirty,
 }: {
@@ -163,6 +164,8 @@ export function WatchpointDrawer({
   /** Why Off isn't a choice here, said in its stop's tooltip: Off is set from a row, in a project. */
   readonly offUnavailable: string;
   readonly onSave: (next: WatchpointValue) => void;
+  /** Saves with nothing changed; given where that still does something, as for one that is off here. */
+  readonly onUnchangedSave?: () => void;
   readonly onClose: () => void;
   readonly onDirty: (dirty: boolean) => void;
 }) {
@@ -193,7 +196,7 @@ export function WatchpointDrawer({
   const riskyLabel = `${rung?.label ?? ''} only risky changes`;
   const submit = () => {
     if (watchpoint !== null && !dirty) {
-      onClose();
+      (onUnchangedSave ?? onClose)();
       return;
     }
     const parsed = Watchpoint.safeParse({
