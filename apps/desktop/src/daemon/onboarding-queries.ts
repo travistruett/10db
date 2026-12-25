@@ -6,6 +6,7 @@ import {
   OnboardingRunDto,
   OnboardingState,
   ProjectAppStatusDto,
+  TaskId,
   type AppTarget,
   type ProjectId,
 } from '@10db/contracts';
@@ -171,6 +172,14 @@ export function useOnboardingActions(projectId: ProjectId) {
         readJson(
           await client.projects[':projectId'].onboarding['keep-hosts'].$post(param),
           OnboardingRunDto,
+        ),
+      onSettled: settled,
+    }),
+    openAsTask: useMutation({
+      mutationFn: async () =>
+        readJson(
+          await client.projects[':projectId'].onboarding.task.$post(param),
+          z.object({ taskId: TaskId }),
         ),
       onSettled: settled,
     }),
