@@ -1150,11 +1150,7 @@ function startSession(
       refuse(SessionEndReason.AccountRefused, `${refusal.message}. ${rules.unsent}`, refusal);
       return;
     }
-    if (stopRequested) {
-      // Stopped during the preflight: release the event pump, which waits on this before the first init.
-      resolvePreflight(false);
-      return;
-    }
+    if (stopRequested) return;
     // The builder's harness settings share one settings object with 10db's sandbox and ask rules, and a
     // value Claude Code refuses makes it skip the object whole. With none, 10db wrote every value itself.
     const laneSandbox = spec.sandbox ?? null;
@@ -1173,10 +1169,7 @@ function startSession(
               laneSandbox.askRules,
               openReads.scope === OpenReadsScope.Machine ? ENV_NAME_DENIES : [],
             );
-      if (halted()) {
-        resolvePreflight(false);
-        return;
-      }
+      if (halted()) return;
       if (problem !== null && openReads !== null && laneSandbox.closedSettings !== null) {
         // Nothing has been sent: start again on today's closed profile, with the same resume id.
         log.warn(
@@ -1255,10 +1248,7 @@ function startSession(
         );
         connectorsTurnedOff = read.filter((c) => off.includes(c.name)).map((c) => c.name);
       }
-      if (halted()) {
-        resolvePreflight(false);
-        return;
-      }
+      if (halted()) return;
     }
     const connectorNames = connectors.map((connector) => connector.name);
     let leftOut: string[];
@@ -1273,10 +1263,7 @@ function startSession(
       refuse(SessionEndReason.Error, rules.mcpUnregistered);
       return;
     }
-    if (halted()) {
-      resolvePreflight(false);
-      return;
-    }
+    if (halted()) return;
     // Claude names the builder's servers as they were registered; notes and logs use 10db's names.
     const registered = registeredYourNames(spec.yourMcpServers);
     const yourNames = [...registered.values()];
@@ -1302,10 +1289,7 @@ function startSession(
         if (server.status === 'needs-auth') yourNeedAuth.push(name);
         else if (server.status === 'failed') yourFailed.push(name);
       }
-      if (halted()) {
-        resolvePreflight(false);
-        return;
-      }
+      if (halted()) return;
     }
     const logged = rules.failedServersLogTendb ? leftOut : [...repoLeftOut, ...yourFailed];
     if (logged.length > 0) log.warn({ servers: logged }, rules.failedServersLog);
@@ -1341,10 +1325,7 @@ function startSession(
     // The plan's meter before the prompt is the baseline the turn's rise is measured from.
     if (readsPlan) {
       await readPlan();
-      if (halted()) {
-        resolvePreflight(false);
-        return;
-      }
+      if (halted()) return;
     }
     input.push(
       userMessage(
@@ -1361,6 +1342,8 @@ function startSession(
     try {
       await preflightSteps();
     } finally {
+      // Releases the event pump, which waits on this before the first init; no effect once the prompt is in.
+      resolvePreflight(false);
       settleAccountStep();
     }
   };

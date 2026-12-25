@@ -33,6 +33,7 @@ import {
   type LanePermissionMode,
   type AgentAdapter,
 } from './types';
+import { expiresAfter } from './login-stop';
 
 /** How long an identity probe waits for `accountInfo()`. */
 const IDENTITY_PROBE_MS = 15_000;
@@ -154,12 +155,11 @@ async function complete(
       abortController,
     },
   });
-  let timer: { cancel(): void } = { cancel: () => undefined };
-  const timeout = new Promise<never>((_, reject) => {
-    timer = clock.setTimeout(() => {
-      reject(new CompletionError('The model did not answer in time.'));
-    }, ask.timeoutMs ?? COMPLETION_MS);
-  });
+  const timeout = expiresAfter(
+    clock,
+    ask.timeoutMs ?? COMPLETION_MS,
+    new CompletionError('The model did not answer in time.'),
+  );
   // A caller that gives up ends the question now, not when the model would have answered.
   let withdrawn: () => void = () => undefined;
   const withdrawal = new Promise<never>((_, reject) => {
@@ -184,21 +184,19 @@ async function complete(
     throw new CompletionError('The model ended without an answer.');
   })();
   try {
-    return await Promise.race([answer, timeout, withdrawal]);
+    return await Promise.race([answer, timeout.expired, withdrawal]);
   } catch (error) {
     throw error instanceof CompletionError
       ? error
       : new CompletionError(error instanceof Error ? error.message : 'The model failed.');
   } finally {
-    timer.cancel();
+    timeout.done();
     ask.signal?.removeEventListener('abort', withdrawn);
     input.end();
     abortController.abort();
     void drain(q);
-    // Whichever of the answer, the timeout and the withdrawal lost the race must not become an
-    // unhandled rejection.
+    // An answer or a withdrawal that lost the race must not become an unhandled rejection.
     answer.catch(() => undefined);
-    timeout.catch(() => undefined);
     withdrawal.catch(() => undefined);
   }
 }

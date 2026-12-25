@@ -26,6 +26,30 @@ export function whenAborted(
   };
 }
 
+/**
+ * The deadline a call is raced against: `expired` rejects with `error` after `ms` on the clock. `done`
+ * cancels the timer. The rejection is already handled, so a deadline that loses the race is silent.
+ */
+export function expiresAfter(
+  clock: Clock,
+  ms: number,
+  error: Error,
+): { readonly expired: Promise<never>; done(): void } {
+  let timer: { cancel(): void } = { cancel: () => undefined };
+  const expired = new Promise<never>((_, reject) => {
+    timer = clock.setTimeout(() => {
+      reject(error);
+    }, ms);
+  });
+  expired.catch(() => undefined);
+  return {
+    expired,
+    done: () => {
+      timer.cancel();
+    },
+  };
+}
+
 /** How long a stopped sign-in process gets to exit before it is killed outright. */
 export const STOP_GRACE_MS = 2_000;
 
