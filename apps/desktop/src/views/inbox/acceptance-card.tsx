@@ -67,7 +67,7 @@ export function AcceptanceCard({
     <CardSurface framed={framed}>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
-        <CardBriefBlock item={item} listButtons />
+        <CardBriefBlock item={item} />
         {tryIt ? (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {item.body}
