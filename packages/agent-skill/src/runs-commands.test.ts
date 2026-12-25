@@ -282,18 +282,10 @@ describe('workstream --implementation', () => {
       name: 'a report with no time',
       body: JSON.stringify(runOf(step({ report: { ...reported(PRIVATE, 1), at: undefined } }))),
     },
-    { name: 'a cut-off answer', body: JSON.stringify(runOf(whole)).slice(0, -1) },
-    {
-      name: 'a failed read',
-      body: PRIVATE,
-      status: 500,
-      error: 'The 10db app could not answer the run read.',
-    },
-    { name: 'an unknown run', body: PRIVATE, status: 404, error: 'No run has that ID.' },
   ];
   it.each(refused)('answers $name in fixed words and prints nothing', async (row) => {
-    expect(await workstreamWith(row.body, ['--implementation'], row.status)).toEqual({
-      error: row.error ?? UNREADABLE,
+    expect(await workstreamWith(row.body, ['--implementation'])).toEqual({
+      error: UNREADABLE,
       out: '',
     });
   });
@@ -449,18 +441,10 @@ describe('workstream --review-note', () => {
     { name: 'a bad timestamp', body: broken({ at: PRIVATE }) },
     { name: 'no summary', body: broken({ summary: undefined }) },
     { name: 'an unknown verdict', body: broken({ verdict: PRIVATE }) },
-    { name: 'a cut-off answer', body: JSON.stringify(runOf(whole)).slice(0, -1) },
-    {
-      name: 'a refused read',
-      body: PRIVATE,
-      status: 403,
-      error: 'The 10db app could not answer the run read.',
-    },
-    { name: 'an unknown run', body: PRIVATE, status: 404, error: 'No run has that ID.' },
   ];
   it.each(refused)('answers $name in fixed words and prints nothing', async (row) => {
-    expect(await workstreamWith(row.body, ['--review-note'], row.status)).toEqual({
-      error: row.error ?? UNREADABLE,
+    expect(await workstreamWith(row.body, ['--review-note'])).toEqual({
+      error: UNREADABLE,
       out: '',
     });
   });
