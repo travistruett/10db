@@ -648,6 +648,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return;
     }
     entry.healthy = false;
+    // Nothing of it runs any more; a later start is let in again.
+    deps.budget.releasePass(entry.passId);
     const result = served.exit?.result;
     const tail = result === undefined || result === null ? '' : tailOf(result.tail);
     notice(

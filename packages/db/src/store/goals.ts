@@ -20,7 +20,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import type { z } from 'zod';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
@@ -492,8 +492,8 @@ export function listGoals(db: DbReader, projectId: ProjectId): GoalDto[] {
 }
 
 /**
- * A project's goals that are being worked (running or waiting) as a title and an objective, oldest first: what a
- * Radar run is told the builder is after, without building each goal's whole DTO.
+ * A project's goals that have an open task, as a title and an objective, oldest first: what a Radar run is told
+ * the builder is after, without building each goal's whole DTO.
  */
 export function listActiveGoalLines(
   db: DbReader,
@@ -505,7 +505,17 @@ export function listActiveGoalLines(
     .where(
       and(
         eq(schema.goals.projectId, projectId),
-        inArray(schema.goals.state, [GoalState.Running, GoalState.Waiting]),
+        exists(
+          db
+            .select({ id: schema.tasks.id })
+            .from(schema.tasks)
+            .where(
+              and(
+                eq(schema.tasks.goalId, schema.goals.id),
+                eq(schema.tasks.status, TaskStatus.Open),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(asc(schema.goals.createdAt), asc(schema.goals.id))

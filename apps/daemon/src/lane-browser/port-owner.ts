@@ -62,13 +62,15 @@ export interface PortReaders {
 /** A process of `lsof -F pn -sTCP:LISTEN`: its pid and the `host:port` of each listening socket. */
 const ListeningProcess = z.object({ p: lsofOne(LsofPid), n: lsofList(LsofListenAddress) });
 
-/** The mappings of a `docker ps` `.Ports` column that publish exactly `port`: each one's host address. */
+/**
+ * The mappings of a `docker ps` `.Ports` column that publish `port`: each one's host address. Docker folds
+ * neighbouring ports into one range (`0.0.0.0:3000-3001->3000-3001/tcp`).
+ */
 function publishedOn(ports: string, port: number): string[] {
   const ips: string[] = [];
   for (const mapping of ports.split(',')) {
-    const match = /^\s*(.*):(\d+)->/.exec(mapping);
-    if (match?.[2] !== String(port) || match[1] === undefined) continue;
-    const ip = match[1];
+    const [, ip, first, last = first] = /^\s*(.*):(\d+)(?:-(\d+))?->/.exec(mapping) ?? [];
+    if (ip === undefined || port < Number(first) || port > Number(last)) continue;
     ips.push(ip.startsWith('[') && ip.endsWith(']') ? ip.slice(1, -1) : ip);
   }
   return ips;

@@ -111,7 +111,7 @@ import { untakenMessages, type NeededClaim, type ParkContext } from '../runner';
 import { createParkSweep, owedPark } from './owed-park';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
-import { failedHolderWords, queueWait, type FoundWait, type QueueWaits } from './queue-waits';
+import { queueWait, type FoundWait, type QueueWaits } from './queue-waits';
 import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } from './warm-yield';
 
 /** The notice key of a queued task that waits for a claim another task holds. */
@@ -462,25 +462,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     conflict: NonNullable<ReturnType<typeof claimConflict>>,
   ): void {
     if (notice !== null && notice.key !== CLAIM_WAIT_NOTICE_KEY) return;
-    const holder = reads.holder(conflict.heldBy);
-    const card = reads.holderCard(projectId, holder);
     const folder = conflict.kind === ClaimKind.Folder;
-    const what = folder ? 'Your Folder' : conflict.name;
-    const line =
-      card !== null
-        ? `Waits for ${what}, still held by ${failedHolderWords(holder.title)}`
-        : folder
-          ? `Waits for ${holder.title} in Your Folder`
-          : `Waits for ${holder.title} to finish with ${conflict.name}`;
+    const wait = claimWait(reads, projectId, conflict);
+    const line = `Waits ${wait.line}`;
     if (notice?.line === line) return;
+    const what = folder
+      ? 'Your Folder'
+      : `the ${conflict.name} ${conflict.kind === ClaimKind.Hazard ? 'hazard' : 'area'}`;
     opts.state.write((ctx) => {
       setWorkstreamNotice(ctx, id, {
         key: CLAIM_WAIT_NOTICE_KEY,
-        tone: 'info',
+        tone: wait.endless ? 'warning' : 'info',
         line,
-        body: folder
-          ? 'Another task is working in Your Folder. This task starts once that task finishes or gives the folder up.'
-          : `Another task holds the ${conflict.name} ${conflict.kind === ClaimKind.Hazard ? 'hazard' : 'area'}. This task starts once that task finishes.`,
+        body: wait.endless
+          ? `A task that has finished still holds ${what}, so this task can't start by itself.`
+          : folder
+            ? 'Another task is working in Your Folder. This task starts once that task finishes or gives the folder up.'
+            : `Another task holds ${what}. This task starts once that task finishes.`,
       });
     });
     opts.logger.info(
@@ -1072,6 +1070,20 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       if (notice?.key === FOLDER_HOLD_WAIT_NOTICE_KEY) {
         endFolderWait(ws.id);
+        notice = null;
+      }
+      // A claim wait whose claim is free now would hide what the run waits for instead. The notice that
+      // says the run gave a claim up shares the key and stays.
+      if (
+        notice?.key === CLAIM_WAIT_NOTICE_KEY &&
+        notice.line.startsWith('Waits ') &&
+        reads.claimConflict(claimAskOf(reads, ws, task, project, inPass), (id) =>
+          takenOver(reads.holder(id), ws),
+        ) === null
+      ) {
+        opts.state.write((ctx) => {
+          setWorkstreamNotice(ctx, ws.id, null);
+        });
         notice = null;
       }
       const account = reads.account(project.accountId);
