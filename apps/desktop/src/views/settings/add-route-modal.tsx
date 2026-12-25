@@ -1,5 +1,6 @@
 import {
   QUESTION_CATEGORY_HINTS,
+  QUESTION_TOPIC_MAX,
   QuestionCategory,
   type ProjectDto,
   type RoutingRuleDto,
@@ -215,6 +216,8 @@ function RouteForm({
         <TextInput
           label="What It's About, in a Few Words"
           description="A topic route is project-wide."
+          // A question's topic is no longer than this, so a longer route would never match one.
+          maxLength={QUESTION_TOPIC_MAX}
           value={topic}
           onChange={(event) => {
             setTopic(event.currentTarget.value);
