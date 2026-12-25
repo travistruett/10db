@@ -1072,6 +1072,20 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         endFolderWait(ws.id);
         notice = null;
       }
+      // A claim wait whose claim is free now would hide what the run waits for instead. The notice that
+      // says the run gave a claim up shares the key and stays.
+      if (
+        notice?.key === CLAIM_WAIT_NOTICE_KEY &&
+        notice.line.startsWith('Waits ') &&
+        reads.claimConflict(claimAskOf(reads, ws, task, project, inPass), (id) =>
+          takenOver(reads.holder(id), ws),
+        ) === null
+      ) {
+        opts.state.write((ctx) => {
+          setWorkstreamNotice(ctx, ws.id, null);
+        });
+        notice = null;
+      }
       const account = reads.account(project.accountId);
       if (account.id === signingIn) {
         found(ws.id, queueWait.account('signing in'));
