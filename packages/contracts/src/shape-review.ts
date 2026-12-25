@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ShapeAttachmentRevisionId, ShapeFindingId, ShapeId, ShapeProposalId } from './ids';
+import { ShapeFindingId, ShapeProposalId } from './ids';
 import {
   Ceremony,
   ShapeFindingKind,
@@ -11,41 +11,20 @@ import {
 // Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §7. What the screen
 // reads of ceremony, reviewers' findings and the implementer rehearsal, and the project's one-way paths.
 
-const Timestamp = z.iso.datetime();
-
 /**
  * A reviewer's finding, or a question the rehearsal's implementer would have to ask. `effortKey` is the
  * goal's or loose task's key; `taskKey` names the task a rehearsal read, and a finding under one task.
  */
 export const ShapeFindingDto = z.object({
   id: ShapeFindingId,
-  shapeId: ShapeId,
   effortKey: z.string(),
   taskKey: z.string().nullable(),
   reviewer: z.enum(ShapeFindingReviewer),
-  /** An imported finding's reviewer, in the review's own words. */
-  reviewerName: z.string().nullable().default(null),
-  /** The document revision an imported finding was made on. */
-  revisionId: ShapeAttachmentRevisionId.nullable().default(null),
-  /** The section slug of that revision it is about. */
-  section: z.string().nullable().default(null),
-  /** An imported finding's severity, outcome and how, as the review wrote them. */
-  severityText: z.string().nullable().default(null),
-  outcomeText: z.string().nullable().default(null),
-  howDetail: z.string().nullable().default(null),
   kind: z.enum(ShapeFindingKind),
   /** A question has none. */
   severity: z.enum(ShapeFindingSeverity).nullable(),
   text: z.string(),
   state: z.enum(ShapeFindingState),
-  /** The one-line how, once resolved or dismissed. */
-  how: z.string().nullable(),
-  /** The round the effort was in when it was reported. */
-  round: z.int().min(0),
-  /** The hash of the task the reviewer read, stamped by the daemon; null for an effort-level finding. */
-  taskHash: z.string().nullable(),
-  createdAt: Timestamp,
-  updatedAt: Timestamp,
 });
 export type ShapeFindingDto = z.infer<typeof ShapeFindingDto>;
 
@@ -73,8 +52,6 @@ export const ShapeCeremonyDto = z.object({
   /** Forced to `spec`, and the builder pinned `direct`. */
   skippedByYou: z.boolean(),
   specWritten: z.boolean(),
-  /** The spec, when written. */
-  spec: z.string().nullable(),
 });
 export type ShapeCeremonyDto = z.infer<typeof ShapeCeremonyDto>;
 

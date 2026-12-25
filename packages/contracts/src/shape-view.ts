@@ -138,19 +138,8 @@ export type ShapeProposalDto = z.infer<typeof ShapeProposalDto>;
 export const ShapeTurnDto = z.object({
   running: z.boolean(),
   queued: z.int().min(0),
-  /** A Propose turn is queued or running; pressing Propose again would be ignored. */
-  proposing: z.boolean(),
   /** A rehearsal turn is queued or running (§7): the Convert modal says "Rehearsing n tasks…". */
   rehearsing: z.boolean(),
-  /**
-   * The next turn (a message, a Propose or a rehearsal) is held back by a waiting update's drain:
-   * nothing of it has started. The split is whether 10db quits, not whether the update installs:
-   * once the app quits for the install the turn never runs (the builder is told to send it or press
-   * the button again), even when a later step (backup, zip, ditto) fails and nothing installs; if
-   * the drain ends before the quit (failed or cancelled), the turn runs. `running` is false and
-   * `queued` counts it.
-   */
-  waitingForUpdate: z.boolean(),
 });
 export type ShapeTurnDto = z.infer<typeof ShapeTurnDto>;
 
@@ -177,16 +166,6 @@ export const ShapeModelOption = z.object({
   tier: z.enum(ModelTier).nullable(),
 });
 export type ShapeModelOption = z.infer<typeof ShapeModelOption>;
-
-/**
- * The models a conversation may run on (Shape spec §5.1): the one the `plan` role picks, null when the
- * account offers none, and every model the project's account lists, the weakest tier first and unranked ones last.
- */
-export const ShapeModelsDto = z.object({
-  default: z.string().nullable(),
-  offered: z.array(ShapeModelOption),
-});
-export type ShapeModelsDto = z.infer<typeof ShapeModelsDto>;
 
 /** The newest Accept of a plan that is not undone, counted as Undo Accept would act on it. */
 export const ShapeAcceptDto = z.object({
@@ -219,8 +198,6 @@ export type ShapeUndoAcceptResult = z.infer<typeof ShapeUndoAcceptResult>;
 /** Everything the Shape screen renders for one conversation. */
 export const ShapeViewDto = z.object({
   shape: ShapeDto,
-  /** What the conversation's model picker offers; `shape.model` is the builder's pick. */
-  models: ShapeModelsDto.default({ default: null, offered: [] }),
   /** The conversation the transcript is read from: `/conversations/:id/items`. */
   conversationId: ConversationId,
   /** The session the Plan belongs to. */
@@ -244,8 +221,6 @@ export const ShapeViewDto = z.object({
   preview: ShapePreviewDto,
   /** The diagrams, charts and mockups attached so far, oldest first; specs and evals are not here. */
   attachments: z.array(ShapeAttachmentDto),
-  /** The tokens (input and output) the conversation's sessions have used so far; the header says "88k tokens" (§4). */
-  tokens: z.int().min(0),
   /** The newest Accept not undone, or null. */
   lastAccept: ShapeAcceptDto.nullable(),
 });

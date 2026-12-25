@@ -134,7 +134,7 @@ export interface ExploreEngine {
    * Linear reporter's is left out: a run the drain cuts leaves its rows pending.
    */
   busy(): readonly ConversationId[];
-  /** A queue waits on a hold; Plan's view reads it for `waitingForUpdate`. */
+  /** A queue waits on a hold. */
   parked(id: ConversationId): boolean;
   /** Resolves once the conversation runs no turn and has no effect left to apply. */
   settled(id: ConversationId): Promise<void>;

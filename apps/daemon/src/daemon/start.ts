@@ -2971,7 +2971,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       judge,
       log: logger.child({ component: 'shape-jev' }),
     }),
-    models: conversationModels,
     launch: conversationLaunch,
   });
   const chat = createChatService({

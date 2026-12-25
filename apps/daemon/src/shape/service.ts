@@ -35,7 +35,6 @@ import {
   type ShapeAttachmentId,
   type ShapeId,
   type ShapeMessageDto,
-  type ShapeModelsDto,
   type MilestoneCut,
   type ShapeProposalId,
   type ShapeStartCountsDto,
@@ -169,8 +168,6 @@ export interface ShapeServiceDeps {
    * start a session.
    */
   launch(projectId: ProjectId, model: string | null, effort: Effort | null): ShapeLaunch;
-  /** The models a conversation of the project may run on (§5.1); none offered without it. */
-  readonly models?: (projectId: ProjectId) => ShapeModelsDto;
   /** Where each conversation's dropped files are kept: `<filesDir>/<shape>`. */
   readonly filesDir: string;
   /** The starter's read of a pending join, which Convert refuses a change of areas over. */
@@ -511,7 +508,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         areas: project.areas,
         hazards: project.hazards,
       }),
-      ...(deps.models === undefined ? {} : { models: deps.models(projectId) }),
     };
   };
   const figmaPresses = createFigmaPresses(() => clock.now().getTime());
@@ -1150,11 +1146,9 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         {
           running: turnRuns(conversation),
           queued: live.queued,
-          proposing: pressPending(shapeId, ShapeEventKind.Propose),
           rehearsing:
             pressPending(shapeId, ShapeEventKind.Rehearse) ||
             reviewerRuns.running(shapeId, ShapeReviewer.Rehearsal),
-          waitingForUpdate: engine.parked(conversation) && live.queued > 0,
         },
         worldOfShape(shapeId),
         clock.now(),

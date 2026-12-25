@@ -14,7 +14,6 @@ import {
   type ShapeFileDto,
   type ShapeFindingDto,
   type ShapeId,
-  type ShapeModelsDto,
   type ShapeTaskSizeDto,
   type ShapeTurnDto,
   type ShapeViewDto,
@@ -35,7 +34,6 @@ import {
   listShapeMessages,
   listShapeProposals,
   shapeConversation,
-  shapeTokens,
   type DbReader,
   type ShapeFileRow,
   type ShapeFindingRow,
@@ -175,14 +173,11 @@ function proposalOf(
 export interface ViewWorld {
   /** The areas and hazards that hold a tracked file matching a one-way path (§7). */
   readonly oneWayNames: ReadonlySet<string>;
-  /** The models the conversation's picker offers (§5.1); none when no account is known. */
-  readonly models?: ShapeModelsDto;
   /** The Figma press waiting on a mock-up, if any. */
   readonly figmaPending?: (id: ShapeAttachmentId) => FigmaAction | null;
 }
 
 const NO_WORLD: ViewWorld = { oneWayNames: new Set() };
-const NO_MODELS: ShapeModelsDto = { default: null, offered: [] };
 
 /** Each pending goal's, loose task's and addition's ceremony: what the rule forces, and what applies. */
 export function ceremonies(
@@ -233,7 +228,6 @@ export function ceremonies(
         reasons: verdict.reasons,
         skippedByYou: verdict.skippedByYou,
         specWritten: spec !== null,
-        spec,
       },
     ];
   });
@@ -241,25 +235,13 @@ export function ceremonies(
 
 const findingOf = (row: ShapeFindingRow): ShapeFindingDto => ({
   id: row.id,
-  shapeId: row.shapeId,
   effortKey: row.effortKey,
   taskKey: row.taskKey,
   reviewer: row.reviewer,
-  reviewerName: null,
-  revisionId: null,
-  section: null,
-  severityText: null,
-  outcomeText: null,
-  howDetail: null,
   kind: row.kind,
   severity: row.severity,
   text: row.text,
   state: row.state,
-  how: row.how,
-  round: row.round,
-  taskHash: row.taskHash,
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
 });
 
 function lastAcceptOf(db: DbReader, shapeId: ShapeId): ShapeViewDto['lastAccept'] {
@@ -283,7 +265,6 @@ export function buildShapeView(
   const marked = new Set(listRehearsals(db, shapeId).map((m) => `${m.taskKey}\0${m.hash}`));
   return {
     shape,
-    models: world.models ?? NO_MODELS,
     conversationId,
     chatId: chatOfShape(db, shapeId),
     proposals: listShapeProposals(db, shapeId).map((row) =>
@@ -303,7 +284,6 @@ export function buildShapeView(
     })),
     preview: buildPreview(db, shapeId, now),
     attachments: attachmentsOf(db, shapeId, world.figmaPending),
-    tokens: shapeTokens(db, shapeId),
     lastAccept: lastAcceptOf(db, shapeId),
   };
 }
