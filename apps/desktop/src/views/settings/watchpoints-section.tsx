@@ -78,13 +78,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   if (yours.data === undefined || here.data === undefined)
     return (
       <Stack gap="sm" component="section" aria-label="Watchpoints">
-        <SettingsPageHeader
-          {...header}
-          guide={guide.opener}
-          actions={
-            <SplitButtonLoading label="Add Watchpoint" menuLabel="More ways to add a watchpoint" />
-          }
-        />
+        <SettingsPageHeader {...header} guide={guide.opener} actions={<SplitButtonLoading />} />
         {yours.isError || here.isError ? (
           <Alert color="red" title="Couldn't read the watchpoints">
             {(yours.error ?? here.error)?.message}
@@ -209,7 +203,6 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
             addedKey={added.key}
             pending={set.isPending}
             offWhere={project.name}
-            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = rows.find((r) => r.key === key);
               if (row !== undefined) edit.request(row);

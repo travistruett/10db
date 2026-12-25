@@ -22,12 +22,10 @@ export function DecisionModelsChart({
   points,
   freeX,
   models,
-  height,
 }: {
   readonly points: readonly DecisionModelPoint[];
   readonly freeX: number | null;
   readonly models: readonly DecisionModelDto[];
-  readonly height: number;
 }) {
   const xAxis = costAxis(
     points.map((p) => p.x),
@@ -44,7 +42,7 @@ export function DecisionModelsChart({
   return (
     <ScatterChart
       key={points.map((p) => p.id).join('|')}
-      h={height}
+      h={300}
       data={[
         {
           name: 'Decision models',

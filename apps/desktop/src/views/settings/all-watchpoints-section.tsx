@@ -187,9 +187,7 @@ export function AllWatchpointsSection() {
         <SettingsPageHeader
           sectionKey={SettingsSectionKey.AllWatchpoints}
           guide={guide.opener}
-          actions={
-            <SplitButtonLoading label="Add Watchpoint" menuLabel="More ways to add a watchpoint" />
-          }
+          actions={<SplitButtonLoading />}
         />
         {yours.isError ? (
           <Alert color="red" title="Couldn't read the watchpoints">
@@ -283,7 +281,6 @@ export function AllWatchpointsSection() {
             addedKey={added.key}
             pending={set.isPending}
             offWhere={null}
-            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = list.find((w) => w.key === key);
               if (row !== undefined) edit.request(row);

@@ -148,12 +148,10 @@ const SWITCHES: readonly {
  */
 export function KindDrawer({
   kind,
-  opened,
   onClose,
 }: {
   /** The kind to edit, or null to add one. */
   readonly kind: KindDto | null;
-  readonly opened: boolean;
   readonly onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(kind));
@@ -199,7 +197,7 @@ export function KindDrawer({
   };
   return (
     <SurfaceDrawer
-      opened={opened}
+      opened
       onClose={onClose}
       label={kind === null ? 'Add Kind' : `Kind ${kind.label}`}
       title={kind === null ? 'Add Kind' : kind.label}

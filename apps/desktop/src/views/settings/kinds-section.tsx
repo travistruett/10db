@@ -173,7 +173,6 @@ export function KindsSection({ actions }: { readonly actions: KindsActions }) {
           // header, can be pressed while a kind is open, and then the new one wins.
           key={adding ? 'new' : (editing?.id ?? 'new')}
           kind={adding ? null : editing}
-          opened
           onClose={() => {
             setAdding(false);
             setEditing(null);
