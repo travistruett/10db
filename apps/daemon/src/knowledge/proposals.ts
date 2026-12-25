@@ -169,7 +169,11 @@ export function proposePrinciple(
     detail: withBrief(
       { proposalId, principleId: principle.id },
       {
-        happened: fitSentence(`An agent proposed this rule for ${SCOPE_WORDS[principle.scope]}.`),
+        happened: fitSentence(
+          input.speaker === BUILDER_HANDLE
+            ? `This rule comes from your own answer, for ${SCOPE_WORDS[principle.scope]}.`
+            : `An agent proposed this rule for ${SCOPE_WORDS[principle.scope]}.`,
+        ),
         yours:
           'A rule steers every later session it covers, so only you can say whether it holds and how far it reaches.',
         did: ['Changed nothing: the rule is not active until you accept it.'],
