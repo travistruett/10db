@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   NO_TAGS,
@@ -9,8 +12,11 @@ import {
   type PrincipleDto,
   type Watchpoint,
 } from '@10db/contracts';
+import { createTempRepo, isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { createGit } from '../git';
 import { UNKNOWN_WORK } from '../knowledge';
-import { coverageOf, coverageSignature } from './coverage';
+import { silentLogger } from '../log';
+import { coverageOf, coverageSignature, createWatchpointCoverage } from './coverage';
 import { watchpointPrinciples } from './knowledge';
 import { verdictKey, type LineVerdict } from './line-verdicts';
 
@@ -51,6 +57,58 @@ describe('coverageOf', () => {
     // Another watchpoint with the same lines under the same key never reads this one's verdicts.
     const edited = { globs: ['src/**'], lines: ['gpt-'] };
     expect(coverageOf(edited, tracked, verdicts).files).toBe(0);
+  });
+});
+
+describe('a line count that failed', () => {
+  it('is counted again a minute later, not before', async () => {
+    const repo = createTempRepo();
+    try {
+      writeFileSync(join(repo.path, 'a.ts'), 'claude-\n');
+      for (const args of [
+        ['add', 'a.ts'],
+        ['commit', '-q', '-m', 'a'],
+      ])
+        execFileSync('git', ['-C', repo.path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
+      const git = createGit();
+      let reads = 0;
+      let landed = 0;
+      let clock = 0;
+      const coverage = createWatchpointCoverage({
+        git: {
+          survey: (...args) => git.survey(...args),
+          commitAt: (...args) => git.commitAt(...args),
+          // The first read passes its deadline, as one on a loaded Mac does.
+          surveyTexts: (...args) => {
+            reads += 1;
+            return reads === 1 ? Promise.reject(new Error('timed out')) : git.surveyTexts(...args);
+          },
+        },
+        subjects: () => null,
+        landed: () => {
+          landed += 1;
+        },
+        logger: silentLogger,
+        now: () => clock,
+      });
+      const project = { id: mintId('Project'), repoPath: repo.path };
+      const watchpoint = { key: 'models', globs: ['**'], lines: ['claude-'], question: null };
+      const read = async () =>
+        (await coverage.read(project, [watchpoint as unknown as Watchpoint]))[0];
+
+      expect((await read())?.state).toBe('counting');
+      await waitFor(() => landed === 1);
+      clock = 59_000;
+      expect((await read())?.state).toBe('unreadable');
+      expect(reads).toBe(1);
+
+      clock = 60_000;
+      await read();
+      await waitFor(() => landed === 2);
+      expect(await read()).toMatchObject({ state: 'counted', files: 1 });
+    } finally {
+      repo.cleanup();
+    }
   });
 });
 

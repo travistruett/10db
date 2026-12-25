@@ -32,6 +32,8 @@ const READ_DEADLINE_MS = 20_000;
 /** How many of a project's recent HEADs keep their counts, and how long the background count waits for quiet. */
 const KEPT_HEADS = 3;
 const SCHEDULE_MS = 2000;
+/** How long a count that failed (a slow read, a stopped line worker) stands before it is tried again. */
+const RETRY_MS = 60_000;
 
 type Coverage = Pick<WatchpointCoverage, 'files' | 'examples' | 'state'> & { partial?: boolean };
 
@@ -126,6 +128,8 @@ interface HeadCounts {
   readonly repoFiles: number;
   readonly done: Map<string, Coverage>;
   readonly pending: Map<string, Promise<void>>;
+  /** When each count that failed may be made again. */
+  readonly retryAt: Map<string, number>;
 }
 
 interface Checkout {
@@ -155,6 +159,7 @@ export interface WatchpointCoverageDeps {
   readonly landed: (projectId: ProjectId) => void;
   readonly logger: Pick<Logger, 'warn'>;
   readonly scheduleMs?: number;
+  readonly now?: () => number;
 }
 
 /**
@@ -168,12 +173,13 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
   const heads = new Map<ProjectId, Map<string, HeadCounts>>();
   const waiting = new Map<ProjectId, NodeJS.Timeout>();
   let stopped = false;
+  const now = deps.now ?? Date.now;
 
   async function countLines(
     repoPath: string,
     tracked: readonly string[],
     lineWatchpoints: readonly Watchpoint[],
-  ): Promise<Map<string, Coverage>> {
+  ): Promise<{ results: Map<string, Coverage>; failed: boolean }> {
     const unreadable = new Map(lineWatchpoints.map((w) => [signature(w), NONE]));
     const covering = new Map(
       lineWatchpoints.map((w) => [
@@ -223,8 +229,8 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
         .map(([path, patch]) => ({ key: sig, path, patterns: w.lines, patch, changed: true })),
     );
     const verdicts = await readLineVerdicts(checks);
-    if (verdicts === null) return unreadable;
-    return new Map(
+    if (verdicts === null) return { results: unreadable, failed: true };
+    const results = new Map<string, Coverage>(
       lineWatchpoints.map((w) => {
         if (!whole.has(signature(w))) return [signature(w), NONE];
         const { incomplete, ...counted } = coverageOf(w, tracked, verdicts);
@@ -235,6 +241,8 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
         ];
       }),
     );
+    // A read the deadline cut short may pass another time; the bounds never will.
+    return { results, failed: signal.aborted };
   }
 
   /** Tells the pages a count landed; a failure is logged, never thrown, since nothing awaits it. */
@@ -277,6 +285,7 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
       repoFiles: survey.files.length,
       done: new Map(),
       pending: new Map(),
+      retryAt: new Map(),
     };
     // Re-inserted last, so the oldest HEAD is the one dropped.
     byHead.delete(commit);
@@ -294,7 +303,10 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
         watchpoints
           .filter(
             (w) =>
-              w.lines.length > 0 && !held.done.has(signature(w)) && !held.pending.has(signature(w)),
+              w.lines.length > 0 &&
+              (!held.done.has(signature(w)) ||
+                (held.retryAt.get(signature(w)) ?? Infinity) <= now()) &&
+              !held.pending.has(signature(w)),
           )
           .map((w) => [signature(w), w]),
       ).values(),
@@ -309,11 +321,16 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
             },
             'a watchpoint count failed',
           );
-          return new Map(fresh.map((w) => [signature(w), NONE]));
+          return { results: new Map(fresh.map((w) => [signature(w), NONE])), failed: true };
         })
-        .then(async (results) => {
+        .then(async ({ results, failed }) => {
           // Counts read while HEAD moved belong to no HEAD held here: leave them out and say so, so the page asks again.
-          if (!(await moved())) for (const [sig, result] of results) held.done.set(sig, result);
+          if (!(await moved()))
+            for (const [sig, result] of results) {
+              held.done.set(sig, result);
+              if (failed && result === NONE) held.retryAt.set(sig, now() + RETRY_MS);
+              else held.retryAt.delete(sig);
+            }
           // Pending clears only after the counts are stored, so a read in between joins this job.
           for (const w of fresh) held.pending.delete(signature(w));
           announce(project.id);
@@ -327,7 +344,10 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
             'a watchpoint count could not be kept',
           );
         });
-      for (const w of fresh) held.pending.set(signature(w), job);
+      for (const w of fresh) {
+        held.done.delete(signature(w));
+        held.pending.set(signature(w), job);
+      }
     }
     return held;
   }
