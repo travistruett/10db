@@ -3,6 +3,7 @@ import {
   TaskId,
   TaskStatus,
   WorkStage,
+  counted,
   type AppliedRecord,
   type AppliesQuery,
   type ProjectPartsDto,
@@ -117,8 +118,6 @@ function Records({
   );
 }
 
-const count = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
-
 /** The groups for what was asked, or a line that says why there are none. */
 function Answer({
   project,
@@ -186,8 +185,8 @@ function Answer({
       />
       <Text size="xs" c="dimmed">
         {ofTask
-          ? `${count(data.searchOnly, 'more record')} could apply but ${data.searchOnly === 1 ? 'is' : 'are'} not close to this task’s words, so the agent gets ${data.searchOnly === 1 ? 'it' : 'them'} only by a search.`
-          : `${count(data.searchOnly, 'more record')} for the whole project ${data.searchOnly === 1 ? 'reaches' : 'reach'} an agent only when its task’s words match or it searches.`}{' '}
+          ? `${counted(data.searchOnly, 'more record')} could apply but ${data.searchOnly === 1 ? 'is' : 'are'} not close to this task’s words, so the agent gets ${data.searchOnly === 1 ? 'it' : 'them'} only by a search.`
+          : `${counted(data.searchOnly, 'more record')} for the whole project ${data.searchOnly === 1 ? 'reaches' : 'reach'} an agent only when its task’s words match or it searches.`}{' '}
         {`${String(data.elsewhere)} ${data.elsewhere === 1 ? 'is' : 'are'} for other work.`}
       </Text>
     </Stack>
