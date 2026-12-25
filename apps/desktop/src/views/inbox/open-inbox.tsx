@@ -35,6 +35,7 @@ import {
 } from './inbox-search';
 import { OpenContent } from './open-content';
 import { useOpenPassWorkbench } from './pass-ready-row';
+import { isPrecedentCard } from './precedent-card';
 import { usePrefetchNextRow } from './prefetch-next-row';
 import { defaultRecording } from './record-decision';
 import { stakeholderMode, StakeholderMode } from './route-line';
@@ -195,6 +196,7 @@ export function OpenInbox({
       selected.kind === InboxKind.Acceptance ||
       selected.kind === InboxKind.Watchpoint ||
       selected.kind === InboxKind.Feedback ||
+      isPrecedentCard(selected) ||
       answer.isPending
     )
       return;
@@ -257,8 +259,8 @@ export function OpenInbox({
     },
     onSubmit: submit,
     onDismiss: () => {
-      if (selectedInbox && selected && selectedInbox.passId === null && isDismissable(selected))
-        dismiss(selectedInbox);
+      if (!selectedInbox || !selected || selectedInbox.passId !== null) return;
+      if (isDismissable(selected) && !isPrecedentCard(selected)) dismiss(selectedInbox);
     },
     onHelp,
   });
