@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import {
   AccountKind,
@@ -12,6 +13,7 @@ import {
   CONFIRM_HEADER,
   ConfirmFirstDto,
   DevicePlatform,
+  Effort,
   ExportResultDto,
   GuestAdapter,
   type HookReview,
@@ -22,12 +24,15 @@ import {
   ReviewInstallId,
   ReviewLabel,
   TaskDto,
+  TaskPreviewOpenDto,
 } from '@10db/contracts';
 import {
   getProject,
   insertAccount,
+  insertBatch,
   insertDevice,
   insertReviewLink,
+  insertWorkstream,
   setAppSetting,
   upsertPushSubscription,
 } from '@10db/db';
@@ -343,6 +348,34 @@ describe('what an agent is shown', () => {
     expect(shown).toEqual([]);
   });
 
+  // The file is the same whoever asks for it, and it may be put anywhere.
+  it('never holds one in an export, which an agent writes only outside every checkout', async () => {
+    const agent = { Authorization: `Bearer ${agentToken}` };
+    const out = tempDir('export');
+    try {
+      for (const [dir, why] of [
+        [repo.path, 'a registered checkout'],
+        [join(repo.path, 'src'), 'a registered checkout'],
+        [data.path, "10db's data dir"],
+      ] as const) {
+        const kept = await call(agent, 'POST', '/settings/export', { dir });
+        expect([kept.status, await kept.text()]).toEqual([400, expect.stringContaining(why)]);
+      }
+      const { file } = ExportResultDto.parse(
+        await (await call(agent, 'POST', '/settings/export', { dir: out.path })).json(),
+      );
+      const held = new Set(
+        [...readFileSync(file).toString('latin1').matchAll(MARK)].map((m) => m[0]),
+      );
+      // Names, not secrets: the key they go with is in the Keychain, which no file carries.
+      const names = ['m4rkedsecret-linear_workspace', 'm4rkedsecret-linear_person'];
+      expect([...held].filter((mark) => !names.includes(mark))).toEqual([]);
+    } finally {
+      out.cleanup();
+    }
+  });
+
+  // Last, since it takes away what the others read.
   it('never holds one in what an action answers', async () => {
     const project = `/projects/${params['projectId'] ?? ''}`;
     const agent = { Authorization: `Bearer ${agentToken}` };
@@ -370,33 +403,43 @@ describe('what an agent is shown', () => {
     const { code } = ConfirmFirstDto.parse(JSON.parse(asked.text));
     expect((await answered(...revoke, undefined, code)).status).toBe(200);
 
-    expect(answers.filter((answer) => answer.includes('m4rkedsecret'))).toEqual([]);
-  });
-
-  // The file is the same whoever asks for it, and it may be put anywhere.
-  it('never holds one in an export, which an agent writes only outside every checkout', async () => {
-    const agent = { Authorization: `Bearer ${agentToken}` };
-    const out = tempDir('export');
-    try {
-      for (const [dir, why] of [
-        [repo.path, 'a registered checkout'],
-        [join(repo.path, 'src'), 'a registered checkout'],
-        [data.path, "10db's data dir"],
-      ] as const) {
-        const kept = await call(agent, 'POST', '/settings/export', { dir });
-        expect([kept.status, await kept.text()]).toEqual([400, expect.stringContaining(why)]);
-      }
-      const { file } = ExportResultDto.parse(
-        await (await call(agent, 'POST', '/settings/export', { dir: out.path })).json(),
-      );
-      const held = new Set(
-        [...readFileSync(file).toString('latin1').matchAll(MARK)].map((m) => m[0]),
-      );
-      // Names, not secrets: the key they go with is in the Keychain, which no file carries.
-      const names = ['m4rkedsecret-linear_workspace', 'm4rkedsecret-linear_person'];
-      expect([...held].filter((mark) => !names.includes(mark))).toEqual([]);
-    } finally {
-      out.cleanup();
+    // The start command names a server that already runs, so nothing is left behind it.
+    const app = createServer((_, response) => response.end('ok'));
+    await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+    const { port } = z.object({ port: z.number() }).parse(app.address());
+    await asBuilder('PATCH', project, {
+      appUrl: `http://localhost:${String(port)}`,
+      copiesRunApp: true,
+      sandboxLoopback: true,
+      appStartCommand: `echo http://127.0.0.1:${String(port)}`,
+      devLoginCommand: `echo "$TENDB_APP_URL/login?token=${secret('app_login')}"`,
+    });
+    // A task with a run of its own: one on a pass has the pass's app.
+    const beta = TaskDto.parse(
+      await asBuilder('POST', `${project}/tasks`, {
+        title: 'Beta',
+        acceptanceCriteria: ['it exists'],
+        areas: ['page'],
+      }),
+    );
+    daemon.state.write((ctx) => {
+      const { projectId } = beta;
+      const batch = insertBatch(ctx, { projectId, title: 'Beta', baseBranch: 'main' });
+      const first = { model: 'sonnet', effort: Effort.Medium };
+      insertWorkstream(ctx, beta.id, { batchId: batch.id, first });
+    });
+    for (const path of [`${project}/app`, `/tasks/${beta.id}/preview`]) {
+      // The builder is given the sign-in link, so an agent's plain address is the trim's work.
+      const mine = JSON.stringify(await asBuilder('POST', path, { how: 'browser' }));
+      expect(mine).toContain('/login?token=m4rkedsecret-app_login');
+      const opened = await answered('POST', path, { how: 'browser' });
+      expect(TaskPreviewOpenDto.parse(JSON.parse(opened.text))).toMatchObject({
+        ok: true,
+        signedIn: false,
+        url: `http://127.0.0.1:${String(port)}/`,
+      });
     }
+    app.close();
+    expect(answers.filter((answer) => answer.includes('m4rkedsecret'))).toEqual([]);
   });
 });
