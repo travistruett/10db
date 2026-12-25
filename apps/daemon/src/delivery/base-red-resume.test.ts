@@ -11,6 +11,7 @@ import {
   listBaseGateVerdicts,
   listTasks,
   moveTask,
+  patchWorkstream,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,6 +21,7 @@ import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import { createBaseRedResume } from './base-red-resume';
+import { syncBaseRedCards } from './base-red-hold';
 import { baseRedKey } from './cards';
 import { createDeliveryJobs } from './jobs';
 
@@ -284,5 +286,52 @@ describe('runs held on a red base branch', () => {
       attempt: 1,
       nextAction: { kind: 'fix' },
     });
+  });
+
+  it('counts every failure on the card, and files a fix task while the one held run gates', async () => {
+    engine = await createTestEngine({ Alpha: [[turn], [turn]] }, { gateCommand: GATE });
+    const e = engine;
+    const commit = (file: string): void => {
+      writeFileSync(join(e.repoPath, file), 'x');
+      for (const args of [
+        ['add', file],
+        ['commit', '-q', '-m', file],
+      ])
+        execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
+    };
+    commit('BROKEN');
+    const alpha = e.addTask('Alpha').workstream.id;
+    for (const _ of ['records the base red', 'held']) {
+      e.launch(alpha);
+      await e.runner.idle();
+    }
+    const held = getWorkstreamRow(e.store.db, alpha).nextAction;
+    if (held.kind !== 'base_red') throw new Error('Alpha is not held');
+    const card = () =>
+      findOpenByFoldKey(e.store.db, e.project.id, baseRedKey(e.project.id, held.branch));
+
+    // A turn held again on twelve failures, then the timer's sync, which reads the runs' ten.
+    const keys = Array.from({ length: 12 }, (_, i) => `test ${String(i)}`);
+    e.state.write((w) => {
+      patchWorkstream(w, alpha, null, { nextAction: { ...held, keys: keys.slice(0, 10) } });
+      syncBaseRedCards(w, e.project.id, held.branch, { commit: held.heldAt, keys });
+    });
+    expect(card()?.body).toContain('and 2 more');
+    e.state.write((w) => syncBaseRedCards(w, e.project.id, held.branch));
+    expect(card()?.body).toContain('and 2 more');
+
+    commit('other');
+    await createBaseRedResume({
+      state: e.state,
+      git: createGit(),
+      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
+      clock: e.clock,
+      onLaneFreed: () => undefined,
+      logger: silentLogger,
+    }).tick();
+    expect(getWorkstreamRow(e.store.db, alpha).nextAction.kind).toBe('verify');
+    const tasks = listTasks(e.store.db, e.project.id).length;
+    e.inbox.answer(held.inboxId, { choice: 'File Fix Task' });
+    expect(listTasks(e.store.db, e.project.id)).toHaveLength(tasks + 1);
   });
 });
