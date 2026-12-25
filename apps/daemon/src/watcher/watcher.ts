@@ -165,6 +165,9 @@ const STALL_CATCH_UP_SLACK_MS = 5_000;
 /** A stray card's body without the block that explains the file, which follows the card's own lines. */
 const beforeExplanation = (body: string): string => body.split('\n\nWhat it is: ')[0] ?? body;
 const withoutVersion = (body: string): string => body.replace(/\nVersion [0-9a-f]{12}$/, '');
+/** A card's own lines without the one naming the pass's lanes that were working, which says nothing of the path. */
+const withoutDuring = (body: string): string =>
+  body.replace(/\nWritten while [^\n]* (?:was|were) working$/, '');
 const GIT_CONFIG_PATH = '.git/config';
 /** A path seen with this many different versions within the window is rewritten too often to trust one. */
 const CHURN_STAMPS = 3;
@@ -1630,7 +1633,8 @@ export function createWatcher(deps: {
       if (isSingleStrayCard(item)) {
         const path = item.detail?.['path'];
         if (typeof path !== 'string' || isSensitiveStray(item) || !covered([path])) continue;
-        if (beforeExplanation(withoutVersion(item.body)) !== labelled(site, path)) continue;
+        if (withoutDuring(beforeExplanation(withoutVersion(item.body))) !== labelled(site, path))
+          continue;
         deps.inbox.resolve(item.id, 'The task it names now holds a claim covering it.');
         continue;
       }
