@@ -4,6 +4,7 @@ import {
   type CopyId,
   type Notice,
   type ProjectId,
+  withBrief,
 } from '@10db/contracts';
 import { clearBatchNotice, findOpenByFoldKey, setBatchNotice, type WriteContext } from '@10db/db';
 import type { Clock } from '../clock';
@@ -198,14 +199,19 @@ export function raiseIn(write: WriteContext, projectId: ProjectId, card: Card): 
 
 /**
  * Brings the project's open card with `card`'s fold key in line with `card`, inside the caller's
- * write: its title and body, and the detail keys `card` has (the others stay), so it says what holds now. A
- * dismissed card stays dismissed, and a card that says this already is not written again.
+ * write: its title, body and brief, and the detail keys `card` has (the others stay), so it says what holds
+ * now. A dismissed card stays dismissed, and a card that says this already is not written again.
  */
 export function rewriteIn(write: WriteContext, projectId: ProjectId, card: Card): void {
   if (card.foldKey === undefined) return;
   const open = findOpenByFoldKey(write.tx, projectId, card.foldKey);
   if (open === undefined) return;
-  const detail = card.detail ? { ...open.detail, ...card.detail } : undefined;
+  const merged = card.detail ? { ...open.detail, ...card.detail } : undefined;
+  // The brief is part of what the card says, and `detail` holds it, as a raise stores it.
+  const detail =
+    card.brief === undefined
+      ? merged
+      : withBrief(merged ?? open.detail ?? {}, card.brief, card.options);
   const same =
     open.title === card.title &&
     open.body === storedBody(card.body, detail ?? open.detail) &&
