@@ -1,6 +1,6 @@
 import { mintId, type TaskId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { sharedAskNeeded } from './shared-ask';
+import { sharedAskOthers } from './shared-ask';
 
 // Workbench spec §7.2 step 3 (W5): a task asks the builder before it changes a shared area that
 // another task of the pass changed, by a change not dropped, or holds now.
@@ -9,8 +9,8 @@ const ME = mintId('Task');
 const OTHER = mintId('Task');
 const AT = '2026-11-09T12:00:00.000Z';
 
-type Hold = Parameters<typeof sharedAskNeeded>[0]['holds'][number];
-type Change = Parameters<typeof sharedAskNeeded>[0]['changes'][number];
+type Hold = Parameters<typeof sharedAskOthers>[0]['holds'][number];
+type Change = Parameters<typeof sharedAskOthers>[0]['changes'][number];
 
 const hold = (seq: number, taskId: TaskId, open: boolean, area = 'src'): Hold => ({
   seq,
@@ -28,7 +28,7 @@ const change = (seq: number, taskId: TaskId, patch: Partial<Change> = {}): Chang
   ...patch,
 });
 
-describe('sharedAskNeeded', () => {
+describe('sharedAskOthers', () => {
   it.each<{ name: string; holds: Hold[]; changes: Change[]; asks: boolean }>([
     { name: 'nobody has touched the area', holds: [], changes: [], asks: false },
     { name: 'another task holds it now', holds: [hold(1, OTHER, true)], changes: [], asks: true },
@@ -63,6 +63,6 @@ describe('sharedAskNeeded', () => {
       asks: false,
     },
   ])('$name: asks $asks', ({ holds, changes, asks }) => {
-    expect(sharedAskNeeded({ taskId: ME, area: 'src', holds, changes })).toBe(asks);
+    expect(sharedAskOthers({ taskId: ME, area: 'src', holds, changes }).length > 0).toBe(asks);
   });
 });

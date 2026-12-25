@@ -10,7 +10,6 @@ import {
   VerifyThrough,
   type AppBudgetAsk,
   type AppTarget,
-  type AppVerdict,
   type CopyProfile,
   type OnboardingFailure,
   type OnboardingProof,
@@ -57,7 +56,6 @@ export type Proved =
   | {
       readonly ok: false;
       readonly failure: OnboardingFailure;
-      readonly verdict: AppVerdict | null;
       /** Set when the start took over a stack of the builder's, which no repair may try again as it was. */
       readonly tookOver: boolean;
       /** Set when the project's files can't fix it: the machine or 10db's own environment (no browser, no Docker). */
@@ -99,8 +97,6 @@ export interface ProverDeps {
 /** What the judge is told of a refused host: the project and the step that asked for it. */
 export interface UnlistedContext {
   readonly project: ProjectDto;
-  readonly step: OnboardingStep;
-  readonly sentence: string;
   /** The command of the step that was refused; empty when the step has none (the copy's cut, the page). */
   readonly command: string;
 }
@@ -324,7 +320,6 @@ export function createProver(deps: ProverDeps): Prover {
       step: OnboardingStep,
       sentence: string,
       tail: string,
-      verdict: AppVerdict | null,
       tookOver = false,
     ): Proved => ({
       ok: false,
@@ -333,7 +328,6 @@ export function createProver(deps: ProverDeps): Prover {
         `${sentence}${tookOver ? '' : variantNote(`${sentence}\n${tail}`, step)}`,
         tail,
       ),
-      verdict,
       tookOver,
       environment: dockerRefused || deps.browserRefused?.() === true,
       refusalFailed: false,
@@ -348,7 +342,7 @@ export function createProver(deps: ProverDeps): Prover {
       say(OnboardingStep.Copy, OnboardingRowState.Failed);
       for (const step of STEPS.slice(STEPS.indexOf(OnboardingStep.Setup)))
         say(step, OnboardingRowState.Skipped);
-      return failed(OnboardingStep.Copy, refusal, '', null);
+      return failed(OnboardingStep.Copy, refusal, '');
     }
 
     // No copy of an earlier try stands in for this one.
@@ -394,13 +388,7 @@ export function createProver(deps: ProverDeps): Prover {
       if (held.ok) lease = held.lease;
       if (took !== null) {
         failAt(OnboardingStep.Copy);
-        result = failed(
-          OnboardingStep.Copy,
-          tookOverSentence(took),
-          '',
-          held.ok ? held.lease.verdict : held.verdict,
-          true,
-        );
+        result = failed(OnboardingStep.Copy, tookOverSentence(took), '', true);
       } else if (!held.ok) {
         // A setup that fails fails the start's check; it belongs to the Setup row, with the setup's own words.
         const setupFailed =
@@ -423,7 +411,6 @@ export function createProver(deps: ProverDeps): Prover {
                 ? held.problem
                 : verdictSentence(held.verdict),
           held.verdict?.tail ?? held.output,
-          held.verdict,
         );
       } else {
         const { verdict, shot, signedIn } = held.lease;
@@ -438,7 +425,7 @@ export function createProver(deps: ProverDeps): Prover {
           (verdict.failed === null && loginPath(shot?.landedUrl ?? null));
         if (asksToSignIn && noLogin) {
           failAt(OnboardingStep.SignIn);
-          result = failed(OnboardingStep.SignIn, NO_LOGIN_SENTENCE, '', verdict);
+          result = failed(OnboardingStep.SignIn, NO_LOGIN_SENTENCE, '');
         } else if (verdict.failed !== null) {
           const step = verdictStep(verdict.failed);
           failAt(step);
@@ -448,7 +435,6 @@ export function createProver(deps: ProverDeps): Prover {
               ? STOPPED_AFTER_ANSWER
               : verdictSentence(verdict),
             verdict.tail,
-            verdict,
           );
         } else if (
           !signedIn &&
@@ -457,10 +443,10 @@ export function createProver(deps: ProverDeps): Prover {
             input.project.devLoginCommand !== null)
         ) {
           failAt(OnboardingStep.SignIn);
-          result = failed(OnboardingStep.SignIn, DEV_LOGIN_DID_NOT_RUN, '', verdict);
+          result = failed(OnboardingStep.SignIn, DEV_LOGIN_DID_NOT_RUN, '');
         } else if (shot === null || shot.outcome !== ShotOutcome.Clean || shot.png === null) {
           failAt(OnboardingStep.Page);
-          result = failed(OnboardingStep.Page, 'The picture could not be taken', '', verdict);
+          result = failed(OnboardingStep.Page, 'The picture could not be taken', '');
         } else {
           shotPng = shot.png;
           enter(OnboardingStep.Page);
@@ -476,7 +462,7 @@ export function createProver(deps: ProverDeps): Prover {
         throw error;
       }
       failAt(current);
-      result = failed(current, error instanceof Error ? error.message : String(error), '', null);
+      result = failed(current, error instanceof Error ? error.message : String(error), '');
     }
 
     const refused = placed.copy === null ? null : deps.runHosts.release(placed.copy.copyId);
@@ -512,12 +498,11 @@ export function createProver(deps: ProverDeps): Prover {
       say(OnboardingStep.CleanUp, OnboardingRowState.Failed, leftoverSentence(left));
       return result?.ok === false
         ? result
-        : failed(OnboardingStep.CleanUp, leftoverSentence(left), '', null);
+        : failed(OnboardingStep.CleanUp, leftoverSentence(left), '');
     }
     say(OnboardingStep.CleanUp, OnboardingRowState.Passed, 'nothing left after teardown');
     if (result !== null && !result.ok) return result;
-    if (shotPng === null)
-      return failed(OnboardingStep.Page, 'The picture could not be taken', '', null);
+    if (shotPng === null) return failed(OnboardingStep.Page, 'The picture could not be taken', '');
     const copyName = placed.copy?.copyName ?? '';
     return {
       ok: true,
@@ -575,8 +560,6 @@ export function createProver(deps: ProverDeps): Prover {
           ? []
           : ((await deps.decideUnlisted?.(unlisted, {
               project: input.project,
-              step: failure.step,
-              sentence: failure.sentence,
               command: commandOf(input.file, failure.step),
             })) ?? []);
       signal.throwIfAborted();
