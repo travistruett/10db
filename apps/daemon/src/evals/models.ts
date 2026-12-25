@@ -6,6 +6,7 @@ import type {
   StoredEvalManifest,
 } from '@10db/contracts';
 import type { FoundEvals } from './read-results';
+import { runCost } from './run-summary';
 
 function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
@@ -51,9 +52,7 @@ export function buildModels(
           failedGates: [
             ...new Set(results.flatMap((r) => r.gates.filter((g) => !g.passed).map((g) => g.name))),
           ],
-          costUsd: results.some((r) => r.costUsd === null)
-            ? null
-            : results.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
+          costUsd: runCost(results),
           latencyP50Ms: latencies.length === 0 ? null : Math.max(...latencies),
           olderEval:
             run.fingerprint !== null &&
@@ -64,9 +63,7 @@ export function buildModels(
     }
   }
   const models: EvalModelDto[] = [...byModel].map(([model, { slots, suites }]) => {
-    const cost = suites.some((s) => s.costUsd === null)
-      ? null
-      : suites.reduce((sum, s) => sum + (s.costUsd ?? 0), 0);
+    const cost = runCost(suites);
     return {
       model,
       slots: [...slots].sort(),
