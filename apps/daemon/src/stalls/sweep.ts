@@ -9,6 +9,7 @@ import {
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
+  LANE_STATES,
 } from '@10db/contracts';
 import {
   dependencyWaits,
@@ -65,12 +66,6 @@ import {
   type Stall,
 } from './rules';
 import { STALL } from './thresholds';
-
-const ACTIVE_STATES: ReadonlySet<string> = new Set([
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-]);
 
 /** The reason 10db writes on a Stuck card it closed because the item moved. */
 export const STALL_CLEARED_REASON = 'It moved again';
@@ -204,7 +199,7 @@ export function createStallSweep(deps: {
       try {
         deps.state.write((ctx) => {
           const row = getWorkstreamRow(ctx.tx, id);
-          if (!ACTIVE_STATES.has(row.state)) return;
+          if (!LANE_STATES.includes(row.state)) return;
           markHung(ctx, { id, state: row.state, at: ctx.now });
           raiseStallOutOfMoves(ctx, outOfMovesInput(stall, StallFault.StopHung, true));
         });
@@ -343,7 +338,7 @@ export function createStallSweep(deps: {
           );
       });
     const active = listWorkstreams(db, {
-      states: [WorkstreamState.Starting, WorkstreamState.Running, WorkstreamState.Verifying],
+      states: LANE_STATES,
     })
       .filter(inLive)
       .map((run): ActiveRun => {
@@ -498,7 +493,7 @@ export function createStallSweep(deps: {
       try {
         deps.state.write((ctx) => {
           const row = getWorkstreamRow(ctx.tx, id);
-          if (ACTIVE_STATES.has(row.state)) markHung(ctx, { id, state: row.state, at: ctx.now });
+          if (LANE_STATES.includes(row.state)) markHung(ctx, { id, state: row.state, at: ctx.now });
         });
         sweep();
       } catch (error) {

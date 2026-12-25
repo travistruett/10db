@@ -13,6 +13,7 @@ import {
   type TaskDto,
   type TaskId,
   type WorkstreamSummaryDto,
+  LANE_STATES,
 } from '@10db/contracts';
 import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
@@ -152,13 +153,6 @@ function Linear({ task }: { readonly task: TaskDto }) {
   );
 }
 
-/** The states in which a run is on one of its steps, so the top draws how far it has come. */
-const UNDER_WAY: ReadonlySet<WorkstreamState> = new Set([
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-]);
-
 export interface TaskBriefProps {
   readonly task: TaskDto;
   readonly run: RunWithSteps | undefined;
@@ -211,7 +205,7 @@ export function TaskBrief({
     .filter((w) => w.taskId === task.id && w.id !== run?.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const linesRead = useBriefRead(task, batch, run, earlier);
-  const underWay = run !== undefined && UNDER_WAY.has(run.state);
+  const underWay = run !== undefined && LANE_STATES.includes(run.state);
   const problems = openProblems(run);
   // The problems a review left are on top already, in its own words.
   const reason =

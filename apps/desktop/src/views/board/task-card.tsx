@@ -1,12 +1,12 @@
 import {
   DependencyHold,
   TaskStatus,
-  WorkstreamState,
   type AreaDef,
   type BatchDto,
   type EvalMarkerDto,
   type TaskDto,
   type TaskId,
+  LANE_STATES,
 } from '@10db/contracts';
 import { Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
@@ -63,13 +63,6 @@ const NOTE_COLOR = { starting: 'blue', refused: 'red', unanswered: 'yellow' } as
 function noteState(note: StartNote): TaskState {
   return { line: note.line, color: NOTE_COLOR[note.kind] };
 }
-
-/** The states in which a run is on one of its steps, so the card draws how far it has come. */
-const UNDER_WAY: ReadonlySet<WorkstreamState> = new Set([
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-]);
 
 /** What the summary adds after a dependency's title; one simply unfinished needs nothing. */
 const HOLD_NOTES: Record<DependencyHold, string> = {
@@ -258,7 +251,7 @@ export function TaskCard({
     ? startNote.line
     : (taskState(workstream, batch, gateCommand, place, batches, task)?.line ??
       autoStartLine(autoStart, task));
-  const running = workstream !== undefined && UNDER_WAY.has(workstream.state);
+  const running = workstream !== undefined && LANE_STATES.includes(workstream.state);
   return (
     <Paper
       radius="md"
