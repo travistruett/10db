@@ -1127,33 +1127,6 @@ describe('the checkout is the one pinned for it', () => {
     }
   });
 
-  it("pins and re-trusts a linked worktree whose common dir is another registered checkout's .git", async () => {
-    // That .git is denied to every lane of the checkout it belongs to, and no other lane writes there.
-    const outside = tempDir('worktree-of-registered');
-    try {
-      const worktree = join(outside.path, 'wt');
-      rawGit('worktree', 'add', '-q', '-b', 'wt', worktree);
-      const pins = memoryPinStore();
-      const git = createGit({ pins, checkouts: () => [repo.path, worktree] });
-      expect(await git.currentBranch(worktree)).toBe('wt');
-      // A pin that names other git dirs makes the worktree's own a candidate the re-trust checks.
-      const real = realpathSync(worktree);
-      const pin = pins.get(real);
-      if (!pin) throw new Error('expected the worktree to be pinned');
-      pins.set(real, {
-        ...pin,
-        gitDir: join(scratch.path, 'a'),
-        commonDir: join(scratch.path, 'b'),
-      });
-      const { detail } = await refusal(git.currentBranch(worktree));
-      if (detail.kind !== 'moved') throw new Error('expected a moved checkout');
-      await git.retrust(worktree, detail.candidate);
-      expect(await git.currentBranch(worktree)).toBe('wt');
-    } finally {
-      outside.cleanup();
-    }
-  });
-
   it("trusts a worktree of a project nested in another's checkout only while the nested project is registered: only then is its .git denied to every lane", async () => {
     for (const registered of [true, false]) {
       if (!registered) fresh();

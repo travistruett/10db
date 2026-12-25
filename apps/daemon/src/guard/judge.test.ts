@@ -2882,10 +2882,6 @@ describe('a Monitor command is judged as a Bash command', () => {
     }
   });
 
-  it('allows a plain Monitor command', () => {
-    expect(judge('Monitor', { command: 'tail -f out.log' })).toEqual({ decision: 'allow' });
-  });
-
   it('still refuses Monitor in a read-only step', () => {
     expect(judge('Monitor', { command: 'tail -f out.log' }, API_AND_DB, true).decision).toBe(
       'deny',

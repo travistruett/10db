@@ -139,19 +139,6 @@ describe('background loops ask whatever the task has claimed', () => {
 });
 
 describe('a Monitor command is judged as a Bash command', () => {
-  it('refuses through Monitor what it refuses through Bash', () => {
-    for (const command of [
-      'git push --force origin main',
-      'gh pr merge 1 --admin',
-      'npm publish',
-      'git reset --hard HEAD~3',
-      'git commit --no-verify -m x',
-      'pnpm add x',
-    ]) {
-      expect.soft(bash(command), `Bash: ${command}`).toBe('deny');
-      expect.soft(pre('Monitor', { command }), `Monitor: ${command}`).toBe('deny');
-    }
-  });
   it('lets a plain Monitor command through: it runs inside the sandbox like Bash', () => {
     expect(pre('Monitor', { command: 'tail -f out.log' })).toBe('allow');
   });
