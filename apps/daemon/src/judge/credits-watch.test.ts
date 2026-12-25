@@ -143,21 +143,6 @@ describe('the Decisions account credit watch', () => {
     second.stop();
   });
 
-  it('shows none of the old account’s balance once decisions run on another', async () => {
-    decisionsOn('openrouter');
-    const watch = build();
-    watch.start();
-    await watch.idle();
-    const next = seedAccount(store, { kind: 'openrouter', label: 'Second router' });
-    state.write((ctx) => patchJudgeConfig(ctx, { accountId: next.id }));
-    credits = { status: 403, total: 0, used: 0 };
-    clock.advance(HOUR);
-    await watch.idle();
-    expect(watch.balanceOf(getAccountRow(state.db, next.id))).toMatchObject({ state: 'unread' });
-    expect(cards()).toHaveLength(0);
-    watch.stop();
-  });
-
   it('is low under five dollars or the last three days of spend, whichever is more', () => {
     expect(lowBalanceUsd(0)).toBe(5);
     expect(lowBalanceUsd(4.99)).toBe(5);

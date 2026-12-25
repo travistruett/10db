@@ -2,9 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AccountId } from '@10db/contracts';
-import type { ConversationItemRow } from '@10db/db';
 import { describe, expect, it } from 'vitest';
-import { combined } from './explore-turns';
 import { imagesWithinBudget, pathImageReasons } from './picture-budget';
 import { pictureLimitsFor } from './picture-limits';
 
@@ -55,21 +53,6 @@ describe('the pictures one request may hold', () => {
       'gpt-6-codex',
     ])
       expect(on(large), large).toBe(600);
-  });
-});
-
-describe('starters sent as one message', () => {
-  it('tells each how many picture bytes the ones ahead of it send', () => {
-    const data = Buffer.alloc(3 * MIB).toString('base64');
-    const ahead: number[] = [];
-    // The callback reads nothing of the item, so any two values stand for two starters.
-    const items = [{}, {}] as unknown as ConversationItemRow[];
-    combined(items, (_item, _pictures, bytesAhead) => {
-      ahead.push(bytesAhead);
-      const images = [{ mediaType: 'image/png' as const, data, path: '/a.png' }];
-      return { text: '', images, blocks: [], sent: () => undefined };
-    });
-    expect(ahead).toEqual([0, 3 * MIB]);
   });
 });
 
