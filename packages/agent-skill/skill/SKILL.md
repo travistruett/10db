@@ -66,7 +66,7 @@ node $T goal <projectId> <brief.md> [--dry-run]  # adopt a goal brief (goals spe
 node $T goals <projectId|name> [goalId]  # list a project's goals (id, status, title, open and done tasks), or read one in full
 node $T plan-import <projectId> <bundle.json> [--dry-run]  # import a planning effort's bundle into one Plan
 node $T hazards <projectId> [additions.json] [--dry-run]  # print hazards, or add to them (never removes)
-node $T quarantine <projectId> <2-20|off>  # only when the builder asks: set a vitest file aside in 10db's checks after N flakes
+node $T quarantine <projectId> <2-20|off>  # refused today: flake quarantine can't be turned on from here
 node $T evals <projectId> [manifest.json]  # print the project's eval suites, or record an assessment's manifest
 node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on an account 10db picks (costs money); exact project ID only, never a name
 node $T eval-runs <projectId> [suiteKey]  # a project's live runs: state, exit, spend against the cap, output tail
@@ -1075,8 +1075,9 @@ When the builder asks you to check a project, or after one is added or changed, 
   takes no dashes. It uses `TENDB_COPY_ID` where it needs a fixed 12-character hex token. The Teardown Command
   must remove what was started under either.
 
-Report each value with what you expected and say which differ. Never change a setting from here: hazards, and `quarantine` when the builder
-asks, are the only things this skill changes, and the builder changes the rest in Settings.
+Report each value with what you expected and say which differ. Never change a setting from here: hazards are
+the only setting this skill changes, and the builder changes the rest in Settings. 10db refuses `quarantine` to
+this skill and Settings has no switch for it: if the builder asks for it, say it can't be turned on yet.
 
 ## Export 10db's data
 

@@ -15,6 +15,7 @@ import {
   Answerer,
   briefOf,
   DEFAULT_HAZARDS,
+  DeniedBy,
   DelegableCard,
   type HazardDef,
   InvalidError,
@@ -29,6 +30,7 @@ import {
   addStockHazardCommands,
   createTestStore,
   findOpenByFoldKey,
+  getDecision,
   getInboxItem,
   getProject,
   insertPermissionRule,
@@ -69,11 +71,13 @@ import {
   createInboxService,
   createLimitNotes,
   createPermissionBroker,
+  raiseGateHostCards,
   setDelegation,
   type LimitNotes,
   type InboxService,
   type WaitObserver,
 } from './index';
+import { GateHostChoice } from './gate-host-card';
 import { secretReadCardFoldKey } from './read-card-fold';
 
 /** A git that reads no repository: a project with no reading gets none from it. */
@@ -314,6 +318,16 @@ describe('permission broker', () => {
         configHash: HASH,
         tools: [COST, CREDITS, 'mcp__aws-billing__compute-optimizer'],
       });
+    });
+
+    it('records an agent’s answer for the whole server as the agent’s', () => {
+      const ws = seedWorkstream(base);
+      void mcpBroker(ws)(call(COST)).catch(() => undefined);
+      const card = openCards()[0];
+      if (card === undefined) throw new Error('expected a card');
+      inbox.answer(card.id, { choice: SERVER_OPTION }, Answerer.Agent);
+      const [found] = searchDecisions(state.db, ws.project.id, 'aws-billing', 5);
+      expect(found && getDecision(state.db, found.id).decidedBy).toBe(Answerer.Agent);
     });
 
     it.each<
@@ -1611,6 +1625,18 @@ describe('permission broker in a sandboxed lane', () => {
     }
   });
 
+  it('refuses an agent’s Allow on a blocked gate’s host card', () => {
+    const { project } = seedWorkstream(base);
+    const [card] = raiseGateHostCards(
+      { state, inbox },
+      { projectId: project.id, run: 'gate', command: 'make gate', hosts: ['example.com'] },
+    );
+    if (card === undefined) throw new Error('expected a card');
+    const allow = { choice: GateHostChoice.Allow };
+    expect(() => inbox.answer(card.id, allow, Answerer.Agent)).toThrow(/Only the builder/);
+    expect(listPermissionRules(state.db, project.id, null)).toEqual([]);
+  });
+
   it('recommends nothing for a host no project file names', async () => {
     const ws = seedWorkstream(base);
     allowFoundHosts(state, ws.project.id, [{ host: 'index.crates.io', file: 'Cargo.lock' }]);
@@ -1635,7 +1661,8 @@ describe('permission broker in a sandboxed lane', () => {
     await settle();
     expect(await decide(ask)).toEqual({ behavior: 'allow' });
     expect((await decide(ask)).behavior).toBe('deny');
-    expect(openCards()).toEqual([]);
+    // The allowance is used, so the builder is asked again.
+    expect(openCards()).toHaveLength(1);
     expect(listPermissionRules(state.db, ws.project.id, ws.workstream.id)).toEqual([]);
   });
 
@@ -1651,6 +1678,12 @@ describe('permission broker in a sandboxed lane', () => {
     expect(
       (await sandboxed(ws)(request('SandboxNetworkAccess', { host: 'example.com' }))).behavior,
     ).toBe('deny');
+    const evil = openCards().find((c) => c.title.includes('evil.com'));
+    inbox.answer(evil?.id ?? mintId('InboxItem'), { choice: 'deny' });
+    await settle();
+    expect(await decide(request('SandboxNetworkAccess', { host: 'evil.com' }))).toMatchObject({
+      by: DeniedBy.Builder,
+    });
   });
 
   it('stores the host for the project on allow project, for this session and the next', async () => {

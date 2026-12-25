@@ -69,7 +69,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
   (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
   Security pane). The Docker-needed card stays an ask.
-- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
+- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the kinds that are notices
   now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
   near-miss row to its table.

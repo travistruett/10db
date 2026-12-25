@@ -92,6 +92,11 @@ describe('noticeTypeOf', () => {
       card('Let 10db’s work skip Gatekeeper’s per-program scan', 'machine-gatekeeper-scan'),
       'gatekeeper-scan',
     ],
+    [
+      'a claimed-file card the builder asked for stays an ask',
+      card('A task wrote in files another task holds', 'stray-write:prj_1:src/ui/a.tsx'),
+      null,
+    ],
     ['an unrelated card is not swept', card('Stuck: a run', 'stuck:run:wst_1'), null],
   ])('%s', (_name, input, expected) => {
     expect(noticeTypeOf(input)).toBe(expected);

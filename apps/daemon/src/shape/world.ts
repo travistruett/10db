@@ -23,6 +23,7 @@ import {
   getProject,
   getShape,
   getTask,
+  getTaskByExternal,
   isSpentTask,
   latestWorkstreamOf,
   listPeople,
@@ -73,6 +74,21 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
       .map((m) => m.id),
   );
   const proposals = listShapeProposals(db, shapeId);
+  // An accepted task whose issue was already on the Board got no link: its key stands for that card. The
+  // card stays out of `created`, so the plan can't change or remove it.
+  for (const row of proposals.filter((r) => r.state === ShapeProposalState.Accepted)) {
+    const drafts =
+      row.kind === 'task'
+        ? [{ key: row.key, external: ShapeProposalBody.task.parse(row.body).external }]
+        : row.kind === 'goal'
+          ? ShapeProposalBody.goal.parse(row.body).tasks
+          : [];
+    for (const { key, external } of drafts) {
+      if (external === undefined || convertedTasks.has(key)) continue;
+      const card = getTaskByExternal(db, project.id, external);
+      if (card !== null) convertedTasks.set(key, card.id);
+    }
+  }
   // A removal, from a converted proposal or the task's own Remove action, cancels its task and leaves
   // the link, so the key stays in `convertedTasks`. The task's status covers both doors.
   const removedIds = new Set<TaskId>([

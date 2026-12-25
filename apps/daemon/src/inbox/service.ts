@@ -144,7 +144,7 @@ import {
   STATUS_ESCALATION,
   type StatusEscalation,
 } from './status-escalation';
-import { applyGateHostChoice } from './gate-host-card';
+import { applyGateHostChoice, isGateHostAllow } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
@@ -620,7 +620,12 @@ interface Waiter {
  * raised, each tied to the config hash the builder had approved. Nothing is stored when the card carries no
  * grant, so a card that never offered the choice cannot create one.
  */
-function applyMcpServerChoice(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void {
+function applyMcpServerChoice(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+  answerer: Answerer,
+): void {
   const grant = McpToolGrant.safeParse(item.detail?.[MCP_TOOL_GRANT_DETAIL]);
   if (!grant.success) return;
   const rules = mcpGrantRules(grant.data);
@@ -641,7 +646,7 @@ function applyMcpServerChoice(ctx: WriteContext, item: InboxItemDto, answer: Inb
     rationale:
       answer.note ??
       `Allowed from the inbox for the ${String(rules.length)} tools the server listed (${rules.map((r) => r.toolName).join(', ')}), while its approved config was ${grant.data.configHash}`,
-    decidedBy: 'me',
+    decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     scope: 'project',
     area: null,
     sourceId,
@@ -718,7 +723,7 @@ function applyPermissionChoice(
   const summary = item.detail?.['summary'];
   if (typeof toolName !== 'string' || typeof summary !== 'string') return;
   if (answer.choice === PermissionChoice.AllowMcpServer) {
-    applyMcpServerChoice(ctx, item, answer);
+    applyMcpServerChoice(ctx, item, answer, answerer);
     return;
   }
   if (answer.choice === PermissionChoice.AlwaysInProject) {
@@ -1342,6 +1347,9 @@ export function createInboxService(deps: {
           answerer !== Answerer.Builder
         )
           throw new InboxAnswerRefused('Only the builder keeps a repo hook off');
+        // Which hosts tasks reach is the builder's list: an agent never adds to it from this card.
+        if (isGateHostAllow(current, answer) && answerer !== Answerer.Builder)
+          throw new InboxAnswerRefused('Only the builder can let tasks reach a new host');
         deps.onFlagAnswer?.(current, answer, context);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {

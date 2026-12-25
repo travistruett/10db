@@ -21,8 +21,6 @@ export type ChainStopWhy = (typeof ChainStopWhy)[keyof typeof ChainStopWhy];
 /** The share of title words a prerequisite must share with an ancestor's to ask for the same thing. */
 const SAME_THING_TITLE = 0.65;
 
-const URLS = /https?:\/\/\S+/g;
-
 export interface ChainStop {
   readonly why: ChainStopWhy;
   /** The lane's task, then the tasks waiting on it, nearest first. */
@@ -60,10 +58,6 @@ function missing(path: string, checkout: string | null): boolean {
   return checkout === null || !existsSync(join(checkout, path));
 }
 
-function namedPaths(text: string): Set<string> {
-  return pathsOf(text.replace(URLS, ' '));
-}
-
 /**
  * Whether a lane's prerequisite should be asked of the builder instead of filed: its lane's task is itself
  * an auto-filed prerequisite, or it names a path an ancestor names that the lane's checkout lacks, or its
@@ -80,9 +74,9 @@ export function chainStop(
   if (lane === undefined) return null;
   if (autoFiledPrerequisiteOf(lane) !== null)
     return { why: ChainStopWhy.Nested, chain, shared: null };
-  const asked = namedPaths(`${ask.title}\n${ask.body}`);
+  const asked = pathsOf(`${ask.title}\n${ask.body}`);
   for (const ancestor of chain) {
-    const named = namedPaths(`${ancestor.title}\n${ancestor.description}`);
+    const named = pathsOf(`${ancestor.title}\n${ancestor.description}`);
     const path = [...asked].find((p) => named.has(p) && missing(p, checkout));
     if (path !== undefined) return { why: ChainStopWhy.Repeated, chain, shared: path };
     if (wordOverlap(ask.title, ancestor.title) >= SAME_THING_TITLE)

@@ -48,7 +48,7 @@ const GIT_DESCRIPTIONS: Readonly<Record<string, string>> = {
   push_branch:
     "Push the current branch to origin under its own name. Never forced; a branch that moved on the remote is reported, not overwritten. 10db's branches (10db/…) are refused. A judge sees each call; push only when the builder asks.",
   open_pull_request:
-    'Open a pull request from the current branch, which must be pushed at its current commit. base defaults to main. A judge sees each call; open one only when the builder asks.',
+    "Open a pull request from the current branch, which must be pushed at its current commit. base defaults to the project's base branch. A judge sees each call; open one only when the builder asks.",
   merge_pull_request:
     "Merge this project's pull request by its number (squash). Pull requests from 10db's own branches are refused. A judge sees each call; merge only when the builder asked for that merge.",
 };

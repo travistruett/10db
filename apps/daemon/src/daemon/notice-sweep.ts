@@ -1,7 +1,6 @@
 import { CardType, isEarlierCardTitle } from '@10db/contracts';
 import { listOpenFlagRows, type DbReader, type OpenFlagRow } from '@10db/db';
 import { CardTier, type InboxService } from '../inbox';
-import { isGuardrailPath, isSensitivePath } from '../watcher';
 
 /** The reason a swept card carries in its resolution. */
 export const NOTICE_SWEEP_REASON = 'This kind of card is a notice now; it is in Activity.';
@@ -84,21 +83,6 @@ const NOTICE_TYPES: readonly {
     name: 'app-start-failed',
     matches: (c: OpenFlagRow) =>
       startsWith('app-start:')(c) && c.title.endsWith("'s app did not start"),
-  },
-  {
-    // A single write inside another task's claim: a notice unless its path is sensitive or a guardrail,
-    // which stay the builder's card. The bulk card is left, as it may hold such a path.
-    name: 'foreign-claim-write',
-    matches: (c: OpenFlagRow) => {
-      const path = c.foldKey?.match(/^stray-write:[^:]+:(?!bulk)(.+)$/)?.[1];
-      return (
-        // These rows read no detail, so a card is told by the title it carried before its writer set the marker.
-        isEarlierCardTitle(c.title, CardType.ForeignClaimWrite) &&
-        path !== undefined &&
-        !isSensitivePath(path) &&
-        !isGuardrailPath(path)
-      );
-    },
   },
   {
     // The builder made the switch themselves, so the card only repeated it.
