@@ -22,7 +22,7 @@ import {
 import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getAppSetting, setAppSetting } from './settings';
-import { getShape } from './shapes';
+import { emitShapeChanged, getShape } from './shapes';
 import type { DbReader, WriteContext } from './store';
 
 // Shape spec §7, §13. A conversation's reviewers' findings, the rehearsal's marks, an effort's spec,
@@ -69,15 +69,6 @@ const findingColumns = (input: NewShapeFinding) => ({
   howDetail: input.howDetail ?? null,
 });
 
-const announce = (ctx: WriteContext, shapeId: ShapeId): void => {
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: shapeId,
-    data: { projectId: getShape(ctx.tx, shapeId).projectId },
-  });
-};
-
 /** Writes an open finding and tells the screen. */
 export function insertShapeFinding(ctx: WriteContext, input: NewShapeFinding): ShapeFindingRow {
   const row: ShapeFindingRow = {
@@ -90,7 +81,7 @@ export function insertShapeFinding(ctx: WriteContext, input: NewShapeFinding): S
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.shapeFindings).values(row).run();
-  announce(ctx, input.shapeId);
+  emitShapeChanged(ctx, input.shapeId);
   return row;
 }
 
@@ -183,7 +174,7 @@ export function settleShapeFinding(
     .set({ state, how, updatedAt: ctx.now })
     .where(eq(schema.shapeFindings.id, id))
     .run();
-  announce(ctx, before.shapeId);
+  emitShapeChanged(ctx, before.shapeId);
   return { ...before, state, how, updatedAt: ctx.now };
 }
 
@@ -210,7 +201,7 @@ export function settleOpenQuestionsOfTask(
       ),
     )
     .run();
-  if (result.changes > 0) announce(ctx, shapeId);
+  if (result.changes > 0) emitShapeChanged(ctx, shapeId);
   return result.changes;
 }
 
@@ -235,7 +226,7 @@ export function recordRehearsal(
       set: { questions: input.questions, round: input.round },
     })
     .run();
-  announce(ctx, input.shapeId);
+  emitShapeChanged(ctx, input.shapeId);
 }
 
 export function listRehearsals(db: DbReader, shapeId: ShapeId): ShapeRehearsalRow[] {
@@ -296,7 +287,7 @@ export function upsertShapeAttachment(
         updatedAt: ctx.now,
       })
       .run();
-  announce(ctx, input.shapeId);
+  emitShapeChanged(ctx, input.shapeId);
   return id;
 }
 
@@ -328,7 +319,7 @@ export function insertShapeAttachment(
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.shapeAttachments).values(row).run();
-  announce(ctx, input.shapeId);
+  emitShapeChanged(ctx, input.shapeId);
   return row;
 }
 
@@ -379,7 +370,7 @@ export function setShapeAttachmentApproved(
     .set({ approvedAt: approved ? ctx.now : null, updatedAt: ctx.now })
     .where(eq(schema.shapeAttachments.id, id))
     .run();
-  announce(ctx, shapeId);
+  emitShapeChanged(ctx, shapeId);
 }
 
 /**

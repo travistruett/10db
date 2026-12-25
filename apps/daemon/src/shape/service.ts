@@ -61,6 +61,7 @@ import {
   findShapeLinkOfGoal,
   getOneWayPaths,
   getProject,
+  emitShapeChanged,
   getShape,
   getShapeFinding,
   getShapeProposal,
@@ -432,12 +433,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
   const announce = (shapeId: ShapeId): void => {
     state.write((ctx) => {
-      ctx.emit({
-        type: EventType.ShapeChanged,
-        entityType: 'shape',
-        entityId: shapeId,
-        data: { projectId: getShape(ctx.tx, shapeId).projectId },
-      });
+      emitShapeChanged(ctx, shapeId);
     });
   };
   const reviewerRuns = createReviewerRuns({
@@ -876,12 +872,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
             (row) => row.kind === 'image' && row.body === fileId,
           );
           if (shown) return null;
-          ctx.emit({
-            type: EventType.ShapeChanged,
-            entityType: 'shape',
-            entityId: planId,
-            data: { projectId: chat.projectId },
-          });
+          emitShapeChanged(ctx, planId, chat.projectId);
         }
         deleteFile(ctx, fileId);
         return file;
@@ -1201,24 +1192,14 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     withdrawDecision(shapeId, decisionId, reason) {
       state.write((ctx) => {
         withdrawConvertedDecision(ctx, shapeId, decisionId, reason);
-        ctx.emit({
-          type: EventType.ShapeChanged,
-          entityType: 'shape',
-          entityId: shapeId,
-          data: { projectId: getShape(ctx.tx, shapeId).projectId },
-        });
+        emitShapeChanged(ctx, shapeId);
       });
     },
 
     withdrawPrinciple(shapeId, principleId, reason) {
       state.write((ctx) => {
         withdrawConvertedPrinciple(ctx, shapeId, principleId, reason);
-        ctx.emit({
-          type: EventType.ShapeChanged,
-          entityType: 'shape',
-          entityId: shapeId,
-          data: { projectId: getShape(ctx.tx, shapeId).projectId },
-        });
+        emitShapeChanged(ctx, shapeId);
       });
     },
 
