@@ -178,6 +178,8 @@ export function PassWorkspace(props: PassWorkspaceProps) {
       <QueueList
         passId={view.pass.id}
         appUrl={appUrl}
+        projectId={project.id}
+        repoPath={project.repoPath}
         rows={rows}
         current={shown?.page.taskId ?? null}
         onSelect={onSelect}

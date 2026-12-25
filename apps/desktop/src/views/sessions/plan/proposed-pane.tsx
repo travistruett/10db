@@ -133,9 +133,12 @@ export function ProposedPane({
       ? 'Design Review is taking pictures of the app.'
       : reviewWords(review.data, turning);
   const handlers: RowHandlers = {
-    onChange: (row, action) => {
-      change.mutate({ id: row.id, action });
-    },
+    // A refusal is said by the pane's alert; the row learns only whether it saved.
+    onChange: (row, action) =>
+      change.mutateAsync({ id: row.id, action }).then(
+        () => true,
+        () => false,
+      ),
     onWhy,
     onDismiss: (findingId) => {
       dismiss.mutate({ findingId });

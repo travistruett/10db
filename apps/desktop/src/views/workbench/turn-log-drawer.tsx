@@ -3,7 +3,8 @@ import { Alert, Group, Stack, Text } from '@mantine/core';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useTurnActivity } from '../../daemon/pass-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { clockTime } from './page-status';
+
+const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
 export interface TurnLogDrawerProps {
   readonly turnId: PassTurnId;
@@ -37,7 +38,7 @@ export function TurnLogDrawer({ turnId, title, opened, onClose }: TurnLogDrawerP
             // Rows have no id and never reorder: the log only grows at its end.
             <Group key={index} gap="sm" wrap="nowrap" align="baseline">
               <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-                {clockTime(row.at)}
+                {CLOCK.format(new Date(row.at))}
               </Text>
               <Text size="sm">{row.summary}</Text>
             </Group>

@@ -246,6 +246,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
     rows,
     folded,
     selected,
+    addressed: wanted ?? selected?.key ?? null,
     chatCount: chats.length,
     onSelect: select_,
     onNoneLeft: openFreshAfter,

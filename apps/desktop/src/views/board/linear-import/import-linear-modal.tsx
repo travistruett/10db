@@ -225,6 +225,8 @@ export function ImportLinearModal({
     const send = chosen.filter((issue) => !leaveOut.has(issue.id));
     if (send.length === 0) return;
     running.current = true;
+    // One error line shows both actions' failures, so each starts without the other's.
+    planOf.reset();
     importIssues.mutate(
       {
         park: parks,
@@ -511,6 +513,7 @@ export function ImportLinearModal({
           loading={planOf.isPending}
           disabled={importIssues.isPending}
           onClick={() => {
+            importIssues.reset();
             planOf.mutate(
               missing.map((issue) => issue.id),
               {
@@ -771,6 +774,7 @@ export function ImportLinearModal({
           disabled={chosen.length === 0 || overLimit || planOf.isPending || importIssues.isPending}
           loading={planOf.isPending}
           onClick={() => {
+            importIssues.reset();
             planOf.mutate(
               chosen.map((issue) => issue.id),
               {
@@ -840,7 +844,7 @@ export function ImportLinearModal({
         }
         summary={summary}
         error={
-          step.kind === 'list' && planOf.isError
+          step.kind !== 'done' && planOf.isError
             ? planOf.error.message
             : importIssues.isError
               ? importIssues.error.message
