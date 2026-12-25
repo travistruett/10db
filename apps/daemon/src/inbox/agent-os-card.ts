@@ -1,7 +1,6 @@
 import type { AgentOsRow } from '@10db/contracts';
 import { deleteAppSetting, getAppSetting, setAppSetting, type WriteContext } from '@10db/db';
 import { z } from 'zod';
-import { CardTier } from './card-tier';
 import { postNotice } from './notice';
 
 const NOTICE_KEY = 'agent-os-differs';
@@ -38,7 +37,6 @@ export function settleAgentOsNotice(
   if (seen !== undefined && rows.every((row) => seen.includes(signature(row)))) return;
   const count = rows.length === 1 ? '1 principle' : `${String(rows.length)} principles`;
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: null,
     taskId: null,
     key: NOTICE_KEY,

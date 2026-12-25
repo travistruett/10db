@@ -146,7 +146,6 @@ function describe(target: LandingTarget): string {
     : `is held for your review (pull request against ${target.baseBranch})`;
 }
 
-/** Where one task lands, given its project's base branch. */
 export function taskTarget(project: Pick<ProjectDto, 'baseBranch'>, task: TaskDto): LandingTarget {
   return landingTarget(task.landing, project.baseBranch);
 }

@@ -12,7 +12,6 @@ import { costText, dayText, latencyText } from './eval-figures';
 import { compareRows, costDifference, shareText, type CompareRow } from './model-compare';
 import { ResultDot } from './result-marks';
 
-/** The suites a model failed, by name. */
 function failedText(model: EvalModelDto): string {
   const failed = model.suites.filter((s) => !s.passed).map((s) => s.label);
   return failed.length === 0 ? 'none' : failed.join(', ');

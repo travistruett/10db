@@ -31,18 +31,11 @@ import {
   insertFiles,
   listFiles,
   listUntoldFiles,
-  markFilesInline,
   markFilesTold,
   markFilesUnreadableTold,
   type ConversationFileRow,
 } from './conversation-files';
-import {
-  getItem,
-  insertItem,
-  lastItems,
-  listItems,
-  type ConversationItemRow,
-} from './conversation-items';
+import { getItem, insertItem, listItems, type ConversationItemRow } from './conversation-items';
 import { patchConversation } from './conversations';
 import { getShape, planOfConversation, shapeConversation } from './shapes';
 import type { DbReader, WriteContext } from './store';
@@ -84,12 +77,6 @@ export function patchShape(ctx: WriteContext, id: ShapeId, patch: ShapePatch): S
     data: { projectId: before.projectId },
   });
   return getShape(ctx.tx, id);
-}
-
-/** The Claude Code session a conversation resumes, or null before its first turn. */
-export function getShapeSdkSessionId(db: DbReader, id: ShapeId): string | null {
-  getShape(db, id);
-  return shapeConversation(db, id).providerSessionId;
 }
 
 // --- The transcript -----------------------------------------------------------------------------
@@ -168,15 +155,6 @@ export function listShapeMessages(
   const from = getItem(db, after);
   if (from.conversationId !== conversation) throw new NotFoundError('shape message', after);
   return toMessageDtos(shapeId, listItems(db, conversation, { afterSeq: from.seq }));
-}
-
-/** The newest `count` rows of the transcript, oldest first. */
-export function lastShapeMessages(
-  db: DbReader,
-  shapeId: ShapeId,
-  count: number,
-): ShapeMessageDto[] {
-  return toMessageDtos(shapeId, lastItems(db, shapeConversation(db, shapeId).id, count));
 }
 
 // --- Proposals ----------------------------------------------------------------------------------
@@ -346,19 +324,6 @@ export function markShapeFilesUnreadableTold(
   ids: readonly ConversationFileId[],
 ): void {
   markFilesUnreadableTold(ctx, ids);
-}
-
-/**
- * Records which files the turn just sent carried as image blocks. A `fresh` session starts with no
- * earlier block, so it first clears the mark on every file of the conversation.
- */
-export function markShapeFilesInline(
-  ctx: WriteContext,
-  shapeId: ShapeId,
-  ids: readonly ConversationFileId[],
-  fresh: boolean,
-): void {
-  markFilesInline(ctx, shapeConversation(ctx.tx, shapeId).id, ids, fresh);
 }
 
 export function countShapeFiles(db: DbReader, shapeId: ShapeId): number {

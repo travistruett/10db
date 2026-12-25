@@ -64,7 +64,6 @@ function liveProcess(): number {
   return child.pid;
 }
 
-/** The pid of a process that has exited. */
 async function deadPid(): Promise<number> {
   const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
   const pid = child.pid;

@@ -56,7 +56,6 @@ function sharedFixKey(root: BatchDto): string {
 }
 
 function readSharedFixes(db: DbReader, root: BatchDto): z.infer<typeof SharedFixes> {
-  // Read from the database: parsed, as at every boundary.
   const stored = SharedFixes.safeParse(getAppSetting(db, sharedFixKey(root)));
   return stored.success ? stored.data : [];
 }

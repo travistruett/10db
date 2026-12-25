@@ -78,7 +78,6 @@ export const stoppedJobsNotice = (jobs: readonly { readonly description: string 
   const count = jobs.length === 1 ? 'a background job' : `${String(jobs.length)} background jobs`;
   return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
 };
-/** What a conversation paused for the account's usage limit reads, naming when it resumes. */
 export const pausedNotice = (until: Date): string =>
   `Paused for the account's usage limit until ${until.toISOString()}. What you send waits, and runs then.`;
 /** What a conversation paused at a metered account's monthly cap reads; it has no time to name. */

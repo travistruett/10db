@@ -44,7 +44,6 @@ import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './se
 const OPEN_MENTION = /(^|\s)@\S*$/u;
 
 /** Under 640 px the composer's hint goes (sessions UI spec §7.11). */
-/** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
 
 /** What a session that does not exist yet can promise to take as a picture: the daemon checks the bytes. */
@@ -170,7 +169,6 @@ export function FreshTab({
           for (const file of next) sent.add(file);
           reasons.push(
             ...(await addFiles(next, sent.size - next.length, {
-              ensureConversation: () => Promise.resolve(),
               upload: async (file) => {
                 const stored = await upload.mutateAsync({ chatId: chat.id, file });
                 kept.push(stored);

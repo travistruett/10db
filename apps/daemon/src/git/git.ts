@@ -338,7 +338,6 @@ export type BranchMerge =
       readonly kept: readonly string[];
     };
 
-/** What `revertCommits` did. */
 type CommitsReverted =
   /** One commit on the branch, `head`, undoes the commits; `paths` are the files it changed. */
   | { readonly kind: 'reverted'; readonly head: string; readonly paths: readonly string[] }
@@ -378,17 +377,11 @@ export interface MergedCommitInput {
 /** HEAD does not name the pass's branch, so the folder's files are not the pass's to keep. */
 export class PassFolderOffBranchError extends Error {
   override readonly name = 'PassFolderOffBranchError';
-  readonly branch: string;
-  /** The branch HEAD names instead; null when it is detached. */
-  readonly found: string | null;
   constructor(repo: string, branch: string, found: string | null) {
     super(`${repo} is on ${found ?? 'a detached HEAD'}, not on the pass's branch ${branch}`);
-    this.branch = branch;
-    this.found = found;
   }
 }
 
-/** A file `Git.putBackFiles` brings back. */
 export interface PutBackFile {
   readonly path: string;
   /** The blob the file holds when nothing has changed it since the work was saved; null for absent. */
@@ -413,10 +406,8 @@ export type PutBackFilesResult =
 /** A kept ref no longer held what its writer read, so nothing was kept over the other write. */
 export class KeptRefMovedError extends Error {
   override readonly name = 'KeptRefMovedError';
-  readonly ref: string;
   constructor(ref: string, expected: string | null, found: string | null) {
     super(`${ref} moved from ${expected ?? 'nothing'} to ${found ?? 'nothing'} meanwhile`);
-    this.ref = ref;
   }
 }
 
@@ -471,7 +462,6 @@ export interface PathRecord {
   readonly record: readonly PathBlob[];
 }
 
-/** What `landPaths` landed. */
 export interface LandedPaths {
   /** The commit on the branch that holds the paths; null when the tip held them already. */
   readonly sha: string | null;
@@ -499,7 +489,6 @@ export interface ChainCommitInput {
   readonly trailer: { readonly key: string; readonly value: string };
 }
 
-/** What `chainCommit` left on the chain. */
 export interface ChainCommit {
   /** The change's commit: made now, or one the chain already holds; null when the paths changed nothing. */
   readonly sha: string | null;
@@ -519,7 +508,6 @@ export interface KeptRefEarlier {
   readonly workBase: string;
 }
 
-/** What `keepWork` left at the ref. */
 export interface KeptCommit {
   /** The kept commit now: made here, found by its trailer, or the parent; null when there is none. */
   readonly sha: string | null;
@@ -542,7 +530,6 @@ export interface MergeIntoBranchInput {
   readonly branch: string;
   /** The commit to bring in, such as `refs/remotes/origin/main`. */
   readonly from: string;
-  /** The merge commit's message. */
   readonly message: string;
   /**
    * Settle conflicts instead of stopping at them. Text files where each side only added lines at the
@@ -588,7 +575,6 @@ const MARKABLE_BYTES = 32 * 1024 * 1024;
 /** How far git looks for the NUL byte that makes a file binary to it. */
 const BINARY_SNIFF_BYTES = 8000;
 
-/** The modes git stores a regular file with. */
 const REGULAR_FILE_MODES: readonly string[] = ['100644', '100755'];
 /** Config for a read that must reach no remote: no transport, ssh command, credential helper or askpass. */
 const NO_TRANSPORT: readonly string[] = [
@@ -1464,12 +1450,10 @@ export interface GrepQuery {
   readonly globs: readonly string[];
 }
 
-/** What one query of `grepAt` found. */
 export interface GrepAnswer {
   readonly matches: readonly GrepMatch[];
   /** Matches were left out at the cap. */
   readonly capped: boolean;
-  /** Git refused the pattern. */
   readonly refused: boolean;
 }
 
@@ -1989,8 +1973,6 @@ export function createGit(opts: GitOptions = {}): Git {
     )
       return refusal(real, {
         kind: GitTrustFailure.Moved,
-        pinned: pin.gitDir,
-        found: now.gitDir,
         pin,
         candidate: now,
       });
@@ -2837,7 +2819,6 @@ export function createGit(opts: GitOptions = {}): Git {
     return { oid, mode: ours.mode === base.mode ? theirs.mode : ours.mode };
   }
 
-  /** The files of `dir` in commit `rev`. */
   async function filesUnder(c: Pinned, rev: string, dir: string): Promise<string[]> {
     return (await git(c, ['ls-tree', '-r', '--name-only', '-z', rev, '--', dir]))
       .split('\0')

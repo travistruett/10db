@@ -16,7 +16,6 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { ESCALATED_KEY, isReadTool, SECRET_READ_KEY, storableRule } from '../permissions';
-import { CardTier } from './card-tier';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { postNotice } from './notice';
 
@@ -59,7 +58,6 @@ export function setDelegation(
     deleteAppSetting(ctx, INBOX_DELEGATION_SETTING);
     if (was !== null)
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: null,
         taskId: null,
         key: `inbox-delegation:off:${ctx.now}`,
@@ -78,7 +76,6 @@ export function setDelegation(
   };
   setAppSetting(ctx, INBOX_DELEGATION_SETTING, delegation);
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: null,
     taskId: null,
     key: `inbox-delegation:on:${ctx.now}`,

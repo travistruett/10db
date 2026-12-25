@@ -568,7 +568,6 @@ export type PassOpenRequest = z.infer<typeof PassOpenRequest>;
 export const PassPageWaitDto = z.object({ taskId: TaskId, area: z.string(), heldBy: TaskId });
 export type PassPageWaitDto = z.infer<typeof PassPageWaitDto>;
 
-/** What opening a pass made. */
 export const PassOpenedDto = z.object({
   pass: PassDto,
   batch: BatchDto,

@@ -64,7 +64,6 @@ export interface SecondOpinions {
   ask(id: SecondOpinionId): SecondOpinionBody;
   cancel(id: SecondOpinionId): Promise<SecondOpinionBody>;
   again(id: SecondOpinionId, question: string | null): SecondOpinionBody;
-  get(id: SecondOpinionId): SecondOpinionBody;
 }
 
 export interface SecondOpinionsDeps {
@@ -373,7 +372,5 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       });
       return startRun(running, chat, question);
     },
-
-    get: (id) => readOpinion(state.db, id).body,
   };
 }

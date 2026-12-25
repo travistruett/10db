@@ -366,7 +366,6 @@ export async function migrateAfterLanding(
   // The command applies everything pending, so every card waiting on it is settled, an earlier landing's too.
   resolveMigrationCards(ctx.state.db, ctx.inbox, project.id, command);
   ctx.inbox.notice({
-    tier: CardTier.Notice,
     projectId: project.id,
     taskId: null,
     key: `migrate-after-landing:${batch.id}`,

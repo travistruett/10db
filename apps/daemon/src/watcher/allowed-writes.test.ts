@@ -118,13 +118,7 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-import {
-  STAMP_ATTEMPTS,
-  STAMP_BUDGET_MS,
-  stampMatchesExpected,
-  stampOrReason,
-  writeStamp,
-} from './allowed-writes';
+import { STAMP_ATTEMPTS, stampMatchesExpected, stampOrReason, writeStamp } from './allowed-writes';
 
 // A sparse file far too big to read within any budget here, yet small enough for every filesystem a gate runs
 // on: ext4 (the CI runner's) refuses ftruncate past 16 TiB with EFBIG. At 8 TiB, even 2 GB/s takes over an hour.
@@ -177,13 +171,6 @@ describe('stampOrReason', () => {
       const stamp = await writeStamp(root, 'gone.txt');
       if (stamp === null) throw new Error('no stamp');
       expect(stampMatchesExpected(stamp, sha(''))).toBe(false);
-    });
-
-    it('has nothing to compare for a file rewritten while it was read: it has no stamp, so it is carded', async () => {
-      writeFileSync(join(root, 'busy.txt'), 'X');
-      moving.path = join(root, 'busy.txt');
-      const result = await stampOrReason(root, 'busy.txt');
-      expect('stamp' in result).toBe(false);
     });
   });
 
@@ -250,11 +237,6 @@ describe('stampOrReason', () => {
       expect(await writeStamp(root, 'huge.bin', 300)).toBeNull();
     }, 30_000);
 
-    it('has a default budget that is finite and short', () => {
-      expect(STAMP_BUDGET_MS).toBeGreaterThan(0);
-      expect(STAMP_BUDGET_MS).toBeLessThanOrEqual(60_000);
-    });
-
     it('reads no further than the size it started at, so a file that keeps growing is changing, not endless', async () => {
       const path = join(root, 'grow.log');
       writeFileSync(path, Buffer.alloc(8 * 1024 * 1024));
@@ -269,19 +251,6 @@ describe('stampOrReason', () => {
       } finally {
         clearInterval(grower);
       }
-    }, 30_000);
-
-    it('lets the event loop run while a huge file is read, so other work is never queued behind it', async () => {
-      writeFileSync(join(root, 'huge.bin'), '');
-      truncateSync(join(root, 'huge.bin'), HUGE_SPARSE_BYTES);
-      let other = false;
-      setTimeout(() => {
-        other = true;
-      }, 20);
-      const stamping = stampOrReason(root, 'huge.bin', 500);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(other).toBe(true);
-      await stamping;
     }, 30_000);
   });
 

@@ -58,7 +58,6 @@ export function settleLeftOutByReviewCards(write: WriteContext, batchId: BatchDt
   for (const run of members(write.tx, batchId)) {
     if (run.state !== WorkstreamState.Failed || !leftOut(run)) continue;
     for (const item of openItemsForWorkstream(write.tx, run.id)) {
-      // The detail is JSON read back from the database: a boundary, so parse it.
       const held = LeftOutByReview.safeParse(item.detail?.[LEFT_OUT_BY_REVIEW_DETAIL]);
       if (!held.success || item.detail?.[BATCH_CARD_DETAIL] === undefined) continue;
       const rest = Object.fromEntries(

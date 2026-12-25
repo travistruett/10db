@@ -22,7 +22,6 @@ export interface NewHandoff {
   readonly gitHead: string;
   readonly gitChangedFiles: readonly string[];
   readonly gitCommits: readonly string[];
-  /** Why the handoff was written. */
   readonly cause: HandoffCause;
 }
 

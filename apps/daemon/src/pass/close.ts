@@ -49,7 +49,7 @@ import {
 } from '@10db/db';
 import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout } from '../delivery';
 import { GitNetworkError, GitTrustError, PassFolderOffBranchError } from '../git';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import {
   checkCloseRequest,
   closeChanges,
@@ -291,7 +291,6 @@ async function failGate(
           at: ctx.now,
         });
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: pass.projectId,
         taskId: null,
         key: gateFailedKey(pass.id),

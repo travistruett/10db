@@ -353,7 +353,6 @@ export interface LinearReporterRuns {
     /** The project's saved Linear key could not be used: its rows hold on `message`, and its account is left as it is. */
     keyUnusable?: true,
   ): void;
-  /** The conversation's turn ended. */
   turnEnded(conv: ConversationRow, end: TurnEnd): void;
   /** The conversation's state changed: settles a run whose session left without a turn end. */
   stateChanged(conv: ConversationRow, to: ConversationState): void;
@@ -380,7 +379,6 @@ export interface LinearReporterDeps {
 export interface ReconciledCheck {
   readonly projectId: ProjectId;
   readonly taskId: TaskId;
-  readonly postId: LinearPostId;
   /** The status and label Linear took for it; null when the issue was left as it is or the check did not run. */
   readonly set: StatusMove | null;
 }
@@ -539,7 +537,6 @@ export function createLinearReporter(
       deps.onReconciled?.({
         projectId: getTask(state.db, post.taskId).projectId,
         taskId: post.taskId,
-        postId: post.id,
         set,
       });
     } catch (error) {

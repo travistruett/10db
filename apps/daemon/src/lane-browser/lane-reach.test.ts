@@ -774,13 +774,6 @@ describe('portVerdict: the runtime app rule', () => {
       8800,
       refused,
     ],
-    [
-      'a signed-in browser after the runtime loses the publisher',
-      { listeners: [listener('127.0.0.1', others)], compose: null },
-      withRuntime({ signedIn: true, runtimeMembers: new Set(), runtimePublisher: false }),
-      8800,
-      refused,
-    ],
   ])('%s', (_name, readings, s, p, expected) => {
     expect(judge(readings, s, p)).toMatchObject(expected);
   });

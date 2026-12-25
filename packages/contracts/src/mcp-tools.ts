@@ -90,7 +90,6 @@ export const McpToolName = {
 } as const;
 export type McpToolName = (typeof McpToolName)[keyof typeof McpToolName];
 
-/** What `merge_base` came to. */
 export const MergeBaseResult = {
   /** The copy now holds the base's newer commits. */
   Merged: 'merged',
@@ -747,14 +746,12 @@ export const McpToolOutputs = {
     changed: z.array(z.string()).default([]),
     /** The install's log; null when nothing ran. */
     logPath: z.string().nullable().default(null),
-    /** What to do next. */
     instruction: z.string(),
   }),
   merge_base: z.object({
     result: z.enum(MergeBaseResult),
     /** The files the lane must look at: those with conflict markers, or those in the merge's way. */
     files: z.array(z.string()).default([]),
-    /** What to do next. */
     instruction: z.string(),
   }),
   commit: z.object({
@@ -768,7 +765,6 @@ export const McpToolOutputs = {
     restored: z.array(z.string()),
     /** The files left as they were, each with why. */
     refused: z.array(z.object({ path: z.string(), reason: z.string() })),
-    /** What to do next. */
     instruction: z.string(),
   }),
   record_evidence: z.object({ evidenceId: EvidenceId }),

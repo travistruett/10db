@@ -8,7 +8,6 @@ import {
 import type { FlakyTest } from './flaky-tests';
 import { touchedBy } from './gate-failures';
 
-/** A failing test, by the file it is in. */
 export type FailingTest = Pick<FlakyTest, 'file'>;
 
 /**

@@ -25,7 +25,6 @@ import { closePauseCards } from './stale-cards';
 
 export interface AccountPause {
   readonly reason: AccountPauseReason;
-  /** When it began. */
   readonly since: Date;
   /** When it ends; null until the account is saved or its card answered. */
   readonly until: Date | null;

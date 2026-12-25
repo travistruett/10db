@@ -13,7 +13,6 @@
     "drift": "tsx scripts/codex-stamp-check.ts",
     "seed:factory": "tsx scripts/seed-factory-demo.ts",
     "measure:lane-context": "tsx scripts/lane-context.ts",
-    "measure:lane-calls": "tsx scripts/lane-calls.ts",
     "measure:open-reads": "node --expose-gc --import tsx scripts/open-reads-scan.ts",
     "review:claude-tools": "tsx scripts/claude-tools-review.ts"
   },

@@ -54,7 +54,6 @@ export const BUSY_SELECTORS: readonly string[] = [
 
 /** What the page's one fixed script answers. */
 export interface PageEvidence {
-  /** How many busy markers are showing. */
   readonly busyMarkers: number;
   /** How many animations that never end are running in view. */
   readonly infiniteAnimations: number;

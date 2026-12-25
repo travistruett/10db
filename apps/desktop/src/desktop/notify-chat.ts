@@ -9,13 +9,11 @@ import { canNotify, isTauri } from './tauri';
 // notification was sent, with the notification's id, so the listener is registered once at mount and
 // every send waits for it, as the Workbench's does.
 
-/** The session a notification is about. */
 export interface ChatTarget {
   readonly chatId: ChatId;
   readonly projectId: ProjectId;
 }
 
-/** How many shown notifications are remembered. */
 const REMEMBERED = 20;
 
 let shown: readonly (ChatTarget & { readonly id: number })[] = [];

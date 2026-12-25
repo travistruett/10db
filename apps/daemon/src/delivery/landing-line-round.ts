@@ -282,7 +282,6 @@ export function createLandingLineRound(deps: {
           const memory: LineMemory = { outstanding: line.outstanding, skipped: line.skipped };
           const choice = chooseLandingHead(entry.candidates, {
             protection: effective,
-            fullRound: true,
             baseRed: deps.baseIsRed(entry.repo, entry.base),
             memory,
             now,

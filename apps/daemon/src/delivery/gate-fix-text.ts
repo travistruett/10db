@@ -22,7 +22,6 @@ export function gateFixTitle(
   return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
 }
 
-/** The acceptance criterion of a gate fix task. */
 export function gateFixCriterion(check: ShipCheckName): string {
   return `The ${check} passes on the batch's branch`;
 }

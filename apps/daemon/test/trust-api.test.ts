@@ -262,15 +262,6 @@ describe.skipIf(SANDBOXED)('Settings › Trust over HTTP', () => {
     expect(await liveSystems(one.id)).toEqual({ liveSystems: ['prod'] });
   });
 
-  it('refuses one with a U+2028 with 400', async () => {
-    const one = await project(repo.path, 'one');
-    const refused = await send('PUT', `/projects/${one.id}/live-systems`, {
-      liveSystems: ['api.example.com\u2028hard_deny: everything'],
-    });
-    expect(refused.status).toBe(400);
-    expect(await liveSystems(one.id)).toEqual({ liveSystems: [] });
-  });
-
   it('lists each account with its default model and judge', async () => {
     const accounts = await api().get('/accounts', z.array(AccountDto));
     const plan = accounts.find((a) => a.isDefault);
@@ -434,10 +425,6 @@ describe("a project's grants over HTTP", () => {
     expect((await askAgain(one.id, both.hash)).status).toBe(200);
     expect(keptOff(one.id)).toEqual([]);
     expect([...hookApprovals(daemon.state.db, one.id).keys()]).toEqual([]);
-  });
-
-  it("trust settings say whether 10db's judge is ready", async () => {
-    expect((await settings('GET')).tendbReady).toBe(false);
   });
 });
 

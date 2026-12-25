@@ -123,14 +123,6 @@ pub struct FreezeKills {
 }
 
 impl FreezeKills {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            last: None,
-            count: 0,
-        }
-    }
-
     /// The kills that still count at `now`: none once the last is `FREEZE_WINDOW` old.
     fn counted(&self, now: Instant) -> u32 {
         match self.last {
@@ -405,7 +397,6 @@ impl Supervisor {
         }
     }
 
-    /// Where the sidecar's output is kept.
     #[must_use]
     pub fn sidecar_log(&self) -> PathBuf {
         self.log_dir.join(SIDECAR_LOG)
@@ -974,21 +965,6 @@ mod tests {
         let took = health_probe(slow_health_server(delay), HEALTH_TIMEOUT).expect("answered");
         assert!(took >= delay, "took {took:?}");
         assert!(took < HEALTH_TIMEOUT, "took {took:?}");
-    }
-
-    #[test]
-    fn the_kill_line_lists_how_long_the_latest_probes_took() {
-        let probes = [
-            Some(Duration::from_millis(3_240)),
-            Some(Duration::from_millis(9_960)),
-            None,
-            None,
-        ];
-        assert_eq!(
-            describe_probes(&probes),
-            "3.2 s, 10.0 s, no answer, no answer"
-        );
-        assert_eq!(describe_probes(&[]), "none");
     }
 
     #[test]

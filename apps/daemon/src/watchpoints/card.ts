@@ -44,7 +44,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { CardTier, fitSentence, fitTitle, postNotice } from '../inbox';
+import { fitSentence, fitTitle, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
 import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
 
@@ -133,7 +133,6 @@ export function announceWatchpointReading(
     input.detail?.hits.filter((h) => h.watchpoint.loudness !== WatchpointLoudness.Hold) ?? [];
   if (shows.length > 0)
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: input.projectId,
       taskId: input.taskId,
       key: `watchpoint:${input.workstreamId}`,

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-/** How one phase of the gate ended. */
 export const PhaseStatus = { Passed: 'passed', Failed: 'failed', Skipped: 'skipped' } as const;
 export type PhaseStatus = (typeof PhaseStatus)[keyof typeof PhaseStatus];
 

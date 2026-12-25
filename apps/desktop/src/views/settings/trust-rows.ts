@@ -105,7 +105,6 @@ export const JUDGE_LABELS: Readonly<Record<JudgeKind, string>> = {
 export const TENDB_NOT_READY_LABEL =
   "10db's rules: pick an account in Settings › Decisions for 10db's judge";
 
-/** The Judge list's note: who 10db's judge judges. */
 export const JUDGE_LIST_NOTE = "Accounts without auto mode, and Codex, use 10db's judge.";
 
 /** What a native row adds: the model a task runs on can still put its session on the rules. */

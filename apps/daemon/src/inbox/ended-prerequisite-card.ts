@@ -29,7 +29,6 @@ import { fitSentence, fitTitle } from './card-words';
 import { FAILED_CARD_KEY_PREFIX } from './failed-card-choices';
 import { flagCard, resolveCard } from './service';
 
-/** The fold key prefix of every ended-prerequisite card. */
 export const ENDED_PREREQUISITE_KEY_PREFIX = 'prerequisite-ended:';
 
 export const endedPrerequisiteKey = (prerequisiteId: TaskId): string =>

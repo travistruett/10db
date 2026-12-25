@@ -104,12 +104,6 @@ describe('nextActionAfterCrash', () => {
         { kind: 'revise', reviewStep: 1, providerSessionId: null },
       ],
       [
-        'keeps a fresh revise as it is, whatever session crashed',
-        { kind: 'revise', reviewStep: 1, providerSessionId: null },
-        'p-fix',
-        { kind: 'revise', reviewStep: 1, providerSessionId: null },
-      ],
-      [
         'keeps an uncommitted step with the files it left, so the next session still commits them',
         { kind: 'uncommitted', paths: ['src/api/a.ts'] },
         'p1',

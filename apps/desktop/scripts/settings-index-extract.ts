@@ -46,15 +46,10 @@ const ELEMENTS: Readonly<
 };
 
 /** A file's top-level `const NAME = 'text'` declarations, which a prop may name instead of spelling out. */
-export function stringConstants(
-  file: ts.SourceFile,
-  exportedOnly = false,
-): ReadonlyMap<string, string> {
+export function stringConstants(file: ts.SourceFile): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   for (const statement of file.statements) {
     if (!ts.isVariableStatement(statement)) continue;
-    if (exportedOnly && !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword))
-      continue;
     for (const d of statement.declarationList.declarations)
       if (ts.isIdentifier(d.name) && d.initializer && ts.isStringLiteralLike(d.initializer))
         found.set(d.name.text, d.initializer.text);

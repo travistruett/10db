@@ -46,10 +46,8 @@ const timeOf = (iso: string): number => Date.parse(iso);
 /** One result as a task's before or after shows it. */
 export function sideOf(run: ParsedRun): EvalCoverageSideDto {
   return {
-    path: run.path,
     at: run.at,
     passed: run.passed,
-    fingerprint: run.fingerprint,
     models: run.models.map((m) => ({ model: m.model, passed: m.passed })),
   };
 }

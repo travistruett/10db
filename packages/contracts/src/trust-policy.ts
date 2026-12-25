@@ -84,7 +84,6 @@ export const LiveSystemProposalsDto = z.strictObject({
 });
 export type LiveSystemProposalsDto = z.infer<typeof LiveSystemProposalsDto>;
 
-/** The longest a grant's target may be. */
 export const GRANT_TARGET_MAX = 500;
 
 /**

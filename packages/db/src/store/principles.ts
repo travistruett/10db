@@ -133,7 +133,6 @@ function currentOne(db: DbReader, p: PrincipleDto): string {
   return current === null ? ' (none is current)' : ` (the current one is ${current})`;
 }
 
-/** The target a stored principle applies to. */
 function targetOf(p: PrincipleDto): KnowledgeTarget {
   switch (p.scope) {
     case KnowledgeScope.You:

@@ -108,7 +108,6 @@ export function claimHolder(
   return activeHolder(db, scopeOf(input.request, input), input.request)?.workstreamId ?? null;
 }
 
-/** What a workstream asks to claim, and where. */
 export interface ClaimAsk {
   readonly projectId: ProjectId;
   readonly workstreamId: WorkstreamId;
@@ -294,11 +293,6 @@ export function workstreamsHoldingClaims(db: DbReader): WorkstreamId[] {
     .where(isNull(schema.claims.releasedAt))
     .all()
     .map((row) => row.id);
-}
-
-/** Every claim the workstream has held, released ones included: what a run that ended worked under. */
-export function claimsHeldBy(db: DbReader, workstreamId: WorkstreamId): ClaimRow[] {
-  return db.select().from(schema.claims).where(eq(schema.claims.workstreamId, workstreamId)).all();
 }
 
 export function renewClaimLeases(

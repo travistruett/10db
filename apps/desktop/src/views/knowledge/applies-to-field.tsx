@@ -28,7 +28,6 @@ import { SCOPE_ALL_PROJECTS } from './knowledge-labels';
 import { changesIn, partMatches, partNames, partNodes } from './knowledge-places';
 import { SuggestedTags } from './suggested-tags';
 
-/** Where a record applies and what narrows it there. */
 export interface Applies {
   readonly target: KnowledgeTarget;
   readonly tags: KnowledgeTags;

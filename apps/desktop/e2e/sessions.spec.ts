@@ -343,15 +343,6 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   expect(
     [...saidBeforeReload, ...announced].some((line) => line.startsWith('Claude Code replied:')),
   ).toBe(true);
-
-  // Later specs read Factory across projects: the task this chat started is stopped.
-  const streams = Workstreams.parse(
-    await (
-      await request.get(`${daemonUrl}/workstreams?active=true`, { headers: auth, maxRetries: 2 })
-    ).json(),
-  ).filter((w) => w.projectId === projectId);
-  for (const stream of streams)
-    await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
 });
 
 const WorkstreamNotices = z.array(

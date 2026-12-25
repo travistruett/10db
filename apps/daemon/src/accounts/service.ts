@@ -27,7 +27,6 @@ import {
 import {
   accountUsage,
   archiveAccount,
-  getAccount,
   getAccountRow,
   insertAccount,
   listAccounts,
@@ -70,7 +69,6 @@ export interface AccountService {
   patch(id: AccountId, patch: AccountPatch): AccountDto;
   archive(id: AccountId): AccountDto;
   setSecret(id: AccountId, input: AccountSecretInput): AccountDto;
-  signIn(id: AccountId): AccountSignInDto;
   identity(id: AccountId): Promise<AccountIdentityDto>;
   /**
    * Starts the browser sign-in of an account that signs in with a login (a Claude subscription or a
@@ -279,14 +277,6 @@ export function createAccountService(deps: {
       );
       saved(id);
       return account;
-    },
-    signIn(id) {
-      const signIn = signInOf(getAccount(db, id));
-      if (!signIn)
-        throw new InvalidError(
-          'Only a Claude subscription or a ChatGPT plan account signs in with a login command',
-        );
-      return signIn;
     },
     async identity(id) {
       const row = getAccountRow(db, id);

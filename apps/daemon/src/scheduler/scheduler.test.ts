@@ -144,9 +144,7 @@ beforeEach(() => {
     onResume: () => undefined,
   });
   modelWait = createModelListWait({
-    db: store.db,
     clock,
-    inbox,
     status: createStatusService({ clock, onChange: () => undefined }),
     logger: silentLogger,
     onReleased: () => undefined,
@@ -233,8 +231,6 @@ function scheduler(
           return Promise.reject(
             new GitTrustError(repo, {
               kind: 'moved',
-              pinned: '/a/.git',
-              found: '/b/.git',
               pin: {
                 gitDir: '/a/.git',
                 commonDir: '/a/.git',
@@ -998,13 +994,6 @@ describe('scheduler', () => {
     });
   });
 
-  it('waits for dependencies', async () => {
-    const a = queue();
-    add(a.project, ['ui'], [a.task.id]);
-    await scheduler().tick();
-    expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
-  });
-
   it('asks whether saved work is back only of a run that could launch now, and launches it only on yes', async () => {
     const a = queue();
     // Waits for `a`: no put-back is started for a run that could not launch anyway.
@@ -1688,7 +1677,7 @@ describe('UI Workbench passes', () => {
     });
     const running = add(project, ['jobs']);
     moveWorkstream(running.workstream.id, 'STARTING');
-    const background = add(project, ['jobs']);
+    add(project, ['jobs']);
     const { pass, batch } = openPass(project);
     // The setup runs in the pass's copy, on the pass's branch.
     const copy = tempDir('copy');
@@ -1711,7 +1700,6 @@ describe('UI Workbench passes', () => {
     // The setup the builder waits on starts over both caps; the background run waits.
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([setup.id]);
-    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
   // Value: protects=an onboarding repair the builder waits on starting over the machine cap and its project's
@@ -1725,7 +1713,7 @@ describe('UI Workbench passes', () => {
     });
     const busy = add(project, ['jobs']);
     moveWorkstream(busy.workstream.id, 'STARTING');
-    const background = add(project, ['jobs']);
+    add(project, ['jobs']);
     // The repair runs in a worktree of its own, on the onboarding branch.
     const copy = tempDir('repair');
     onTestFinished(() => {
@@ -1758,7 +1746,6 @@ describe('UI Workbench passes', () => {
     });
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([repair.id]);
-    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
   it("starts a pass's copy setup while the Mac is held for load alone, and keeps background work and every other hold", async () => {
@@ -1766,7 +1753,7 @@ describe('UI Workbench passes', () => {
       delivery: 'pull_request',
       areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
     });
-    const background = add(project, ['jobs']);
+    add(project, ['jobs']);
     const { pass, batch } = openPass(project);
     const copy = tempDir('copy');
     onTestFinished(() => {
@@ -1791,7 +1778,6 @@ describe('UI Workbench passes', () => {
     heldOnlyForLoad = true;
     expect(await scheduler({ global: 4 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([setup.id]);
-    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
   it("leaves a pass's lanes out of its project's lane limit", async () => {

@@ -490,24 +490,6 @@ export function linkChatToTask(
 }
 
 /**
- * Puts a chat back as it was before `linkChatToTask`, for a start that was refused: explore mode, no task, no
- * pass. The `chat_tasks` row goes too, since the task it names is removed with it.
- */
-export function unlinkChatFromTask(ctx: WriteContext, chatId: ChatId, taskId: TaskId): void {
-  const row = getChat(ctx.tx, chatId);
-  ctx.tx
-    .update(schema.chats)
-    .set({ mode: ChatMode.Explore, taskId: null, passId: null, updatedAt: ctx.now })
-    .where(eq(schema.chats.id, chatId))
-    .run();
-  ctx.tx
-    .delete(schema.chatTasks)
-    .where(and(eq(schema.chatTasks.chatId, chatId), eq(schema.chatTasks.taskId, taskId)))
-    .run();
-  changed(ctx, row);
-}
-
-/**
  * Stores the notice that Do It handed the chat's work to a task, in the caller's write, and with `closeTab`
  * takes the chat's tab away, since the task's tab takes its place. Once per task: with the notice already
  * stored it changes nothing, so a tab the builder reopened stays open.

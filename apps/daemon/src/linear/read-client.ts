@@ -19,7 +19,6 @@ const LIST_TIMEOUT_MS = 30_000;
 const IMPORT_PAGE_SIZE = 100;
 /** Sub-issues counted per issue before the count reads "or more". */
 const SUB_ISSUE_COUNT_CAP = 10;
-/** Linear's state types of an open issue. */
 const OPEN_STATE_TYPES = ['triage', 'backlog', 'unstarted', 'started'];
 const OPEN_STATES_LITERAL = JSON.stringify(OPEN_STATE_TYPES);
 

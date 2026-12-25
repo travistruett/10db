@@ -73,7 +73,6 @@ const key = (id: WorkstreamId): string => `${PREFIX}${id}`;
 
 /** What 10db holds on a run it was or is finishing; null for a run that never stopped this way. */
 export function readStoppedRun(db: DbReader, id: WorkstreamId): StoppedRun | null {
-  // The setting is JSON read back from the database: a boundary, so parse it.
   return StoppedRun.safeParse(getAppSetting(db, key(id))).data ?? null;
 }
 

@@ -96,7 +96,6 @@ const SHELLS: ReadonlySet<string> = new Set([
   'tcsh',
 ]);
 
-/** The hazards' commands as words, for `hazardPatterns`. */
 function hazardCommands(hazards: readonly HazardDef[]): string[][] {
   return hazards.flatMap((hazard) =>
     hazard.commands.map((command) => command.split(' ').filter((word) => word !== '')),

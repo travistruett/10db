@@ -55,7 +55,6 @@ export function WorkItOutLine({
   if (line === null || open) return null;
   return (
     <GridLine
-      data-work-it-out-line=""
       text={
         <Text size="sm" c="dimmed">
           {line.words}

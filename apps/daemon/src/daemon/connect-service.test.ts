@@ -129,7 +129,6 @@ function world(opts: { readonly codex: boolean; readonly servers: Record<string,
   return { connector, project, calls, started, stateOf, home };
 }
 
-/** Connect Linear approves the server it added and no other, and a repeat adds and approves nothing. */
 it('approves only the Linear server it added, and a repeat does nothing', async () => {
   const { connector, project, calls, stateOf } = world({
     codex: false,

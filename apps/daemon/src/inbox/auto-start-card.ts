@@ -1,7 +1,6 @@
 import type { ProjectDto } from '@10db/contracts';
 import { hasNoticeKey } from '@10db/db';
 import type { StateStore } from '../events';
-import { CardTier } from './card-tier';
 import { postNotice } from './notice';
 
 const FOLD_PREFIX = 'auto-start-limit:';
@@ -34,7 +33,6 @@ export function createAutoStartNotices(deps: { readonly state: StateStore }): Au
       const tasks = `${String(limit)} ${limit === 1 ? 'task' : 'tasks'}`;
       deps.state.write((ctx) => {
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: project.id,
           taskId: null,
           key,

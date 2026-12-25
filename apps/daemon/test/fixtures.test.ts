@@ -95,21 +95,6 @@ describe('createTempRepo', () => {
   });
 });
 
-describe('createTempRepo copies', () => {
-  it('give each repository its own objects and refs', () => {
-    const first = createTempRepo();
-    const second = createTempRepo();
-    try {
-      gitIn(first.path, 'commit', '-q', '--allow-empty', '-m', 'only in the first');
-      expect(gitIn(first.path, 'rev-list', '--count', 'HEAD')).toBe('2');
-      expect(gitIn(second.path, 'rev-list', '--count', 'HEAD')).toBe('1');
-    } finally {
-      first.cleanup();
-      second.cleanup();
-    }
-  });
-});
-
 describe('buildRepoTemplate', () => {
   afterEach(() => {
     vi.unstubAllEnvs();

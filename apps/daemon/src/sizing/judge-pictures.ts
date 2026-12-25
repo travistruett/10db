@@ -26,10 +26,8 @@ const CRITERIA: Readonly<Record<PicturesNeed, string>> = {
     'a page changes and the change is a flow of steps (a form, a wizard, a multi-step action) worth a recording',
 };
 
-/** What every stored answer's key starts with. */
 export const PICTURES_NEED_PREFIX = 'task-pictures:';
 
-/** The key of a task's stored answer. */
 export const picturesNeedKey = (taskId: TaskId): string => `${PICTURES_NEED_PREFIX}${taskId}`;
 
 /**

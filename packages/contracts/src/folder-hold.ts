@@ -4,7 +4,6 @@ import { ChatId, ProjectId } from './ids';
 // Sessions spec §7.3: who has Your folder. A chat writes there only while its turn holds it, and 10db's
 // own writers (a task, a pass, its git work) keep it to themselves; attended holders share.
 
-/** What holds Your folder. */
 export const FolderHolderKind = {
   Lane: 'lane',
   GitWork: 'git_work',
@@ -14,7 +13,6 @@ export const FolderHolderKind = {
 } as const;
 export type FolderHolderKind = (typeof FolderHolderKind)[keyof typeof FolderHolderKind];
 
-/** Who is asking for the folder. */
 export const FolderAsker = {
   LaneStart: 'lane_start',
   GitWork: 'git_work',

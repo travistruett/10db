@@ -43,7 +43,6 @@
         --cyan: #009c8f;
         --orange: #c25d1e;
         --violet: #8762c6;
-        --shadow: rgba(16, 60, 72, 0.22);
         color-scheme: light;
       }
       * {
@@ -173,7 +172,6 @@
         --c: var(--cyan);
         border-radius: 14px;
         background: color-mix(in srgb, var(--c) 9%, var(--bg0));
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent);
       }
       .layer summary {
         list-style: none;
@@ -249,8 +247,6 @@
       }
       .layer.agent {
         background: none;
-        box-shadow: inset 0 0 0 1px var(--bg2);
-        border: 0;
         outline: 1.5px dashed color-mix(in srgb, var(--c) 45%, transparent);
         outline-offset: -1.5px;
       }
@@ -258,7 +254,6 @@
         --c: var(--yellow);
         border-radius: 14px;
         background: color-mix(in srgb, var(--c) 10%, var(--bg0));
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 25%, transparent);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -290,7 +285,6 @@
         margin-top: 28px;
         padding: 18px 22px;
         border-radius: 14px;
-        background: var(--bg1);
       }
       .bundle b {
         display: flex;
@@ -343,7 +337,6 @@
         margin-top: 18px;
         padding: 14px 18px;
         border-radius: 12px;
-        background: var(--bg1);
         font-size: 14px;
       }
       .renamed b {
@@ -514,7 +507,6 @@
       }
       .callouts > div {
         border-radius: 12px;
-        background: var(--bg1);
         padding: 16px 20px;
       }
       .callouts b {
@@ -532,10 +524,8 @@
         padding: 22px;
       }
       .node {
-        background: var(--bg0);
         border-radius: 12px;
         padding: 16px 18px;
-        box-shadow: inset 0 0 0 1px var(--bg2);
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -882,9 +872,6 @@
       .homes em.when {
         color: var(--cyan);
       }
-      .homes em.short {
-        color: var(--fg0);
-      }
       .homes p,
       .ladder p {
         margin: 0;
@@ -1054,7 +1041,6 @@
         align-items: baseline;
         padding: 14px 18px;
         border-radius: 12px;
-        background: var(--bg1);
       }
       .need span {
         color: var(--fg1);
@@ -1309,8 +1295,6 @@
         color: var(--orange);
       }
       .barset {
-        gap: 14px;
-        align-items: center;
         padding: 2px 0 4px;
       }
       .barset span {
@@ -1866,9 +1850,6 @@
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .callouts {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .stack {
           grid-template-columns: minmax(0, 1fr);
         }
         .layer summary {

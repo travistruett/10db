@@ -64,12 +64,10 @@ import { madeWorktreeRoot } from './worktree-path';
 /** A pass whose copy should stand has no folder: nothing may run for it in Your folder instead. */
 export class PassCopyMissingError extends Error {
   override readonly name = 'PassCopyMissingError';
-  readonly passId: PassId;
   constructor(passId: PassId) {
     super(
       `The copy of pass ${passId} has no folder, so nothing runs for it in Your folder instead.`,
     );
-    this.passId = passId;
   }
 }
 

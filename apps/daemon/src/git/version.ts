@@ -14,14 +14,12 @@ const GIT_CANDIDATES = installCandidates('git');
 /** No git in the fixed install prefixes can be told to read no attributes. */
 export class GitVersionError extends Error {
   override readonly name = 'GitVersionError';
-  readonly found: readonly string[];
   constructor(found: readonly string[]) {
     super(
       found.length === 0
         ? `10db found no git in ${LOOKED_IN}. Install git 2.41 or newer with Homebrew (brew install git) or the Xcode Command Line Tools (xcode-select --install), and open 10db again. 10db never runs a git from your PATH, where a lane could put one.`
         : `10db needs a git that honours GIT_ATTR_SOURCE (git 2.41 or newer), and none of those it found does: ${found.join(', ')}. Without it, 10db's own git could run filters a lane chose. Install a newer git with Homebrew (brew install git) and open 10db again. 10db looks only in ${LOOKED_IN}, never your PATH, where a lane could put a git.`,
     );
-    this.found = found;
   }
 }
 

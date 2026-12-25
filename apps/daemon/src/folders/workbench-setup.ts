@@ -61,7 +61,6 @@ export interface WorkbenchSetupDeps {
   readonly git: Pick<Git, 'survey' | 'surveyTexts'>;
 }
 
-/** What the setup reads of the project. */
 export type SetupProject = Pick<ProjectDto, 'repoPath' | 'areas' | 'hazards'>;
 
 const under = (path: string, folder: string): boolean =>

@@ -4,7 +4,6 @@ import { InvalidError } from './errors';
 import { AccountId } from './ids';
 import { Provider } from './states';
 
-/** What the builder reads for each harness. */
 export const HARNESS_LABEL = {
   [Provider.Claude]: 'Claude Code',
   [Provider.Codex]: 'Codex',

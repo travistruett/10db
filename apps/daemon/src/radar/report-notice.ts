@@ -1,5 +1,5 @@
 import { clipText, ResearchRunState, type ProjectId, type ResearchRunDto } from '@10db/contracts';
-import { CardTier, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 
 /** The key of a run's notice, and the fold key of the card it was before it became a notice. */
 const foldKeyOf = (run: Pick<ResearchRunDto, 'id'>): string => `radar-report:${run.id}`;
@@ -51,7 +51,6 @@ export function postRunNotice(
   if (run.state === ResearchRunState.Failed) {
     // Nothing waits on the builder: the run is over and Radar lists it with its reason.
     inbox.notice({
-      tier: CardTier.Notice,
       projectId,
       taskId: null,
       key: foldKeyOf(run),
@@ -63,7 +62,6 @@ export function postRunNotice(
   }
   if (run.openActTry === 0 && !options.everyReport) {
     inbox.notice({
-      tier: CardTier.Notice,
       projectId,
       taskId: null,
       key: foldKeyOf(run),
@@ -75,7 +73,6 @@ export function postRunNotice(
   }
   const title = named.slice(0, REPORT_NAME_MAX);
   inbox.notice({
-    tier: CardTier.Notice,
     projectId,
     taskId: null,
     key: foldKeyOf(run),

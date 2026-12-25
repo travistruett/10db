@@ -23,7 +23,6 @@ export const APP_ENTITY_ID = 'app';
  */
 export const DecisionRule = {
   StrayWrite: 'stray-write',
-  FlakyCheck: 'flaky-check',
   MoveBack: 'move-back-after-limit',
   ClaimDeadlock: 'claim-deadlock',
   StuckRun: 'stuck-run',
@@ -40,7 +39,6 @@ export type DecisionRule = (typeof DecisionRule)[keyof typeof DecisionRule];
 
 export const DECISION_RULE_NAMES: Record<DecisionRule, string> = {
   [DecisionRule.StrayWrite]: 'A write outside every claim, left to be committed',
-  [DecisionRule.FlakyCheck]: 'A flaky check, rerun once',
   [DecisionRule.MoveBack]: 'A project moved back after its account’s limit reset',
   [DecisionRule.ClaimDeadlock]: 'A claim deadlock, ended by the later task yielding',
   [DecisionRule.StuckRun]: 'A stuck run, restarted once from its handoff',

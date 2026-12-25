@@ -6,7 +6,6 @@ import { extractText } from './extraction';
 // folder beside the PDFs. `storeFile` writes only straight into the files folder, so no dropped file's
 // name can ever be this path.
 
-/** Where a PDF's extracted text is kept. */
 export const pdfTextPath = (storedPath: string): string =>
   join(dirname(storedPath), 'text', `${basename(storedPath)}.txt`);
 

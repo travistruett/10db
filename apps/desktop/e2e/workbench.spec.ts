@@ -145,7 +145,6 @@ async function recorded(page: Page): Promise<Recorded> {
   return page.evaluate(() => (window as unknown as { recorded: Recorded }).recorded);
 }
 
-/** The queue's row for a page. */
 function row(page: Page, area: string): Locator {
   return page
     .getByRole('list', { name: 'Open pages' })
@@ -174,7 +173,6 @@ async function oneQueue(page: Page, width: number) {
   ).toHaveCount(1);
 }
 
-/** Nothing on the page scrolls sideways. */
 async function expectNoSideways(page: Page, width: number) {
   const sideways = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

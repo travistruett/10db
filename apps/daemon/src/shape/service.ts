@@ -67,7 +67,6 @@ import {
   getShapeProposal,
   insertPlanSession,
   openChats,
-  patchConversation,
   planOfConversation,
   insertShapeFile,
   insertShapeMessage,
@@ -76,7 +75,6 @@ import {
   listPushedTurnStarters,
   listQueuedTurnStarters,
   listShapes,
-  patchShape,
   setOneWayPaths as setOneWayPathsRow,
   setShapeAttachmentApproved,
   settleOpenQuestionsOfTask,
@@ -315,12 +313,6 @@ export interface ShapeService {
   /** Opens a mock-up's stored Figma frame in the builder's browser. Throws InvalidError when it has none. */
   openFigmaFrame(shapeId: ShapeId, attachmentId: ShapeAttachmentId): Promise<void>;
   /**
-   * Reopens a conversation with an event as a note (spec §12): the note is a transcript row a
-   * proposal may cite, and with each converted row's current state it reaches the next turn. Starts no
-   * turn. Throws NotFoundError for an unknown conversation.
-   */
-  resume(shapeId: ShapeId, event: string): ShapeMessageDto;
-  /**
    * The project's one-way paths (§7) in force: what the builder set, else the 10db defaults that this
    * project has. `setOneWayPaths` replaces them (an empty list included) and answers what is in force.
    */
@@ -330,13 +322,6 @@ export interface ShapeService {
   dismissFinding(shapeId: ShapeId, findingId: ShapeFindingId, how?: string): void;
   /** Interrupts the turn that is running; the queue runs next. */
   stop(shapeId: ShapeId): Promise<void>;
-  /**
-   * Runs the conversation on `model` from its next turn, or on the `plan` role's with null (§5.1), at `effort`
-   * or, with null, the model's own default.
-   * Throws InvalidError for a model the account doesn't offer and ConflictError while a turn runs or
-   * waits; an idle session closes, and the next turn resumes it on the new model.
-   */
-  chooseModel(shapeId: ShapeId, model: string | null, effort?: Effort | null): ShapeDto;
   /** Everything the screen renders for the conversation, with where its session is. */
   view(shapeId: ShapeId): ShapeViewDto;
   /** The project's conversations, the one touched last first. */
@@ -1192,15 +1177,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       );
     },
 
-    resume(shapeId, event) {
-      getShape(state.db, shapeId);
-      const message = say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Event, event);
-      // Only the event: every turn works out what Convert made as it starts, so a note queued here
-      // would go stale before it was sent.
-      turnOf(shapeId).notes.push(`[m:${message.id}] ${event}`);
-      return message;
-    },
-
     oneWayPaths: oneWayPathsOf,
 
     setOneWayPaths(projectId, paths) {
@@ -1224,42 +1200,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         return body;
       });
       turnOf(shapeId).notes.push(note);
-    },
-
-    chooseModel(shapeId, model, effort = null) {
-      const { projectId } = getShape(state.db, shapeId);
-      const offered = (deps.models?.(projectId).offered ?? []).map((o) => o.model);
-      if (model !== null && !offered.includes(model))
-        throw new InvalidError(
-          `${model} is not a model this project's account offers; choose one of ${offered.join(', ') || 'none'}.`,
-        );
-      const conversation = conversationOf(shapeId);
-      if (turnRuns(conversation) || engine.view(conversation).queued > 0)
-        throw new ConflictError(
-          'The model changes between turns: wait for the turn to end, or stop it, then choose again.',
-        );
-      const shape = state.write((ctx) => {
-        patchConversation(ctx, shapeConversation(ctx.tx, shapeId).id, { effort });
-        return patchShape(ctx, shapeId, {});
-      });
-      // The engine switches a warm session for its next turn, and notes the change once it has.
-      void engine
-        .modelChanged(conversation, model)
-        .then(
-          () => {
-            announce(shapeId);
-          },
-          (error: unknown) => {
-            log.warn({ err: error, shapeId }, 'the conversation’s model could not be changed');
-            // The old pick is back: the screen shows it again.
-            announce(shapeId);
-          },
-        )
-        // A change that settles once the store has closed has no screen left to tell.
-        .catch((error: unknown) => {
-          log.warn({ err: error, shapeId }, 'the conversation’s model change could not be shown');
-        });
-      return { ...shape, model };
     },
 
     view(shapeId) {

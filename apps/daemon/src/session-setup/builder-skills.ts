@@ -4,7 +4,6 @@ import { installedSkillDir } from '../agent-skill';
 import { foldPathCase } from '../guard';
 import { OWN_SKILL_REASON, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 
-/** One of the builder's skill folders. */
 export interface SkillFolder {
   readonly name: string;
   /** The folder as found under the skills dir; it may be a link. */

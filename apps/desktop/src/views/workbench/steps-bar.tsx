@@ -11,9 +11,6 @@ export const StepState = {
   Running: 'running',
   /** Held in 10db's queue before it can run: not working, and nothing for the builder to do. */
   Waiting: 'waiting',
-  /** Waits on the builder. */
-  Attention: 'attention',
-  Failed: 'failed',
   Todo: 'todo',
 } as const;
 export type StepState = (typeof StepState)[keyof typeof StepState];
@@ -30,8 +27,6 @@ const COLORS: Readonly<Record<StepState, MantineColor>> = {
   [StepState.Done]: 'blue',
   [StepState.Running]: 'blue',
   [StepState.Waiting]: 'gray',
-  [StepState.Attention]: 'yellow',
-  [StepState.Failed]: 'red',
   [StepState.Todo]: 'gray',
 };
 

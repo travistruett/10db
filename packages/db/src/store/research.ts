@@ -268,19 +268,6 @@ export function researchFindingForTask(db: DbReader, taskId: TaskId): ResearchFi
   );
 }
 
-export function researchRunOfConversation(
-  db: DbReader,
-  conversationId: ConversationId,
-): ResearchRunRow | null {
-  return (
-    db
-      .select()
-      .from(schema.researchRuns)
-      .where(eq(schema.researchRuns.conversationId, conversationId))
-      .get() ?? null
-  );
-}
-
 /** A Queued run now has its session: Running, with the account and the reach it was given. */
 export function markResearchRunRunning(
   w: WriteContext,
@@ -437,7 +424,6 @@ export function failResearchRun(w: WriteContext, id: ResearchRunId, reason: stri
   return true;
 }
 
-/** Adds a turn's tokens to the run's total. */
 export function addResearchRunTokens(w: WriteContext, id: ResearchRunId, tokens: number): void {
   const run = requireResearchRun(w.tx, id);
   w.tx

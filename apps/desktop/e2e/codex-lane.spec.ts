@@ -25,7 +25,6 @@ test('a task on a ChatGPT plan account runs to Done and is billed to that accoun
   page,
   request,
 }) => {
-  test.setTimeout(120_000);
   const added = await request.post(`${daemonUrl}/accounts`, {
     headers: auth,
     data: { kind: 'codex_signin', label: ACCOUNT },

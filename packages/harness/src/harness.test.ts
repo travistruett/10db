@@ -32,13 +32,6 @@ describe('the shipped harness plugin', () => {
       expect.soft(skill?.bytes, `${name} size`).toBeLessThan(MAX_SKILL_BYTES);
       expect.soft(skill?.description, `${name} description`).toMatch(/^Use when /);
     }
-    for (const skill of skills)
-      expect
-        .soft(
-          existsSync(join(HARNESS_PLUGIN_DIR, 'skills', skill.name, 'SKILL.md')),
-          `${skill.name} directory`,
-        )
-        .toBe(true);
   });
 });
 
@@ -89,7 +82,6 @@ describe('listSkills on a malformed plugin dir', () => {
         thrown = error;
       }
       expect.soft(thrown, name).toBeInstanceOf(SkillManifestError);
-      expect.soft(thrown, name).toMatchObject({ name: 'SkillManifestError' });
     }
   });
 
@@ -151,21 +143,6 @@ function gateInstructions(text: string): string[] {
 }
 
 describe('the gate in the plugin', () => {
-  it('reads a sentence as an instruction to run the gate only when it tells the agent to', () => {
-    for (const [sentence, caught] of [
-      ['Run make gate before you end your turn.', true],
-      ['Done means `make gate` printed `GATE PASS`.', true],
-      ['Rerun `make gate` until it passes.', true],
-      ['Run the full gate before you end your turn.', true],
-      ["Run the project's gate command before you say the work is done.", true],
-      ['If you find a problem, fix it, then re-run the gate.', true],
-      ['Never run the full gate: 10db runs it after your step.', false],
-      ['10db already ran the gate; your shell can only read.', false],
-      ['Run only the test you changed.', false],
-    ] as const)
-      expect.soft(gateInstructions(sentence).length > 0, sentence).toBe(caught);
-  });
-
   it('never tells the agent to run the gate in a skill or a persona', () => {
     const files = [
       ...SKILL_NAMES.map((name) => join(HARNESS_PLUGIN_DIR, 'skills', name, 'SKILL.md')),

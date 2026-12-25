@@ -15,7 +15,7 @@ import {
 import type { Clock, Timer } from '../clock';
 import type { Launcher } from '../environment';
 import type { StateStore } from '../events';
-import { CardTier, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { AgentUnavailableError, checkAccount, type AgentAdapter } from '../sessions';
 import { refusedCard } from './cards';
@@ -45,7 +45,6 @@ export interface OutageBreaker {
   stop(): void;
 }
 
-/** What one probe found out. */
 interface Probed {
   readonly result: ProbeResult;
   /** One line on what the probe saw; empty when it passed. */
@@ -197,7 +196,6 @@ export function createOutageBreaker(deps: {
     body: string,
   ): void => {
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId: null,
       taskId: null,
       key: `account-outage:${account.id}`,

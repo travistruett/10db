@@ -15,7 +15,6 @@ interface StreamBlock {
   text: string;
 }
 
-/** A tool use block whose input is streaming. */
 interface StreamToolUse {
   readonly id: string;
   readonly name: string;

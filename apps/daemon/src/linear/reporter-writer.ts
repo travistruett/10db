@@ -18,11 +18,9 @@ import {
 // an OAuth sign-in held by its agent, or a claude.ai connector, has no such header, so its comment is written by
 // the agent's own `save_comment` call, which the reporter's guard holds to the text 10db built.
 
-/** Linear's tool that writes a comment. */
 const SAVE_COMMENT = 'save_comment';
 /** Linear's tool that signs an upload for a file a comment shows. */
 const PREPARE_FILE_UPLOAD = 'prepare_file_upload';
-/** How long Linear has to answer one write. */
 const WRITE_TIMEOUT_MS = 30_000;
 
 /**

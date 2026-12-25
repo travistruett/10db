@@ -14,8 +14,6 @@ export function toReviewNoteDto(row: ReviewNoteRow, openingRoute: string): Revie
     ...(entry ? { openingRouteOnly: true } : {}),
     pick: row.pick === null ? null : { tag: row.pick.tag, text: row.pick.text },
     text: row.text,
-    generation: row.generation,
-    receivedAt: row.receivedAt,
     late: row.late,
     closed: row.closedAt !== null,
     crop: row.cropState,

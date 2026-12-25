@@ -131,7 +131,6 @@ export function reachOutcome(input: {
   readonly reachedLinear: boolean;
   readonly linearPrefixes: readonly string[];
   readonly signIn: LinearSignInRow | null;
-  /** The run's own tool calls. */
   readonly runCalls: readonly ToolCallView[];
   /** The conversation's tool calls before the run, from sessions on the run's account (`accountRunStart`). */
   readonly earlierCalls: readonly ToolCallView[];

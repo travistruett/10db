@@ -7,7 +7,6 @@ import type { Logger } from '../log';
 // or its failure card is open, with no setup task open it is checked every hour as well, and when its code
 // changes (`recheck`), so a fix made by hand is seen and the card closes.
 
-/** How often the daily check runs. */
 export const SIGN_IN_CHECK_EVERY_MS = 24 * 60 * 60_000;
 
 /** How often a project whose sign-in is failing, with no setup task open, is checked again. */

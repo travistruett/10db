@@ -27,7 +27,6 @@ const ID_MAX: usize = 64;
 /// A box's coordinates stay within this many CSS pixels of the origin.
 const COORD_MAX: f64 = 100_000.0;
 
-/// Why a call from the preview was refused.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PickRefusal {
     NotThisWindow,

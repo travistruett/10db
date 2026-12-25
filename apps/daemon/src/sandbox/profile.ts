@@ -212,7 +212,6 @@ export interface LaneProfileInput {
   allowUnsandboxedCommands?: boolean;
   checkout: string;
   tmpDir: string;
-  home: string;
   protectedReads: readonly string[];
   /** The checkout's `.env*` files but templates, and the real paths of its `.env*` links. */
   secretFiles: readonly string[];

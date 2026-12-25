@@ -112,7 +112,6 @@ function Frame({
 
 /** The width a mock-up is drawn at before its thumbnail scales it down to the row. */
 const MOCKUP_WIDTH = 960;
-/** The thumbnail's height in the row. */
 const THUMB_HEIGHT = 160;
 
 /** What draws a mock-up: HTML, or a picture of the plan (read through its attachment). */

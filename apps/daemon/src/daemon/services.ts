@@ -110,7 +110,6 @@ import {
   HoldReason,
   insertBoardColumn,
   insertPerson,
-  insertPersona,
   insertProject,
   insertTask,
   latestEventSeq,
@@ -124,7 +123,6 @@ import {
   getJudgeConfig,
   latestWorkstreamOf,
   openGoalDigest,
-  listAaModels,
   getAccount,
   type DbReader,
   listAccountModels,
@@ -168,8 +166,6 @@ import {
   openPassTurn,
   passHoldingTask,
   patchBoardColumn,
-  patchModelProfile,
-  patchPersona,
   patchProject,
   moveOpenTasks,
   openTasksToMove,
@@ -180,7 +176,6 @@ import {
   readTaskSizing,
   recordJudgeOutcome,
   type WriteContext,
-  renamePass,
   resumeTask,
   runNext,
   setRoutingRules,
@@ -582,7 +577,6 @@ export function createServices(deps: {
   >;
   /** Open the App: the project's scratch app. */
   readonly projectApp: ProjectApp;
-  /** A project's App Preview health line. */
   readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   /** What 10db works out of a project's app: its run, started when a project is added. */
   readonly onboarding: Onboarding;
@@ -626,7 +620,6 @@ export function createServices(deps: {
     taskId: TaskId,
     inWrite: (ctx: WriteContext) => T,
   ) => Promise<T>;
-  /** A pass's pull request: its preview, and Open Pull Request. */
   readonly passPullRequests: Pick<PassPullRequests, 'preview' | 'open'>;
   /** A pass's close: its lists and its confirm, which queues the close in the delivery queue. */
   readonly closes: Pick<PassCloses, 'preview' | 'close' | 'continueClose'>;
@@ -1279,7 +1272,6 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return passView(db, passId, waitOf, setupActionOf);
     },
-    renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
     shipTogether: (taskId) => shipTogetherOf(db, getTask(db, taskId).id),
     async splitPullRequest(taskId) {
@@ -1772,12 +1764,8 @@ export function createServices(deps: {
       return hazardAssessmentDto(db, projectId);
     },
     listPersonas: () => listPersonas(db, { includeArchived: true }),
-    createPersona: (input) => deps.state.write((ctx) => insertPersona(ctx, input)),
-    patchPersona: (id, patch) => deps.state.write((ctx) => patchPersona(ctx, id, patch)),
     listPeople: () => listPeople(db),
     createPerson: (input) => deps.state.write((ctx) => insertPerson(ctx, input)),
-    listModelProfiles: () => listModelProfiles(db),
-    patchModelProfile: (id, patch) => deps.state.write((ctx) => patchModelProfile(ctx, id, patch)),
     ...deps.judge,
     previewJudgeReplay: (query) => deps.decisionReplay.preview(query),
     startJudgeReplay: (request) => deps.decisionReplay.start(request),
@@ -1983,7 +1971,6 @@ export function createServices(deps: {
       await deps.preview.restart(projectId);
     },
     ...deps.benchmarkApi,
-    listAaModels: () => listAaModels(db),
     listModels: (accountId) =>
       buildModelRows({
         profiles: listModelProfiles(db),
@@ -2102,7 +2089,6 @@ export function createServices(deps: {
     patchAccount: (id, patch) => deps.accounts.patch(id, patch),
     archiveAccount: (id) => deps.accounts.archive(id),
     setAccountSecret: (id, input) => deps.accounts.setSecret(id, input),
-    accountSignIn: (id) => deps.accounts.signIn(id),
     accountIdentity: (id) => deps.accounts.identity(id),
     connectingAccount: () => deps.accounts.connecting(),
     connectAccount: (id) => deps.accounts.connect(id),
@@ -2240,7 +2226,6 @@ export function createServices(deps: {
     },
     patchBoardColumn: (id, patch) => deps.state.write((ctx) => patchBoardColumn(ctx, id, patch)),
     deleteBoardColumn: (id, del) => deps.state.write((ctx) => deleteBoardColumn(ctx, id, del)),
-    stepPlan: (taskId) => resolveStepPlan(db, taskId),
     proposeCandidates: (projectId, size, goalId) => proposeCandidates(db, projectId, size, goalId),
     inspectFolder: (path) =>
       inspectFolder(

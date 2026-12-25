@@ -676,7 +676,6 @@ async function breakDeadlock(
     const report =
       move === DeadlockMove.YieldQueueAndReport ? a.reportRepeat(ctx, pair, line) : null;
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: a.projectId,
       taskId: getWorkstreamRow(ctx.tx, me).taskId,
       key: deadlockNoticeKey(pair.a, pair.b),

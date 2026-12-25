@@ -19,8 +19,6 @@ export function nameImage(file: File): File {
 export interface Upload {
   /** Uploads one file into the conversation, which exists by then. */
   upload(file: File): Promise<ShapeFileDto>;
-  /** Makes the conversation the first accepted file belongs to, when there is none yet. */
-  ensureConversation(): Promise<void>;
 }
 
 /**
@@ -45,7 +43,6 @@ export async function addFiles(
       continue;
     }
     try {
-      await target.ensureConversation();
       await target.upload(file);
       count += 1;
     } catch (error) {

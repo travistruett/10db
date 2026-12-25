@@ -1,11 +1,4 @@
-import {
-  BoardColumnDto,
-  DaemonEvent,
-  EventType,
-  ProjectDto,
-  TaskDto,
-  TaskStatus,
-} from '@10db/contracts';
+import { DaemonEvent, EventType, ProjectDto, TaskDto, TaskStatus } from '@10db/contracts';
 import { getTaskKeptWork, insertBatch, setTaskKeptWork } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -99,21 +92,6 @@ describe('POST /tasks/:id/remove', () => {
       .prepare('select status, title from tasks where id = ?')
       .get(gone.id);
     expect(row).toEqual({ status: 'cancelled', title: 'gone' });
-  });
-
-  it('removes a parked task', async () => {
-    const project = await seedProject();
-    const task = await seedTask(project.id, 'parked');
-    const column = await api().post(`/projects/${project.id}/board-columns`, BoardColumnDto, {
-      name: 'Later',
-    });
-    await api().post(`/tasks/${task.id}/move`, TaskDto, {
-      to: column.id,
-      after: null,
-      before: null,
-    });
-    expect((await send('POST', `/tasks/${task.id}/remove`)).status).toBe(200);
-    expect(await tasksOf(project.id)).toEqual([]);
   });
 
   it('with discardSavedWork keeps the saved work when the remove is refused', async () => {

@@ -120,7 +120,6 @@ export interface SizingService {
   stop(): void;
 }
 
-/** What the judge said of a task's kinds. */
 interface KindsJudged {
   /** The calls that answered, whatever they said. */
   readonly answered: readonly JudgeCallId[];

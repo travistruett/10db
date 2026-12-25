@@ -1287,10 +1287,6 @@ describe('allowedToolsFor', () => {
       `Read(/${real}/**)`,
     );
   });
-
-  it('leaves the list alone without the option', () => {
-    expect(allowedToolsFor(project, 'edit', {})).toEqual(allowedToolsFor(project, 'edit'));
-  });
 });
 
 describe('storableRule', () => {
@@ -1443,14 +1439,6 @@ const BACKTRACKING_LIMIT_MS = 10_000;
 
 describe('commandPrefix: a crafted command', () => {
   it('finishes within a deadline and is allowed once only', () => {
-    // The measure counts CPU-bound work and not time spent waiting.
-    const fib = (n: number): number => (n < 2 ? n : fib(n - 1) + fib(n - 2));
-    expect(cpuMillis(() => fib(34))).toBeGreaterThan(20);
-    const waited = cpuMillis(() => {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
-    });
-    expect(waited).toBeLessThan(150);
-
     const flags = Array.from({ length: 30 }, (_, i) => `--f${String(i)} v${String(i)}`).join(' ');
     const nested = Array.from({ length: 12 }, () => `pnpm ${flags} exec`).join(' ');
     let prefix: string | null = 'unset';

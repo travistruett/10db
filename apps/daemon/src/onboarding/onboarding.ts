@@ -95,20 +95,14 @@ export interface OnboardingDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
   readonly git: Pick<
     Git,
-    | 'remoteTrackingCommit'
-    | 'branchTip'
     | 'remoteUrl'
-    | 'fileAt'
     | 'filesAt'
-    | 'fileCommit'
     | 'keepRef'
     | 'keptRefs'
     | 'commitAt'
     | 'deleteKeptRef'
     | 'head'
-    | 'isAncestor'
     | 'changedPaths'
-    | 'filesChangedBetween'
   > &
     CommitDeps['git'];
   /** What Commit reaches origin and the folder through. */
@@ -500,7 +494,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         profile: record.profile,
         variant: record.variant,
         fixedComposeName: record.fixedComposeName,
-        background: () => readRecord(deps.state.db, projectId)?.background ?? false,
         onRow: (update) => {
           applyRow(projectId, update);
         },
@@ -878,7 +871,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             profile: draft.profile,
             variant: draft.variant,
             fixedComposeName: draft.fixedComposeName,
-            background: () => readRecord(deps.state.db, projectId)?.background ?? false,
             onRow: (update) => {
               rows.push(update);
             },

@@ -28,7 +28,6 @@ export function createLostMigrationsAnswers(
   ctx: DeliveryContext,
 ): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const offer = Offer.safeParse(item.detail?.[LOST_MIGRATIONS_DETAIL]);
     if (!offer.success || answer.choice !== LostChoice.Clear) return;
     const batch = getBatch(ctx.state.db, offer.data.batchId);

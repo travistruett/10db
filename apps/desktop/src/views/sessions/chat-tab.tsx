@@ -129,7 +129,6 @@ export interface ChatTabProps {
   readonly project: ProjectViewDto | undefined;
   /** Says something to the screen's one polite live region. */
   readonly onAnnounce?: (message: string) => void;
-  /** The ⌄ beside the title. */
   /** The title row's title, which is also the session switcher. */
   readonly switcherFor: (label: string) => ReactNode;
   /** What the title row's ⋯ menu does besides renaming, Show Plan Tasks and Open in Terminal. */
@@ -381,7 +380,6 @@ export function ChatTab({
     planId !== null ||
     (conversation.state !== 'sealed' && !removed && daemon.kind !== 'reconnecting');
 
-  // A plan session's dropped, picked and pasted files are the plan's files, which the agent reads.
   // Files dropped, picked or pasted into the session are kept in its plan's folder, with no plan made; they
   // wait beside the composer and go with the next message, which shows a chip for each.
   const uploadChatFile = useUploadChatFile();
@@ -407,7 +405,6 @@ export function ChatTab({
   const bringFiles = async (files: File[]): Promise<void> => {
     const kept: ShapeFileDto[] = [];
     const reasons = await addFiles(files, planView.data?.files.length ?? attached.length, {
-      ensureConversation: () => Promise.resolve(),
       upload: async (file) => {
         const made = await uploadChatFile.mutateAsync({ chatId: chat.id, file });
         kept.push(made);
@@ -681,7 +678,6 @@ export function ChatTab({
     project: project?.name ?? '',
     fresh: false,
     narrow,
-    slashCommands: caps.slashCommands,
     movingTo,
   });
   const reconnecting = daemon.kind === 'reconnecting';

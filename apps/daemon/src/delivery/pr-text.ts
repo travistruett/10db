@@ -129,7 +129,6 @@ export function bodyWithTestBudget(body: string, lines: readonly string[]): stri
   return `${body.trimEnd()}\n\n${missing.join('\n')}\n`;
 }
 
-/** One task of the batch, as the PR body shows it. */
 export interface PrBodyTask {
   readonly title: string;
   readonly description: string;

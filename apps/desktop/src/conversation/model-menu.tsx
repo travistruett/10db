@@ -32,7 +32,6 @@ export interface ModelMenuProps {
   readonly automatic?: string;
   /** A turn runs or waits: a change takes effect between turns, so the chip is off and says so. */
   readonly busy: boolean;
-  /** A pick is on its way. */
   readonly pending?: boolean;
   /** The daemon's refusal, shown beside the chip. */
   readonly error?: string | null;

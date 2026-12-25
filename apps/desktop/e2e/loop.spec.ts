@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
 import { editTask, openBriefRow } from './open-brief-row';
-import { E2E_DATA, E2E_DIR, E2E_REPO, E2E_TOKEN } from './paths';
+import { E2E_DATA, E2E_REPO, E2E_TOKEN } from './paths';
 import { runSeed } from './run-seed';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
@@ -451,8 +451,6 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
     sheet.getByText(`Area greeting is shared with ${OTHER}, picked before it`),
   ).toBeVisible();
   await expect(sheet.getByRole('table', { name: `Steps for ${TASK}` })).toBeVisible();
-  // The drawer fades in as it slides; axe would measure contrast mid-fade.
-  await expect(sheet).toHaveCSS('opacity', '1');
   // Both tasks work in Your folder, which takes one task at a time. The first (the picker puts the other
   // task first) hangs in the fake adapter, so the second's wait on the folder is steady: its Board card and
   // the daemon both name whose turn it is. Stopping the first frees the folder and the second runs.
@@ -473,7 +471,6 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
       await (
         await request.get(`${daemonUrl}/workstreams?active=true`, {
           headers: folderAuth,
-          maxRetries: 2,
         })
       ).json(),
     );
@@ -684,7 +681,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
       await (
         await request.get(`${daemonUrl}/settings/watchpoints`, {
           headers: watchAuth,
-          maxRetries: 2,
         })
       ).json(),
     );
@@ -693,7 +689,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
       await (
         await request.get(`${daemonUrl}/projects/${projectId}/watchpoints`, {
           headers: watchAuth,
-          maxRetries: 2,
         })
       ).json(),
     ).entries;
@@ -755,9 +750,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   // The project's own Review watchpoint sits on the Review stop.
   const reviewRow = page.getByRole('listitem', { name: /Greeting Check/ });
   await expect(reviewRow.getByRole('radio', { name: 'Review' })).toBeChecked();
-  await reviewRow.screenshot({
-    path: resolve(E2E_DIR, 'review-row.png'),
-  });
   await promptsHere.getByRole('radio', { name: 'Off' }).click();
   await expect
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
@@ -819,13 +811,11 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const runs = await request.get(`${daemonUrl}/workstreams?active=false`, {
     headers: auth,
-    maxRetries: 2,
   });
   const run = Runs.parse(await runs.json()).find((w) => w.taskTitle === TASK);
   expect(run).toBeDefined();
   const changes = await request.get(`${daemonUrl}/workstreams/${run?.id ?? ''}/changes`, {
     headers: auth,
-    maxRetries: 2,
   });
   expect(changes.ok()).toBe(true);
   expect(Changes.parse(await changes.json()).commits).toHaveLength(1);
@@ -861,9 +851,6 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   await page.keyboard.press('Escape');
 
   await open(page, 'Board');
-  await expect(
-    page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: TASK }),
-  ).toBeVisible();
 
   // Reopening the window loses nothing: the state comes back from the daemon.
   await page.reload();
@@ -888,7 +875,6 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   await updateRow('Greeting Doubt').click();
   await expect(page.getByText('Unsure the greeting wording is friendly.')).toBeVisible();
   await expect(page.getByText('src/greeting/hello.txt').first()).toBeVisible();
-  await page.screenshot({ path: resolve(E2E_DIR, 'updates-concern.png') });
   // View Changes has the hunks and the notes For You has.
   await page.getByRole('button', { name: 'View Changes' }).first().click();
   const changed = page.getByRole('dialog', { name: `Greeting Doubt in ${TASK}` });
@@ -1040,7 +1026,6 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   const copyBatch = async () => {
     const response = await request.get(`${daemonUrl}/projects/${projectId}/batches`, {
       headers: authHeader,
-      maxRetries: 2,
     });
     return Batches.parse(await response.json()).find((b) => b.title.includes(COPY_TASK));
   };
@@ -1075,7 +1060,6 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: COPY_TASK }),
   ).toBeVisible();
-  await page.screenshot({ path: resolve(E2E_DIR, 'copy-landed.png') });
 
   // A task that cannot be a copy (its areas name the deps hazard) starts in Your Folder with the reason, not a card.
   const unfit = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
@@ -1134,7 +1118,6 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   const copiesOf = async (): Promise<z.infer<typeof Batches>> => {
     const response = await request.get(`${daemonUrl}/projects/${projectId}/batches`, {
       headers: authHeader,
-      maxRetries: 2,
     });
     return Batches.parse(await response.json()).filter((b) =>
       pair.some((title) => b.title.includes(title)),
@@ -1153,7 +1136,6 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
         await (
           await request.get(`${daemonUrl}/workstreams?active=true`, {
             headers: authHeader,
-            maxRetries: 2,
           })
         ).json(),
       )
@@ -1190,9 +1172,6 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await expect(
     page.getByRole('table', { name: 'Board columns' }).getByText('Exploring'),
   ).toBeVisible();
-  // Axe reads colors, so let the Add column button leave its loading state and fade its label back in.
-  await expect(addColumn).toBeEnabled();
-  await expect(addColumn.locator('.mantine-Button-inner')).toHaveCSS('opacity', '1');
 
   // Accounts: the default account is Ready only because the loop above already ran a task; the first
   // session's probe recorded its identity (the fake adapter reports builder@example.com).
@@ -1419,7 +1398,6 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await gatesAtOnce.fill('3');
   await gatesAtOnce.blur();
   await expect.poll(savedGates).toBe(3);
-  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
   await gatesAtOnce.fill('2');
   await gatesAtOnce.blur();
   await expect.poll(savedGates).toBe(2);
@@ -1438,7 +1416,6 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await page.goto('/board');
   await expectView(page, 'Board');
 
-  await open(page, 'Board');
   // The new column is empty, so the Board folds it to a rail.
   await expect(page.getByRole('group', { name: 'Exploring, collapsed' })).toBeVisible();
 
@@ -1486,7 +1463,6 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
       await (
         await request.get(`${daemonUrl}/workstreams?active=true`, {
           headers: authHeader,
-          maxRetries: 2,
         })
       ).json(),
     ).filter((run) => run.projectId === projectId);

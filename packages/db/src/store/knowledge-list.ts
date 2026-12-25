@@ -40,7 +40,6 @@ export interface KnowledgePageQuery {
    * the areas that are not. Null is any record.
    */
   readonly everywhere?: { readonly placed: readonly string[] } | null;
-  /** Whether decisions are listed. */
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
   readonly principleKinds: readonly PrincipleKind[];

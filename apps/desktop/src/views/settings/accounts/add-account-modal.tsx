@@ -208,7 +208,6 @@ export function AddAccountModal({
   initialKind = SUPPORTED_ACCOUNT_KINDS[0],
 }: {
   readonly opened: boolean;
-  /** The kind the form starts on. */
   readonly initialKind?: SupportedAccountKind;
   readonly onClose: () => void;
   readonly onCreated: (id: AccountId) => void;

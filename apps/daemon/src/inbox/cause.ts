@@ -18,7 +18,6 @@ import {
   type Json,
   type WriteContext,
 } from '@10db/db';
-import { CardTier } from './card-tier';
 import { withoutWait } from './card-waits';
 import {
   CAUSE_SYMPTOMS,
@@ -71,7 +70,6 @@ export interface AttachPlan {
   readonly cardId: InboxItemId;
   /** Whether attaching writes anything: a repeat that says the same changes nothing. */
   readonly changed: boolean;
-  /** Whether the symptom is new to the cause. */
   readonly isNew: boolean;
   /**
    * Whether the cause card takes the cause answers (retry, drop, cancel what waits): a failure card does.
@@ -161,7 +159,6 @@ export function causeFor(
     });
   if (plan.isNew)
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId,
       taskId: null,
       key: `cause:${symptom.foldKey}`,

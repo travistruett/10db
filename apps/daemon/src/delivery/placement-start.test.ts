@@ -251,19 +251,6 @@ describe('queues', () => {
     release();
     await h.jobs.idle();
   });
-
-  it("a shared batch keeps the project's queue after the project's default changes", async () => {
-    const batch = one(
-      h.starter.startBatch(h.project.id, {
-        title: 'Alpha',
-        taskIds: ids(shared('Alpha')),
-      }),
-    );
-    await h.jobs.idle();
-    h.state.write((w) => patchProject(w, h.project.id, { workspaceMode: WorkspaceMode.Worktree }));
-    expect(jobKey(getBatch(h.store.db, batch.id), JobQueue.Ship)).toBe(h.project.id);
-    expect(jobKey(getBatch(h.store.db, batch.id), JobQueue.Cut)).toBe(h.project.id);
-  });
 });
 
 describe('Start closes the window in which a placement can change', () => {
@@ -314,7 +301,6 @@ describe('Start closes the window in which a placement can change', () => {
 });
 
 describe('a pending join', () => {
-  /** An OPEN shared batch of one task. */
   async function openShared(): Promise<BatchDto> {
     const batch = one(
       h.starter.startBatch(h.project.id, { title: 'Alpha', taskIds: ids(shared('Alpha')) }),
@@ -323,7 +309,6 @@ describe('a pending join', () => {
     return getBatch(h.store.db, batch.id);
   }
 
-  /** An OPEN copy's batch of one task. */
   async function openCopy(): Promise<BatchDto> {
     const batch = one(
       h.starter.startBatch(h.project.id, { title: 'Alpha', taskIds: ids(copy('Alpha')) }),

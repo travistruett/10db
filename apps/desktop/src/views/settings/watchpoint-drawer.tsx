@@ -175,12 +175,6 @@ export function WatchpointDrawer({
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
-  useEffect(
-    () => () => {
-      onDirty(false);
-    },
-    [onDirty],
-  );
   const change = (next: Partial<Draft>) => {
     setInvalid(null);
     setDraft((d) => ({ ...d, ...next }));

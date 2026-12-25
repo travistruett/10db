@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BranchName } from './git-names';
-import { LandingGroupId, ProjectId, ShapeId } from './ids';
+import { LandingGroupId } from './ids';
 
 /**
  * Tasks that land in one pull request (Shape spec §10.4): starting them together puts them in one
@@ -8,12 +8,7 @@ import { LandingGroupId, ProjectId, ShapeId } from './ids';
  */
 export const LandingGroupDto = z.object({
   id: LandingGroupId,
-  projectId: ProjectId,
   title: z.string(),
-  /** The conversation that proposed it; null for a group made another way. */
-  shapeId: ShapeId.nullable(),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
 });
 export type LandingGroupDto = z.infer<typeof LandingGroupDto>;
 
@@ -70,13 +65,6 @@ export function landingTarget(landing: TaskLanding, projectBase: string): Landin
     case 'hold':
       return { baseBranch: projectBase, autoMerge: false };
   }
-}
-
-/** True when both landings give the same pull request: one target, merged the same way. */
-export function sameLanding(a: TaskLanding, b: TaskLanding, projectBase: string): boolean {
-  const left = landingTarget(a, projectBase);
-  const right = landingTarget(b, projectBase);
-  return left.baseBranch === right.baseBranch && left.autoMerge === right.autoMerge;
 }
 
 /** Where the work will land, in the words the Board shows. */

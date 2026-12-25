@@ -95,7 +95,6 @@ export interface RepairDeps {
   readonly onWorkQueued: () => void;
   /** Whether the harness's tool is installed and ready (a Codex copy is fetched); absent, every one is. */
   readonly toolReady?: (harness: Provider) => boolean;
-  /** Where 10db's worktrees live. */
   readonly worktreeRoot: string;
   readonly clock: Clock;
   readonly logger: Pick<Logger, 'warn' | 'info'>;

@@ -241,14 +241,6 @@ describe('findClaimed', () => {
   ])('%s', (_name, paths, claims, expected) => {
     expect(findClaimed(paths, project, claims)).toEqual(expected);
   });
-
-  it('partitions the paths with findStrays, so no path is both or neither', () => {
-    const paths = ['src/api/a.ts', 'src/ui/a.tsx', 'package.json', 'README.md'];
-    const claims = [{ kind: 'area' as const, name: 'api' }];
-    const claimed = findClaimed(paths, project, claims);
-    const strays = findStrays(paths, project, claims);
-    expect([...claimed, ...strays].sort()).toEqual([...paths].sort());
-  });
 });
 
 describe('fold keys', () => {

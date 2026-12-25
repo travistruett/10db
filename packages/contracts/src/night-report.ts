@@ -226,7 +226,6 @@ export const NightReportDto = z.object({
   skipped: z.array(NightReportCardLine),
   /** Cards raised in the window that list changed settings files and no skipped call; never also in `skipped`. */
   settingsChanged: z.array(NightReportCardLine),
-  /** Use per account in the window. */
   accounts: z.array(NightReportAccountUse),
   reviewRounds: NightReportReviewRounds,
   stoppedRuns: NightReportStoppedRuns,

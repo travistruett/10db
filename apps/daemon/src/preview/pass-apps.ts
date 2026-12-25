@@ -43,7 +43,7 @@ import { passAppProject } from '../project-file';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { areaMatches } from '../guard';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import type { Logger } from '../log';
 import {
   firstRoutedPage,
@@ -503,7 +503,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (getProject(ctx.tx, project.id).previewCommand !== project.previewCommand) return;
       patchProject(ctx, project.id, { previewCommand: command });
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: project.id,
         taskId: null,
         key: `preview-command-set:${project.id}`,
@@ -570,7 +569,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     log.info({ passId }, 'a pass has no app to run in its copy');
     deps.state.write((ctx) => {
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: project.id,
         taskId: null,
         key: `pass-no-app:${passId}`,

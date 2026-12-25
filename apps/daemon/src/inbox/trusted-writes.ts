@@ -162,7 +162,6 @@ export function trustOptions(
   ];
 }
 
-/** The writes the builder trusted for a project. */
 export function trustedWrites(db: DbReader, projectId: ProjectId): TrustedWrite[] {
   const parsed = TrustedWrites.safeParse(getAppSetting(db, settingKey(projectId)));
   return parsed.success ? parsed.data : [];

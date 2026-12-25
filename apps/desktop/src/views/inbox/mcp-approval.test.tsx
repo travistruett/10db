@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 import { inboxItemDto } from '../../test/fixtures';
-import { findText, getText, queryText, serveOpenRows } from '../../test/inbox-page-fixtures';
+import { findText, getText, serveOpenRows } from '../../test/inbox-page-fixtures';
 
 describe('MCP approval card', () => {
   it('shows the daemon-built body and what the server reads', async () => {
@@ -43,10 +43,7 @@ describe('MCP approval card', () => {
     renderApp('/inbox');
     expect(await findText('Run the repo\'s MCP server "mantine"?')).toBeTruthy();
     expect(getText('Runs: npx -y @mantine/mcp-server@9.7.2')).toBeTruthy();
-    // The daemon's body already says what the server is and that sessions run without it.
-    expect(queryText(/declares this stdio server/)).toBeNull();
     expect(getText('LOG_LEVEL')).toBeTruthy();
-    expect(queryText(/Environment it gets/)).toBeNull();
     expect(screen.getByRole('radio', { name: /Allow It/ })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Leave It Out/ })).toBeTruthy();
   });

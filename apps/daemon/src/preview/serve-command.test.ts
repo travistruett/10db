@@ -49,13 +49,6 @@ describe('inferServeCommand', () => {
       namesPort: true,
     },
     {
-      name: 'next (Ampsio)',
-      web: pkg({ dev: 'next dev' }, 'amps/frontend'),
-      command: 'pnpm --dir amps/frontend exec next dev -p $PORT -H 127.0.0.1',
-      framework: Framework.Next,
-      namesPort: true,
-    },
-    {
       name: 'next drops its own -p and -H',
       web: pkg({ dev: 'next dev -p 4000 -H 0.0.0.0 --turbopack' }, 'web'),
       command: 'pnpm --dir web exec next dev --turbopack -p $PORT -H 127.0.0.1',

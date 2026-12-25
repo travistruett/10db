@@ -58,7 +58,6 @@ export interface JudgeRequest {
   readonly method: string;
   readonly path: string;
   readonly body: unknown;
-  /** The request's search params, when it has any. */
   readonly query?: Readonly<Record<string, string>>;
 }
 
@@ -175,7 +174,6 @@ export function serveJudge(initial: {
         models: [],
       }),
     ),
-    http.get(daemonUrl('/judge/calls'), () => HttpResponse.json(initial.calls ?? [])),
     http.get(daemonUrl('/judge/calls/page'), async ({ request }) => {
       await note(request);
       const query = JudgeCallsPageQuery.parse(

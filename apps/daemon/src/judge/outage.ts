@@ -27,7 +27,6 @@ export type JudgeCallHealth =
       readonly kind: 'failed';
       readonly reason: 'no_key' | 'timeout' | 'error';
       readonly detail: string;
-      /** The model the call asked. */
       readonly model: string;
       /** The kind of account the call ran on; null when no credential was read. */
       readonly accountKind: JudgeCredential['kind'] | null;
@@ -39,7 +38,6 @@ export type JudgeCallHealth =
 export interface JudgeOutage {
   /** The provider's name, or "the provider" when neither the account nor the error text names one. */
   readonly provider: string;
-  /** The model the failing call asked. */
   readonly model: string;
   /** What is wrong, as a clause: "has no credits". */
   readonly cause: string;

@@ -5,9 +5,7 @@ import { liveLinePair } from './live-text';
 // first one or two changed lines become a caption ("Button New is now Create Invoice", "New: Heading Billing").
 // The caption is page text that leaves the Mac, so one the outbound scan flags is dropped.
 
-/** The longest caption, in characters. */
 export const MAX_CAPTION_CHARS = 120;
-/** How many changes a caption words. */
 const MAX_CHANGES = 2;
 /** The longest span of lines diffed line for line; past it, changed lines are paired in order. */
 const MAX_DIFF_CELLS = 4_000_000;

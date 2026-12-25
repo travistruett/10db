@@ -33,7 +33,6 @@ const escapeSlack = (text: string): string =>
 const linkUrl = (url: string): string =>
   url.replace(/\|/g, '%7C').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/\s/g, '%20');
 
-/** A Slack link with an escaped label. */
 const slackLink = (url: string, label: string): string => `<${linkUrl(url)}|${escapeSlack(label)}>`;
 
 /** A branch name in a code span; a backtick would close it early. */

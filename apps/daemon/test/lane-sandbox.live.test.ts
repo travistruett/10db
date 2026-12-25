@@ -1866,7 +1866,6 @@ describe.skipIf(!live)('lane sandbox in auto mode, live', () => {
   }, 300_000);
 });
 
-// ---------------------------------------------------------------------------------------------
 // OAuth MCP servers and claude.ai connectors, on each kind of Claude account. A live turn costs usage:
 // every row runs one short haiku turn (Bedrock: the model its inference profile names).
 

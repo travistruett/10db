@@ -153,7 +153,6 @@ export function setPrecedent(
   return row === undefined ? null : toDto(row);
 }
 
-/** Counts a call a precedent allowed. */
 export function countPrecedentUse(ctx: WriteContext, id: TrustPrecedentId): void {
   ctx.tx
     .update(schema.trustPrecedents)

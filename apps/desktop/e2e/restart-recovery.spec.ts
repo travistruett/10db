@@ -30,7 +30,6 @@ test('a daemon killed mid-run is started again, the app reconnects and the run i
   request,
   fileDaemon,
 }) => {
-  test.setTimeout(120_000);
   const repo = join(E2E_DIR, 'restart-recovery-repo');
   createRepository(repo, {});
   const created = await request.post(`${daemonUrl}/projects`, {

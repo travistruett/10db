@@ -112,7 +112,6 @@ export const ProjectCommandsDto = z
     testAsk: AppBudgetAsk.nullable(),
     /** When the picture of the signed-in page was taken (`GET …/commands/shot`); null when there is none. */
     shotAt: z.string().nullable(),
-    /** The project's App Preview health line. */
     health: AppPreviewHealthDto,
   })
   .strict();

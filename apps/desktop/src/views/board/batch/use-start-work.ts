@@ -14,7 +14,6 @@ import type { SheetMode } from './sheet-mode';
 /** A sequence of starts stopped at a refusal; the tasks before it did start. */
 export class StartStoppedError extends Error {
   override readonly name = 'StartStoppedError';
-  readonly started: readonly TaskId[];
   constructor(started: readonly TaskId[], total: number, refusedTitle: string, cause: unknown) {
     const why = cause instanceof Error ? cause.message : String(cause);
     super(
@@ -22,7 +21,6 @@ export class StartStoppedError extends Error {
         ? `${refusedTitle} was refused: ${why}`
         : `Started ${String(started.length)} of ${String(total)}; ${refusedTitle} was refused: ${why}`,
     );
-    this.started = started;
   }
 }
 

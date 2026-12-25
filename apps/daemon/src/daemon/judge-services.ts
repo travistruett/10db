@@ -22,7 +22,6 @@ import {
   getJudgeConfig,
   judgeCallModelStats,
   judgeDecisionStats,
-  listJudgeCalls,
   listOpenRouterMeasures,
   pageJudgeCalls,
   patchJudgeConfig,
@@ -63,7 +62,6 @@ export type JudgeApiServices = Pick<
   | 'judgeStatus'
   | 'patchJudge'
   | 'testAccount'
-  | 'listJudgeCalls'
   | 'pageJudgeCalls'
   | 'judgeDecisionStats'
   | 'listDecisionModels'
@@ -379,7 +377,6 @@ export function createJudgeServices(deps: {
         );
       return keychainConflict(() => deps.judge.test(id, model));
     },
-    listJudgeCalls: (limit) => listJudgeCalls(deps.state.db, limit),
     pageJudgeCalls: (query) => pageJudgeCalls(deps.state.db, query),
     judgeDecisionStats() {
       const since = new Date(deps.clock.now().getTime() - JUDGE_LOG_RETENTION_MS).toISOString();

@@ -25,13 +25,7 @@ import {
 } from '../delivery';
 import { SecretHandling } from '../git';
 import { owningClaim } from '../guard';
-import {
-  CardTier,
-  holdOffBaseCard,
-  noteOnFailedCard,
-  postNotice,
-  settleOffBaseCard,
-} from '../inbox';
+import { holdOffBaseCard, noteOnFailedCard, postNotice, settleOffBaseCard } from '../inbox';
 import { recordTaken } from '../mcp';
 import { pinKeptRef } from '../pass';
 import { withoutStartDirt } from './start-dirt';
@@ -50,7 +44,6 @@ export const ParkReason = {
 } as const;
 export type ParkReason = (typeof ParkReason)[keyof typeof ParkReason];
 
-/** What parking a run's work came to. */
 export type ParkOutcome =
   /** The work is on the lane branch and its files are back to the base's version. */
   | { readonly kind: 'kept'; readonly keptSha: string; readonly keptBaseSha: string }
@@ -500,7 +493,6 @@ function postUnownedNotice(w: WriteContext, row: WorkstreamRow, unowned: readonl
   if (latestProjectNoticeBody(w.tx, row.projectId, key) === body) return;
   postNotice(w, {
     projectId: row.projectId,
-    tier: CardTier.Notice,
     taskId: null,
     key,
     tone: 'info',
@@ -567,7 +559,6 @@ function settle(
     if (row.state === WorkstreamState.Failed && noteOnFailedCard(w, row, note)) return;
     postNotice(w, {
       projectId: row.projectId,
-      tier: CardTier.Notice,
       taskId: row.taskId,
       key: parkKey(row),
       tone: out ? 'info' : 'warning',

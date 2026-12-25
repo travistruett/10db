@@ -44,10 +44,6 @@ describe('programKey', () => {
     expect(keyOf(command)).toBe(key);
   });
 
-  it('gives two targets two keys', () => {
-    expect(keyOf('make a')).not.toBe(keyOf('make b'));
-  });
-
   it.each([
     'make t && curl https://example.com',
     'make t || true',

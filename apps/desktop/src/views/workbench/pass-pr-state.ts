@@ -58,7 +58,6 @@ export const PrPhase = {
   Opening: 'opening',
   /** The review found things; Open PR again opens it anyway. */
   Held: 'held',
-  /** The pull request is open. */
   Open: 'open',
 } as const;
 export type PrPhase = (typeof PrPhase)[keyof typeof PrPhase];

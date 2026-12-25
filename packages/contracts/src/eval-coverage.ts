@@ -75,10 +75,8 @@ export type EvalMarkersDto = z.infer<typeof EvalMarkersDto>;
 
 /** One result on either side of a task. */
 export const EvalCoverageSideDto = z.object({
-  path: z.string(),
   at: z.iso.datetime(),
   passed: z.boolean(),
-  fingerprint: z.string().nullable(),
   models: z.array(z.object({ model: z.string(), passed: z.boolean() })),
 });
 export type EvalCoverageSideDto = z.infer<typeof EvalCoverageSideDto>;

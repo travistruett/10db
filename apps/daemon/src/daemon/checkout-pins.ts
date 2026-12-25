@@ -61,7 +61,6 @@ export function createProjectPinStore(state: StateStore, fallback: PinStore): Pi
     get(repo) {
       const owner = pinOwner(state.db, repo);
       if (!owner) return fallback.get(repo);
-      // The stored value is JSON read back from the database: a boundary, so parse it.
       const parsed = CheckoutPin.safeParse(getAppSetting(state.db, owner.key));
       return parsed.success ? parsed.data : undefined;
     },

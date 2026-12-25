@@ -157,7 +157,6 @@ export function closeChanges(request: PassCloseRequest, now: PassClosePreviewDto
 
 /** What a confirmed close is checked against beside its lists, read from the pass's rows. */
 export interface ClosePages {
-  /** The pages signed off already. */
   readonly signedOff: ReadonlySet<TaskId>;
   /** The highest number of the shared chain each unfinished page needs to sign off (`sharedNeeded`). */
   readonly needsUpTo: ReadonlyMap<TaskId, number>;

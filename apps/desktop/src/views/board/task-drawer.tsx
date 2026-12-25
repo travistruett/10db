@@ -84,7 +84,6 @@ export interface TaskDrawerProps {
     TaskId,
     Pick<TaskDto, 'title' | 'shortTitle' | 'status' | 'boardColumnId'>
   >;
-  /** The task's workstream, when it has one. */
   readonly workstream?: WorkstreamSummaryDto;
   /** The batch the workstream ships in; its branch, pull request and actions show in the drawer. */
   readonly batch?: BatchDto;
@@ -103,7 +102,6 @@ export interface TaskDrawerProps {
   readonly gateCommand?: string | null;
   /** The project's account, whose models the task's own model setting offers; the field shows only with it. */
   readonly accountId?: AccountId;
-  /** The project's Auto-start setting. */
   readonly autoStart?: boolean;
   /** The eval suites the task's change touched, as its card has them. */
   readonly evals?: readonly EvalMarkerDto[];

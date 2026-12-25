@@ -27,7 +27,6 @@ import { readSharedHandEdits } from './shared-hand-edits';
 // shared files edited by hand are named on the thread and at the head of the message the agent gets,
 // so it keeps them.
 
-/** What a fold of the builder's edits found and kept. */
 export interface HandEditFold {
   readonly kept: KeptWork;
   /** Files the builder changed since the page's last turn. */
@@ -134,7 +133,6 @@ function lastWritten(repo: string, path: string): number | undefined {
   return lstatSync(repo, { throwIfNoEntry: false })?.mtimeMs;
 }
 
-/** The thread's notice for a fold. */
 function noticeOf(fold: HandEditFold): string {
   const parts: string[] = [];
   const [only] = fold.byHand;

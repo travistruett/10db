@@ -138,7 +138,6 @@ export function closeHeldPullRequest(ctx: DeliveryContext, rootId: BatchId, prUr
     ctx.state.write((w) => {
       patchCiOutOfMoves(w, rootId, { dropped: false });
       postIn(w, root.projectId, {
-        tier: CardTier.Notice,
         taskId: null,
         key: `${guardrailHoldCardKey(rootId)}:close`,
         tone: 'warning',

@@ -331,7 +331,6 @@ export function exactInvalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   return id.success ? [conversationKeys.one(id.data)] : [];
 }
 
-/** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   if (isStateReport(event)) return [];
   // Evaluation progress and icon changes also use project.changed. Neither affects a setup scan.

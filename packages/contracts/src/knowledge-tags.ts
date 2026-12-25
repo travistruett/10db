@@ -91,7 +91,6 @@ export function partsOfArea(area: {
   );
 }
 
-/** One part of a project's tree. */
 export const ProjectPart = z.object({
   path: z.string(),
   name: z.string(),

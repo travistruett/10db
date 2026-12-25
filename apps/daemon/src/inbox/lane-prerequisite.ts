@@ -122,7 +122,6 @@ export function closeCardAsFiled(ctx: WriteContext, card: InboxItemDto, title: s
   resolveCard(ctx, card.id, reason);
 }
 
-/** The card detail entry that stores `spec`. */
 export function lanePrerequisiteDetail(spec: LanePrerequisite): Record<string, Json> {
   return { [LANE_PREREQUISITE_DETAIL]: { ...spec } };
 }

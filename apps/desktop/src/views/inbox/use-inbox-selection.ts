@@ -106,7 +106,6 @@ export function useInboxSelection<Row extends { readonly key: string }>({
   return {
     key: pick.key,
     row: !loaded || pick.key === null ? null : (rows[pick.index] ?? null),
-    /** The row after the selected one. */
     following: rows[pick.index + 1],
     select,
     move,

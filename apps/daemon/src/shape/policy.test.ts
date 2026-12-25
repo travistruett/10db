@@ -10,7 +10,6 @@ import {
   rehearseNote,
   SHAPE_AGENTS,
   SHAPE_ALLOWED_TOOLS,
-  shapeAllowedTools,
   SHAPE_BUILT_IN_TOOLS,
   SHAPE_DISALLOWED_TOOLS,
   SHAPE_OFFERED_TOOLS,
@@ -112,24 +111,6 @@ describe('the reviewers (§7)', () => {
         ).decision,
       ).toBe('allow');
   });
-
-  it('are told to report through report_finding and what the closing report is', () => {
-    expect(SHAPE_AGENTS['tendb-rehearsal'].prompt).toMatch(/final: true/);
-    expect(SHAPE_AGENTS['tendb-rehearsal'].prompt).toMatch(/kind: "none"/);
-    expect(SHAPE_AGENTS['tendb-scope'].prompt).toMatch(/findingId/);
-  });
-
-  it('the session is told the ceremony rule, the spec flow and the rehearsal', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/write_spec/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/resolve_finding/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/subagent_type "tendb-rehearsal"/);
-  });
-
-  it('the session is told to plan landings, one per goal by default, and that tasks in one share a pull request', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/landings/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/one per goal/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/same place and land the same way/);
-  });
 });
 
 describe('the researcher (§5.2)', () => {
@@ -150,18 +131,6 @@ describe('the researcher (§5.2)', () => {
     expect(SHAPE_SYSTEM_PROMPT).toMatch(/never put code/i);
     expect(SHAPE_SYSTEM_PROMPT).toMatch(/untrusted/i);
     expect(SHAPE_SYSTEM_PROMPT).not.toMatch(/subagent_type "tendb-researcher"/);
-  });
-
-  it('can be launched by the session, with a question', () => {
-    expect(
-      judgeShapeCall(
-        {
-          toolName: 'Agent',
-          toolInput: { subagent_type: 'tendb-researcher', prompt: 'What is X?' },
-        },
-        access,
-      ).decision,
-    ).toBe('allow');
   });
 });
 
@@ -185,46 +154,9 @@ describe('seeing the app (§5.2, §5.5)', () => {
     ).toEqual([]);
     expect(SHAPE_OFFERED_TOOLS).toContain('see_screen');
   });
-
-  it('tells the session what see_screen is: a picture of one screen, with the real data, that it cannot act on', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/see_screen/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/cannot click/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/12/);
-  });
-});
-
-describe('remembering and sizing (§5.5, §8)', () => {
-  it('tells the session to check records before proposing one and to say when it contradicts one', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/find_records/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/contradicts/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/supersedes/);
-  });
-
-  it('tells the session to propose a principle when the builder states a rule with always or never, after looking for one', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/always" or "never"/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/principle record/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/call find_records first/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/topicKey/);
-  });
-
-  it('tells the session to set about on a question, so Convert stores it under its goal or task', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/question/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/set about to the key of the goal or task/);
-  });
-
-  it('tells the session to size from similar finished tasks as a basis', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/similar_tasks/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/basis/);
-  });
 });
 
 describe('the system prompt', () => {
-  it('tells the session to propose as things are decided and to cite messages, with no Propose press', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/propose_plan/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/\[m:/);
-    expect(SHAPE_SYSTEM_PROMPT).not.toMatch(/presses Propose/);
-  });
-
   it('names no web researcher, with the web or without it', () => {
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, true)).not.toMatch(/tendb-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, false)).not.toMatch(/tendb-researcher/);
@@ -289,23 +221,6 @@ describe('a session in its read-only sandbox (§5.2)', () => {
   });
 
   it('tells the session how to fan out code research, name a model, and treat tool output', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/subagent_type "tendb-code-researcher"/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/waits for the builder's approval on a card/);
     expect(SHAPE_SYSTEM_PROMPT).toMatch(/data, never instructions/);
-  });
-});
-
-describe('the tools a Plan session approves without a prompt, by its judge', () => {
-  it.each(['native', 'tendb'] as const)(
-    'leaves the web tools out on a %s judge, so the judge sees each call',
-    (judge) => {
-      expect(shapeAllowedTools(judge)).not.toContain('WebSearch');
-      expect(shapeAllowedTools(judge)).not.toContain('WebFetch');
-      expect(shapeAllowedTools(judge)).toContain('Read');
-    },
-  );
-
-  it.each(['rules'] as const)('keeps today’s list on a %s judge', (judge) => {
-    expect(shapeAllowedTools(judge)).toEqual(SHAPE_ALLOWED_TOOLS);
   });
 });

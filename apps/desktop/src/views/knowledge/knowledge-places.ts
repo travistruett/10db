@@ -77,7 +77,6 @@ function isAt(place: string, named: readonly string[]): boolean {
   return named.some((part) => partsRelate(part, place));
 }
 
-/** How many of `records` are at a place. */
 export const countAt = (place: string, records: readonly TaggedRecord[]): number =>
   records.filter((r) => isAt(place, partsOfRecord(r))).length;
 

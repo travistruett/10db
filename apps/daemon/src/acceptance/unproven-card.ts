@@ -48,7 +48,6 @@ export function raiseUnprovenOutOfMoves(
 ): boolean {
   const foldKey = projectUnprovenKey(input.projectId);
   const open = findOpenByFoldKey(ctx.tx, input.projectId, foldKey);
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const stored = OutOfMovesDetail.safeParse(open?.detail?.[OUT_OF_MOVES_DETAIL]);
   const rows = stored.success ? (stored.data.rows ?? []) : [];
   if (rows.some((row) => row.workstreamId === input.workstreamId)) return false;

@@ -22,7 +22,7 @@ import {
 import { z } from 'zod';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
-import { CardTier, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { isStopDue } from '../team';
 import type { ReconciledCheck } from './reporter';
@@ -149,7 +149,6 @@ export function createLinearReconciler(deps: {
     changes.delete(projectId);
     if (changed === undefined || changed.length === 0) return;
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId,
       taskId: null,
       key: noticeKeyOf(projectId),

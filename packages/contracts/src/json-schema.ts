@@ -3,7 +3,6 @@ import {
   PicturesStatusDto,
   ScreensMatrix,
   SignInCheckDto,
-  TaskScreenAddedData,
   TaskScreenDto,
   TaskScreensDto,
 } from './task-screens';
@@ -59,13 +58,7 @@ import {
   TakeOutResultDto,
 } from './passes';
 import { SessionActivityData, TurnActivityDto } from './pass-activity';
-import {
-  GoalPassPagesDto,
-  PassJoinRequest,
-  PassRename,
-  PassStartDto,
-  PassTurnWithFilesDto,
-} from './pass-view';
+import { GoalPassPagesDto, PassJoinRequest, PassStartDto, PassTurnWithFilesDto } from './pass-view';
 import { PassCardDetail } from './pass-cards';
 import { WorkbenchSetupDto } from './workbench-setup';
 import { AreaOverlapsDto } from './area-overlaps';
@@ -100,14 +93,7 @@ import {
 } from './pass-close';
 import { EvalDefinitionChangedData } from './eval-definition-change';
 import { AgentSkillInfo, AgentSkillInput, AgentSkillStatus } from './agent-skill';
-import {
-  PassClosedData,
-  PassPageSignedOffData,
-  PassPreviewBrokenData,
-  PassPreviewMendedData,
-  PassSettledData,
-  PassSharedChangedData,
-} from './pass-events';
+import { PassPageSignedOffData } from './pass-events';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
 import {
   BatchDto,
@@ -231,7 +217,6 @@ import {
   RadarSearchDto,
   RadarSettingsDto,
   RadarSearchStatusDto,
-  ResearchTopicChangedData,
   ResearchTopicDetailDto,
   ResearchTopicListDto,
   ResearchTopicPatch,
@@ -245,8 +230,6 @@ import {
   FindingPrincipleBody,
   FindingTaskBody,
   FindingTriageDto,
-  ResearchFindingChangedData,
-  ResearchRunChangedData,
   ResearchRunDetailDto,
   ResearchRunListDto,
   StartResearchRunBody,
@@ -254,7 +237,6 @@ import {
 } from './research';
 import {
   ConnectReviewRouterBody,
-  ReviewLinkChangedData,
   ReviewNote,
   ReviewRoadTestDto,
   ReviewRouterStatusDto,
@@ -306,14 +288,7 @@ import { ModelProfileDto, ModelProfilePatch } from './model-profiles';
 import { PickerProposalDto } from './picker';
 import { OpenTaskMove, PlacementMoveRequest } from './placement-move';
 import { RunNextResult } from './run-next';
-import {
-  PlanDraft,
-  ShapeDto,
-  ShapeMessageDto,
-  ShapeModelInput,
-  ShapeToolInputs,
-  ShapeToolName,
-} from './shape';
+import { PlanDraft, ShapeDto, ShapeMessageDto, ShapeToolInputs, ShapeToolName } from './shape';
 import {
   ShapeConvertError,
   ShapeConvertInput,
@@ -323,7 +298,6 @@ import {
   ShapeModelsDto,
   ShapeOfDto,
   ShapeProposeResult,
-  ShapeResumeInput,
   ShapeViewDto,
   ShapeWithdrawInput,
 } from './shape-view';
@@ -375,7 +349,6 @@ import { WorkstreamChangesDto } from './workstream-changes';
 import {
   PersonaDto,
   PersonaInput,
-  PersonaPatch,
   PersonDto,
   PersonInput,
   RoutingRuleDto,
@@ -399,13 +372,11 @@ import { AgentCapabilitiesDto } from './agent-capabilities';
 import { WatchpointHitsDto } from './watchpoint-hit';
 import { EvalMarkersDto, TaskEvalCoverageDto } from './eval-coverage';
 import {
-  EvalLiveRunChangedData,
   EvalLivePreviewDto,
   EvalLiveBillingDto,
   EvalLiveRunDto,
   RunEvalLiveBody,
   EvalSweepDto,
-  EvalSweepChangedData,
   EvalCandidateDto,
   EvalSwitchBody,
   StartEvalSweepBody,
@@ -500,7 +471,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'connect-review-router-body': ConnectReviewRouterBody,
   'review-send': ReviewSend,
   'review-note': ReviewNote,
-  'review-link-changed-data': ReviewLinkChangedData,
   'file-report-input': FileReportInput,
   'start-research-run-body': StartResearchRunBody,
   'research-run-detail-dto': ResearchRunDetailDto,
@@ -511,13 +481,10 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'finding-principle-body': FindingPrincipleBody,
   'finding-triage-dto': FindingTriageDto,
   'task-radar-finding-dto': TaskRadarFindingDto,
-  'research-run-changed-data': ResearchRunChangedData,
-  'research-finding-changed-data': ResearchFindingChangedData,
   'research-topic-detail-dto': ResearchTopicDetailDto,
   'research-topic-list-dto': ResearchTopicListDto,
   'research-topic-patch': ResearchTopicPatch,
   'start-topic-draft-body': StartTopicDraftBody,
-  'research-topic-changed-data': ResearchTopicChangedData,
   'qa-checklist-item-dto': QaChecklistItemDto,
   'qa-checklist-query': QaChecklistQuery,
   'qa-checklist-item-patch': QaChecklistItemPatch,
@@ -736,7 +703,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'person-input': PersonInput,
   'persona-dto': PersonaDto,
   'persona-input': PersonaInput,
-  'persona-patch': PersonaPatch,
   'routing-rule-dto': RoutingRuleDto,
   'routing-rules-input': RoutingRulesInput,
   'stakeholder-timers-dto': StakeholderTimersDto,
@@ -805,7 +771,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'shape-convert-result': ShapeConvertResult,
   'shape-convert-error': ShapeConvertError,
   'shape-withdraw-input': ShapeWithdrawInput,
-  'shape-resume-input': ShapeResumeInput,
   'shape-of-dto': ShapeOfDto,
   'shape-measures-dto': ShapeMeasuresDto,
   'shape-jev-setting-dto': ShapeJevSettingDto,
@@ -815,7 +780,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'shape-rehearse-result': ShapeRehearseResult,
   'shape-approval-input': ShapeApprovalInput,
   'shape-dismiss-input': ShapeDismissInput,
-  'shape-model-input': ShapeModelInput,
   'shape-models-dto': ShapeModelsDto,
   'plan-bundle': PlanBundle,
   'plan-import-input': PlanImportInput,
@@ -845,7 +809,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'task-screens-dto': TaskScreensDto,
   'task-picture-summary': TaskPictureSummary,
   'task-design-check-dto': TaskDesignCheckDto,
-  'task-screen-added-data': TaskScreenAddedData,
   'screens-matrix': ScreensMatrix,
   'pictures-status-dto': PicturesStatusDto,
   'sign-in-check-dto': SignInCheckDto,
@@ -861,7 +824,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'shared-choice': SharedChoice,
   'pass-start-dto': PassStartDto,
   'pass-join-request': PassJoinRequest,
-  'pass-rename': PassRename,
   'workbench-setup-dto': WorkbenchSetupDto,
   'area-overlaps-dto': AreaOverlapsDto,
   'goal-pass-pages-dto': GoalPassPagesDto,
@@ -884,15 +846,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pass-close-request': PassCloseRequest,
   'pass-close-answer-dto': PassCloseAnswerDto,
   'pass-close-continue-dto': PassCloseContinueDto,
-  'pass-shared-changed-data': PassSharedChangedData,
   'pass-page-signed-off-data': PassPageSignedOffData,
-  'pass-closed-data': PassClosedData,
-  'pass-settled-data': PassSettledData,
   'eval-definition-changed-data': EvalDefinitionChangedData,
-  'eval-live-run-changed-data': EvalLiveRunChangedData,
-  'eval-sweep-changed-data': EvalSweepChangedData,
-  'pass-preview-broken-data': PassPreviewBrokenData,
-  'pass-preview-mended-data': PassPreviewMendedData,
   ...mcpSchemas,
   ...builderMcpSchemas,
   ...laneBrowserSchemas,

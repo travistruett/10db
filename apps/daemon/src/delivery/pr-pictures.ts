@@ -370,7 +370,6 @@ export interface SlackImage extends PostedImage {
   readonly what: 'the before' | 'the after' | 'the comparison' | 'the steps';
 }
 
-/** A route's pictures as Slack posts them. */
 export interface SlackRoute {
   readonly route: string;
   /** Its comparisons, else its before and after, else its after alone: each is sent whole or not at all. */

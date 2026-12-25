@@ -1,6 +1,5 @@
 import { ModelStatus, ModelTier } from '@10db/contracts';
 
-/** How each tier reads in the UI. */
 export const TIER_LABEL: Readonly<Record<ModelTier, string>> = {
   [ModelTier.Efficient]: 'Efficient',
   [ModelTier.Balanced]: 'Balanced',

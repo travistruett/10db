@@ -29,7 +29,6 @@ import { useCreateReviewLink } from '../../daemon/review-link-queries';
 import { SettingsSectionKey } from '../settings/sections';
 import { ModalActions } from '../../shell/modal-actions';
 
-/** The page the dialog is for. */
 export interface ShareTarget {
   readonly passId: PassId;
   readonly taskId: TaskId;

@@ -34,7 +34,6 @@ export function tenDbProject(db: DbReader): ProjectDto | null {
   const wanted = TENDB_REPOSITORY.toLowerCase();
   return (
     listActiveProjects(db).find((project) => {
-      // The stored pin is JSON read back from the database: a boundary, so parse it.
       const pin = CheckoutPin.safeParse(getAppSetting(db, projectPinKey(project.id)));
       return pin.success && githubOf(pin.data.pushUrl)?.toLowerCase() === wanted;
     }) ?? null

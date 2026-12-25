@@ -12,7 +12,6 @@ export const RIGOR_LABELS: Readonly<
 
 export const rigorLabel = (rigor: Rigor): string => RIGOR_LABELS[rigor].label;
 
-/** How each effort reads in a list. */
 export const EFFORT_LABELS: Readonly<Record<Effort, string>> = {
   [Effort.Low]: 'Low',
   [Effort.Medium]: 'Medium',

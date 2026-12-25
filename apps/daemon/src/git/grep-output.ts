@@ -1,4 +1,3 @@
-/** One line `git grep` matched. */
 export interface GrepMatch {
   readonly path: string;
   readonly line: number;

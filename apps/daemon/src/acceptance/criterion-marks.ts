@@ -23,7 +23,6 @@ export interface VerifierCapabilities {
   readonly ownedScope: OwnedScope | null;
 }
 
-/** The most characters a mark's `why` may carry. */
 const WHY_CAP = 200;
 
 const clip = (text: string): string =>

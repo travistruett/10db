@@ -112,7 +112,6 @@ export interface Card {
   readonly tier: StoredTier;
   /** How soon the builder should look: work stopped is high, a choice is normal, an undo offer is low. */
   readonly urgency: Urgency;
-  /** How the open card closes. */
   readonly closesWhen: CardClosesWhen;
   /** Who decides the card; a builder card names which of the seven things only the builder owns. */
   readonly decision: CardDecision;
@@ -874,7 +873,6 @@ export const worktreeCards = {
   }),
   /** A removal answer on an orphan's card found the path no longer an orphan, so 10db left it. */
   orphanNotRemoved: (path: string, why: string): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: keptWorktreeKey.removeFailed(path),
     tone: 'warning',
@@ -1527,23 +1525,6 @@ export const shipCards = {
       }),
     };
   },
-  /**
-   * The branch still holds git's conflict markers from 10db's merge of the base, in `paths`: the
-   * shipping gate has no session to resolve them, so it didn't run. The batch records `GateFailed`,
-   * the nearest code it has: the check couldn't pass, and a retry runs it once the markers are gone.
-   */
-  baseMarkers: (batch: BatchDto, paths: readonly string[]): ShipFailure => ({
-    failure: BatchFailure.GateFailed,
-    card: shipCard(batch, {
-      title: `${COULDNT_SHIP}: merge conflicts are still in the branch`,
-      happened: `10db merged ${mainWords(batch)} into this work and git left conflicts in ${paths.length === 1 ? 'one file' : `${String(paths.length)} files`}; no checks ran.`,
-      body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task on this work to resolve them (it reopens it), or resolve them by hand in its worktree and commit, then press Try Again in a task's drawer on the Board to ship again.`,
-      detail: answers(
-        batch,
-        `First resolve the conflict markers in ${filesWords(paths)}. ${THEN_SHIPS}`,
-      ),
-    }),
-  }),
   gateTimedOut: (
     batch: BatchDto,
     timeoutMs: number,
@@ -1893,7 +1874,6 @@ export const CI_RERUN_DETAIL = 'ciRerun';
 /** The answer of a stop card that reruns the failed jobs on GitHub. */
 export const CI_RERUN_CHOICE = 'Retry';
 
-/** What the fold key of every base-red card starts with. */
 export const BASE_RED_KEY_PREFIX = 'local-base-red:';
 
 /** The fold key of the one card runs held on a red base branch share: one per project and branch. */
@@ -2327,7 +2307,6 @@ export const prCards = {
    * comes back beside this notice and holds the answers, so this only says why.
    */
   closeFailed: (root: BatchDto, error: unknown): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `${prCardKey.ciStopped(root.id)}:close`,
     tone: 'warning',
@@ -2406,7 +2385,6 @@ export const prCards = {
     const noTests = NO_TEST_CHECK.test(name);
     const where = `${seen.head} of ${seen.prUrl ?? 'its pull request'}`;
     return {
-      tier: CardTier.Notice,
       taskId: null,
       key: prCardKey.flakyCheck(name),
       tone: 'info',
@@ -2518,7 +2496,6 @@ export const prCards = {
    * notice and holds the answers, so this only says why.
    */
   rerunFailed: (root: BatchDto, error: unknown): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `${prCardKey.ciStopped(root.id)}:rerun`,
     tone: 'warning',
@@ -2668,7 +2645,6 @@ export const branchCards = {
     const deleted = `deleted it${withWorktree ? " along with the task's copy" : ''}`;
     const also = tip.heldBy.length > 0 ? ` Its commits are also on ${refsNamed(tip.heldBy)}.` : '';
     return {
-      tier: CardTier.Notice,
       taskId: null,
       key: branchCardKey.deleted(batch.id),
       tone: 'info',
@@ -2686,7 +2662,6 @@ export const branchCards = {
   mergedBranchDeleted: (batch: BatchDto, kept: string): DeliveryNotice => {
     const branch = batch.branch ?? '(none)';
     return {
-      tier: CardTier.Notice,
       taskId: null,
       key: branchCardKey.deleted(batch.id),
       tone: 'info',
@@ -2699,7 +2674,6 @@ export const branchCards = {
    * branch or origin.
    */
   strayBranchDeleted: (branch: string, tip: string, heldBy: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: branchCardKey.strayDeleted(branch, tip),
     tone: 'info',
@@ -2805,7 +2779,6 @@ export interface LeftOutAttempt {
  */
 export const LEFT_OUT_KEPT_DETAIL = 'leftOutKept';
 
-/** What `LEFT_OUT_KEPT_DETAIL` holds. */
 export const LeftOutKept = z.object({
   workstreamId: WorkstreamId,
   titles: z.array(z.string()),

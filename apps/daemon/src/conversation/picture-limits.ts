@@ -42,10 +42,7 @@ export function maxPicturesFor(launchId: string): number {
     : PICTURES_MOST;
 }
 
-export type PicturePlatform = 'claude' | 'bedrock' | 'other';
-
 export interface PictureLimits {
-  readonly platform: PicturePlatform;
   /** The request limit, as a notice or a refusal states it: names the platform and the figure. */
   readonly limitText: string;
   /**
@@ -86,7 +83,6 @@ type SizeLimits = Omit<PictureLimits, 'maxPictures'>;
  * is about 4 MB, and the rest is tool calls and framing.
  */
 const CLAUDE_LIMITS: SizeLimits = {
-  platform: 'claude',
   limitText: "the Claude API's 128 MB request limit",
   imageMaxBytes: 7 * MIB,
   imageMaxSide: 3000,
@@ -100,7 +96,6 @@ const CLAUDE_LIMITS: SizeLimits = {
  * here too: a Read PDF's pages are charged to the same pool as its pictures.
  */
 const BEDROCK_LIMITS: SizeLimits = {
-  platform: 'bedrock',
   limitText: "Amazon Bedrock's 20 MB request limit",
   imageMaxBytes: Math.floor(3.5 * MIB),
   imageMaxSide: 3000,
@@ -112,7 +107,6 @@ const BEDROCK_LIMITS: SizeLimits = {
 /** The sizes of an account of a kind 10db can't place, worded so a Codex conversation never names Bedrock. */
 const SMALLEST_SIZES: SizeLimits = {
   ...BEDROCK_LIMITS,
-  platform: 'other',
   limitText: 'the 20 MB request limit 10db assumes for this account (the smallest it knows)',
 };
 

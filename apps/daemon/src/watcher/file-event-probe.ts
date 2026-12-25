@@ -18,7 +18,6 @@ export interface FileEventProbe {
   start(): void;
   /** Stops probing and closes its watch; with nothing watched, a stall no longer matters. */
   stop(): void;
-  /** Whether events are stalled now. */
   isStalled(): boolean;
 }
 

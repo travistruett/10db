@@ -17,7 +17,6 @@ import type { BrowserStatus } from './camera';
 
 /** How long the browser stays open after its last use. */
 export const BROWSER_IDLE_MS = 5 * 60_000;
-/** How long a launch may take before it is given up. */
 const LAUNCH_TIMEOUT_MS = 30_000;
 
 /** How long the browser gets to close before what is left of it is stopped from its ledger. */

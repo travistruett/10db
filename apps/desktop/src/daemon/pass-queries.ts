@@ -51,9 +51,6 @@ export const passKeys = {
   all: ['passes'],
   /** `GET /passes?live=true`: every project's live passes. */
   live: ['passes', 'live'],
-  views: ['passes', 'view'],
-  /** `GET /passes/:passId`. */
-  view: (passId: PassId) => ['passes', 'view', passId] as const,
   turnsAll: ['passes', 'turns'],
   /** `GET /tasks/:taskId/turns`. */
   turns: (taskId: TaskId) => ['passes', 'turns', taskId] as const,
@@ -130,9 +127,6 @@ export function writePassActivity(queryClient: QueryClient, event: DaemonEvent):
   const turnId = parsed.data.turn.id;
   queryClient.setQueriesData<PassViewDto[]>({ queryKey: passKeys.live, exact: true }, (old) =>
     old?.map((view) => withActivity(view, data, event.at)),
-  );
-  queryClient.setQueriesData<PassViewDto>({ queryKey: passKeys.views }, (old) =>
-    old ? withActivity(old, data, event.at) : old,
   );
   // The turn's log grows by this row: only an open log reads it again.
   void queryClient.invalidateQueries({ queryKey: passKeys.activity(turnId) });

@@ -1532,15 +1532,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         passReserved.set(start.passId, need.bytes);
         return { ok: true };
       }
-      if (decision.kind === AdmissionKind.Skip)
-        return { ok: false, problem: decision.sentence ?? 'No room', ask: null };
-      if (decision.kind === AdmissionKind.StopThenStart) {
-        const before = inUseBytes();
-        for (const target of decision.stops) freed += await stopForRoom(target);
-        if (inUseBytes() >= before)
-          return { ok: false, problem: decision.sentence ?? 'No room', ask: null };
-        continue;
-      }
       if (choice === AppStartChoice.StopIdlest || choice === AppStartChoice.StopApp) {
         if (stops !== null) freed += await stopForRoom(stops);
         choice = undefined;

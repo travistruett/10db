@@ -125,7 +125,6 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
     fetch: fetchSlack,
     watches,
     draftOpts: { afterDraft: () => undefined, log: silentLogger },
-    githubLogin: () => Promise.resolve(null),
     linear: { startImport: () => Promise.reject(new Error('not used')) },
     linearIssues: {
       list: () => Promise.reject(new Error('not used')),

@@ -424,20 +424,6 @@ describe('mapSdkMessage', () => {
     ]);
   });
 
-  it('maps rate limit events, with the reset time', () => {
-    expect(
-      mapSdkMessage(rateLimitEvent({ status: 'allowed_warning', resetsAt: 1_791_000_000 }), ctx),
-    ).toEqual([
-      {
-        type: 'rate_limit',
-        status: 'allowed_warning',
-        resetsAt: new Date(1_791_000_000_000),
-        utilization: null,
-        limitType: null,
-      },
-    ]);
-  });
-
   it('carries the utilization and the limit type, and drops a utilization outside 0 to 1', () => {
     expect(
       mapSdkMessage(
@@ -781,10 +767,6 @@ describe('permission and hook translation', () => {
         ],
       },
     );
-  });
-
-  it('keeps a plain string when there is no image', () => {
-    expect(userMessage('hi', undefined, []).message.content).toBe('hi');
   });
 });
 

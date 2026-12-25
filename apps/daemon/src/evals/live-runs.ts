@@ -221,17 +221,14 @@ const modelsOf = (row: Pick<EvalLiveRunRow, 'modelsJson'>): string[] =>
 
 const dtoOf = (db: DbReader, row: EvalLiveRunRow, stopping = false): EvalLiveRunDto => ({
   id: row.id,
-  projectId: row.projectId,
   suiteKey: row.suiteKey,
   state: evalLiveRunStateOf(row),
   startedAt: row.startedAt,
   endedAt: row.endedAt,
   exitCode: row.exitCode,
   tail: row.tail,
-  costShownUsd: row.costShownUsd,
   stopRan: row.stopRan,
   stopping,
-  accountId: row.accountId,
   accountLabel: row.accountId === null ? null : (findAccountRow(db, row.accountId)?.label ?? null),
   spend: row.spendMode,
   capUsd: row.capUsd,
@@ -737,7 +734,6 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       const live = suite.live;
       const lastRunCostUsd = await lastCostUsd(project, suiteKey);
       return {
-        suiteKey,
         suiteLabel: suite.label ?? null,
         command: suite.liveCommand ?? '',
         stopCommand: live?.stopCommand ?? null,

@@ -44,7 +44,6 @@ export type ShapeApiServices = Pick<
   ApiServices,
   | 'listShapes'
   | 'getShapeView'
-  | 'chooseShapeModel'
   | 'convertShape'
   | 'shapeStartCounts'
   | 'removeDraftGoal'
@@ -52,7 +51,6 @@ export type ShapeApiServices = Pick<
   | 'splitShapeTask'
   | 'withdrawShapeDecision'
   | 'withdrawShapePrinciple'
-  | 'resumeShape'
   | 'getGoalShape'
   | 'getTaskShape'
   | 'editShapeProposal'
@@ -198,7 +196,6 @@ export function createShapeServices(deps: {
   return {
     listShapes: (projectId) => shape.list(projectId),
     getShapeView: (id) => shape.view(id),
-    chooseShapeModel: (id, model, effort) => shape.chooseModel(id, model, effort),
     async convertShape(id, input) {
       const outcome = await shape.convert(id, input.proposalIds, {
         ...(input.cut === undefined ? {} : { cut: input.cut }),
@@ -225,7 +222,6 @@ export function createShapeServices(deps: {
     splitShapeTask: (shapeId, taskId) => {
       shape.splitTask(shapeId, taskId);
     },
-    resumeShape: (id, event) => shape.resume(id, event),
     getGoalShape: (goalId) => shapeOf(findShapeLinkOfGoal(state.db, goalId)?.shapeId),
     getTaskShape: (taskId) => shapeOf(findShapeLinkOfTask(state.db, taskId)?.shapeId),
     withdrawShapeDecision: (shapeId, decisionId, reason) => {

@@ -79,7 +79,7 @@ import {
   type AutoCeiling,
   type ModelListWait,
 } from '../accounts';
-import { CardTier, postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
+import { postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
 import { measureWork, WorkKind } from '../slow-work';
 import {
@@ -623,7 +623,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const holder = reads.holder(conflict.heldBy);
       opts.state.write((ctx) => {
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: ws.projectId,
           taskId: ws.taskId,
           key: `claim-park:${ws.id}:${park.kind}:${park.name}`,
@@ -684,7 +683,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         });
         if (cycle === undefined) return;
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: holder.projectId,
           taskId: holder.taskId,
           key: `claim-cycle:${want.holder}:${want.waiter}:${want.kind}:${want.name}`,
@@ -861,7 +859,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       });
     if (lines.length === 0) return;
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: ws.projectId,
       taskId: ws.taskId,
       key: `criteria-marks:${ws.taskId}`,

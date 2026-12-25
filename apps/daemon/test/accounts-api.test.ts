@@ -7,7 +7,6 @@ import {
   AccountDto,
   AccountIdentityDto,
   AccountProblem,
-  AccountSignInDto,
   AccountUsageDto,
   InboxItemDto,
   ProjectDto,
@@ -201,6 +200,5 @@ describe('accounts over HTTP', () => {
     ])
       expect(statSync(dir).mode & 0o777, dir).toBe(0o700);
     expect(signIn?.command).toBe(`CLAUDE_CONFIG_DIR='${configDir}' claude /login`);
-    expect(await api.get(`/accounts/${account.id}/signin`, AccountSignInDto)).toEqual(signIn);
   });
 });

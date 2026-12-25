@@ -75,14 +75,7 @@ export function ToolRow({
     >
       <Box w={16} h={16} style={{ display: 'grid', placeItems: 'center', flex: 'none' }}>
         {running ? (
-          <Box
-            data-status="running"
-            w={8}
-            h={8}
-            bg="blue"
-            style={{ borderRadius: '50%' }}
-            aria-hidden="true"
-          />
+          <Box w={8} h={8} bg="blue" style={{ borderRadius: '50%' }} aria-hidden="true" />
         ) : (
           <Glyph size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
         )}

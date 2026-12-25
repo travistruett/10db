@@ -460,13 +460,6 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
     { trigger: false },
   );
   h.store.write((w) => {
-    patchProject(w, h.project.id, {
-      sandboxDocker: true,
-      copiesRunApp: true,
-      appStartCommand: 'make up',
-      devLoginCommand: 'make dev-login',
-      copyTeardownCommand: 'true',
-    });
     setProjectFile(
       w,
       h.project.id,

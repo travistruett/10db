@@ -47,7 +47,6 @@ function stageRank(stage: string): number {
   return rank === -1 ? STAGE_ORDER.length : rank;
 }
 
-/** The features by stage, then by name. */
 function byStageThenName(a: CodexFeatureDto, b: CodexFeatureDto): number {
   return stageRank(a.stage) - stageRank(b.stage) || a.name.localeCompare(b.name);
 }

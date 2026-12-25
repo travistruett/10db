@@ -15,7 +15,6 @@ export interface PastedFile {
   readonly bytes: Uint8Array;
 }
 
-/** What one builder message may carry. */
 export interface MessageLimits {
   readonly maxChars: number;
   readonly maxPictures: number;

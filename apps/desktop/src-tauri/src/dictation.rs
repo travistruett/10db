@@ -31,6 +31,3 @@ pub(crate) fn send_start_dictation() {
         application.sendAction_to_from(sel!(startDictation:), None, None);
     }
 }
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn send_start_dictation() {}

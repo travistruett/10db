@@ -66,7 +66,6 @@ export function pageLabels(pages: readonly NamedPage[], taken: readonly string[]
 const sharesFiles = (one: AreaDef, other: AreaDef): boolean =>
   one.globs.some((a) => other.globs.some((b) => globsOverlap(a, b)));
 
-/** The label of each area of `group` by its name. */
 function labelsByName(
   group: readonly AreaDef[],
   hints: ReadonlyMap<string, PageHint>,

@@ -1,6 +1,5 @@
 import {
   ACTIVE_STATES,
-  endedOnBranch,
   PassState,
   TaskStatus,
   EventType,
@@ -104,7 +103,6 @@ const StartingAtRestart = z.object({ workstreamIds: z.array(WorkstreamId) });
 
 /** The runs the setting names; a value 10db can't read names none. */
 function startingAtLastRestart(db: DbReader): ReadonlySet<WorkstreamId> {
-  // The setting is JSON read back from the database: a boundary, so parse it.
   const parsed = StartingAtRestart.safeParse(getAppSetting(db, STARTING_AT_RESTART_KEY));
   return new Set(parsed.success ? parsed.data.workstreamIds : []);
 }
@@ -397,12 +395,6 @@ export async function recoverOnStartup(opts: {
       });
       opts.logger.info({ workstreamId: ws.id, inboxId: card.id }, 'still waiting for the builder');
       await yieldClaimsWhileWaiting(opts, ws.id, card.id).catch(() => false);
-      report.parked.push(ws.id);
-      continue;
-    }
-    // A check held on its branch keeps its card too; its claims go once nothing uncommitted is under them.
-    if (endedOnBranch(row) && 'inboxId' in row.nextAction) {
-      await yieldClaimsWhileWaiting(opts, ws.id, row.nextAction.inboxId).catch(() => false);
       report.parked.push(ws.id);
       continue;
     }

@@ -190,7 +190,6 @@ export function listPlanConversations(db: DbReader): {
     .all();
 }
 
-/** The chat a plan belongs to. */
 export function chatOfShape(db: DbReader, id: ShapeId): ChatId {
   const row = db
     .select({ chatId: schema.shapes.chatId })

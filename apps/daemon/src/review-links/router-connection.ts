@@ -286,8 +286,6 @@ export function createRouterConnection(deps: {
             ...(missingPolicy === null ? [] : [ReviewRoadWarning.TokenPolicy]),
           ];
     return {
-      ok: failure === null,
-      at: deps.clock.now().toISOString(),
       failure,
       clockSkewSeconds: skew,
       warnings,

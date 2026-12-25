@@ -51,7 +51,6 @@ const DENIED_SHOWN = 20;
 
 /** A row the task already has recorded, so the reporter can see what was posted and set before. */
 interface RecordedRow {
-  readonly id: string;
   readonly event: string;
   readonly attempt: number;
   readonly commentIds: readonly string[];
@@ -370,7 +369,6 @@ export function readReporterFacts(
       .flatMap((id) => listLinearPosts(db, id))
       .filter((p) => p.state === LinearPostState.Recorded)
       .map((p) => ({
-        id: p.id,
         event: p.event,
         attempt: p.attempt,
         commentIds: p.commentIds,

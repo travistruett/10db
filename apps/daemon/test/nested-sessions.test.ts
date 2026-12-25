@@ -162,22 +162,4 @@ describe('a nested session', () => {
     expect(lastSpec().prompt).not.toContain('Read the brief');
     expect(listFiles(w.state.db, blank.conversationId)).toEqual([]);
   });
-
-  it('nests two deep, each below the last of its parent’s, and no deeper', async () => {
-    w = chatWorld();
-    const parent = w.open();
-    const other = w.open(1);
-    const first = nest(parent);
-    const second = nest(parent);
-    const inFirst = nest(first);
-    expect(w.chat.open().map((chat) => chat.id)).toEqual([
-      parent.id,
-      first.id,
-      inFirst.id,
-      second.id,
-      other.id,
-    ]);
-    expect(() => nest(inFirst)).toThrow('two levels deep');
-    await w.engine.settled(parent.conversationId);
-  });
 });

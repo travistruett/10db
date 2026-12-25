@@ -1,9 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { globSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isolatedGitEnvironment } from './fixtures';
 import { readRepoFile, repoRoot } from './workspace';
 
 /** The numbered log is closed: parallel branches collided on the next number. */
@@ -30,20 +28,6 @@ describe('decisionFiles', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe('Claude Code write-staging directories', () => {
-  // The index only: an untracked leftover is the harness's, and must not fail a gate by itself.
-  it('are never committed: no tracked path has a .cc-writes directory', () => {
-    const paths = execFileSync('git', ['ls-files', '--cached', '-z'], {
-      cwd: repoRoot,
-      env: isolatedGitEnvironment(),
-      encoding: 'utf8',
-    })
-      .split('\0')
-      .filter((path) => path.split('/').includes('.cc-writes'));
-    expect(paths).toEqual([]);
   });
 });
 

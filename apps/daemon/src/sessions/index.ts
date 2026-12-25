@@ -56,7 +56,6 @@ export {
 export type {
   AccountLogin,
   CodexServerExtras,
-  AgentCommand,
   ConversationReadSpec,
   InterruptReceipt,
   LanePermissionMode,

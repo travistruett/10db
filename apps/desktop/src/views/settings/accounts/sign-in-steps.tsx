@@ -14,7 +14,6 @@ export function SignInSteps({
   readonly account: AccountDto;
   /** The account's browser sign-in finished. */
   readonly onConnected: () => void;
-  /** Runs the identity check. */
   readonly onCheck: () => void;
 }) {
   return (

@@ -75,7 +75,6 @@ export function parkOnClaim(
   ]);
 }
 
-/** The claims the run is parked on. */
 export function parkedClaims(db: DbReader, id: WorkstreamId): readonly ClaimPark[] {
   return readParks(db).filter((park) => park.workstreamId === id);
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   effectiveWatchpoints,
-  isNoisyWatchpoint,
   Watchpoint as WatchpointSchema,
   revisedWatchpoints,
   STARTER_REVISION,
@@ -343,15 +342,6 @@ describe('revisedWatchpoints', () => {
     expect(YourWatchpoints.parse([stored])).toMatchObject([{ key: 'mine', loudness: 'show' }]);
   });
 });
-
-describe('isNoisyWatchpoint', () => {
-  it('is noisy at 5 cards with at least 80% waved through, and not before', () => {
-    expect(isNoisyWatchpoint({ cards: 4, waved: 4 })).toBe(false);
-    expect(isNoisyWatchpoint({ cards: 6, waved: 5 })).toBe(true);
-    expect(isNoisyWatchpoint({ cards: 5, waved: 3 })).toBe(false);
-  });
-});
-
 describe('evalDefinitionSource', () => {
   it('shows a definition file no watchpoint covers under the evals watchpoint beside one it covers', () => {
     const evals = watchpoint('evals', ['**/evals/**']);

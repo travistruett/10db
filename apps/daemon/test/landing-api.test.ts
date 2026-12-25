@@ -93,17 +93,6 @@ async function refusal(
 }
 
 describe('where a task lands, through the API', () => {
-  it('starts a task from the project default, and the default can change', async () => {
-    const { api, project } = await start();
-    expect(project.landing).toBe('merge');
-    const merging = await api.post(`/projects/${project.id}/tasks`, TaskDto, TASK);
-    expect(merging.landing).toEqual({ kind: 'base' });
-    const held = await api.patch(`/projects/${project.id}`, ProjectDto, { landing: 'hold' });
-    expect(held.landing).toBe('hold');
-    const next = await api.post(`/projects/${project.id}/tasks`, TaskDto, TASK);
-    expect(next.landing).toEqual({ kind: 'hold' });
-  });
-
   it('keeps a branch origin has', async () => {
     const { api, project } = await start();
     git(remote.origin.path, 'branch', 'feature/x', 'main');

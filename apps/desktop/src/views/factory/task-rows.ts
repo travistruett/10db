@@ -39,8 +39,6 @@ export interface TaskRow {
   readonly detail: string | null;
   /** The step and context of a run that is under way; null for every other row. */
   readonly running: { readonly step: string; readonly contextPct: number | null } | null;
-  /** The first ready task the digest names as next. */
-  readonly next: boolean;
   /** The task's failed latest run, which the Stopped block offers Retry on. */
   readonly failed: RunWithSteps | null;
   /** Whether `retryWorkstream` would accept a retry of `failed`; when not, the row offers no Retry and promises none. */
@@ -52,7 +50,6 @@ export interface TaskRow {
   readonly activity: string | null;
   /** Where the task is in the bar. */
   readonly bucket: 'merged' | 'in_review' | 'in_progress' | 'ready' | 'not_started';
-  readonly workstream: RunWithSteps | undefined;
 }
 
 export interface TaskRowsInput {
@@ -141,11 +138,9 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
     const common = {
       taskId: task.id,
       label,
-      next,
       prUrl,
       shared,
       bucket,
-      workstream: ws,
       activity: ws?.lastActivityAt ?? null,
     };
 

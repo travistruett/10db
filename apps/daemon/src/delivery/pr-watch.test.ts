@@ -1017,7 +1017,6 @@ describe('the required checks of a pull request', () => {
     return id;
   }
 
-  /** A finished run of a task in `batch`. */
   function doneRun(batch: BatchId, title: string, acceptanceCriteria?: string[]): WorkstreamId {
     const task = h.addTask(title, acceptanceCriteria === undefined ? {} : { acceptanceCriteria });
     const ws = h.state.write((ctx) =>

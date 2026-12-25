@@ -136,9 +136,4 @@ describe('startsEndlessBackgroundLoop for a command the Bash tool runs in the ba
         .toBe(false);
     }
   });
-
-  it('reads a foreground command as before when the flag is off', () => {
-    expect(startsEndlessBackgroundLoop('while :; do :; done', { background: false })).toBe(false);
-    expect(startsEndlessBackgroundLoop('yes &', { background: false })).toBe(true);
-  });
 });

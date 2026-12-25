@@ -29,7 +29,6 @@ export interface CheckedFile {
   /** The name it is kept under, its extension agreeing with its bytes. */
   readonly storedName: string;
   readonly mediaType: ShapeFileKind;
-  /** The file's own bytes. */
   readonly bytes: Uint8Array;
   /** Set for a .docx or .pptx, which `readyToKeep` turns into Markdown. */
   readonly office: 'docx' | 'pptx' | null;

@@ -46,7 +46,6 @@ export function NeedsYouPanel({
 }: {
   readonly rows: readonly OpenRow[];
   readonly now: number;
-  /** Opens the row's card. */
   readonly onOpen: (row: OpenRow) => void;
   readonly onOpenInbox: () => void;
 }) {

@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTestStore, listTasks } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
-import { failedRepoCheck, seedWorkstream, testDir } from '../../test/fixtures';
+import { describe, expect, it } from 'vitest';
+import { failedRepoCheck, testDir } from '../../test/fixtures';
 import type { GateResult } from '../verify';
-import { fileFlakyTests, flakyTitle, rerunFlaky, type FlakyTest } from './flaky-tests';
+import { rerunFlaky } from './flaky-tests';
 
 const TIMEOUT_LOG = [
   ' FAIL  daemon  src/a.test.ts > suite > slow one',
@@ -163,51 +162,5 @@ describe('rerunFlaky', () => {
       run: () => Promise.reject(new Error('must not run')),
     });
     expect.soft(noStep, 'output that names no failing step').toEqual({ kind: 'none' });
-  });
-});
-
-describe('fileFlakyTests', () => {
-  let close: (() => void) | null = null;
-  afterEach(() => {
-    close?.();
-    close = null;
-  });
-
-  function setup() {
-    const test = createTestStore();
-    close = test.close;
-    const seeded = seedWorkstream(test.store);
-    const file = (tests: readonly FlakyTest[]) =>
-      test.store.write((ctx) => fileFlakyTests(ctx, seeded.task.id, tests)).value;
-    const filed = () =>
-      listTasks(test.store.db, seeded.project.id).filter((t) => t.title.startsWith('Fix flaky'));
-    return { ...test, ...seeded, file, filed };
-  }
-
-  const slow: FlakyTest = {
-    file: 'src/a.test.ts',
-    name: 'slow',
-    failure: 'Error: Test timed out in 30000ms.',
-    timedOut: true,
-  };
-
-  it('files one Icebox task per test file, naming the test and its first failure', () => {
-    const s = setup();
-    s.file([
-      slow,
-      { file: 'src/a.test.ts', name: 'also', failure: 'AssertionError: x', timedOut: false },
-      { file: 'src/b.test.ts', name: 'wrong', failure: 'AssertionError: y', timedOut: false },
-    ]);
-    const tasks = s.filed();
-    expect(tasks.map((t) => t.title).sort()).toEqual([
-      flakyTitle('src/a.test.ts'),
-      flakyTitle('src/b.test.ts'),
-    ]);
-    const a = tasks.find((t) => t.title === flakyTitle('src/a.test.ts'));
-    expect(a?.boardColumnId).not.toBeNull();
-    expect(a?.description).toContain('slow');
-    expect(a?.description).toContain('Test timed out in 30000ms');
-    expect(a?.description).toContain('also');
-    expect(a?.description).toContain(s.task.title);
   });
 });

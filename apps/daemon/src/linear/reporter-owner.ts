@@ -11,7 +11,6 @@ import {
   type Effort,
   type Provider,
   type ProjectId,
-  type SessionId,
 } from '@10db/contracts';
 import { getProject, listPrecedents, type ConversationRow } from '@10db/db';
 import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
@@ -98,7 +97,6 @@ export interface ReporterHooksDeps {
   launch(projectId: ProjectId, accountId: AccountId): ReporterLaunch;
   prepare(input: {
     readonly projectId: ProjectId;
-    readonly sessionId: SessionId;
     readonly harness: Provider;
     readonly env: Readonly<Record<string, string>>;
   }): Promise<ReporterPrepared>;
@@ -155,7 +153,6 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
     const harness = launch.account.harness;
     const prepared = await deps.prepare({
       projectId: conv.projectId,
-      sessionId: start.sessionId,
       harness,
       env: launch.env,
     });

@@ -1,6 +1,5 @@
 import type { BatchDto } from '@10db/contracts';
 import { listWorkstreamPlaces } from '@10db/db';
-import { CardTier } from '../inbox';
 import { keepStacks, recordedStacks, removeComposeStack, type ComposeStack } from '../sandbox';
 import { post, type DeliveryContext } from './context';
 import type { DeliveryNotice } from './cards';
@@ -65,7 +64,6 @@ export async function removeComposeStacks(ctx: DeliveryContext, batch: BatchDto)
 
 const composeNotices = {
   notRemoved: (batch: BatchDto, left: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `compose-stacks-left:${batch.id}`,
     tone: 'warning',

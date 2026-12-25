@@ -4,7 +4,6 @@ import type { LandingDetail } from './landing-record';
 import {
   checklistTextOf,
   gateBoundOf,
-  landingCredited,
   MeasurementKind,
   measurementOf,
   ownedMeasureMet,
@@ -127,13 +126,6 @@ describe('a measurement 10db owns', () => {
     expect(whole.note).toContain('a required check reports no start and finish time');
     expect(ownedMeasureMet(e2e, merged(untimed)).note).toContain('no required check of that name');
     expect(ownedMeasureMet(gate, merged(null)).note).toContain('did not pass on the merged head');
-  });
-
-  it('credits a landing only when it and the run are verified', () => {
-    expect(landingCredited({ landing: landing(null), runVerified: true })).toBe(true);
-    expect(landingCredited({ landing: landing(null, false), runVerified: true })).toBe(false);
-    expect(landingCredited({ landing: landing(null), runVerified: false })).toBe(false);
-    expect(landingCredited({ landing: null, runVerified: true })).toBe(false);
   });
 });
 

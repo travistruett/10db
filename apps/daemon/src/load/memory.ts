@@ -12,7 +12,6 @@ const CAPACITY_SETTINGS = { to: 'settings', section: 'capacity', label: 'Open Ca
 
 /** How far above the floor the engine's free memory must climb before a hold ends. */
 export const MEMORY_CLEAR_MARGIN_BYTES = 1_000_000_000;
-/** How often memory is sampled. */
 export const SAMPLE_EVERY_MS = 30_000;
 /** How long a hold with nothing of 10db's running lasts before it raises its card. */
 export const CARD_AFTER_MS = 10 * 60_000;

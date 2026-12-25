@@ -4,7 +4,6 @@ import type { z } from 'zod';
 import { heldFiles, type BaseHeld, type BaseUpdate, type BaseUpdates } from './base-update';
 import type { DeliveryContext } from './context';
 
-/** What `merge_base` answers the lane. */
 export type LaneBaseMerge = z.infer<(typeof McpToolOutputs)['merge_base']>;
 
 export interface LaneBaseMerges {

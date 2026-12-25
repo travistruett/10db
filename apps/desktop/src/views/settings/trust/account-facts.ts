@@ -1,6 +1,5 @@
 import { AccountKind, type AccountDto } from '@10db/contracts';
 
-/** Who has claude.ai connectors, and when the list shows. */
 export const CONNECTORS_LINE =
   'Only Claude plan accounts have claude.ai connectors. The list shows once a Claude plan session has read it.';
 

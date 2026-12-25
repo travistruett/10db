@@ -53,7 +53,6 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   maxFixAttempts: FIX_ATTEMPT_LIMIT,
 };
 
-/** What every delivery step needs. */
 export interface DeliveryContext {
   readonly state: StateStore;
   /** 10db's own git work reserves Your folder here before it moves HEAD, so a chat's turn is never under it. */
@@ -141,7 +140,6 @@ export function ghCall(ctx: NetworkContext, signal: AbortSignal): GhCall {
   return networkCall(ctx, signal);
 }
 
-/** The flag a delivery card raises. */
 function flagOf(projectId: ProjectId, card: Card) {
   return {
     projectId,

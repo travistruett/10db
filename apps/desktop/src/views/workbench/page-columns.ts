@@ -5,7 +5,6 @@
 /** The lead column: Pages' checkbox, Found in the Code's mark. */
 export const LEAD_COLUMN_PX = 44;
 
-/** The Route column. */
 export const ROUTE_COLUMN_WIDTH = '30%';
 
 /** The last column: when a page changed, or a found page's Add and Dismiss. */

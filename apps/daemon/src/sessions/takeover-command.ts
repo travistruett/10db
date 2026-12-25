@@ -61,7 +61,6 @@ export type CodexTakeoverServer =
 export interface TakeoverSpec {
   /** The account's kind, which says what credential it holds. */
   readonly kind: SupportedAccountKind;
-  /** The harness that runs it. */
   readonly harness: Provider;
   /** The pinned agent binary. */
   readonly binary: string;

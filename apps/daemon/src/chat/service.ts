@@ -89,7 +89,6 @@ import {
   planOfChat,
   planWaitingOfChat,
 } from '@10db/db';
-import type { Clock } from '../clock';
 import { keepBuilderMessage, type ExploreEngine, type PastedFile } from '../conversation';
 import type { StateStore } from '../events';
 import { chatWorktreePinKey } from '../git';
@@ -127,9 +126,7 @@ export class ChatArchiveWarning extends ConflictError {
   }
 }
 
-/** What a message to an archived chat is refused with. */
 export const CHAT_ARCHIVED = 'This session is archived.';
-/** What a message to a sealed chat, whose work moved to a task, is refused with. */
 export const SEALED_NO_MESSAGES =
   'This session’s work moved to a task, so it takes no more messages.';
 /** What a session nested deeper than the panel shows is refused with. */
@@ -246,8 +243,6 @@ export interface ChatService {
    * the chat's, as a blocked Here send's do.
    */
   parkForFolder(chatId: ChatId): void;
-  /** Stops waiting for Your folder: the queue runs reading only. A chat that waits for nothing is left as it is. */
-  stopWaiting(chatId: ChatId): void;
   /** Whether the conversation's message waits for Your folder. */
   waiting(conversationId: ConversationId): boolean;
   /** Stop, then the edited message as the next turn, with its own choice for a folder in use. */
@@ -284,12 +279,10 @@ export interface ChatServiceDeps {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
   readonly folderHold: FolderHold;
-  readonly clock: Pick<Clock, 'now'>;
   readonly dataDir: string;
   /** Where each plan's folder lives, `<shapesDir>/<plan>`. */
   readonly shapesDir: string;
   readonly log: Logger;
-  readonly now: () => Date;
   /** The models a project's account offers for a conversation, and its default. */
   modelsOf(
     projectId: ProjectId,
@@ -700,12 +693,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     },
 
     waiting: (conversationId) => deps.folderHold.waiting(requireChat(conversationId).id),
-
-    stopWaiting: (chatId) => {
-      const chat = getChat(state.db, chatId);
-      // The wait may have ended since the builder saw it: there is then nothing to run or to refuse.
-      if (deps.folderHold.waiting(chat.id)) stopWaiting(chat);
-    },
 
     async redo(conversationId, input, folder) {
       const chat = requireChat(conversationId);

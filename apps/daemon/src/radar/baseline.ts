@@ -25,7 +25,6 @@ const FOLDERS_LISTED = 60;
 
 /** The most characters of a project's goals and open tasks a baseline holds. */
 const WORKING_ON_BYTES = 4_000;
-/** The most open tasks listed. */
 const TASKS_LISTED = 30;
 /** The most of a goal's outcome kept on its line. */
 const GOAL_LINE_CHARS = 200;

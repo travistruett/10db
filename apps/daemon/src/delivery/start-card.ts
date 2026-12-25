@@ -19,7 +19,6 @@ const Refused = z.object({ title: z.string().optional(), batchId: BatchId.option
  * else, and for a refused start that joins no batch.
  */
 export function batchOfRefusedStart(item: InboxItemDto): BatchId | null {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   return Refused.safeParse(item.detail?.[START_REFUSED_DETAIL]).data?.batchId ?? null;
 }
 
@@ -40,7 +39,6 @@ export function createStartCardAnswers(deps: {
   readonly starter: BatchStarter;
 }): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const refused = Refused.safeParse(item.detail?.[START_REFUSED_DETAIL]);
     const taskIds = z.array(TaskId).safeParse(item.detail?.['taskIds']);
     if (!refused.success || !taskIds.success) return;

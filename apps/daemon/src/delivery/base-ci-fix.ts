@@ -46,7 +46,6 @@ function baseFixKey(root: BatchDto, branch: string): string {
 }
 
 function readBaseFixes(db: DbReader, root: BatchDto, branch: string): BaseFix[] {
-  // Read from the database: parsed, as at every boundary.
   const stored = BaseFixes.safeParse(getAppSetting(db, baseFixKey(root, branch)));
   return stored.success ? stored.data : [];
 }

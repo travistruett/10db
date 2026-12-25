@@ -109,7 +109,6 @@ export function AttachChip({
       padding={6}
       radius="md"
       maw={260}
-      data-attach-chip
       style={{
         listStyle: 'none',
         ...(problem ? { borderColor: 'var(--mantine-color-red-filled)' } : {}),

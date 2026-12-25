@@ -17,7 +17,6 @@ import { Effort } from './states';
 // Radar (~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md): a run of 10db's own research session,
 // the report it files through `file_report`, and the findings the builder turns into work.
 
-/** What started a run. */
 export const ResearchTrigger = {
   ResearchIt: 'research_it',
   /** A topic's rhythm came due, or it was due while the daemon was down. */
@@ -37,7 +36,6 @@ export const ResearchRunState = {
 } as const;
 export type ResearchRunState = (typeof ResearchRunState)[keyof typeof ResearchRunState];
 
-/** What web reach the run had. */
 export const ResearchSearchMode = {
   /** WebSearch and WebFetch, judged. */
   Web: 'web',
@@ -97,7 +95,6 @@ export type SetAsideReason = (typeof SetAsideReason)[keyof typeof SetAsideReason
 
 /** The longest a run's input may be: a pasted report. */
 export const RESEARCH_INPUT_MAX = 100_000;
-/** The longest a report's brief may be. */
 export const REPORT_BRIEF_MAX = 1200;
 
 /** A source or claim address: https only, so a finding never carries a link another scheme could run. */
@@ -136,7 +133,6 @@ export const ProposedDecision = z.strictObject({
 });
 export type ProposedDecision = z.infer<typeof ProposedDecision>;
 
-/** One finding as the agent files it. */
 export const FileReportFinding = z.strictObject({
   verdict: z.enum(FindingVerdict),
   title: Text(200),
@@ -382,15 +378,6 @@ export const TaskRadarFindingDto = z
   .strictObject({ finding: ResearchFindingDto, run: ResearchRunDto })
   .nullable();
 export type TaskRadarFindingDto = z.infer<typeof TaskRadarFindingDto>;
-
-/** `research.run_changed` and `research.finding_changed`. */
-export const ResearchRunChangedData = z.strictObject({ runId: ResearchRunId });
-export type ResearchRunChangedData = z.infer<typeof ResearchRunChangedData>;
-export const ResearchFindingChangedData = z.strictObject({
-  findingId: ResearchFindingId,
-  runId: ResearchRunId,
-});
-export type ResearchFindingChangedData = z.infer<typeof ResearchFindingChangedData>;
 
 /** The `via` a Knowledge record made from a finding carries, so its provenance can name the finding. */
 export const RADAR_VIA = 'radar';

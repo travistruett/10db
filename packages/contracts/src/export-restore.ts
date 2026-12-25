@@ -20,7 +20,6 @@ export const ExportInput = z.object({
 export type ExportInput = z.infer<typeof ExportInput>;
 
 export const ExportResultDto = z.object({
-  /** The file written. */
   file: z.string(),
   leftOut: z.array(z.string()),
 });

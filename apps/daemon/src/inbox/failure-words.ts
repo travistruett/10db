@@ -71,8 +71,6 @@ const TIMED_OUT = 'The checks ran past their time limit and were stopped';
 export function gateWords(input: {
   readonly exitCode: number | null;
   readonly checks: readonly FailedCheck[];
-  /** The first line of the output that names an error, when one does. */
-  readonly line: string | null;
   /** The lines of the output worth quoting. */
   readonly quote: string;
   /** The gate ran out of time and no check of it had failed. */

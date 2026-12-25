@@ -64,7 +64,6 @@ export type PassMoveToCopyDetail = z.infer<typeof PassMoveToCopyDetail>;
 export const PASS_MOVE_TO_COPY_CHOICE = 'Move to a Separate Copy';
 export const PASS_NOT_NOW_CHOICE = 'Not Now';
 
-/** The detail of any card a pass raises, by `kind`. */
 export const PassCardDetail = z.discriminatedUnion('kind', [
   SharedAskDetail,
   PassMoveDetail,

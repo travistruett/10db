@@ -14,7 +14,6 @@ import {
 /** A handler per chat tool, each taking its tool's parsed input. */
 export type ChatToolHandlers = Readonly<Record<ChatToolName, (input: unknown) => Promise<unknown>>>;
 
-/** Builds the handlers for one chat's session. */
 export type ChatToolsFor = (session: {
   readonly sessionId: SessionId;
   readonly conversationId: ConversationId;

@@ -184,7 +184,6 @@ export function createGateSlots(initialLimit: number, admission?: GateAdmission)
 export const HoldKind = { Overload: 'overload', Update: 'update' } as const;
 export type HoldKind = (typeof HoldKind)[keyof typeof HoldKind];
 
-/** Which hold is on and since when. */
 export interface HoldReason {
   readonly kind: HoldKind;
   readonly since: Date;

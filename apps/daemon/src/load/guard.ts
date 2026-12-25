@@ -60,8 +60,6 @@ export interface OverloadEpisode {
 
 export interface LoadGuard {
   /** True from the moment an overload is declared until the load has fallen. */
-  readonly overloaded: boolean;
-  /** `overloaded`, as a hold on new work asks it. */
   holding(): boolean;
   /**
    * Resolves true at once when the Mac is not overloaded, or once it is no longer. Resolves false when
@@ -95,7 +93,6 @@ export interface LoadGuardOptions {
    * whether new work is held now.
    */
   onLevel?(level: number, holding: boolean): void;
-  /** How often the load is read. */
   readonly sampleMs?: number;
   /** Overloaded means the load stays above this many times the core count... */
   readonly overloadFactor?: number;
@@ -237,9 +234,6 @@ export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
   }
 
   return {
-    get overloaded() {
-      return current !== null;
-    },
     holding: () => current !== null,
     untilClear(signal) {
       if (signal?.aborted) return Promise.resolve(false);

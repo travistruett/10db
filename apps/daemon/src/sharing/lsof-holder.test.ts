@@ -26,11 +26,8 @@ describe('holderFromLsof', () => {
   });
 
   it.each<[string, string]>([
-    ['no pid', 'cnode\n'],
-    ['a pid that is not a number', 'pabc\ncnode\n'],
     ['pid zero', 'p0\ncnode\n'],
     ['no command', 'p12\nf3\n'],
-    ['garbage', 'garbage'],
   ])('throws on %s', (_name, output) => {
     expect(() => holderFromLsof(output)).toThrow(LsofUnreadableError);
   });

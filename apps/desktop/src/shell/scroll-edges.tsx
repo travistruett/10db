@@ -18,7 +18,6 @@ export function EdgeShadows({ edges }: { readonly edges: Pick<HiddenEdges, 'top'
   const shadow = (side: 'top' | 'bottom', shown: boolean) => (
     <Box
       aria-hidden="true"
-      data-edge-shadow={side}
       pos="absolute"
       style={{
         left: 0,

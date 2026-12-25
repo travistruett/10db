@@ -14,7 +14,6 @@ import { isSettingsSectionKey } from '../settings/sections';
 
 /** Where a card says its fix is made (`detail.opens`), or null when it names none or names a place the app lacks. */
 export function cardOpens(item: InboxItemDto): CardOpens | null {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const opens = CardOpens.safeParse(item.detail?.[CARD_OPENS]);
   if (!opens.success) return null;
   return opens.data.to === 'settings' && !isSettingsSectionKey(opens.data.section)

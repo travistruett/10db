@@ -71,7 +71,6 @@ export interface GoalPageProps {
   readonly onStart: () => void;
 }
 
-/** How a criterion is proven, in words. */
 const CHECK_LABEL: Readonly<Record<CriterionCheck, string>> = {
   [CriterionCheck.Task]: 'Its task is done',
   [CriterionCheck.Merged]: 'Its pull request merges',

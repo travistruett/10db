@@ -31,7 +31,6 @@ export interface LineMemory {
 
 export const LineWait = {
   NotProtected: 'not_protected',
-  PartialRound: 'partial_round',
   BaseRed: 'base_red',
   InFlight: 'in_flight',
   Outstanding: 'outstanding',
@@ -98,7 +97,6 @@ export function chooseLandingHead(
   candidates: readonly LineCandidate[],
   ctx: {
     readonly protection: LandingProtection;
-    readonly fullRound: boolean;
     readonly baseRed: boolean;
     readonly memory: LineMemory;
     readonly now: number;
@@ -106,7 +104,6 @@ export function chooseLandingHead(
 ): LineChoice {
   const none = (why: LineWait): LineChoice => ({ kind: 'none', why });
   if (ctx.protection !== LandingProtection.UpToDate) return none(LineWait.NotProtected);
-  if (!ctx.fullRound) return none(LineWait.PartialRound);
   if (ctx.baseRed) return none(LineWait.BaseRed);
   if (candidates.some((candidate) => inFlight(candidate, ctx.now))) return none(LineWait.InFlight);
 

@@ -29,7 +29,6 @@ export interface LimitCall {
 }
 
 export interface FastPathContext {
-  /** The session's checkout. */
   readonly checkout: string;
   /** The session's own temp directory. */
   readonly tmpDir: string;

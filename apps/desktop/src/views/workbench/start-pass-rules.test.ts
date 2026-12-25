@@ -152,16 +152,6 @@ describe('blockedReason', () => {
     const ticks: PickTicks = { pages: inPass.length === 5 ? ['f'] : [], tasks: [] };
     expect(blockedReason(row, ticks, areas, inPass)).toBe(reason);
   });
-
-  it('refuses another row once the pass is full', () => {
-    const full: PickTicks = {
-      pages: Array.from({ length: PASS_PAGE_CAP_MAX }, (_, n) => `Page ${String(n)}`),
-      tasks: [],
-    };
-    expect(blockedReason({ pages: ['people'] }, full, areas)).toBe(
-      `At most ${String(PASS_PAGE_CAP_MAX)} pages can be open at once`,
-    );
-  });
 });
 
 describe('passName', () => {

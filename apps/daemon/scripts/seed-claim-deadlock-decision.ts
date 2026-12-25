@@ -1,7 +1,7 @@
 import { CardDecider, DecisionRule, mintId, ProjectId } from '@10db/contracts';
 import { createStore, openDatabase } from '@10db/db';
 import { z } from 'zod';
-import { CardTier, postNotice } from '../src/inbox';
+import { postNotice } from '../src/inbox';
 import { recordBreak } from '../src/mcp/claim-deadlock-pairs';
 
 /**
@@ -28,7 +28,6 @@ store.write((ctx) => {
     queue: false,
   });
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: seed.projectId,
     taskId: null,
     key: `claim-deadlock:e2e:${a}`,

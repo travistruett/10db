@@ -77,7 +77,6 @@ import { buildPlanWorld, tasksInside } from './world';
 // questions in the caller's transaction, so a refusal or a failure leaves nothing behind, and it
 // starts nothing.
 
-/** What one proposal became. */
 export interface ConvertedRow {
   readonly key: string;
   readonly kind: ShapeProposalKind;

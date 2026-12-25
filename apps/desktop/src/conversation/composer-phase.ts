@@ -21,8 +21,6 @@ export interface ComposerPhaseInput {
   readonly fresh: boolean;
   /** Under 640 px the hint goes. */
   readonly narrow: boolean;
-  /** The agent lists slash commands. */
-  readonly slashCommands?: boolean;
   /** The branch the session is being moved to; null when it is not moving. */
   readonly movingTo?: string | null;
 }

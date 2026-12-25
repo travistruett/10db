@@ -27,7 +27,6 @@ function read(): ReadonlySet<ResearchRunId> {
   return seen;
 }
 
-/** Marks a report opened. */
 export function markReportSeen(id: ResearchRunId): void {
   const now = read();
   if (now.has(id)) return;
@@ -40,7 +39,6 @@ export function markReportSeen(id: ResearchRunId): void {
   for (const listener of listeners) listener();
 }
 
-/** The reports this window has opened. */
 export function useSeenReports(): ReadonlySet<ResearchRunId> {
   return useSyncExternalStore(
     (listener) => {

@@ -72,7 +72,6 @@ export function withArrivedPick(
   return { draft: { ...draft, picks: updated }, refused: null };
 }
 
-/** The draft without one pick. */
 export function withoutPick(draft: Draft, pickId: string): Draft {
   const picks = (draft.picks ?? []).filter((p) => p.pick.id !== pickId);
   return { ...draft, picks };
@@ -200,7 +199,6 @@ function holding(draft: Draft, reviewNotes: readonly DraftReviewNote[]): Draft {
   };
 }
 
-/** The draft without one review note. */
 export function withoutReviewNote(draft: Draft, noteId: ReviewNoteDto['id']): Draft {
   return holding(
     draft,

@@ -1,4 +1,4 @@
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import {
   AcceptanceChoice,
   AcceptanceDetail,
@@ -79,7 +79,6 @@ export function noteDeferredCriteria(
     if (r.verdict === AcceptanceVerdict.Met) continue;
     if ((r.class ?? placeCriterion(r.criterion)) === CriterionClass.Void) {
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: input.projectId,
         taskId: input.taskId,
         key: `void-criterion:${input.taskId}:${r.criterion}`,
@@ -94,7 +93,6 @@ export function noteDeferredCriteria(
       pattern ?? (r.standing === CriterionStanding.Unprovable ? DeferredProof.Unprovable : null);
     if (kind === null) continue;
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: input.projectId,
       taskId: input.taskId,
       key: `deferred-criterion:${input.taskId}:${r.criterion}`,

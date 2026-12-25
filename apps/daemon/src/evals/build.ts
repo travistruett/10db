@@ -183,8 +183,6 @@ export function buildSuiteDetail(
           : {
               path: shown.path,
               at: shown.at,
-              passed: shown.passed,
-              fingerprint: shown.fingerprint,
               repeat: shown.repeat,
               models: [...shown.models],
             },

@@ -19,7 +19,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
 import { createActivityActions } from './activity-actions';
-import { CardTier } from './card-tier';
 import { postNotice } from './notice';
 
 let close: () => void;
@@ -54,7 +53,6 @@ function setup(restoreWorktree: () => Promise<void> = () => Promise.resolve()) {
   ): number {
     state.write((ctx) => {
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId,
         taskId: null,
         key,

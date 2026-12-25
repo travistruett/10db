@@ -89,7 +89,6 @@ const SIGN_IN_CONTRACT =
 /** The task the open card says is setting the project's sign-in up, while that task is still open. */
 export function signInSetupTaskOf(db: DbReader, projectId: ProjectId): TaskId | null {
   const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const named = TaskId.safeParse(card?.detail?.[SIGN_IN_SETUP_TASK]);
   if (!named.success) return null;
   return getTask(db, named.data).status === TaskStatus.Open ? named.data : null;
@@ -120,7 +119,6 @@ type CannotWords = z.infer<typeof CannotWords>;
  */
 function standingCannotWords(db: DbReader, project: ProjectDto): CannotWords | null {
   const card = findOpenByFoldKey(db, project.id, pictureSignInFoldKey(project.id));
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const words = CannotWords.safeParse(card?.detail?.[SIGN_IN_CANNOT]);
   if (!words.success) return null;
   const same =
@@ -146,7 +144,6 @@ function refusalFor(
   const about = { appUrl: project.appUrl, devLoginCommand: project.devLoginCommand };
   if (failure.refused !== undefined)
     return { ...about, reason: failure.refused, fingerprint: failure.fingerprint ?? null };
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const kept = Refusal.safeParse(standing);
   if (!kept.success) return null;
   const holds =
@@ -405,7 +402,6 @@ export function startSignInRepair(
     ]),
   );
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId,
     taskId: task.id,
     key: `sign-in-repair:${task.id}`,
@@ -441,7 +437,6 @@ const SIGN_IN_REPAIR_WHY = 'signInRepairWhy';
 /** What the open setting-up card says of why 10db started its task by itself; none for a task the builder started. */
 function repairWhy(db: DbReader, projectId: ProjectId): string[] {
   const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const why = z.array(z.string()).safeParse(card?.detail?.[SIGN_IN_REPAIR_WHY]);
   return why.success ? why.data : [];
 }
@@ -562,7 +557,6 @@ export function settleEndedSignInSetup(
     pictureSignInFoldKey(task.projectId),
   );
   if (card?.detail?.[SIGN_IN_SETUP_TASK] !== taskId) return;
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const attempt = SignInSetupTry.safeParse(card.detail[SIGN_IN_LAST_TRY]);
   const project = getProject(deps.state.db, task.projectId);
   const offered = offerOptions(project).options !== undefined;

@@ -1138,7 +1138,6 @@ function seedProject(spec: ProjectSpec, accountId: ReturnType<typeof demoAccount
     }
   }
 
-  const looseIds = new Map<string, TaskId>();
   for (const t of spec.loose) {
     const start =
       t.run.kind === 'none' ? spec.createdAgo : 'start' in t.run ? t.run.start : t.run.at;
@@ -1149,10 +1148,8 @@ function seedProject(spec: ProjectSpec, accountId: ReturnType<typeof demoAccount
         why: t.why,
         acceptanceCriteria: [`${t.title} works as described`],
         areas: [...t.areas],
-        dependsOn: (t.dependsOn ?? []).flatMap((key) => looseIds.get(key) ?? []),
       }),
     );
-    looseIds.set(t.key, task.id);
     tasks.push({ taskId: task.id, spec: t });
   }
 

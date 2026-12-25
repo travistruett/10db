@@ -21,7 +21,6 @@ export function foldNameCase(text: string): string {
  */
 export type ReadPattern = { readonly base: string; readonly depth: number } & ReadPatternFinal;
 
-/** The final segment of a read pattern. */
 export type ReadPatternFinal =
   | { readonly final: 'any' }
   | { readonly final: 'set'; readonly chars: string; readonly deep: boolean }

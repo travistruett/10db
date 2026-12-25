@@ -101,10 +101,8 @@ export interface SettingRowProps {
 /** The control a row's description belongs to: its input, or the group of radios. */
 const CONTROL = 'textarea, input:not([type="hidden"]), [role="radiogroup"]';
 
-/** The least width of a row's text column. */
 export const SETTING_TEXT_MIN_WIDTH = 240;
 
-/** The width of a row's control column. */
 export const SETTING_CONTROL_WIDTH = 320;
 
 /** How far a row's control column gives way in a narrow window. */

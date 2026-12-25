@@ -204,17 +204,6 @@ export function ownedMeasureMet(
     : { criterion, verdict: AcceptanceVerdict.NotMet, note: numbers };
 }
 
-/**
- * Whether a run's landing earns credit: something landed, the landing is verified, and the run reads verified
- * (every criterion proved, a measurement criterion by 10db's own numbers). The one rule the night report asks.
- */
-export function landingCredited(input: {
-  readonly landing: LandingDetail | null;
-  readonly runVerified: boolean;
-}): boolean {
-  return input.landing !== null && input.landing.verified && input.runVerified;
-}
-
 export const MeasurementKind = {
   Measured: 'measured',
   NotMeasured: 'not_measured',

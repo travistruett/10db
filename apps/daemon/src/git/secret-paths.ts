@@ -3,12 +3,6 @@ import { InvalidError } from '@10db/contracts';
 import { foldPathCase, isSecretFileName } from '../guard';
 import { SandboxProfileError, secretFilesIn } from '../sandbox';
 
-/**
- * Which files a commit never takes: a `.env*` file that is no template, and every file the sandbox keeps a
- * session from reading. A commit would put their content in git's objects, which a session can read and a
- * push sends out.
- */
-
 /** What a commit does with a secret file among its paths: refuse the whole call, or commit the rest. */
 export const SecretHandling = { Refuse: 'refuse', LeaveOut: 'leave_out' } as const;
 export type SecretHandling = (typeof SecretHandling)[keyof typeof SecretHandling];
@@ -34,7 +28,6 @@ export function secretsAmong(
   );
 }
 
-/** The refusal of a commit that would take `secrets`. */
 export function secretRefusal(secrets: readonly string[]): InvalidError {
   const one = secrets.length === 1;
   return new InvalidError(

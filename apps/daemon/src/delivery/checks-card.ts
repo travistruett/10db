@@ -54,13 +54,11 @@ const toldKey = (rootId: BatchId): string => `ci_checks_told.${rootId}`;
 const jobsKey = (rootId: BatchId): string => `ci_checks_jobs.${rootId}`;
 
 function readNames(db: DbReader, key: string): string[] | null {
-  // Read from the database: parsed, as at every boundary.
   const stored = Names.safeParse(getAppSetting(db, key));
   return stored.success ? stored.data : null;
 }
 
 function readJobs(db: DbReader, rootId: BatchId): z.output<typeof Jobs> {
-  // Read from the database: parsed, as at every boundary.
   const stored = Jobs.safeParse(getAppSetting(db, jobsKey(rootId)));
   return stored.success ? stored.data : { asked: [], held: [] };
 }

@@ -17,7 +17,6 @@ import { ConversationUnreadError, type ConversationReadSpec } from './types';
 /** How long the whole read may take before it is given up on. */
 export const THREAD_READ_MS = 60_000;
 
-/** How many turns one page of the read asks for. */
 export const TURNS_PER_PAGE = 20;
 
 /** How many pages the read asks for before it gives up without knowing. */

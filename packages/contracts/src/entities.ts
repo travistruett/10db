@@ -1206,7 +1206,6 @@ export type BlockedReason = z.infer<typeof BlockedReason>;
 
 /** Why a dependency still holds up the task that waits on it. */
 export const DependencyHold = {
-  /** It is not finished yet. */
   Unfinished: 'unfinished',
   /** It finished, and its work is not on the base yet. */
   Unlanded: 'unlanded',
@@ -1229,7 +1228,6 @@ export type UnmetDependency = z.infer<typeof UnmetDependency>;
 
 /** A title longer than this gets a short one for its card; a shorter one is read at a glance as it is. */
 export const LONG_TITLE_OVER = 45;
-/** The longest short title. */
 export const SHORT_TITLE_MAX = 40;
 
 export const TaskDto = z.object({
@@ -1802,7 +1800,6 @@ export type PlanChoice = (typeof PlanChoice)[keyof typeof PlanChoice];
  */
 export const PARK_TASK_CHOICE = 'Park the task';
 
-/** The park option as a card shows it. */
 export const PARK_TASK_OPTION: InboxOption = {
   label: PARK_TASK_CHOICE,
   description:

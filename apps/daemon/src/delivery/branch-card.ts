@@ -27,7 +27,6 @@ export function createBranchCardAnswers(
   ctx: DeliveryContext,
 ): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const listed = StrayBranches.safeParse(item.detail?.[STRAY_BRANCHES_DETAIL]);
     if (listed.success) {
       if (answer.choice !== StrayBranchChoice.Delete) return;

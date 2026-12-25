@@ -191,7 +191,6 @@ const OWN_TOOL_WORDS: ReadonlyMap<string, string> = new Map([
   ['find_knowledge', 'searching Knowledge'],
 ]);
 
-/** The server 10db's own tools are served under. */
 const OWN_SERVER = '10db';
 
 /** What an MCP call does: 10db's own in words, another server's as "using github: create issue". */

@@ -37,7 +37,6 @@ export const NESTED_SESSION_VARS = [
   'CLAUDE_PROJECT_DIR',
 ] as const;
 
-/** The prefix of 10db's own variables. */
 export const OWN_PREFIX = 'TENDB_';
 const SWITCHES: readonly string[] = BILLING_SWITCH_VARS;
 const NESTED: readonly string[] = NESTED_SESSION_VARS;

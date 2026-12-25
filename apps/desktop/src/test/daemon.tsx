@@ -2,7 +2,6 @@ import {
   AccountId,
   AdmissionDto,
   AgentOsStatus,
-  ConversationId,
   EventsHead,
   BandTrialView,
   KeepAwakeStatus,
@@ -11,12 +10,10 @@ import {
   OffsiteBackupStatus,
   PicturesStatusDto,
   ProjectId,
-  PlanRecordDto,
   PROTOCOL_VERSION,
   SelfUpdateStatusDto,
   StepRole,
   SystemCheckDto,
-  TaskScreensDto,
 } from '@10db/contracts';
 import { CodeHighlightAdapterProvider } from '@mantine/code-highlight';
 import { MantineProvider } from '@mantine/core';
@@ -45,7 +42,6 @@ import { githubStatusDto } from './github-fixtures';
 import { modelMeasuresDto, rolePickDto, rolePicksDto } from './model-fixtures';
 import { playbookDto } from './playbook-fixtures';
 import { projectViewDto } from './fixtures';
-import { conversationDto } from './conversation-fixtures';
 import { BUILDER_PERSON, slackConnection } from './people-fixtures';
 
 /** The daemon every UI test talks to, through MSW. */
@@ -57,7 +53,6 @@ export const TEST_CONNECTION: DaemonConnection = {
 /** Shared MSW server; `setup.ts` starts it with `onUnhandledFrame: 'error'`. */
 export const server = setupServer();
 
-/** The test daemon's event stream. */
 export const eventStream = ws.link('ws://127.0.0.1:4999/events/stream');
 
 export function daemonUrl(path: string, base: string = TEST_CONNECTION.url): string {
@@ -180,49 +175,6 @@ export function baseHandlers(
     ),
     // A model's drawer asks for its stored OpenRouter rows; none yet.
     http.get(daemonUrl('/models/measures', base), () => HttpResponse.json(modelMeasuresDto())),
-    // A goal's and a task's drawer ask which conversation made them (Shape spec §12); none did.
-    http.get(daemonUrl('/goals/:goalId/shape', base), () => HttpResponse.json({ shapeId: null })),
-    http.get(daemonUrl('/tasks/:taskId/shape', base), () => HttpResponse.json({ shapeId: null })),
-    // and whether the judge put it in one pull request with another; it did not.
-    http.get(daemonUrl('/tasks/:taskId/ship-together', base), () => HttpResponse.json(null)),
-    // A task's drawer asks what its lane got of a Plan; a task filed by hand has none.
-    http.get(daemonUrl('/tasks/:taskId/plan-context', base), () =>
-      HttpResponse.json({ context: null, packed: null, checks: [] }),
-    ),
-    // A Plan conversation reads its conversation: idle, holding the items its fixture gave, streaming nothing.
-    http.get(daemonUrl('/conversations/:conversationId', base), ({ params }) =>
-      HttpResponse.json(conversationDto({ id: ConversationId.parse(params['conversationId']) })),
-    ),
-    http.get(daemonUrl('/conversations/:conversationId/items', base), () =>
-      HttpResponse.json({ items: [], nextAfterSeq: null }),
-    ),
-    http.get(daemonUrl('/conversations/:conversationId/live', base), ({ params }) =>
-      HttpResponse.json({
-        conversationId: params['conversationId'],
-        items: [],
-        waitingForFolder: false,
-      }),
-    ),
-    // A conversation asks for its Plan's record, to offer the Record; a conversation holds none.
-    http.get(daemonUrl('/shapes/:shapeId/record', base), ({ params }) =>
-      HttpResponse.json(
-        PlanRecordDto.parse({
-          shapeId: params['shapeId'],
-          projectId: BASE_PROJECT.id,
-          title: 'Board polish',
-          importedAt: null,
-          origin: null,
-          documents: [],
-          counts: { decisions: 0, evidence: 0, reviews: 0, questions: 0, tasks: 0 },
-        }),
-      ),
-    ),
-    // A task's thread and drawer show its pictures of the app; none taken.
-    http.get(daemonUrl('/tasks/:taskId/screens', base), ({ params }) =>
-      HttpResponse.json(
-        TaskScreensDto.parse({ taskId: params['taskId'], screens: [], fromGoal: [] }),
-      ),
-    ),
     // Settings › General says how the browser for pictures stands; off until a project needs it.
     http.get(daemonUrl('/projects/:projectId/pictures', base), () =>
       HttpResponse.json(
@@ -360,7 +312,6 @@ export function baseHandlers(
       HttpResponse.json({ remindAfterHours: 4, returnAfterHours: 8 }),
     ),
     http.get(daemonUrl('/projects/:projectId/routing-rules', base), () => HttpResponse.json([])),
-    http.get(daemonUrl('/tasks/:taskId/question-routes', base), () => HttpResponse.json([])),
     // Sockets connect and stay quiet unless a test adds its own connection listener.
     eventStream.addEventListener('connection', () => undefined),
   ];

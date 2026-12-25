@@ -106,7 +106,6 @@ export function createWorktreeCardAnswers(
   };
 
   return (item, answer) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const parsed = Offer.safeParse(item.detail?.[WORKTREE_CARD_DETAIL]);
     if (!parsed.success) return;
     const offer = parsed.data;

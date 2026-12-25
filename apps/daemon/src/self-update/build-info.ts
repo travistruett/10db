@@ -11,7 +11,6 @@ export const UpdateChannel = { Main: 'main', Release: 'release' } as const;
 export type UpdateChannel = (typeof UpdateChannel)[keyof typeof UpdateChannel];
 
 export interface BuildInfo {
-  /** The commit this bundle was built from. */
   readonly commit: string;
   /**
    * The GitHub repository (`owner/name`) the build ran for: `GITHUB_REPOSITORY`, baked in by

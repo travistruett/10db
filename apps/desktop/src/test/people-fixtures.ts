@@ -44,9 +44,7 @@ export function slackConnection(over: Record<string, unknown> = {}): SlackStatus
       {
         teamId: 'T1',
         teamName: 'Acme',
-        botUserId: null,
         botName: null,
-        checkedAt: null,
         error: null,
         ...over,
       },

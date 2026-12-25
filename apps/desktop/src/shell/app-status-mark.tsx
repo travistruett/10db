@@ -73,7 +73,6 @@ export function AppStatusMark({ projectId }: { readonly projectId: ProjectId }) 
       <Box
         role="img"
         aria-label={WORDS[kind]}
-        data-app-status={kind}
         w={SIZE}
         h={SIZE}
         style={{

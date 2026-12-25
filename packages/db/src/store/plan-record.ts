@@ -23,7 +23,6 @@ import type { DbReader, WriteContext } from './store';
 
 export type AttachmentRevisionRow = typeof schema.shapeAttachmentRevisions.$inferSelect;
 type EntryRow = typeof schema.shapeEntries.$inferSelect;
-export type ShapeEntryVersionRow = typeof schema.shapeEntryVersions.$inferSelect;
 
 /** The kinds of attachment that are record documents; an eval is one too, listed with them. */
 export const DOCUMENT_KINDS = ['research', 'spec', 'plan', 'guide'] as const;
@@ -444,21 +443,4 @@ export function getShapeEntry(
     .where(and(eq(schema.shapeEntries.shapeId, shapeId), eq(schema.shapeEntries.key, key)))
     .get();
   return row ? entryOf(row, versionsOf(db, [row.id]).get(row.id) ?? 1) : undefined;
-}
-
-export function getShapeEntryVersion(
-  db: DbReader,
-  entryId: ShapeEntryId,
-  number: number,
-): ShapeEntryVersionRow | undefined {
-  return db
-    .select()
-    .from(schema.shapeEntryVersions)
-    .where(
-      and(
-        eq(schema.shapeEntryVersions.entryId, entryId),
-        eq(schema.shapeEntryVersions.number, number),
-      ),
-    )
-    .get();
 }

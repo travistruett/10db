@@ -74,7 +74,6 @@ import {
   countBatchesInFlight,
   countWaitingOnCard,
   listLanesAtWork,
-  listOpenByFoldKeyPrefix,
   listRunningGates,
   isLaneWaitingOnCard,
   getBatch,
@@ -1847,9 +1846,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // A lane that finds no model profile for its account waits for the profiles instead of retrying every tick.
   const modelWait = createModelListWait({
-    db,
     clock,
-    inbox,
     status,
     logger: logger.child({ component: 'catalogue' }),
     onReleased: () => {
@@ -3039,7 +3036,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       judge,
       log: logger.child({ component: 'shape-jev' }),
-      now: () => clock.now(),
     }),
     models: conversationModels,
     launch: conversationLaunch,
@@ -3071,11 +3067,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               ];
       }
     },
-    clock,
     dataDir: opts.dataDir,
     shapesDir,
     log: logger.child({ component: 'chat-service' }),
-    now: () => clock.now(),
     modelsOf: conversationModels,
     webSearchOf: (projectId) => {
       const project = getProject(db, projectId);
@@ -4181,8 +4175,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     usesDocker: (project) => commandCallsDocker(git, project, project.appStartCommand),
   });
   appStart = appStartNow;
-  // The card an earlier build raised for a failed picture sign-in has a fold key nothing closes now.
-  for (const old of listOpenByFoldKeyPrefix(state.db, 'pictures-sign-in:')) inbox.withdraw(old.id);
   // A hook card stores its answers, so an open one raised without Keep Off gains it here.
   addKeepOffToOpenHookCards(state, (projectId, error) => {
     logger.warn({ projectId, err: error }, 'could not add Keep Off to the open hook card');
@@ -5077,7 +5069,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       fetch: outbound,
       watches: replyWatches,
       draftOpts,
-      githubLogin: () => Promise.resolve(github.cachedLogin()),
       linear: linearImport,
       linearIssues,
       onSlackSharingSaved: () => {
@@ -5863,7 +5854,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     tickets: streamTickets,
     sockets: deviceSockets,
     skillVersion: agentSkill.shippedVersion(),
-    devUiOrigin: opts.devUiOrigin ?? null,
     devUiOrigins: () => devUiOrigins(db, opts.devUiOrigin ?? null),
     // Only when a dev UI is opted in; it reads and nothing else, and outlives a restart.
     devUi: opts.devUiOrigin ? { token: devUiToken(opts.dataDir), mayRead: devUiMayRead } : null,

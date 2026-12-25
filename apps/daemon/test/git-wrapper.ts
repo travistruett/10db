@@ -19,7 +19,6 @@ export function gitWrapper(script: string) {
   writeFileSync(path, `#!/bin/sh\nGIT='${realGit()}'\n${script}\n`);
   chmodSync(path, 0o755);
   return {
-    /** PATH with the wrapper first. */
     path: `${dir.path}:${process.env['PATH'] ?? '/usr/bin:/bin'}`,
     cleanup: () => {
       dir.cleanup();

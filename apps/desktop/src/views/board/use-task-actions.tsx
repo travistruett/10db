@@ -51,7 +51,6 @@ export interface TaskAction {
 export interface TaskActions {
   /** What moves the task on from where it stands, the likeliest first. */
   readonly now: readonly TaskAction[];
-  /** Everything else it offers. */
   readonly more: readonly TaskAction[];
   /** The retry takes a note for its next session. */
   readonly retryNote: { readonly value: string; readonly onChange: (note: string) => void } | null;

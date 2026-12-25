@@ -16,7 +16,6 @@ export type ConversationRow =
       readonly rows: readonly ConversationRow[];
       /** The tool calls inside, counting a subagent's. */
       readonly steps: number;
-      /** How many of those failed. */
       readonly failed: number;
       /** The turn is still going and no reply follows the run: it shows open while it grows. */
       readonly live: boolean;

@@ -184,7 +184,6 @@ async function cloneDirs(input: {
   return { skipped };
 }
 
-/** What a clone of a template into a copy came to. */
 export type CloneOutcome =
   /** The copy holds the template's `node_modules`, and every dependency resolves. */
   | 'cloned'

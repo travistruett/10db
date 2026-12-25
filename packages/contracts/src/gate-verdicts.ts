@@ -1,9 +1,6 @@
-import { z } from 'zod';
-
 /** What a gate run said of a commit on a base line. */
 export const BaseVerdict = { Red: 'red', Green: 'green' } as const;
 export type BaseVerdict = (typeof BaseVerdict)[keyof typeof BaseVerdict];
-export const BaseVerdictSchema = z.enum([BaseVerdict.Red, BaseVerdict.Green]);
 
 /** Which gate run a base verdict was read from. */
 export const VerdictSource = {
@@ -17,9 +14,3 @@ export const VerdictSource = {
   HeldRun: 'held_run',
 } as const;
 export type VerdictSource = (typeof VerdictSource)[keyof typeof VerdictSource];
-export const VerdictSourceSchema = z.enum([
-  VerdictSource.Gate,
-  VerdictSource.Landing,
-  VerdictSource.TwoRuns,
-  VerdictSource.HeldRun,
-]);

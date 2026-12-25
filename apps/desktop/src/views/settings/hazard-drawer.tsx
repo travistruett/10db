@@ -37,12 +37,6 @@ export function HazardDrawer({
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
-  useEffect(
-    () => () => {
-      onDirty(false);
-    },
-    [onDirty],
-  );
   // Save is in the pinned footer: a refusal or a changed row comes into view, wherever the body scrolled.
   const alerts = useRef<HTMLDivElement>(null);
   useEffect(() => {

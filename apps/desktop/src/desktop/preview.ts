@@ -71,7 +71,6 @@ export async function dropPreviewPicks(
   await invoke('drop_preview_picks', { projectId, pickIds, notice });
 }
 
-/** Flashes a pick's badge in the project's Preview. */
 export async function flashPreviewPick(projectId: ProjectId, pickId: string): Promise<void> {
   if (!isTauri()) return;
   await invoke('flash_preview_pick', { projectId, pickId });

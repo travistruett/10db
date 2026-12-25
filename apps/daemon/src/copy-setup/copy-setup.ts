@@ -32,7 +32,7 @@ import type { Clock } from '../clock';
 import { projectAtCheckout, type CopyTeardown } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import type { Logger } from '../log';
 import {
   firstRoutedPage,
@@ -625,7 +625,6 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       });
       if (saved.length === 0 && copyDevLogin === null) return;
       postNotice(w, {
-        tier: CardTier.Notice,
         projectId: project.id,
         taskId: null,
         key: `copy-setup-saved:${project.id}`,

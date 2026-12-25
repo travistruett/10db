@@ -23,7 +23,6 @@ export function secretReadCardFoldKey(real: string): string {
   return `${SECRET_PREFIX}${real}`;
 }
 
-/** The path a Read card's fold key names. */
 const pathOf = (foldKey: string): string => foldKey.slice(PREFIX.length);
 
 /**

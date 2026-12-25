@@ -1,6 +1,6 @@
 import type { ReviewLinkId } from '@10db/contracts';
 import { toReviewLinkDto, getReviewLink, type WriteContext } from '@10db/db';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 
 /**
  * The one notice a link that turned Broken leaves on its project, in the write that broke it: no card,
@@ -12,7 +12,6 @@ export function postBrokenNotice(ctx: WriteContext, id: ReviewLinkId, why: strin
   const page = toReviewLinkDto(ctx.tx, link).pageLabel;
   const reason = why.trim().replace(/\.+$/, '');
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: link.projectId,
     taskId: null,
     key: `review-link-broken:${id}`,

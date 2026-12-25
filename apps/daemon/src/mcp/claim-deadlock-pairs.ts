@@ -117,12 +117,10 @@ function ended(db: DbReader, id: WorkstreamId): boolean {
   }
 }
 
-/** @public */
 export function readPair(db: DbReader, x: WorkstreamId, y: WorkstreamId): DeadlockPair | null {
   return readPairs(db).find((pair) => isPair(pair, x, y)) ?? null;
 }
 
-/** @public */
 export function recordBreak(
   w: WriteContext,
   input: {
@@ -150,7 +148,6 @@ export function recordBreak(
   return after;
 }
 
-/** @public */
 export function markReported(w: WriteContext, x: WorkstreamId, y: WorkstreamId): void {
   const pairs = readPairs(w.tx);
   if (!pairs.some((pair) => isPair(pair, x, y))) return;
@@ -188,7 +185,6 @@ export function turnOver(db: DbReader, pair: DeadlockPair): boolean {
 
 /**
  * The task `id` is queued behind, or null. Ends the turn (nulls `queued`) only through `endTurn`.
- * @public
  */
 export function queuedBehind(db: DbReader, id: WorkstreamId): WorkstreamId | null {
   const pair = readPairs(db).find((entry) => entry.queued?.yielder === id && !turnOver(db, entry));
@@ -231,7 +227,6 @@ export function addContested(
   );
 }
 
-/** @public */
 export function endTurn(w: WriteContext, pair: DeadlockPair): void {
   const pairs = readPairs(w.tx);
   if (!pairs.some((entry) => isPair(entry, pair.a, pair.b))) return;
@@ -243,7 +238,6 @@ export function endTurn(w: WriteContext, pair: DeadlockPair): void {
 
 /**
  * Drops the records of pairs with a terminal task, and the taken claims of a task that has ended.
- * @public
  */
 export function forgetEndedPairs(w: WriteContext): void {
   const pairs = readPairs(w.tx);
@@ -254,7 +248,6 @@ export function forgetEndedPairs(w: WriteContext): void {
   if (liveTaken.length !== taken.length) writeTaken(w, liveTaken);
 }
 
-/** @public */
 export function recordTaken(
   w: WriteContext,
   input: { from: WorkstreamId; to: WorkstreamId; claim: ClaimRef },
@@ -269,7 +262,6 @@ export function recordTaken(
 
 /**
  * What was taken from `id` that it does not hold again, for its next brief. Reads only.
- * @public
  */
 export function takenFrom(db: DbReader, id: WorkstreamId): readonly TakenClaims[] {
   const held = activeClaims(db, id);

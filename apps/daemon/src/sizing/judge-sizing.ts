@@ -17,7 +17,6 @@ import {
 
 export const RIGOR_QUESTION = 'How much process does this task need?';
 
-/** What each rigor means to the judge. */
 export const RIGOR_CRITERIA: Readonly<Record<Rigor, string>> = {
   [Rigor.Light]: 'a small, contained change: a fix or a copy edit',
   [Rigor.Standard]: 'ordinary feature work with tests',

@@ -115,7 +115,6 @@ async function switchFolder(
  * refusal, or a branch that cannot be read, raises the card again with the reason.
  */
 export function answerPassCard(deps: PassCardDeps, item: InboxItemDto, answer: InboxAnswer): void {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const passId = PassId.safeParse(item.detail?.[PASS_CARD_DETAIL]);
   const kind = PassCardKindSchema.safeParse(item.detail?.[PASS_CARD_KIND]);
   if (!passId.success || !kind.success) return;

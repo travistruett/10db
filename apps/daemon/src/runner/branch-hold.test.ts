@@ -152,15 +152,6 @@ describe('a run that reports itself blocked', () => {
     expect(approvedCallKeys(engine.store.db, taskId)).toHaveLength(1);
   });
 
-  it('keeps its claims while it has commits on its batch branch, even with a clean tree', async () => {
-    const { id } = await blockedLane([]);
-    const row = getWorkstreamRow(engine.store.db, id);
-    if (row.nextAction.kind !== 'held') throw new Error('not held');
-    const deps = { state: engine.state, git: createGit() };
-    expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(false);
-    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
-  });
-
   // Value: protects=a held run its batch left out (commits reverted) lets go of its claims once its tree
   // is clean; fails_when=the reverted commits still pin its claims for good; why_new=core: claims;
   // no_claim=a left-out run with an edit under its claims, which the test above keeps.

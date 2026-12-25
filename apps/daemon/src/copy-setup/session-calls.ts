@@ -56,7 +56,6 @@ export function ranCommands(db: DbReader, taskId: TaskId): RanCommand[] {
   if (conversation === null) return [];
   return listItems(db, conversation.id).flatMap((item) => {
     if (item.kind !== ConversationItemKind.ToolCall) return [];
-    // The item's body is JSON read back from the database: a boundary, so parse it.
     const call = ConversationItemBody.tool_call.safeParse(item.body);
     if (!call.success || call.data.kind !== ToolCallKind.Command) return [];
     if (call.data.status === ToolCallStatus.Denied || call.data.status === ToolCallStatus.Running)

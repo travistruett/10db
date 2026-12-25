@@ -13,7 +13,6 @@ export type CardTier = (typeof CardTier)[keyof typeof CardTier];
 /** What a stored flag can be: a notice is an event and never a card. */
 export type StoredTier = typeof CardTier.Ask | typeof CardTier.Status;
 
-/** How an open card closes. */
 export type CardClosesWhen =
   | { readonly by: 'answer' }
   | { readonly by: 'event'; readonly when: CardResolvesWhen }

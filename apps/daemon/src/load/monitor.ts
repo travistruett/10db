@@ -15,7 +15,7 @@ import {
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
-import { CardTier, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { STATUS_HYSTERESIS_MS, type StatusService } from '../status';
 import { GATEKEEPER_FOLD_KEY, gatekeeperNotice } from './gatekeeper-card';
@@ -224,7 +224,6 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     const mostly = names.length === 0 ? '' : `, mostly with ${names.join(' and ')}`;
     try {
       opts.inbox.notice({
-        tier: CardTier.Notice,
         projectId: null,
         taskId: null,
         key: `load-hold:${report.since.toISOString()}`,

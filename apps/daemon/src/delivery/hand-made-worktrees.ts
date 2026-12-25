@@ -265,7 +265,6 @@ export function closeGoneMergedWorktreeCards(
   return closed;
 }
 
-/** The reason an orphaned-worktree card closes by itself. */
 const ORPHAN_GONE_REASON = 'The worktree no longer exists.';
 
 /** The path an orphaned-worktree card's fold key names, or null for any other key. */

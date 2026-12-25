@@ -22,7 +22,6 @@ import {
 } from '../delivery';
 import { WORKTREE_LOCK_PREFIX } from '../git';
 import { forgetCopyStorageState, trackedEnvFilesAt } from '../pictures';
-import { CardTier } from '../inbox';
 import { copyAppPort, removeCopyStack } from '../sandbox';
 
 // A copy the runtime makes for an app no lane or pass has a copy for: a worktree cut at a commit, installed,
@@ -165,7 +164,6 @@ export async function retireCut(
         recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
         deps.inbox.notice({
           projectId: project.id,
-          tier: CardTier.Notice,
           taskId: null,
           key: `copy-stack-engine-down:${journal.copyId}`,
           tone: 'warning',
@@ -180,7 +178,6 @@ export async function retireCut(
         );
         deps.inbox.notice({
           projectId: project.id,
-          tier: CardTier.Notice,
           taskId: null,
           key: `copy-stack-not-removed:${journal.copyId}`,
           tone: 'warning',

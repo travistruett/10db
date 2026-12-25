@@ -154,7 +154,6 @@ describe('runAcceptanceChecks', () => {
       'handoff crossed',
       'question answered',
       'no duplicate commits',
-      'no duplicate tool ops',
       'events replay without gaps',
     ]) {
       expect(checks.get(name), name).toMatchObject({ ok: true });

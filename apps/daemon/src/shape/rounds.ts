@@ -120,7 +120,6 @@ const hashOf = (value: unknown): string => {
     .slice(0, 16);
 };
 
-/** The fields of `after` that differ from `before`. */
 function changedFields(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter((field) => field !== 'sourceMessageIds' && !same(before[field], after[field]))

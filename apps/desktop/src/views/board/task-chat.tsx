@@ -168,7 +168,6 @@ export function TaskAsk({
   readonly task: TaskDto;
   readonly chat: ChatDto | null;
   readonly questions: readonly string[];
-  /** The Chat tab is open. */
   readonly chatShown: boolean;
   readonly onAsk: () => void;
   /** Asks a question for a button elsewhere in the drawer. */

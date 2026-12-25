@@ -2,7 +2,6 @@ import { listOpenFlagRows, type DbReader } from '@10db/db';
 import type { TaskId } from '@10db/contracts';
 import type { InboxService } from '../inbox';
 
-/** The head of every refused start's fold key. */
 const START_REFUSED_KEY_PREFIX = 'start-refused:';
 
 /**
@@ -34,7 +33,6 @@ export const StartRefusalCause = {
 } as const;
 export type StartRefusalCause = (typeof StartRefusalCause)[keyof typeof StartRefusalCause];
 
-/** The fold key of the card refusing the start of `taskIds` for `cause`. */
 export const startRefusedKey = (taskIds: readonly TaskId[], cause: StartRefusalCause): string =>
   `${START_REFUSED_KEY_PREFIX}${[...taskIds].sort().join(',')}:${cause}`;
 

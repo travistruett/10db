@@ -66,12 +66,6 @@ function parseStored(setting: string, stored: unknown, onInvalid: OnInvalid): Tr
     const items = object.data[field];
     if (items !== undefined) parsed[field] = parseNamedSwitches(field, items, onInvalid);
   }
-  const yours = object.data['yourMcpServers'];
-  if (yours !== undefined) {
-    const flag = z.boolean().safeParse(yours);
-    if (!flag.success) onInvalid('yourMcpServers', yours);
-    parsed.yourMcpServers = flag.success && flag.data;
-  }
   const servers = object.data['mcpServers'];
   if (servers !== undefined) parsed.mcpServers = parseServerSwitches(servers, onInvalid);
   return parsed;
@@ -132,7 +126,6 @@ function asJson(overrides: TrustOverrides): Json {
     const items = overrides[field];
     if (items !== undefined) stored[field] = { ...items };
   }
-  if (overrides.yourMcpServers !== undefined) stored['yourMcpServers'] = overrides.yourMcpServers;
   if (overrides.mcpServers !== undefined) stored['mcpServers'] = { ...overrides.mcpServers };
   return stored;
 }

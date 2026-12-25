@@ -971,7 +971,6 @@ function parseRequiredChecks(args: readonly string[], out: GhOutput): RequiredCh
   throw failure(args, out);
 }
 
-/** What a list of required checks adds up to. */
 function requiredChecksOf(
   args: readonly string[],
   items: z.output<typeof RequiredChecksView>,

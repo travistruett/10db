@@ -149,7 +149,6 @@ const LINK_CAP = 3;
 const TICK_MS = 60_000;
 const PROBE_GAP_MS = 1_000;
 const DAY_MS = 86_400_000;
-/** How long each `expiresIn` choice lasts. */
 const EXPIRY_MS: Record<ReviewLinkExpiry, number> = {
   [ReviewLinkExpiry.Hour]: 3_600_000,
   [ReviewLinkExpiry.Day]: DAY_MS,

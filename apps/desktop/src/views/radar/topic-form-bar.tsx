@@ -2,7 +2,6 @@ import { Button, Group, Text, Tooltip } from '@mantine/core';
 import { LAST_STEP, TopicStep } from './topic-steps';
 import type { TopicForm } from './use-topic-form';
 
-/** What the draft's bar says: the field's error, or when the draft last saved. */
 /** Only a save that failed speaks: the draft saves as it is typed, so a saved draft says nothing. */
 function DraftStatus({ form }: { readonly form: TopicForm }) {
   if (form.error === null) return null;

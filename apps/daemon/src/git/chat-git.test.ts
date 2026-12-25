@@ -505,12 +505,9 @@ describe('pullFastForward', () => {
   beforeEach(() => {
     // `feature` exists at origin; the folder's `topic` follows it under another name.
     rg('push', '-q', 'origin', 'main:refs/heads/feature');
-    const clone = join(scratch.path, 'seed');
-    raw(scratch.path, 'clone', '-q', pair.origin.path, clone);
     rg('switch', '-q', '-c', 'topic');
     rg('config', 'branch.topic.remote', 'origin');
     rg('config', 'branch.topic.merge', 'refs/heads/feature');
-    rmSync(clone, { recursive: true, force: true });
   });
 
   it('fast-forwards from a differently named upstream, running no hook', async () => {

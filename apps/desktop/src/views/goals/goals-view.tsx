@@ -119,7 +119,6 @@ function GoalGone() {
   );
 }
 
-/** The runs of a goal's tasks. */
 function goalRuns(
   summary: GoalSummaryDto,
   runs: readonly WorkstreamSummaryDto[],

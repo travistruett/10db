@@ -78,10 +78,6 @@ function slowPnpmDir(): string {
 }
 
 /**
- * The checkout's `.gate/` logs with their modification times. `make gate` writes `test.log` while
- * this file runs, so that one log is left out.
- */
-/**
  * When each of `names` in the checkout's .gate/ was last written, null for one that is not there. Only
  * the logs a run would write are read: a gate or precheck running this test writes its own logs
  * there meanwhile.

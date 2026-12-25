@@ -48,7 +48,6 @@ const TABLE: Record<FolderHolderKind, Row> = {
   },
 };
 
-/** What `holder` does to `asker`. */
 export function exclusion(holder: FolderHolderKind, asker: FolderAsker): FolderOutcome {
   return TABLE[holder][asker];
 }

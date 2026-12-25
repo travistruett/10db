@@ -20,7 +20,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
 import {
-  getFile,
   insertFiles,
   listFiles,
   listItemFiles,
@@ -29,14 +28,12 @@ import {
 } from './conversation-files';
 import {
   deleteItem,
-  findItemByPushUuid,
   getItem,
   insertItem,
   listItems,
   listUndeliveredMessages,
   markItemPushedUnder,
   markItemsDelivered,
-  markItemsHandedBack,
   markItemsTakenUnder,
   type ConversationItemRow,
 } from './conversation-items';
@@ -103,7 +100,6 @@ const PictureRow = z.object({ itemId: z.string(), mediaType: TaskPictureKind, sh
 
 /** A conversation file as a thread's picture; a thread's file always has its message, kind and hash. */
 function toTaskFile(taskId: TaskId, row: ConversationFileRow): TaskFileRow {
-  // Read from the database: parsed, as at every boundary.
   const picture = PictureRow.parse(row);
   return {
     id: row.id,
@@ -409,7 +405,6 @@ export function dropAllowThisOffers(ctx: WriteContext, taskIds: readonly TaskId[
 
 /** The text Send to Agent sends for thread notice `id`; null when it offers none. */
 export function offeredText(db: DbReader, id: TaskMessageId): string | null {
-  // Read from the database: parsed, as at every boundary.
   const stored = z
     .string()
     .min(1)
@@ -432,16 +427,6 @@ export function getTaskMessageRow(db: DbReader, id: TaskMessageId): TaskMessageR
   const row = toTaskMessage(taskId, item, listItemFiles(db, [id]));
   if (row === null) throw new NotFoundError('task message', id);
   return row;
-}
-
-/** The thread message of this task a push went under `uuid`, or whose own uuid it is; null for none. */
-export function findTaskMessageByUuid(
-  db: DbReader,
-  taskId: TaskId,
-  uuid: string,
-): TaskMessageId | null {
-  const conversation = taskConversationOf(db, taskId);
-  return conversation === null ? null : findItemByPushUuid(db, conversation.id, uuid);
 }
 
 /**
@@ -467,21 +452,6 @@ export function markTaskMessagePushedUnder(
   uuid: string,
 ): void {
   markItemPushedUnder(ctx, id, uuid);
-}
-
-/**
- * Hands back to 10db's queue this task's messages among `ids` that a session was handed and dropped
- * without a turn taking them (a Codex turn that ended first): they are no longer pushed, so none is in
- * doubt, and they keep every uuid they went under. Answers those handed back; a delivered one, or
- * another task's, is left.
- */
-export function markTaskMessagesHandedBack(
-  ctx: WriteContext,
-  taskId: TaskId,
-  ids: readonly TaskMessageId[],
-): TaskMessageId[] {
-  const conversation = taskConversationOf(ctx.tx, taskId);
-  return conversation === null ? [] : markItemsHandedBack(ctx, conversation.id, ids);
 }
 
 /**
@@ -589,12 +559,6 @@ export function insertAgentReply(
       turnId: input.turnId,
     }),
   );
-}
-
-/** One pasted picture's row, with where its bytes are kept. */
-export function getTaskFile(db: DbReader, id: TaskFileId): TaskFileRow {
-  const row = getFile(db, id);
-  return toTaskFile(threadTask(db, row.conversationId, 'task file', id), row);
 }
 
 /** Stamps the turn a message started on it, within the task's thread, in the caller's write. */

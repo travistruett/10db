@@ -31,7 +31,6 @@ import type {
 
 // Typed from contracts alone: the desktop typechecks the API's types, so this file must not reach the daemon.
 
-/** What the HTTP routes call. */
 export interface RadarRoutes {
   start(body: StartResearchRunBody): ResearchRunDto;
   list(): ResearchRunDto[];

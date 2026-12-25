@@ -2,16 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  AccountProblem,
-  DeniedBy,
-  type AccountRefusal,
-  type ModelMarkBasis,
-} from '@10db/contracts';
+import { DeniedBy, type AccountRefusal, type ModelMarkBasis } from '@10db/contracts';
 import type { GuardVerdict } from '../guard';
 import { matchesAllowedTool } from '../permissions';
 import { limitOfDenial, type ReportedMode } from '../trust';
-import { credentialProblem, modelMatches } from './account-check';
+import { modelMatches } from './account-check';
 import { createChannel } from './channel';
 import {
   TURN_STEPS,
@@ -600,13 +595,6 @@ export function runFakeLaneSession(
           step.basis,
         );
         return 'halt';
-      case 'auth_error':
-        end(SessionEndReason.AccountRefused, `Claude Code reported ${step.error}`, {
-          problem: credentialProblem(step.error) ?? AccountProblem.SignedOut,
-          message: `Claude Code reported ${step.error}`,
-          seenIdentity: null,
-        });
-        return 'halt';
       case 'hang':
         await untilStopped;
         return 'halt';
@@ -685,7 +673,6 @@ export function runFakeLaneSession(
   };
 }
 
-/** What a scripted turn of a fake Shape session did. */
 export interface FakeShapeTurnResult {
   /** What the model wrote last. */
   readonly text?: string;
@@ -705,7 +692,6 @@ export interface FakeShapeTurnResult {
 /** One turn the fake runs for a message it was sent. */
 interface FakeShapeTurn {
   readonly spec: ExploreSessionSpec;
-  /** The message the turn answers. */
   readonly message: string;
   /** The images sent with it, as image content blocks. */
   readonly images: readonly ShapeImage[];

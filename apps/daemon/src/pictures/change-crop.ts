@@ -14,7 +14,6 @@ export interface Box {
 
 /** Room round the clusters' box. */
 export const CROP_PAD = 48;
-/** The smallest crop. */
 export const CROP_MIN_WIDTH = 480;
 export const CROP_MIN_HEIGHT = 270;
 /** Clusters covering more of the page than this share are a page that shifted, not a spot that changed. */

@@ -39,13 +39,6 @@ describe('generateCommand', () => {
       `${run} --custom --name 'it'\\''s'`,
     ]);
   });
-
-  it('names the two directories the root AGENTS.md says are never merged by hand', () => {
-    expect(GENERATED.map((g) => g.dir)).toEqual([
-      'packages/contracts/generated/',
-      'packages/db/drizzle/',
-    ]);
-  });
 });
 
 describe('makesDir', () => {

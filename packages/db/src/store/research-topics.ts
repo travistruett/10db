@@ -472,7 +472,6 @@ export interface TopicHistory {
   readonly claims: StoredClaim[];
   /** Findings from earlier reports that are still open Watch findings. */
   readonly watching: ResearchFindingDto[];
-  /** Findings the builder decided not to do. */
   readonly notDoing: ResearchFindingDto[];
 }
 

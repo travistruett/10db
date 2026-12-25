@@ -53,7 +53,6 @@ export const BuilderToolName = {
 } as const;
 export type BuilderToolName = (typeof BuilderToolName)[keyof typeof BuilderToolName];
 
-/** What the New Task form says when a task has no criterion. */
 export const NEW_TASK_NO_CRITERIA = 'Add at least one acceptance criterion';
 /** What a refusal says when a task being edited or started has no area. */
 export const NEW_TASK_NO_AREAS = 'Choose at least one area';

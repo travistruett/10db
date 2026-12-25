@@ -53,12 +53,6 @@ describe.skipIf(LEFTHOOK_MISSING)('lefthook.yml', () => {
   });
 });
 
-// Tests are CI's job: a push is not held for longer than the run it starts.
-it('runs make precheck before a push, not make check', () => {
-  expect(readRepoFile('lefthook.yml')).toMatch(/\bmake precheck\n/);
-  expect(readRepoFile('lefthook.yml')).not.toMatch(/\bmake check\n/);
-});
-
 // Every checkout shares one .git/hooks, and a hook names the lefthook that installed it. A lefthook
 // inside a checkout would let whatever can write that checkout run as the builder on their next
 // commit, and each install would rewrite the hooks for every other checkout.

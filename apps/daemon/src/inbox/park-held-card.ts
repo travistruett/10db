@@ -123,7 +123,6 @@ export function settleOffBaseCard(
   );
 }
 
-/** The projects whose off-base card is open. */
 export function projectsWithOffBaseCard(db: DbReader): ProjectId[] {
   return listOpenByFoldKeyPrefix(db, FOLD_PREFIX).map((card) => card.projectId);
 }

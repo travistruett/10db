@@ -155,16 +155,6 @@ describe('a snapshot as a schema file', () => {
 });
 
 describe('telling a --custom migration by its snapshot', () => {
-  const snapshotAt = (number: string): string =>
-    readFileSync(
-      join(import.meta.dirname, '../../../../packages/db/drizzle', `meta/${number}_snapshot.json`),
-      'utf8',
-    );
-
-  it("reads this repository's baseline custom migration as repeating the snapshot before it", () => {
-    expect(schemaOf(snapshotAt('0000'))).toBe(schemaOf(snapshotAt('0001')));
-  });
-
   it('ignores ids, bookkeeping and key order, and sees a changed schema', () => {
     const schema = schemaOf('{"id":"a","_meta":{"x":1},"tables":{"t":{"p":1,"q":2}}}');
     expect(schemaOf('{"tables":{"t":{"q":2,"p":1}},"id":"b","prevId":"a"}')).toBe(schema);

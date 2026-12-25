@@ -366,7 +366,6 @@ function taskRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): PlanT
   });
 }
 
-/** One page of one of a Plan's lists. */
 export function readPlanRecordPage(
   db: DbReader,
   shapeId: ShapeId,

@@ -873,7 +873,6 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
             endedAt: null,
             exitCode: null,
             tail: '',
-            costShownUsd: null,
             stopRan: false,
             stopping: false,
             accountId: null,

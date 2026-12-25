@@ -19,7 +19,6 @@ export interface CheckoutReturnDeps {
   readonly logger: Logger;
 }
 
-/** What `returnCheckout` did. */
 export type CheckoutReturn =
   /** No place to go back to: a worktree batch, an unfinished one, or one already handled. */
   | 'nothing'

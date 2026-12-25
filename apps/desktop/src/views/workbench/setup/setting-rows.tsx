@@ -5,7 +5,6 @@ import type { SettingDraft } from './setting-drafts';
 // Workbench setup, Settings: one tick row per suggested setting, its value editable in place, with
 // where it was found. Allow Docker has no value and shows its warning while ticked.
 
-/** The setting's name on its row. */
 const LABELS: Record<SettingField, string> = {
   [SettingField.AppUrl]: 'App Address',
   [SettingField.DevLoginCommand]: 'Sign-in for pictures',

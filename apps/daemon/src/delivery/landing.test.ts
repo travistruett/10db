@@ -291,8 +291,6 @@ describe('when the base branch has no required checks', () => {
 
 describe('when only the pre-check ran and GitHub says the pull request has nothing to wait for', () => {
   const PR = (n: number) => `https://github.com/acme/widgets/pull/${String(n)}`;
-  const notMergedCard = () =>
-    h.cards().filter((c) => c.title.startsWith('not merged: main has no required checks'));
 
   it("does not merge a pull request whose base has no required checks, and tells the batch's tasks with a notice linking it, not a card; merges at once when the required checks already passed on this head", async () => {
     h = createDeliveryHarness({ precheckCommand: 'true' });
@@ -344,7 +342,6 @@ describe('when only the pre-check ran and GitHub says the pull request has nothi
       expect.soft(shipped.prUrl, row.name).toBe(PR(i + 1));
       expect.soft(shipped.state, row.name).toBe('SHIPPED');
       expect.soft(h.gh.merged, row.name).toEqual([]);
-      expect.soft(notMergedCard(), row.name).toEqual([]);
       expect.soft(h.cards(), row.name).toEqual([]);
     }
   });

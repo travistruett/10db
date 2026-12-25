@@ -17,14 +17,12 @@ import { BuilderOwns, Urgency, clipText } from '@10db/contracts';
 // folder the builder switched away is one card, never a repoint: moving HEAD alone would leave the
 // files out of step with the branch the builder chose.
 
-/** The detail key that names the pass a pass card is about. */
 export const PASS_CARD_DETAIL = 'passId';
 /** The detail key that says which of a pass's cards it is. */
 export const PASS_CARD_KIND = 'passCard';
 export const PassCardKind = { Folder: 'folder' } as const;
 export type PassCardKind = (typeof PassCardKind)[keyof typeof PassCardKind];
 
-/** The fold key of a pass's one card about where the folder is. */
 export const passFolderCardKey = (passId: PassId): string => `pass-folder:${passId}`;
 
 /** Why a switch back left the folder as it was, in words. */
@@ -43,7 +41,6 @@ export function switchRefusal(outcome: Exclude<SwitchBack, { kind: 'switched' }>
   }
 }
 
-/** The option that switches the folder back to the pass's branch. */
 export const switchBackLabel = (branch: string): string => `Switch to ${branch}`;
 
 /**
@@ -101,12 +98,10 @@ export function raiseFolderCard(
   );
 }
 
-/** Whether the pass's folder card is open. */
 export function folderCardOpen(db: DbReader, pass: PassDto): boolean {
   return findOpenByFoldKey(db, pass.projectId, passFolderCardKey(pass.id)) !== undefined;
 }
 
-/** Withdraws the pass's folder card, if one is open. */
 export function withdrawFolderCard(deps: Pick<PassWorkDeps, 'state'>, pass: PassDto): void {
   deps.state.write((ctx) => {
     const card = findOpenByFoldKey(ctx.tx, pass.projectId, passFolderCardKey(pass.id));

@@ -39,7 +39,6 @@ export interface ChatGitToolsDeps {
   readonly filesDir: (conversationId: ConversationId) => string;
   readonly folderHold: FolderHold;
   readonly live: ChatLiveSessions;
-  /** The project's checkout. */
   readonly repoOf: (projectId: ProjectId) => string;
   /** Where the session works, from its row: a branch session runs its tools in its own worktree. */
   readonly placeOf: (chatId: ChatId) => {
