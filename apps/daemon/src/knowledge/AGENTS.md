@@ -17,3 +17,6 @@
 - `../tag-suggestions/` asks what records are about (`decisions/2026-12-24-tags-are-suggested-by-one-question-and-changed-in-place.md`).
   A part, kind or stage it answers that was not on the list makes that record unsure rather than wrong. No step's
   role maps to `outside_tasks` in `work.ts`, on purpose: that is what keeps such a record out of a task's briefing.
+- A lost record (an area's, when the project has no such area) moves in two places: the save that removes the area
+  (`moveAreaRecords`) and the builder's own `tagRecords`. A move emits `knowledge.moved`; only a save of tags the builder
+  saw emits `knowledge.tagged`, since `suggestionsKept` counts each of those as one of the saves it trusts suggestions by.

@@ -47,6 +47,7 @@ import { defaultAccountId, getAccountRow, refuseAccountWithoutHarness } from './
 import { currentBatch, findUnfinishedBatch, listUnfinishedBatches } from './batches';
 import { insertBoardColumn } from './board-columns';
 import { unfinishedCopyOf } from './local-copies';
+import { moveAreaRecords } from './tagging';
 import type { DbReader, WriteContext } from './store';
 
 const DEFAULT_GUEST_ADAPTER = GuestAdapter.parse({});
@@ -646,6 +647,12 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       .run();
   if (areaSplits !== undefined) retagSplitTasks(ctx, id, areaSplits);
   const saved = getProject(ctx.tx, id);
+  // An area's records reach no session once its name is gone, so they move in the save that drops it.
+  moveAreaRecords(
+    ctx,
+    id,
+    current.areas.filter((area) => !saved.areas.some((a) => a.name === area.name)),
+  );
   ctx.emit({
     type: EventType.ProjectChanged,
     entityType: 'project',
