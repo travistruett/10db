@@ -138,6 +138,8 @@ interface Collected {
   readonly commands: string[][];
   /** For each of `commands`, whether each word is dynamic: the shell expands it, so it is not the text written. */
   readonly dynamic: boolean[][];
+  /** Here-document bodies the shell expands, which can set a name though they are no command's word. */
+  readonly documents: string[];
 }
 
 /** Gathers every segment of the command and of the substitutions in it; false when it cannot be read. */
@@ -167,6 +169,9 @@ function collect(command: string, depth: number, into: Collected, arithmetic = f
     }
     into.others.push(...segment.words.slice(0, offset), ...segment.words.slice(at));
     into.all.push(...segment.words);
+    into.documents.push(
+      ...segment.hereDocuments.filter((_, at) => segment.quotedHereDocuments[at] !== true),
+    );
     into.commands.push(segment.words.slice(at));
     into.dynamic.push(segment.dynamicWords.slice(at));
     for (const body of segment.nested) {
@@ -260,6 +265,11 @@ function commandHeads(words: readonly string[]): { heads: string[]; command: rea
 function setsName(word: string, name: string, arithmetic: boolean): boolean {
   if (word === name || word.startsWith(`${name}=`) || word.startsWith(`${name}+=`)) return true;
   if (word.startsWith(`${name}[`)) return true;
+  return setsInExpansion(word, name, arithmetic);
+}
+
+/** Whether an expansion anywhere in `word` sets or rebinds `name`. */
+function setsInExpansion(word: string, name: string, arithmetic: boolean): boolean {
   // `${name:=x}`, `${name=x}`, `${name[0]}`, `${name%x}`: anything but the plain `${name}` read,
   // behind any zsh flags and prefix characters (`${(L)name::=x}`, `${=name::=x}`, `${^name:=x}`).
   if (new RegExp(`\\$\\{(?:\\([^)]*\\)|[=~^+#])*${name}(?![\\w}])`).test(word)) return true;
@@ -291,6 +301,7 @@ export function numericNames(command: string): ReadonlySet<string> {
     all: [],
     commands: [],
     dynamic: [],
+    documents: [],
   };
   const none: ReadonlySet<string> = new Set();
   try {
@@ -303,6 +314,7 @@ export function numericNames(command: string): ReadonlySet<string> {
   // `${!name}` reads the variable another one names; `name() {` defines a function whose body runs
   // later; either can reach a name by a path the scan does not follow.
   if (into.all.some((word) => expandsIndirectly(word) || word.includes('()'))) return none;
+  if (into.documents.some(expandsIndirectly)) return none;
   if (into.commands.some((words, at) => rebindsNames(words, into.dynamic[at] ?? []))) return none;
   for (const word of into.all) {
     for (const name of IMPLICIT.get(commandName(word)) ?? []) into.spoiled.add(name);
@@ -311,6 +323,7 @@ export function numericNames(command: string): ReadonlySet<string> {
   const setElsewhere = (name: string): boolean =>
     into.spoiled.has(name) ||
     into.others.some((word) => setsName(word, name, inArithmetic(word))) ||
+    into.documents.some((body) => setsInExpansion(body, name, inArithmetic(body))) ||
     into.assignments.some((a) => setsName(a.value, name, inArithmetic(a.value)));
   const names = new Set(
     into.assignments.map((assignment) => assignment.name).filter((name) => !setElsewhere(name)),
