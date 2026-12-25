@@ -4,8 +4,6 @@ import {
   BatchDto,
   BandTrialView,
   AgentSkillStatus,
-  AgentOsStatus,
-  type AgentOsApply,
   BoardColumnDto,
   CleanupReport,
   InboxItemDto,
@@ -99,7 +97,6 @@ export const queryKeys = {
   bandTrial: ['band-trial'],
   offsiteBackup: ['offsite-backup'],
   agentSkill: ['agent-skill'],
-  agentOs: ['agent-os'],
   cleanupReport: ['cleanup-report'],
   lanePermissions: ['lane-permissions'],
   inboxDelegation: ['inbox-delegation'],
@@ -497,14 +494,6 @@ export function useAgentSkill() {
   return useQuery({
     queryKey: queryKeys.agentSkill,
     queryFn: async () => readJson(await client.settings['agent-skill'].$get(), AgentSkillStatus),
-  });
-}
-
-export function useAgentOs() {
-  const { client } = useDaemon();
-  return useQuery({
-    queryKey: queryKeys.agentOs,
-    queryFn: async () => readJson(await client.settings['agent-os'].$get(), AgentOsStatus),
   });
 }
 
@@ -990,33 +979,6 @@ export function useSetAgentSkill() {
       readJson(await client.settings['agent-skill'].$put({ json: { enabled } }), AgentSkillStatus),
     onSuccess: (status) => {
       queryClient.setQueryData(queryKeys.agentSkill, status);
-    },
-  });
-}
-
-/** Null returns to the default folder; the daemon refuses a path that is not a whole one. */
-export function useSetAgentOsFolder() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (folder: string | null) =>
-      readJson(await client.settings['agent-os'].$put({ json: { folder } }), AgentOsStatus),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.agentOs, status);
-    },
-  });
-}
-
-/** Takes agent-os's words for one principle; the daemon refuses words agent-os no longer says. */
-export function useApplyAgentOs() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: AgentOsApply) =>
-      readJson(await client['agent-os'].apply.$post({ json: input }), AgentOsStatus),
-    // A refusal means the card is out of date, so both outcomes read it again.
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
     },
   });
 }

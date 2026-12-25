@@ -144,7 +144,6 @@ import {
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
 import { createApp, type SelfUpdateServices } from '../api';
-import { createAgentOsSync } from '../agent-os';
 import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
 import {
   createBenchmarkSync,
@@ -913,8 +912,6 @@ export interface DaemonOptions {
    * (Settings › Trust). Defaults to the user's home; tests give a temp one.
    */
   readonly builderHome?: string;
-  /** Read for the builder's principles until Settings names a folder (`TENDB_AGENT_OS_FOLDER`). */
-  readonly agentOsFolder?: string;
   /**
    * Whether this daemon installs the shipped `10db-task` skill into the builder's home, and where the
    * shipped copy is. Absent: from source, nothing is installed.
@@ -2668,13 +2665,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keep: DEFAULTS.offsiteBackupsKept,
     alert: createOffsiteBackupCard({ state, inbox }),
     ...(opts.sqliteBinding ? { sqliteBinding: opts.sqliteBinding } : {}),
-  });
-  const agentOs = createAgentOsSync({
-    state,
-    clock,
-    logger: logger.child({ component: 'agent-os' }),
-    builderHome,
-    ...(opts.agentOsFolder === undefined ? {} : { defaultFolder: opts.agentOsFolder }),
   });
   const accountPauses = createAccountPauses({
     state,
@@ -4463,15 +4453,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }
     if (event.type === EventType.SharingChanged) keepAwake.refresh();
   });
-  // A record saved by anyone may settle, or open, a difference with agent-os at once.
-  const unsubscribeAgentOs = bus.subscribe((event) => {
-    if (event.type !== EventType.PrincipleSaved) return;
-    try {
-      agentOs.check();
-    } catch (error) {
-      logger.warn({ err: error }, 'could not compare agent-os with Knowledge');
-    }
-  });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {
     if (event.type === EventType.FolderHoldChanged) createdScheduler.requestTick();
@@ -5003,7 +4984,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keepAwake,
     bandTrial,
     offsite,
-    agentOs,
     agentSkill,
     admission,
     gateSlots,
@@ -6197,7 +6177,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   statusSweep.start();
   stoppedRuns.start();
   gateCrashSweep.start();
-  agentOs.start();
   createdScheduler.requestTick();
   // A guard never started holds nothing. A test that gives its own reads wants it sampling.
   if (opts.monitors === true || opts.load !== undefined) loadGuard.start();
@@ -6270,8 +6249,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       statusSweep.stop();
       await stoppedRuns?.stop();
       gateCrashSweep.stop();
-      unsubscribeAgentOs();
-      agentOs.stop();
       precedents.stop();
       // A move under way leaves its worktree and its row for the next start to finish.
       chatMovesAbort.abort();
