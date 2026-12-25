@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   FindingSize,
   FindingState,
@@ -179,13 +180,17 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     notDoing(id, body) {
       const { finding, run } = actionable(id);
-      const written = deps.services.recordDecision(placeOf(finding, run), {
-        scope: run.targetScope,
-        question: finding.title,
-        choice: 'Not doing this',
-        rationale: body.reason,
-        source: source(finding),
-      });
+      const written = deps.services.recordDecision(
+        placeOf(finding, run),
+        {
+          scope: run.targetScope,
+          question: finding.title,
+          choice: 'Not doing this',
+          rationale: body.reason,
+          source: source(finding),
+        },
+        Answerer.Builder,
+      );
       if ('dryRun' in written) throw new InvalidError('The decision was not written.');
       return settle(id, {
         state: FindingState.NotDoing,
@@ -196,26 +201,36 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     principle(id, body) {
       const { finding, run } = actionable(id);
-      const written = deps.services.createPrinciple(placeOf(finding, run), {
-        scope:
-          run.targetScope === KnowledgeScope.Project ? KnowledgeScope.Project : KnowledgeScope.You,
-        statement: body.statement,
-        kind: body.kind,
-        source: source(finding),
-      });
+      const written = deps.services.createPrinciple(
+        placeOf(finding, run),
+        {
+          scope:
+            run.targetScope === KnowledgeScope.Project
+              ? KnowledgeScope.Project
+              : KnowledgeScope.You,
+          statement: body.statement,
+          kind: body.kind,
+          source: source(finding),
+        },
+        Answerer.Builder,
+      );
       if ('dryRun' in written) throw new InvalidError('The principle was not written.');
       return settle(id, { state: FindingState.Principled, principleId: written.id });
     },
 
     decision(id, body) {
       const { finding, run } = actionable(id);
-      const written = deps.services.recordDecision(placeOf(finding, run), {
-        scope: run.targetScope,
-        question: body.question,
-        choice: body.choice,
-        rationale: body.rationale,
-        source: source(finding),
-      });
+      const written = deps.services.recordDecision(
+        placeOf(finding, run),
+        {
+          scope: run.targetScope,
+          question: body.question,
+          choice: body.choice,
+          rationale: body.rationale,
+          source: source(finding),
+        },
+        Answerer.Builder,
+      );
       if ('dryRun' in written) throw new InvalidError('The decision was not written.');
       return settle(id, { state: FindingState.Decided, decisionId: written.id, reopenWhen: null });
     },

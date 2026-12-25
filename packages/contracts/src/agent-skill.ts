@@ -4,8 +4,9 @@ import { z } from 'zod';
 export const SKILL_VERSION_HEADER = 'x-10db-skill-version';
 
 /**
- * The file in the daemon's data dir holding the skill's own bearer token, made fresh at each start. A call that
- * presents it is an agent's, never the builder's; the window reads only `ui-token`.
+ * The file in the daemon's data dir holding the agents' bearer token (the 10db-task skill's and the builder
+ * bridge's), made fresh at each start. A call that presents it is an agent's, never the builder's; the installed
+ * app's window holds a token of its own that no file has.
  */
 export const AGENT_SKILL_TOKEN_FILE = 'agent-skill-token';
 

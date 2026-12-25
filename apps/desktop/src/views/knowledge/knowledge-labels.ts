@@ -1,4 +1,5 @@
 import {
+  Answerer,
   RADAR_VIA,
   KnowledgeScope,
   KnowledgeState,
@@ -76,8 +77,15 @@ export const dateTimeText = (iso: string): string => dayjs(iso).format('D MMM YY
 /** The builder is `me` in the daemon's records; an agent is `agent` or `agent:<session>`. */
 export function whoText(by: string | null): string {
   if (by === null || by === 'me' || by === 'builder') return 'you';
-  return by === 'agent' || by.startsWith('agent:') ? 'an agent' : by;
+  return isAgent(by) ? 'an agent' : by;
 }
+
+const isAgent = (by: string | null): boolean =>
+  by !== null && (by === Answerer.Agent || by.startsWith('agent:'));
+
+/** Over a record's quote: the builder's own words, or what an agent that made the record says they said. */
+export const quoteLabel = (by: string | null): string =>
+  isAgent(by) ? 'What an Agent Says You Said' : 'In Your Words';
 
 /** Tools that write on the builder's behalf and are Claude Code (`builder_mcp` is its 10db tools). */
 const CLAUDE_CODE_VIAS: readonly string[] = ['claude_code', 'builder_mcp'];

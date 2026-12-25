@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10-29
 - **Amends:** decision 55
+- **Amended by:** `decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`, for what the dev UI may do over the installed app
 
 ## Decision
 

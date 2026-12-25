@@ -1,4 +1,4 @@
-import type { DaemonEvent } from '@10db/contracts';
+import { NONE_ANSWERED_BY_AGENTS, type DaemonEvent } from '@10db/contracts';
 import type { ApiServices } from '../src/api/services';
 
 /** The names of the services a route reached, so a test can tell which one it was. */
@@ -164,7 +164,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     }),
     lanePermissions: () => ({ autoMode: true }),
     setLanePermissions: none,
-    inboxDelegation: () => ({ delegation: null }),
+    inboxDelegation: () => ({ delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS }),
     setInboxDelegation: none,
     trustSettings: none,
     setTrustSwitches: none,

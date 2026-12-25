@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import {
   AccountCreatedDto,
+  Answerer,
+  ANSWERER_HEADER,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
@@ -168,7 +170,11 @@ const rawGit = (...args: string[]) =>
 async function post(path: string, body: unknown) {
   const res = await fetch(`${daemon.url}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${daemon.token}`,
+      'content-type': 'application/json',
+      [ANSWERER_HEADER]: Answerer.Builder,
+    },
     body: JSON.stringify(body),
   });
   return { status: res.status, body: z.unknown().parse(await res.json()) };

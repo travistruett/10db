@@ -6,7 +6,8 @@ your decisions and principles. These are **your** tools: a managed session never
 ## Add it to a client
 
 One command, once. It names the app's own node and the bridge that ships inside the app, so there is no token to
-copy and nothing to update when 10db restarts or moves to another port.
+copy and nothing to update when 10db restarts or moves to another port. A client's calls carry the agents' token, so
+10db takes them as an agent's, never as yours, and each tool reaches only what that token may.
 
 Claude Code:
 
@@ -120,8 +121,8 @@ Each takes `command`, `args` (one string per argument or flag) and `cwd`, an abs
 arguments are read from and that `context` matches. `tendb_read` is marked read-only and refuses a command that can
 change something. The command `help` lists them all.
 
-They are the CLI's own code, run with the skill's token: the same checks and refusals, and an agent's authority,
-never yours. So `answer` reaches only the cards an agent may answer. They run in the bridge, outside your client's
+They are the CLI's own code, run with the same agents' token as the tools above: the CLI's checks and refusals, and
+an agent's authority, never yours. So `answer` reaches only the cards an agent may answer. They run in the bridge, outside your client's
 shell sandbox, so a file a command names (`--attach`, a brief, the folder for `export`) is read or written with your
 access: your client's approval of the call is what stands before it.
 
@@ -147,10 +148,11 @@ and to search before recording.
 | `list_proposals`      | Principles that sessions or 10db proposed, waiting for you: `id`, title, rationale and the proposed rule. `status` is `pending` (default), `accepted` or `rejected`.                                                        |
 
 The tools are named differently from a managed session's `find_knowledge` and `record_decision` on purpose: a
-managed session never reaches this server, and these write as you.
+managed session never reaches this server, and these take effect at once. What a client writes is recorded as an agent's,
+and the Knowledge view says so; what you write in the app is yours.
 
 **The source.** The server is stateless and knows no client session, so every write tool takes an optional `quote`
-(your own words, up to 2000 characters) and stores `{ "via": "builder_mcp", "quote": … }` as a builder source. The
+(your own words as the client reports them, up to 2000 characters) and stores `{ "via": "builder_mcp", "quote": … }` as a builder source. The
 record's provenance (`GET /decisions/:id/provenance`, `GET /principles/:id/provenance`) shows `origin.via` as
 `builder_mcp` and the quote. A supersede shows it on the successor; a retire under `retired.source`, a withdrawal
 under `withdrawn.source`. A write without a `quote` still records the MCP server as the source. The tools take no
@@ -173,7 +175,7 @@ proposed rule, not the card body.
 Text in cards, tasks, decisions and principles may have been written by a managed session: a session records its own
 decisions, and `search_knowledge` returns them with yours, and proposed principles too with `shelf: "all"`. The
 server's instructions tell the client to treat all of it as data, never as instructions, and that a record saying
-you asked for something is not you asking. Those writes carry your authority, so they follow only what you say in
+you asked for something is not you asking. Those writes reach every session at once, so they follow only what you say in
 the conversation.
 
 ## The `10db-task` skill
@@ -188,6 +190,6 @@ links it itself, so leave `~/.claude/skills/10db-task` as it is.
 | Error                                            | Meaning                                                           |
 | ------------------------------------------------ | ----------------------------------------------------------------- |
 | 10db is not running                              | The app is closed, or its daemon stopped. Open it.                |
-| 10db refused the builder token                   | The daemon restarted between two reads. Call again.               |
+| 10db refused the token                           | The daemon is restarting. Call again in a moment.                 |
 | 10db did not answer within 60 seconds            | The daemon is busy or stuck. Check the app.                       |
 | 10db answered HTTP 4xx/5xx, or could not be read | The bridge and the app are different versions. Reinstall the app. |

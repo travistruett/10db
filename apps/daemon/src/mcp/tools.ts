@@ -1,5 +1,6 @@
 import type { InboxItemId } from '@10db/contracts';
 import {
+  agentAnswererOf,
   ASSUMED_OPTION_DETAIL,
   AreaRole,
   cardTitleFor,
@@ -1139,6 +1140,7 @@ export function createToolHandlers(
       observer?.onWaitStart(item);
       const result = await answer;
       observer?.onWaitEnd(item);
+      const agent = agentAnswererOf(result);
       return deps.state.write((ctx) =>
         record(
           'ask_human',
@@ -1146,7 +1148,10 @@ export function createToolHandlers(
           {
             inboxId: item.id,
             answer: result.choice,
-            note: result.note ?? null,
+            note:
+              agent === null
+                ? (result.note ?? null)
+                : [`${agent} answered this.`, result.note].filter(Boolean).join('\n'),
             assumed: false,
           },
           ctx,
