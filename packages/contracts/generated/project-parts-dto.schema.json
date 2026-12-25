@@ -19,6 +19,9 @@
               "null"
             ]
           },
+          "file": {
+            "type": "boolean"
+          },
           "changes": {
             "type": "array",
             "items": {
@@ -32,6 +35,7 @@
           "path",
           "name",
           "parent",
+          "file",
           "changes"
         ]
       }

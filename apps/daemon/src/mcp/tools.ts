@@ -186,7 +186,7 @@ import {
   taskFieldsFromProposal,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
-import { principleHit, proposePrinciple } from '../knowledge';
+import { areasWithin, principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
@@ -535,7 +535,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   get_context:
     'Your context pack: the task, acceptance criteria, your claims, the latest handoff, any answer waiting for you, and relevant decisions.',
   find_knowledge:
-    'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Returns an explicit empty result when nothing matches.',
+    'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Set about to a folder or file to get only the records about that place, not the ones for the whole project. Returns an explicit empty result when nothing matches.',
   ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. When the builder already answered this very question, the call can return their answer instead, with assumed false: follow it over your assume. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale. Name the parts of the repository it is about, so later sessions working there are told of it.',
@@ -906,16 +906,20 @@ export function createToolHandlers(
       return Promise.resolve({ ...pack, pendingAnswer: quoteSlackAnswer(pack.pendingAnswer) });
     },
 
-    find_knowledge: ({ query, limit, kind }) => {
-      const projectId = context().project.id;
+    find_knowledge: ({ query, limit, kind, about }) => {
+      const { id: projectId, areas } = context().project;
+      const within =
+        about === undefined ? undefined : { parts: [about], areas: areasWithin(areas, [about]) };
       // The limit applies to each shelf. Only current records are searched: a proposed, superseded,
       // retired or withdrawn one never reaches an agent.
       const results =
-        kind === KnowledgeKindFilter.Principle ? [] : searchDecisions(db, projectId, query, limit);
+        kind === KnowledgeKindFilter.Principle
+          ? []
+          : searchDecisions(db, projectId, query, limit, within);
       const principles =
         kind === KnowledgeKindFilter.Decision
           ? []
-          : searchPrinciples(db, projectId, query, limit).map(principleHit);
+          : searchPrinciples(db, projectId, query, limit, within).map(principleHit);
       return Promise.resolve({
         results,
         principles,

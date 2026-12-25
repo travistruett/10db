@@ -1,9 +1,8 @@
-import type { ProjectPart, ProjectPartsDto, TaggedRecord } from '@10db/contracts';
+import type { ProjectPart, ProjectPartsDto, ProjectViewDto, TaggedRecord } from '@10db/contracts';
 import {
   ActionIcon,
   Box,
   filterTreeData,
-  getTreeExpandedState,
   Group,
   Paper,
   ScrollArea,
@@ -24,12 +23,14 @@ import {
   EVERYWHERE,
   GONE,
   isBusy,
+  isHeading,
   partAt,
-  partMatches,
+  partFinder,
   placeNodes,
   trailTo,
 } from './knowledge-places';
 import classes from './parts-panel.module.css';
+import { useBelowParts } from './use-below-parts';
 
 /** How many records are at a part; a busy part with none says so, since that is where one is missing. */
 function CountAt({
@@ -98,20 +99,28 @@ export function PartsLoading() {
   );
 }
 
+/** The nodes that hold others. */
+const holding = (nodes: readonly TreeNodeData[]): string[] =>
+  nodes.flatMap((node) =>
+    node.children === undefined ? [] : [node.value, ...holding(node.children)],
+  );
+const allOpen = (values: readonly string[]): Record<string, boolean> =>
+  Object.fromEntries(values.map((value) => [value, true]));
+
 /**
  * The project as a tree: all of the list's records, those for the whole project, then each part of the
  * repository with how many of the current records name it, hold it or are in it. Choosing a node narrows the
  * lists to it.
  */
 export function PartsPanel({
-  projectName,
+  project,
   tree: read,
   records,
   what,
   place,
   onPlace,
 }: {
-  readonly projectName: string;
+  readonly project: ProjectViewDto;
   readonly tree: ProjectPartsDto;
   /** The records counted: the shown tab's. */
   readonly records: readonly TaggedRecord[];
@@ -123,21 +132,18 @@ export function PartsPanel({
   const [query, setQuery] = useState('');
   // The chosen part is in sight from the start, whichever parts hold it.
   const chosen = partAt(place);
-  const tree = useTree({
-    initialExpandedState: {
-      [GONE]: true,
-      ...Object.fromEntries(
-        (chosen === null ? [] : trailTo(chosen, read.parts)).map((p) => [p.path, true]),
-      ),
-    },
-  });
-  const all = useMemo<TreeNodeData[]>(
-    () => [
-      { value: ALL_RECORDS, label: `All ${what[0]?.toUpperCase() ?? ''}${what.slice(1)}` },
-      ...placeNodes(read, records, place),
-    ],
-    [read, records, place, what],
-  );
+  const holders = (chosen === null ? [] : trailTo(chosen, read.parts))
+    .filter((p) => !p.file)
+    .map((p) => p.path);
+  const { below, open } = useBelowParts(project, query, holders);
+  const [opened, setOpened] = useState(() => allOpen([GONE, ...holders]));
+  // A search opens everything that holds a match, and what is closed or opened during it is forgotten with it.
+  const [inSearch, setInSearch] = useState<Readonly<Record<string, boolean>>>({});
+  const finds = useMemo(() => partFinder(project.repoPath), [project.repoPath]);
+  const all: TreeNodeData[] = [
+    { value: ALL_RECORDS, label: `All ${what[0]?.toUpperCase() ?? ''}${what.slice(1)}` },
+    ...placeNodes(read, records, place, below),
+  ];
   const counts = useMemo(
     () =>
       new Map(
@@ -149,25 +155,41 @@ export function PartsPanel({
     [read, records],
   );
   const byPath = useMemo(() => new Map(read.parts.map((p) => [p.path, p])), [read]);
-  const search = (next: string): void => {
-    setQuery(next);
-    if (next.trim() === '') tree.setExpandedState({ [GONE]: true });
-    else tree.setExpandedState(getTreeExpandedState(filterTreeData(all, next, partMatches), '*'));
+  const searching = query.trim() !== '';
+  const data = searching ? filterTreeData(all, query, finds) : all;
+  const toggle = (value: string, expanded: boolean): void => {
+    if (expanded) open([value]);
+    (searching ? setInSearch : setOpened)((held) => ({ ...held, [value]: expanded }));
   };
-  const data = query.trim() === '' ? all : filterTreeData(all, query, partMatches);
+  // Held here, since the tree's own state forgets a node each time its data comes without it.
+  const tree = useTree({
+    expandedState: searching ? { ...allOpen(holding(data)), ...inSearch } : opened,
+    onNodeExpand: (value) => {
+      toggle(value, true);
+    },
+    onNodeCollapse: (value) => {
+      toggle(value, false);
+    },
+  });
   return (
     <Stack gap={12}>
       <PanelSearch
-        aria-label={`Find a part of ${projectName}`}
-        placeholder={`Find a part of ${projectName}`}
+        aria-label={`Find a part of ${project.name}`}
+        placeholder={`Find a part of ${project.name}`}
         value={query}
         onChange={(e) => {
-          search(e.currentTarget.value);
+          setQuery(e.currentTarget.value);
+          setInSearch({});
         }}
       />
-      <ScrollArea.Autosize mah="calc(100dvh - 290px)" type="hover">
+      <ScrollArea.Autosize
+        mah="calc(100dvh - 290px)"
+        type="hover"
+        scrollbars="y"
+        classNames={{ content: classes['rows'] ?? '' }}
+      >
         <Tree
-          aria-label={`Parts of ${projectName}`}
+          aria-label={`Parts of ${project.name}`}
           data={data}
           tree={tree}
           levelOffset="md"
@@ -182,7 +204,7 @@ export function PartsPanel({
               {...(node.value.startsWith('/') ? {} : { title: node.value })}
               onClick={(event) => {
                 elementProps.onClick(event);
-                if (node.value === GONE) tree.toggleExpanded(GONE);
+                if (isHeading(node.value)) tree.toggleExpanded(node.value);
                 else {
                   onPlace(node.value);
                   if (hasChildren) tree.expand(node.value);

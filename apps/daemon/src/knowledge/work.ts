@@ -1,4 +1,16 @@
-import { ClaimKind, partsOfArea, StepRole, WorkStage, type WorkstreamDto } from '@10db/contracts';
+import {
+  ClaimKind,
+  isWithin,
+  partsOfArea,
+  StepRole,
+  WorkStage,
+  type AreaDef,
+  type PartPath,
+  type ProjectDto,
+  type TaskDto,
+  type WorkstreamDto,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -8,7 +20,7 @@ import {
 } from '@10db/db';
 import { normalize } from 'node:path/posix';
 import { z } from 'zod';
-import type { Work } from './matching';
+import { UNKNOWN_WORK, type Tagged, type Work } from './matching';
 
 /** The stages each role's step is in: checking a plan is part of planning, and is a review. */
 const STAGES_OF_ROLE: Record<StepRole, readonly WorkStage[]> = {
@@ -40,19 +52,29 @@ function committedPlaces(db: DbReader, id: WorkstreamDto['id']): string[] {
  * area it has claimed since, the places those and its commits name, the task's kinds and words, and the
  * stage of the step it is on (`role`, the current step's when absent).
  */
-export function workOf(
+export const workOf = (
   db: DbReader,
-  workstream: Pick<WorkstreamDto, 'id' | 'taskId' | 'projectId' | 'steps' | 'stepIndex'>,
+  workstream: Pick<WorkstreamDto, 'id' | 'taskId' | 'steps' | 'stepIndex'>,
   role: StepRole | undefined = workstream.steps[workstream.stepIndex]?.role,
+): Work => workOfTask(db, getTask(db, workstream.taskId), workstream.id, role);
+
+/** The same of a task at a step it may not have reached; one that never ran has claimed and committed nothing. */
+export function workOfTask(
+  db: DbReader,
+  task: Pick<TaskDto, 'projectId' | 'areas' | 'kinds' | 'title' | 'description'>,
+  run: WorkstreamId | null,
+  role: StepRole | undefined,
 ): Work {
-  const task = getTask(db, workstream.taskId);
-  const claimed = activeClaims(db, workstream.id)
-    .filter((c) => c.kind === ClaimKind.Area)
-    .map((c) => c.name);
+  const claimed =
+    run === null
+      ? []
+      : activeClaims(db, run)
+          .filter((c) => c.kind === ClaimKind.Area)
+          .map((c) => c.name);
   const areas = [...new Set([...task.areas, ...claimed])].sort();
-  const committed = committedPlaces(db, workstream.id);
+  const committed = run === null ? [] : committedPlaces(db, run);
   const settled = role !== undefined && READS_COMMITS.has(role) && committed.length > 0;
-  const areaPlaces = getProject(db, workstream.projectId)
+  const areaPlaces = getProject(db, task.projectId)
     .areas.filter((a) => areas.includes(a.name))
     .flatMap(partsOfArea);
   return {
@@ -63,4 +85,26 @@ export function workOf(
     stages: role === undefined ? [] : STAGES_OF_ROLE[role],
     text: `${task.title} ${task.description}`,
   };
+}
+
+/**
+ * Work in one folder or file and nothing else known of it: no kind and no step. Its areas are all the project
+ * has, since `foldersOf` gives an area's records the folders to compare; but the catch-all's files are the ones
+ * no other area holds, so it is not among them where another does.
+ */
+export function workAt(project: Pick<ProjectDto, 'areas'>, path: PartPath): Work {
+  const held = project.areas.some((area) => partsOfArea(area).some((part) => isWithin(path, part)));
+  return {
+    ...UNKNOWN_WORK,
+    areas: project.areas.filter((a) => a.catchAll !== true || !held).map((a) => a.name),
+    places: [path],
+    settled: true,
+  };
+}
+
+/** A record with its area's folders as its own, for work known by its place and not by its areas. */
+export function foldersOf<T extends Tagged>(record: T, areas: readonly AreaDef[]): T {
+  const area = record.area === null ? undefined : areas.find((a) => a.name === record.area);
+  if (area === undefined) return record;
+  return { ...record, tags: { ...record.tags, parts: partsOfArea(area) } };
 }
