@@ -168,8 +168,10 @@ export function ResearchBox({
                     size="sm"
                     c="dimmed"
                     onClick={() => {
+                      // With nothing checked the box already says to pick a project.
+                      if (body === null) return;
                       keepIdeaBox({ text, idea, checked });
-                      customize(idea).catch((error: unknown) => {
+                      customize(idea, body).catch((error: unknown) => {
                         dropIdeaBox();
                         setFailure(error instanceof Error ? error.message : String(error));
                       });
