@@ -96,7 +96,7 @@ interface NotOrphan {
 
 /**
  * A worktree under `root` locked `10db <batch id>` whose batch is gone, or whose `worktree_path` is
- * cleared or names another place; null for anything else.
+ * cleared or names another place; anything else gets a `NotOrphan` saying why it is kept.
  */
 function orphanVerdict(state: StateStore, entry: WorktreeEntry, root: string): Orphan | NotOrphan {
   if (entry.bare) return { why: 'it is a bare repository entry' };
