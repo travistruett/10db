@@ -46,6 +46,7 @@ export * from './inbox-page';
 export * from './inbox-sql';
 export * from './free-space';
 export * from './offsite-copy';
+export * from './setting-prefixes';
 export * from './kinds';
 export * from './knowledge';
 export * from './knowledge-list';

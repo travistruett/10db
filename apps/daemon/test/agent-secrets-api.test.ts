@@ -12,6 +12,7 @@ import {
   CONFIRM_HEADER,
   ConfirmFirstDto,
   DevicePlatform,
+  ExportResultDto,
   GuestAdapter,
   type HookReview,
   InboxItemId,
@@ -370,5 +371,32 @@ describe('what an agent is shown', () => {
     expect((await answered(...revoke, undefined, code)).status).toBe(200);
 
     expect(answers.filter((answer) => answer.includes('m4rkedsecret'))).toEqual([]);
+  });
+
+  // The file is the same whoever asks for it, and it may be put anywhere.
+  it('never holds one in an export, which an agent writes only outside every checkout', async () => {
+    const agent = { Authorization: `Bearer ${agentToken}` };
+    const out = tempDir('export');
+    try {
+      for (const [dir, why] of [
+        [repo.path, 'a registered checkout'],
+        [join(repo.path, 'src'), 'a registered checkout'],
+        [data.path, "10db's data dir"],
+      ] as const) {
+        const kept = await call(agent, 'POST', '/settings/export', { dir });
+        expect([kept.status, await kept.text()]).toEqual([400, expect.stringContaining(why)]);
+      }
+      const { file } = ExportResultDto.parse(
+        await (await call(agent, 'POST', '/settings/export', { dir: out.path })).json(),
+      );
+      const held = new Set(
+        [...readFileSync(file).toString('latin1').matchAll(MARK)].map((m) => m[0]),
+      );
+      // Names, not secrets: the key they go with is in the Keychain, which no file carries.
+      const names = ['m4rkedsecret-linear_workspace', 'm4rkedsecret-linear_person'];
+      expect([...held].filter((mark) => !names.includes(mark))).toEqual([]);
+    } finally {
+      out.cleanup();
+    }
   });
 });

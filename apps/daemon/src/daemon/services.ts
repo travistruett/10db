@@ -1642,7 +1642,7 @@ export function createServices(deps: {
     bandTrial: () => deps.bandTrial.view(db),
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),
-    exportData: (dir) => deps.dataTransfer.exportData(dir),
+    exportData: (dir, by) => deps.dataTransfer.exportData(dir, by),
     restoreData: (input) => deps.dataTransfer.restoreData(input),
     missingRepos: () => deps.dataTransfer.missingRepos(),
     setRepoPath: (projectId, repoPath) => deps.dataTransfer.setRepoPath(projectId, repoPath),

@@ -1225,7 +1225,7 @@ export interface ApiServices extends PlanRecordServices {
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
   /** Export data: writes one export file into the folder `dir`. */
-  exportData(dir: string): Promise<ExportResultDto>;
+  exportData(dir: string, by: Answerer): Promise<ExportResultDto>;
   /** Restore From Export: stages the file and restarts into it; asks first where there are projects. */
   restoreData(input: RestoreInput): RestoreResultDto;
   /** The active projects whose repository is not at the path 10db has for it. */

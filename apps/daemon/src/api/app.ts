@@ -3989,7 +3989,7 @@ export function createApp(deps: ApiDeps) {
     .post(
       '/settings/export',
       validator('json', (value): ExportInput => ExportInput.parse(value)),
-      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir)),
+      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir, askedBy(c))),
     )
     .post(
       '/settings/restore',

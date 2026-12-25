@@ -4849,6 +4849,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     backupsDir,
     worktreeRoot,
+    sandboxRoots: allSandboxRoots,
     migrationsDir,
     ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
     clock,

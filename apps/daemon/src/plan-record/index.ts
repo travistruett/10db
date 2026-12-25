@@ -1,6 +1,7 @@
 export { checkTaskAnchors } from './anchor-check';
 export { backfillAttachmentRevisions } from './backfill';
 export { exportPlan } from './export';
+export { exportFolderOf } from './export-folder';
 export { exportLayout } from './export-layout';
 export { readRecordForExport } from './lookup';
 export { importBundle, planImportChanges } from './import';
