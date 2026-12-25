@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
@@ -39,7 +39,7 @@ import { freePort } from '../src/preview';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
 import { FakeCamera } from './fake-camera';
-import { createTempRepo, tempDir } from './fixtures';
+import { tempDir } from './fixtures';
 
 // The 10db-task skill's `pictures <taskId>`: the bundled CLI, in a process of its own under a temp HOME, reads
 // one task's recorded pictures, stored verdict and outlook from a real daemon with a fake browser, and so does
@@ -70,15 +70,7 @@ beforeAll(async () => {
 afterAll(() => skill.close());
 
 async function createProject(name: string, appUrl: string | null): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  const created = await api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
+  const created = await skill.createProject(name);
   return appUrl === null ? created : api.patch(`/projects/${created.id}`, ProjectDto, { appUrl });
 }
 

@@ -1,13 +1,7 @@
-import { realpathSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  GoalDto,
-  LIST_SETTLED_WINDOW,
-  ProjectDto,
-  TaskDto,
-  TaskStatus,
-  type TaskId,
-} from '@10db/contracts';
+import type { ProjectDto } from '@10db/contracts';
+import { GoalDto, LIST_SETTLED_WINDOW, TaskDto, TaskStatus, type TaskId } from '@10db/contracts';
 import {
   latestEventSeq,
   listEventsAfter,
@@ -20,7 +14,6 @@ import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
-import { createTempRepo } from './fixtures';
 
 // The 10db-task skill's `tasks --title` and `task --board`: the bundled CLI, in a process of its own under a
 // temp HOME, reads a real daemon's task list with the skill's own token.
@@ -47,18 +40,6 @@ async function found(...args: string[]): Promise<unknown> {
   return JSON.parse(ran.stdout);
 }
 
-async function createProject(name: string): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  return api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
-}
-
 function createTask(
   project: ProjectDto,
   title: string,
@@ -82,8 +63,8 @@ const setStatus = (taskId: TaskId, status: TaskStatus) => {
 
 describe('10db-task tasks, bundled, against the real daemon', () => {
   it('finds open tasks, or with --all the whole history, in the named project alone', async () => {
-    const alpha = await createProject('alpha');
-    const beta = await createProject('beta');
+    const alpha = await skill.createProject('alpha');
+    const beta = await skill.createProject('beta');
 
     const old = await createTask(alpha, 'Importer finished long ago');
     setStatus(old.id, TaskStatus.Done);
@@ -151,7 +132,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
   });
 
   it('task --board says what one task carries and holds, an old settled one included', async () => {
-    const gamma = await createProject('gamma');
+    const gamma = await skill.createProject('gamma');
     // In the builder's home, which a linked file must be.
     const file = join(skill.home, `${PRIVATE}.md`);
     writeFileSync(file, `# ${PRIVATE}\n`);
@@ -245,7 +226,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
 
   // task, --progress and tasks once showed a parked task as ready while start refused it.
   it('says a ready task in a column of any name is parked, in every read, until it returns', async () => {
-    const delta = await createProject('delta');
+    const delta = await skill.createProject('delta');
     const column = await api.post(
       `/projects/${delta.id}/board-columns`,
       z.object({ id: z.string() }),

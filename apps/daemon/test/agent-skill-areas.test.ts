@@ -1,32 +1,15 @@
-import { realpathSync } from 'node:fs';
-import { ProjectDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { classifyPath } from '../src/guard/paths';
-import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
-import { createTempRepo } from './fixtures';
 
 let skill: SkillFixture;
-let api: ReturnType<typeof apiClient>;
 
 beforeEach(async () => {
   skill = createSkillFixture('areas');
-  ({ api } = await skill.start());
+  await skill.start();
 });
 afterEach(() => skill.close());
-
-async function createProject(name: string, areas: unknown[]): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  return api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas,
-  });
-}
 
 const areas = (...args: string[]) => skill.cli(['areas', ...args]);
 
@@ -44,7 +27,7 @@ async function json(...args: string[]) {
 describe('10db-task areas, bundled, against the real daemon', () => {
   // `areas` once matched raw globs.
   it('puts each path in the areas classifyPath does', async () => {
-    const project = await createProject('demo', [
+    const project = await skill.createProject('demo', [
       { name: 'web', globs: ['src/**'] },
       { name: 'components', globs: ['src/components/**'] },
       { name: 'docs', globs: ['docs/café/**'] },
@@ -100,17 +83,17 @@ describe('10db-task areas, bundled, against the real daemon', () => {
     });
 
     // With no catch-all, a path no glob covers is in no area, and says so.
-    const bare = await createProject('bare', [{ name: 'web', globs: ['src/**'] }]);
+    const bare = await skill.createProject('bare', [{ name: 'web', globs: ['src/**'] }]);
     expect((await json('bare', 'README.md')).files).toEqual([{ path: 'README.md', areas: [] }]);
     expect((await areas(bare.id, 'README.md')).stdout).toBe('README.md\t(no area)\n');
   });
 
   // `src/../outside.ts` was once placed in `src`'s area.
   it('refuses the whole line rather than answering part of it', async () => {
-    await createProject('demo', [{ name: 'web', globs: ['src/**', '-*'] }]);
+    await skill.createProject('demo', [{ name: 'web', globs: ['src/**', '-*'] }]);
     const twins = [
-      await createProject('twin', [{ name: 'web', globs: ['src/**'] }]),
-      await createProject('twin', [{ name: 'web', globs: ['src/**'] }]),
+      await skill.createProject('twin', [{ name: 'web', globs: ['src/**'] }]),
+      await skill.createProject('twin', [{ name: 'web', globs: ['src/**'] }]),
     ];
     const refused = async (args: readonly string[], says: string) => {
       const ran = await areas(...args);

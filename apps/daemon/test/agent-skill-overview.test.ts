@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connectionFrom, httpApi, runCommand } from '@10db/agent-skill';
 import {
@@ -53,7 +53,7 @@ import type { ScriptInstaller } from '../src/self-update';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
 import { FakeGh } from './fake-gh';
-import { createTempRepo, waitForAsync } from './fixtures';
+import { waitForAsync } from './fixtures';
 
 /** A GitHub that never answers, so the pull request watch records nothing over the rows seeded here. */
 class SilentGh extends FakeGh {
@@ -176,18 +176,6 @@ async function refused(...args: string[]): Promise<string> {
   expect(ran.code).toBe(1);
   expect(ran.stdout).toBe('');
   return ran.stderr;
-}
-
-async function createProject(name: string): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  return api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
 }
 
 async function createTask(project: ProjectDto, title: string): Promise<TaskId> {
@@ -375,7 +363,7 @@ const statusLines = async () => (await api.get('/status', StatusDto)).lines;
 describe('10db-task status, bundled, around an update of the app', () => {
   it('shows an update that waits for a quiet moment as a notice until the drain begins', async () => {
     const { clock, disk } = await startUpdatable();
-    const project = await createProject('alpha');
+    const project = await skill.createProject('alpha');
     // A batch on its way out is mid-session, so the update waits instead of installing.
     shipping(openBatch(project, 'On its way'));
     await advanceUntil(clock, async () =>
@@ -417,7 +405,7 @@ describe('10db-task status, bundled, around an update of the app', () => {
 
   it('reports an install at an idle moment as a hold, though no status line says it', async () => {
     const { clock } = await startUpdatable();
-    await createProject('alpha');
+    await skill.createProject('alpha');
     await advanceUntil(
       clock,
       async () => (await api.get('/admission', AdmissionDto)).updateHold === true,
@@ -447,7 +435,7 @@ describe('10db-task and the Inbox, over a check that a later run passed', () => 
       actionsJob('backend-static', 'WR_3', '3', 'FAILURE', ['33:10', '34:30']),
     );
     await start({ gh, prWatchIntervalMs: 100 });
-    const project = await createProject('alpha');
+    const project = await skill.createProject('alpha');
     const id = shippedAs(openBatch(project, 'Two runs'), 1);
     const cards = async () =>
       (await api.get('/inbox?state=OPEN', z.array(InboxItemDto))).filter((card) =>
@@ -507,9 +495,9 @@ describe('10db-task and the Inbox, over a check that a later run passed', () => 
 describe('10db-task overview and batch, bundled, against the real daemon', () => {
   it('snapshots one project and looks one batch up, never passing off a notice as a result', async () => {
     await start();
-    const alpha = await createProject('alpha');
-    const beta = await createProject('beta');
-    const empty = await createProject('empty');
+    const alpha = await skill.createProject('alpha');
+    const beta = await skill.createProject('beta');
+    const empty = await skill.createProject('empty');
 
     const retried = await createTask(alpha, `Alpha retried ${skill.home}/notes`);
     const fixing = await createTask(alpha, 'Alpha CI repair');
@@ -676,7 +664,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     expect(await refused('batch', 'alpha', mintId('Batch'))).toContain('No batch bat_');
     expect(await refused('batch', 'gamma', root)).toContain('No project gamma');
     expect(await refused('overview')).toContain('usage: overview');
-    const twin = await createProject('alpha');
+    const twin = await skill.createProject('alpha');
     const ambiguous = await refused('overview', 'alpha');
     expect(ambiguous).toContain(alpha.id);
     expect(ambiguous).toContain(twin.id);
@@ -721,8 +709,8 @@ const finish = (taskId: TaskId) => {
 describe('10db-task batch --runs, bundled, against the real daemon', () => {
   it('lists one batch’s runs, old and recent, and no other batch’s', async () => {
     await start();
-    const alpha = await createProject('alpha');
-    const beta = await createProject('beta');
+    const alpha = await skill.createProject('alpha');
+    const beta = await skill.createProject('beta');
 
     const followed = openBatch(alpha, 'Followed');
     const old = await createTask(alpha, `Finished long ago ${skill.home}/notes`);
@@ -811,7 +799,7 @@ describe('10db-task batch --runs, bundled, against the real daemon', () => {
       'usage: node tendb.mjs batch <projectId|name> <batchId> [--runs]\neffect: read\n',
     );
     expect((await cli('help', 'workstreams')).stdout).not.toContain('include finished runs\n');
-    await createProject('alpha');
+    await skill.createProject('alpha');
     expect(await refused('batch', 'alpha', followed, '--runs')).toContain('Use an id');
   });
 });
@@ -847,7 +835,7 @@ async function waitOf(id: string, run = read) {
 describe('10db-task workstream --wait, bundled, against the real daemon', () => {
   it('prints what the scheduler recorded, and nothing it did not', async () => {
     await start({ tickMs: 50 });
-    const alpha = await createProject('alpha');
+    const alpha = await skill.createProject('alpha');
     const task = (title: string, dependsOn: TaskId[] = [], project = alpha) =>
       api
         .post(`/projects/${project.id}/tasks`, TaskDto, {
@@ -871,9 +859,13 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       ).id;
 
     // One lane, taken by a run under way that records a notice and no wait.
-    const beta = await api.patch(`/projects/${(await createProject('beta')).id}`, ProjectDto, {
-      maxLanes: 1,
-    });
+    const beta = await api.patch(
+      `/projects/${(await skill.createProject('beta')).id}`,
+      ProjectDto,
+      {
+        maxLanes: 1,
+      },
+    );
     const busyTask = await task('busy', [], beta);
     const busy = insert(busyTask, null);
     move(busy, WorkstreamState.Starting, WorkstreamState.Running);
@@ -952,7 +944,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     );
 
     // A claim another run holds is named as data: an area by its name, the folder by its kind only.
-    const gamma = await createProject('gamma');
+    const gamma = await skill.createProject('gamma');
     const holder = insert(await task('holder', [], gamma), null);
     move(holder, WorkstreamState.Starting, WorkstreamState.Running);
     const hold = (request: ClaimRequest) => {
