@@ -19,14 +19,13 @@ import { expect } from 'vitest';
 import { z } from 'zod';
 import {
   KeychainLabel,
-  KeychainService,
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
   REVIEW_TUNNEL_TOKEN_ACCOUNT,
-  type Keychain,
 } from '../src/environment';
 import type { DoorHost, DoorLaunch } from '../src/review-door';
 import type { RouterConnection } from '../src/review-links';
+import type { MemoryKeychain } from './fixtures';
 import type { Tunnel, TunnelLaunch } from '../src/review-tunnel';
 
 /**
@@ -134,28 +133,6 @@ export const sendTo =
       sent.on('error', fail);
       sent.end(init.body);
     });
-
-export interface MemoryKeychain extends Keychain {
-  accounts(): string[];
-}
-
-/** A Keychain held in memory, so the builder's own is never touched. */
-export function memoryKeychain(): MemoryKeychain {
-  const items = new Map<string, { secret: string; label: string }>();
-  return {
-    service: KeychainService.Dev,
-    read: (account) => items.get(account)?.secret ?? null,
-    readAsync: (account) => Promise.resolve(items.get(account)?.secret ?? null),
-    write: (account, secret, label) => {
-      items.set(account, { secret, label });
-    },
-    remove: (account) => {
-      items.delete(account);
-    },
-    items: () => Promise.resolve([...items].map(([account, { label }]) => ({ account, label }))),
-    accounts: () => [...items.keys()].sort(),
-  };
-}
 
 export interface RoadAnswer {
   status: number;

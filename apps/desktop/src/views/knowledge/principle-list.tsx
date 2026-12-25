@@ -13,25 +13,25 @@ import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useKnowledgePrinciples, type KnowledgeFilter } from '../../daemon/knowledge-queries';
 import type { TracedRecord } from '../../daemon/knowledge-queries';
-import { AppliesTo } from './applies-to';
 import {
   emptyAtPlace,
   firstColumnFilter,
   firstColumnTitle,
   type ListControls,
 } from './knowledge-filters';
-import { dateText, PRINCIPLE_KIND_LABELS, shortDateText } from './knowledge-labels';
+import { PRINCIPLE_KIND_LABELS } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
 import { KnowledgeShelf } from './knowledge-shelf';
+import { KindBadge, KnowledgeTable, OpenRecordText } from './knowledge-table';
 import {
-  ACTIONS_COLUMN,
-  ActionsCell,
-  KindBadge,
-  KnowledgeTable,
-  OpenRecordText,
-} from './knowledge-table';
-import { emptyText, failureOf, isLoadingList, ListStates, PastState } from './record-cells';
+  emptyText,
+  failureOf,
+  isLoadingList,
+  ListStates,
+  PastState,
+  recordColumns,
+} from './record-cells';
 
 /** Policies first, then heuristics and beliefs, as the context pack orders them. */
 const BY_KIND: DataTableSortStatus<PrincipleItem> = {
@@ -141,31 +141,7 @@ export function PrincipleList({
       ),
       render: (p) => <KindBadge kind={p.principleKind} />,
     },
-    {
-      accessor: 'scope',
-      title: 'Applies To',
-      width: 190,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      render: (p) => <AppliesTo record={p} projectId={project.id} areas={project.areas} />,
-    },
-    {
-      accessor: 'createdAt',
-      title: 'Date',
-      width: 110,
-      noWrap: true,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      render: (p) => <span title={dateText(p.createdAt)}>{shortDateText(p.createdAt)}</span>,
-    },
-    {
-      accessor: ACTIONS_COLUMN,
-      title: '',
-      width: 56,
-      render: (p) => <ActionsCell>{actions(p)}</ActionsCell>,
-    },
+    ...recordColumns(project, actions),
   ];
   return (
     <ListStates query={principles} also={controls.also}>

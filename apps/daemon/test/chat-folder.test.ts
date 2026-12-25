@@ -14,7 +14,7 @@ import { EMPTY_SETUP, type FileAccessContext } from '../src/sandbox';
 import type { ToolDecision } from '../src/sessions';
 import type { ShapePrepareInput, ShapePrepared } from '../src/shape';
 import { chatWorld, type ChatWorld } from './chat-world';
-import { waitFor } from './fixtures';
+import { waitFor, NO_GIT } from './fixtures';
 
 // Sessions spec §7.3: a chat holds Your folder exactly while its turn runs, takes it only when nothing of
 // 10db's holds it, and says so in its thread, on a real store, the explore engine and the fake adapter.
@@ -55,17 +55,7 @@ describe('a chat’s turn and Your folder', () => {
   it('keeps the hold through a chained turn and takes it once', async () => {
     w = chatWorld();
     const chat = openHere();
-    let release: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => {
-      w.adapter.shapeBehaviour = async () => {
-        resolve();
-        await new Promise<void>((r) => {
-          release = r;
-        });
-        w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
-        return { text: 'Understood.' };
-      };
-    });
+    const { started, release } = w.holdNextTurn();
     say(chat, 'one');
     await started;
     say(chat, 'two');
@@ -76,12 +66,7 @@ describe('a chat’s turn and Your folder', () => {
   });
 });
 
-/** The NO_GIT and file access a broker that reads no package files and no real checkout needs. */
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
+/** The file access a broker that reads no real checkout needs. */
 const FILE_ACCESS: FileAccessContext = {
   checkout: '/repo',
   home: '/home',

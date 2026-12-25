@@ -133,9 +133,6 @@ async function started(runtime: ReturnType<typeof sandboxedRuntime>, target: App
 const runs = async (pid: number): Promise<boolean> =>
   (await systemProcessTable()).some((row) => row.pid === pid);
 
-// Value: protects=Stop ends a server its start command detached, in a copy 10db cut, and never signals one in a
-// copy lanes share; fails_when=the server keeps running unsaid after a stop, or a shared copy's is signalled;
-// why_new=escaped bug and core: which processes 10db ends; no_claim=a server that leaves the copy's folder is found.
 it.skipIf(!SEATBELT)(
   "ends a made copy's detached server, and leaves a standing copy's running and says so",
   async () => {

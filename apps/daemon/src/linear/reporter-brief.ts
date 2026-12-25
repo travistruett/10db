@@ -1,4 +1,6 @@
 import {
+  agentAnswererOf,
+  agentWordsOf,
   AcceptanceVerdict,
   ConflictError,
   EvidenceKind,
@@ -279,7 +281,7 @@ export function readReporterFacts(
     if (denied.length > DENIED_SHOWN) recordedGaps.push('Earlier denials are not listed.');
     for (const d of denied.slice(-DENIED_SHOWN))
       recordedGaps.push(
-        `Denied by the builder: ${d.summary}${d.note === null ? '' : ` (${d.note})`}`,
+        `Denied by ${agentAnswererOf(d.given)?.toLowerCase() ?? 'the builder'}: ${d.summary}${d.note === null ? '' : ` (${agentWordsOf(d.note)})`}`,
       );
     const leftOpen = ws.steps.flatMap((s, stepIndex): StageText[] => {
       const lines = new Set(

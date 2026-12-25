@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
+import { ProjectDto } from '@10db/contracts';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { tempDir } from './fixtures';
+import { createTempRepo, tempDir } from './fixtures';
 
 const Result = z.object({ code: z.number(), stdout: z.string(), stderr: z.string() });
 
@@ -19,6 +20,7 @@ export function createSkillFixture(name: string) {
   const dataDir = join(home.path, 'Library', 'Application Support', '10db');
   const repos: { cleanup(): void }[] = [];
   let running: RunningDaemon | undefined;
+  let api: ReturnType<typeof apiClient> | undefined;
   return {
     home: home.path,
     shipped: shipped.path,
@@ -41,7 +43,24 @@ export function createSkillFixture(name: string) {
         ...extra,
       });
       running = daemon;
-      return { daemon, api: apiClient(daemon.url, daemon.token), version };
+      api = apiClient(daemon.url, daemon.token);
+      return { daemon, api, version };
+    },
+    /** A shared-workspace project on a fresh repository, made through the started daemon. */
+    async createProject(
+      name: string,
+      areas: unknown[] = [{ name: 'src', globs: ['src/**'] }],
+    ): Promise<ProjectDto> {
+      if (!api) throw new Error('the fixture has no daemon');
+      const repo = createTempRepo();
+      repos.push(repo);
+      return api.post('/projects', ProjectDto, {
+        name,
+        repoPath: realpathSync(repo.path),
+        gateCommand: 'make gate',
+        workspaceMode: 'shared',
+        areas,
+      });
     },
     /** The CLI runs asynchronously so the daemon in this process can answer. */
     async cli(args: string[], cwd = home.path) {

@@ -18,6 +18,7 @@ import {
   DeniedBy,
   DelegableCard,
   type HazardDef,
+  InboxAnswerRefused,
   InvalidError,
   McpToolGrant,
   mintId,
@@ -30,7 +31,6 @@ import {
   addStockHazardCommands,
   createTestStore,
   findOpenByFoldKey,
-  getDecision,
   getInboxItem,
   getProject,
   insertPermissionRule,
@@ -48,6 +48,7 @@ import {
   FAKE_SRT,
   isolatedGitEnv,
   seedWorkstream,
+  NO_GIT,
 } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createGit, resolveGit, runPassGit, type Git } from '../git';
@@ -80,13 +81,6 @@ import {
 import { GateHostChoice } from './gate-host-card';
 import { secretReadCardFoldKey } from './read-card-fold';
 
-/** A git that reads no repository: a project with no reading gets none from it. */
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
-
 let close: () => void;
 let state: StateStore;
 let inbox: InboxService;
@@ -108,22 +102,37 @@ afterEach(() => {
   close();
 });
 
+/** A broker for the run of `ws` that nothing observes or stops, unless `extra` says otherwise. */
+function brokerFor(
+  ws: ReturnType<typeof seedWorkstream>,
+  extra: Partial<
+    Omit<
+      Parameters<typeof createPermissionBroker>[1],
+      'projectId' | 'workstreamId' | 'conversationId' | 'shapeId' | 'sessionId'
+    >
+  > = {},
+  git: Pick<Git, 'commitAt' | 'folderAt' | 'fileAt'> = NO_GIT,
+) {
+  return createPermissionBroker(
+    { state, inbox, git, logger: silentLogger },
+    {
+      projectId: ws.project.id,
+      workstreamId: ws.workstream.id,
+      sessionId: mintId('Session'),
+      observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
+      signal: new AbortController().signal,
+      ...extra,
+    },
+  );
+}
+
 describe('permission broker', () => {
   function broker(ws: ReturnType<typeof seedWorkstream>, events: string[] = []) {
     const observer: WaitObserver = {
       onWaitStart: () => events.push('start'),
       onWaitEnd: () => events.push('end'),
     };
-    return createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer,
-        signal: new AbortController().signal,
-      },
-    );
+    return brokerFor(ws, { observer });
   }
   const request = (toolName: string, input: Record<string, unknown>, escalated = false) => ({
     toolName,
@@ -164,7 +173,7 @@ describe('permission broker', () => {
     inbox.answer(card.id, { choice: 'Yes' }, Answerer.Agent);
     const decision = await pending;
     expect(decision.behavior === 'allow' && decision.updatedInput?.['answers']).toEqual({
-      'Ship it?': 'Yes',
+      'Ship it?': 'Yes\nAn agent (not the builder) answered this.',
     });
     expect(events).toEqual(['start', 'end']);
     expect(getInboxItem(state.db, card.id).answer?.answerer).toBe(Answerer.Agent);
@@ -219,17 +228,9 @@ describe('permission broker', () => {
 
   it('raises a card for an escalated call that matches the carried allow-once', () => {
     const ws = seedWorkstream(base);
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        signal: new AbortController().signal,
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        allowOnce: { toolName: 'Bash', summary: 'curl -s https://example.com' },
-      },
-    );
+    const decide = brokerFor(ws, {
+      allowOnce: { toolName: 'Bash', summary: 'curl -s https://example.com' },
+    });
     void decide(request('Bash', { command: 'curl -s https://example.com' }, true)).catch(
       () => undefined,
     );
@@ -238,17 +239,9 @@ describe('permission broker', () => {
 
   it('allows the first matching call once when an allow_once arrived after parking', async () => {
     const ws = seedWorkstream(base);
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        signal: new AbortController().signal,
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        allowOnce: { toolName: 'Bash', summary: 'curl -s https://example.com' },
-      },
-    );
+    const decide = brokerFor(ws, {
+      allowOnce: { toolName: 'Bash', summary: 'curl -s https://example.com' },
+    });
     expect(await decide(request('Bash', { command: 'curl -s https://example.com' }))).toEqual({
       behavior: 'allow',
     });
@@ -275,17 +268,7 @@ describe('permission broker', () => {
       ws: ReturnType<typeof seedWorkstream>,
       approved: Record<string, string> = { 'aws-billing': HASH, other: HASH },
     ) {
-      return createPermissionBroker(
-        { state, inbox, git: NO_GIT, logger: silentLogger },
-        {
-          projectId: ws.project.id,
-          workstreamId: ws.workstream.id,
-          sessionId: mintId('Session'),
-          observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-          signal: new AbortController().signal,
-          mcpApproved: approved,
-        },
-      );
+      return brokerFor(ws, { mcpApproved: approved });
     }
     const call = (toolName: string, listedTools: readonly string[] | null = LISTED) => ({
       toolName,
@@ -320,14 +303,22 @@ describe('permission broker', () => {
       });
     });
 
-    it('records an agent’s answer for the whole server as the agent’s', () => {
+    it('never lets an agent allow the whole server, whatever the builder handed over', () => {
       const ws = seedWorkstream(base);
       void mcpBroker(ws)(call(COST)).catch(() => undefined);
       const card = openCards()[0];
       if (card === undefined) throw new Error('expected a card');
-      inbox.answer(card.id, { choice: SERVER_OPTION }, Answerer.Agent);
-      const [found] = searchDecisions(state.db, ws.project.id, 'aws-billing', 5);
-      expect(found && getDecision(state.db, found.id).decidedBy).toBe(Answerer.Agent);
+      state.write((ctx) =>
+        setDelegation(ctx, {
+          kinds: Object.values(DelegableCard),
+          projectId: null,
+          hours: null,
+        }),
+      );
+      expect(() => inbox.answer(card.id, { choice: SERVER_OPTION }, Answerer.Agent)).toThrow(
+        /Only the builder can allow this call/,
+      );
+      expect(searchDecisions(state.db, ws.project.id, 'aws-billing', 5)).toEqual([]);
     });
 
     it.each<
@@ -470,17 +461,7 @@ describe('permission broker', () => {
 describe('permission broker without a storable pattern', () => {
   it('allows once and stores no rule or decision when the command has no safe prefix', async () => {
     const ws = seedWorkstream(base);
-    const observer: WaitObserver = { onWaitStart: () => undefined, onWaitEnd: () => undefined };
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer,
-        signal: new AbortController().signal,
-      },
-    );
+    const decide = brokerFor(ws);
     const pending = decide({
       toolName: 'Bash',
       input: { command: 'echo $HOME' },
@@ -556,16 +537,10 @@ describe('permission broker in a sandboxed lane', () => {
     hazards: readonly HazardDef[] = DEFAULT_HAZARDS,
     git: Pick<Git, 'commitAt' | 'folderAt' | 'fileAt'> = NO_GIT,
   ) {
-    return createPermissionBroker(
-      { state, inbox, git, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        signal: controller.signal,
-        ...(sandbox ? { sandbox: { fileAccess, hazards } } : {}),
-      },
+    return brokerFor(
+      ws,
+      { signal: controller.signal, ...(sandbox ? { sandbox: { fileAccess, hazards } } : {}) },
+      git,
     );
   }
   const request = (toolName: string, input: Record<string, unknown>, escalated = false) => ({
@@ -598,6 +573,50 @@ describe('permission broker in a sandboxed lane', () => {
     expect(card.body).toBe('npm install zod');
     inbox.answer(card.id, { choice: 'allow_once' });
     expect(await pending).toEqual({ behavior: 'allow' });
+  });
+
+  it('lets a handed-over Allow once reach only a sandboxed command or an edit in the copy', async () => {
+    state.write((ctx) =>
+      setDelegation(ctx, { kinds: [DelegableCard.AllowOnce], projectId: null, hours: null }),
+    );
+    const inCopy = (path: string) => join(fileAccess.checkout, path);
+    const agentAllows = async (
+      toolName: string,
+      input: Record<string, unknown>,
+      opts: { readonly sandbox?: boolean; readonly escalated?: boolean } = {},
+    ): Promise<boolean> => {
+      const ws = seedWorkstream(base);
+      const pending = sandboxed(ws, opts.sandbox)(request(toolName, input, opts.escalated));
+      await settle();
+      const card = onlyOpenCard();
+      try {
+        inbox.answer(card.id, { choice: 'allow_once' }, Answerer.Agent);
+      } catch (error) {
+        expect(error).toBeInstanceOf(InboxAnswerRefused);
+        inbox.answer(card.id, { choice: 'deny' });
+        await pending;
+        return false;
+      }
+      expect((await pending).behavior).toBe('allow');
+      return true;
+    };
+    const unread = { command: 'SUB=add; pnpm $SUB x' };
+    expect(await agentAllows('Bash', unread)).toBe(true);
+    const edit = (path: string) => ({ file_path: path, content: 'x' });
+    expect(await agentAllows('Write', edit(inCopy('src/a.ts')))).toBe(true);
+
+    expect(await agentAllows('Bash', unread, { escalated: true })).toBe(false);
+    expect(await agentAllows('Bash', unread, { sandbox: false })).toBe(false);
+    expect(await agentAllows('Bash', { command: 'npm install zod' })).toBe(false);
+    expect(
+      await agentAllows('Bash', { command: 'while :; do :; done', run_in_background: true }),
+    ).toBe(false);
+    expect(await agentAllows('Monitor', { command: 'ls', ws: 'wss://example.com' })).toBe(false);
+    expect(await agentAllows('SandboxNetworkAccess', { host: 'example.com' })).toBe(false);
+    expect(await agentAllows('mcp__x__y', {})).toBe(false);
+    expect(await agentAllows('Write', edit(join(fileAccess.home, '.zshrc')))).toBe(false);
+    expect(await agentAllows('Write', edit(inCopy('.vscode/tasks.json')))).toBe(false);
+    expect(await agentAllows('Write', edit(inCopy('.claude/settings.json')))).toBe(false);
   });
 
   it("explains pnpm's shared store lock on a pnpm hazard card", () => {
@@ -780,18 +799,11 @@ describe('permission broker in a sandboxed lane', () => {
     function noted(ws: ReturnType<typeof seedWorkstream>) {
       const limits = createLimitNotes();
       limits.note('t1', WRITES_LIVE);
-      return createPermissionBroker(
-        { state, inbox, git: NO_GIT, logger: silentLogger },
-        {
-          projectId: ws.project.id,
-          workstreamId: ws.workstream.id,
-          sessionId: mintId('Session'),
-          observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-          signal: controller.signal,
-          sandbox: { fileAccess, hazards: DEFAULT_HAZARDS },
-          limits,
-        },
-      );
+      return brokerFor(ws, {
+        signal: controller.signal,
+        sandbox: { fileAccess, hazards: DEFAULT_HAZARDS },
+        limits,
+      });
     }
 
     it("is still refused with no card where 10db's gates refuse it", async () => {
@@ -1824,7 +1836,9 @@ describe('permission broker in a sandboxed lane', () => {
   it('allows a read inside the checkout, including one through a link that stays inside', async () => {
     const ws = seedWorkstream(base);
     const decide = sandboxed(ws);
+    symlinkSync(join(fileAccess.checkout, 'src'), join(fileAccess.checkout, 'link-in'));
     expect((await decide(request('Read', { file_path: 'src/a.ts' }))).behavior).toBe('allow');
+    expect((await decide(request('Read', { file_path: 'link-in/a.ts' }))).behavior).toBe('allow');
     expect((await decide(request('LS', {}))).behavior).toBe('allow');
     expect(openCards()).toEqual([]);
   });
@@ -1891,21 +1905,14 @@ describe('permission broker in a sandboxed lane', () => {
     writeFileSync(env, 'TOKEN=abc\n');
     const reads = join(root, 'reads');
     mkdirSync(reads);
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        signal: controller.signal,
-        sandbox: {
-          fileAccess: { ...fileAccess, secretFiles: [env], secretsOnCard: [env] },
-          hazards: DEFAULT_HAZARDS,
-          secretReadsDir: reads,
-        },
+    const decide = brokerFor(ws, {
+      signal: controller.signal,
+      sandbox: {
+        fileAccess: { ...fileAccess, secretFiles: [env], secretsOnCard: [env] },
+        hazards: DEFAULT_HAZARDS,
+        secretReadsDir: reads,
       },
-    );
+    });
     const denied = decide(request('Read', { file_path: env }));
     await settle();
     expect(onlyOpenCard().body).toBe(env);
@@ -1936,21 +1943,14 @@ describe('permission broker in a sandboxed lane', () => {
     const reads = join(root, 'reads');
     mkdirSync(reads);
     const brokerReading = (readList: readonly string[]) =>
-      createPermissionBroker(
-        { state, inbox, git: NO_GIT, logger: silentLogger },
-        {
-          projectId: ws.project.id,
-          workstreamId: ws.workstream.id,
-          sessionId: mintId('Session'),
-          observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-          signal: controller.signal,
-          sandbox: {
-            fileAccess: { ...fileAccess, readList, secretFiles: [env], secretsOnCard: [env] },
-            hazards: DEFAULT_HAZARDS,
-            secretReadsDir: reads,
-          },
+      brokerFor(ws, {
+        signal: controller.signal,
+        sandbox: {
+          fileAccess: { ...fileAccess, readList, secretFiles: [env], secretsOnCard: [env] },
+          hazards: DEFAULT_HAZARDS,
+          secretReadsDir: reads,
         },
-      );
+      });
     const decide = brokerReading(fileAccess.readList);
     const folder = join(root, 'work');
     const cardFor = (path: string): InboxItemDto => {
@@ -2611,18 +2611,10 @@ describe('permission broker in a sandboxed lane', () => {
       const card = onlyOpenCard();
       controller.abort();
       inbox.answer(card.id, { choice: 'allow_once' });
-      const decide = createPermissionBroker(
-        { state, inbox, git: NO_GIT, logger: silentLogger },
-        {
-          projectId: ws.project.id,
-          workstreamId: ws.workstream.id,
-          sessionId: mintId('Session'),
-          signal: new AbortController().signal,
-          observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-          allowOnce: { toolName: 'Edit', summary: file(), cardId: card.id },
-          sandbox: { fileAccess, hazards: DEFAULT_HAZARDS },
-        },
-      );
+      const decide = brokerFor(ws, {
+        allowOnce: { toolName: 'Edit', summary: file(), cardId: card.id },
+        sandbox: { fileAccess, hazards: DEFAULT_HAZARDS },
+      });
       expect(await decide(edit('"a":5'))).toEqual({ behavior: 'allow' });
       expect(getInboxItem(state.db, card.id).detail).toMatchObject({
         allowedWrites: { [ws.workstream.id]: sha('{"a":5}') },
@@ -2695,16 +2687,7 @@ describe('permission broker in a sandboxed lane', () => {
 describe('permission broker without a sandbox keeps its network cards', () => {
   it('stores an unscoped network rule on always allow, which then allows with no card', async () => {
     const ws = seedWorkstream(base);
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        signal: new AbortController().signal,
-      },
-    );
+    const decide = brokerFor(ws);
     const request = (host: string) => ({
       toolName: 'SandboxNetworkAccess',
       input: { host },
@@ -2731,16 +2714,7 @@ describe('permission broker without a sandbox keeps its Read and Edit cards', ()
     ['Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }],
   ])('offers always-allow on a %s card and stores the unscoped rule', async (toolName, input) => {
     const ws = seedWorkstream(base);
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        signal: new AbortController().signal,
-      },
-    );
+    const decide = brokerFor(ws);
     const pending = decide({
       toolName,
       input,
@@ -2792,38 +2766,31 @@ describe('permission broker in a pass', () => {
     const signal = new AbortController().signal;
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', repo, ...args], { env: isolatedGitEnv(), encoding: 'utf8' });
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        signal,
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        ...(limits === undefined ? {} : { limits }),
-        passGit: {
-          baseBranch: 'main',
-          run: async (call) =>
-            runPassGit(call, {
-              checkout: repo,
-              baseBranch: 'main',
-              env,
-              signal,
-              bins: { git: await resolveGit(), gh: 'gh' },
-              sandbox: {
-                gate,
-                input: {
-                  project: { repoPath: repo, sandboxLoopback: false, sandboxDocker: false },
-                  env,
-                  rules: [],
-                  checkouts: [repo],
-                },
-                home,
+    const decide = brokerFor(ws, {
+      signal,
+      ...(limits === undefined ? {} : { limits }),
+      passGit: {
+        baseBranch: 'main',
+        run: async (call) =>
+          runPassGit(call, {
+            checkout: repo,
+            baseBranch: 'main',
+            env,
+            signal,
+            bins: { git: await resolveGit(), gh: 'gh' },
+            sandbox: {
+              gate,
+              input: {
+                project: { repoPath: repo, sandboxLoopback: false, sandboxDocker: false },
+                env,
+                rules: [],
+                checkouts: [repo],
               },
-            }),
-        },
+              home,
+            },
+          }),
       },
-    );
+    });
     return { decide, git };
   }
   const bash = (command: string) => ({

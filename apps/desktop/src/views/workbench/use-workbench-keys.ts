@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { workbenchKey, type WorkbenchKey } from './workbench-keys';
 
 /** What each Workbench key does where this hook is used; a key with no handler is left alone. */
@@ -13,10 +13,7 @@ function editing(target: EventTarget | null): boolean {
 
 /** Listens for the Workbench's keys on the document and calls the handlers given for them. */
 export function useWorkbenchKeys(handlers: WorkbenchKeyHandlers): void {
-  const latest = useRef(handlers);
-  useEffect(() => {
-    latest.current = handlers;
-  });
+  const handlerOf = useEffectEvent((key: WorkbenchKey) => handlers[key]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return;
@@ -24,7 +21,7 @@ export function useWorkbenchKeys(handlers: WorkbenchKeyHandlers): void {
         editing: editing(event.target),
         dialog: document.querySelector('[role="dialog"], [role="menu"]') !== null,
       });
-      const handler = key === null ? undefined : latest.current[key];
+      const handler = key === null ? undefined : handlerOf(key);
       if (handler === undefined) return;
       event.preventDefault();
       handler();

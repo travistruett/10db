@@ -133,12 +133,14 @@ describe('the builder bridge over stdio, against a real daemon', () => {
     expect(created).toMatchObject({ isError: false });
     expect(created.text).toContain('Created tsk_');
 
-    // The commands carry the skill's own token, never the UI's.
+    // Every tool carries the agents' token, never the UI's.
+    rmSync(join(data.path, 'ui-token'));
+    expect((await run('list_kinds', {})).isError).toBe(false);
+    expect((await run('tendb_read', { command: 'status' })).isError).toBe(false);
     rmSync(join(data.path, AGENT_SKILL_TOKEN_FILE));
     const tokenless = await run('tendb_read', { command: 'status' });
     expect(tokenless).toMatchObject({ isError: true });
     expect(tokenless.text).toContain(AGENT_SKILL_TOKEN_FILE);
-    expect((await run('list_kinds', {})).isError).toBe(false);
     expect(rpc.strayStdout).toEqual([]);
   });
 

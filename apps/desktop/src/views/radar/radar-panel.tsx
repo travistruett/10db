@@ -26,7 +26,7 @@ import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
 import { PanelActions, PanelCreate } from '../../shell/panel-actions';
 import { PanelSearch } from '../../shell/panel-search';
-import { useNow } from '../../shell/relative';
+import { elapsedWords, useNow } from '../../shell/relative';
 import classes from './radar-panel.module.css';
 import { runsNamed } from './run-names';
 import { runLabel } from './run-label';
@@ -39,12 +39,9 @@ import { toggled } from '../../shell/toggled';
 
 /** "now", "8m", "3h", "2d" or "Dec 1": a row's age, short enough to leave its name the room. */
 function shortAge(at: string, now: number): string {
-  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${String(minutes)}m`;
-  if (minutes < 24 * 60) return `${String(Math.floor(minutes / 60))}h`;
-  if (minutes < 7 * 24 * 60) return `${String(Math.floor(minutes / (24 * 60)))}d`;
-  return shortDate(at);
+  if (now - Date.parse(at) >= 7 * 24 * 60 * 60_000) return shortDate(at);
+  const age = elapsedWords(at, now);
+  return age === '0m' ? 'now' : age;
 }
 
 /** A project's folder shows this many one-off checks before Show All. */

@@ -22,8 +22,10 @@ function writeAtomically(path: string, content: string, mode: number): void {
 }
 
 /**
- * `daemon.json` tells the UI and the 10db-task skill where to connect; `ui-token` (0600) holds the window's
- * bearer token and `agent-skill-token` (0600) the skill's.
+ * `daemon.json` tells the UI and the agent tools where to connect; `agent-skill-token` (0600) holds the agents'
+ * bearer token. `ui-token` (0600) holds the window's only when the daemon made that token itself (a run from
+ * source, a fixed development token). When the app handed the window's token over (`readWindowToken`), no file holds
+ * it, and `uiToken` here is the agents' token, for an agent tool from before an update that still reads this file.
  *
  * A crashed daemon leaves its `daemon.json` behind, so that goes before the new tokens are written:
  * a reader that sees a new token then finds no `daemon.json`, or the new one, and never pairs

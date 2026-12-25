@@ -53,7 +53,10 @@ For the desktop window instead of a browser tab, leave `pnpm dev:factory` runnin
 - It always uses port 1420, which the app's daemon is opted in to. Stop a `pnpm dev` or dev window that holds 1420
   first; one that picked another port can keep running.
 - If 10db restarts, the page follows on its own: it reads the new token through the dev server when it reconnects.
-- It acts on your real projects and Inbox: what you click starts, moves and removes real tasks.
+- It calls the daemon with the agents' token, since only the installed window holds the one that counts as you. So it
+  reads just what an agent may (`AGENT_SKILL_ALLOWED` in `apps/daemon/src/api/agent-skill-access.ts`: projects, tasks,
+  goals, knowledge, runs): Settings, Shape, conversations and the Inbox page answer 403, and there are no live updates.
+  Tasks you start, move or remove are real. For the rest of the UI use `pnpm dev`.
 - A change that also needs a daemon change can't be previewed this way: the app's daemon is the build you installed, not your checkout.
 - `launchctl setenv` lasts until you log out or restart, and every app opened after it inherits the value, Terminal,
   iTerm and editors included, so new shells have `TENDB_DEV_UI_ORIGIN` set too.

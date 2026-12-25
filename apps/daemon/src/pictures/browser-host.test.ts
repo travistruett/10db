@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { alive } from '../../test/orphan-gate';
 import { tempDir, waitForAsync, type TempDir } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
@@ -65,15 +66,6 @@ interface StandIn {
   readonly pid: number;
   isConnected(): boolean;
   close(): Promise<void>;
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 describe('browserRoot', () => {

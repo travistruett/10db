@@ -147,12 +147,7 @@ describe('assumption answers', () => {
   });
 });
 
-// Value: protects=an override of an assumption whose run is still open (held on its branch) files no
-// change task cut from main without the run's work; an implement session is told instead, and a run
-// that ends untold (cancelled, or only reviewed) files it with the builder's words;
-// fails_when=the override files a change for an open run, a run ending untold loses the answer, or a
-// told run files it anyway; why_new=escaped bug: a held run resumed under an overridden assumption;
-// no_claim=the text a live session shows.
+// A held run once resumed under an overridden assumption.
 describe('an override on a run that has not landed', () => {
   function overriddenOnHeldRun() {
     const { ws, card } = answeredCard('SQLite', {
@@ -238,9 +233,7 @@ describe('an override on a run that has not landed', () => {
   });
 });
 
-// Value: protects=an answer's change task sees the work it changes; fails_when=it starts from the
-// old base before the source's pull request is first read, or twice after the merge; why_new=escaped
-// bug: an answered change task started seven seconds after the pull request opened; no_claim=the run.
+// An answered change task once started seconds after its source's pull request opened.
 describe('a change task for a source whose pull request is not yet read', () => {
   it('waits, and starts once when the watcher records the merge', () => {
     const { ws, card } = answeredCard('SQLite', { choice: 'Postgres', answerer: Answerer.Builder });

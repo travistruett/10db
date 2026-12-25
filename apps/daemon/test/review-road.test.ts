@@ -14,13 +14,13 @@ import { silentLogger } from '../src/log';
 import { createDoorHost } from '../src/review-door';
 import { createControlClient, createRouterConnection } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
+import { createMemoryKeychain } from './fixtures';
 import {
   appHost,
   doorGone,
   doorLink,
   enter,
   idleCloudflared,
-  memoryKeychain,
   newLink,
   openApp,
   plainDoorLaunch,
@@ -31,6 +31,7 @@ import {
   startStandinRouter,
   type RoadWorld,
 } from './review-road-flow';
+import { listen } from './listen';
 
 /**
  * The review road through the real pipeline: the router's stand-in (the built Worker under Miniflare, its
@@ -41,15 +42,6 @@ import {
  */
 
 const DOMAIN = 'review.localhost';
-
-const listen = (server: Server): Promise<number> =>
-  new Promise((done, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      done(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 describe('the review road', () => {
   const clock = new ManualClock(new Date());
@@ -91,11 +83,11 @@ describe('the review road', () => {
         response.end(app);
       }),
     );
-    appPorts = await Promise.all(apps.map(listen));
+    appPorts = await Promise.all(apps.map((app) => listen(app)));
 
     const made = createTestStore();
     closeStore = made.close;
-    const keychain = memoryKeychain();
+    const keychain = createMemoryKeychain();
     const door = createDoorHost({
       dir: join(root, 'door'),
       launch: plainDoorLaunch,

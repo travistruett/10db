@@ -5,7 +5,7 @@ import {
   type GoalSummaryDto,
 } from '@10db/contracts';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
-import { elapsedWords } from '../board/task-state';
+import { elapsedWords } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 
 const G = GoalStatus;

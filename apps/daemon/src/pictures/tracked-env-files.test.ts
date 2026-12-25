@@ -4,10 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
 import { trackedEnvFiles } from './tracked-env-files';
 
-// Value: protects=a copy's commands open only the tracked .env files that still sit at their own path;
-// fails_when=a tracked a/.env whose parent was swapped for a link to an untracked b/ opens b/.env, or a
-// path under node_modules fails every start; why_new=sandbox: a link in the path opens an untracked secret;
-// no_claim=the sandbox's own refusal of the paths it is given.
 describe('the env files a copy may read', () => {
   it('keeps plain tracked files and drops a parent swapped for a link and a path under node_modules', () => {
     const dir = tempDir('tracked-env').path;

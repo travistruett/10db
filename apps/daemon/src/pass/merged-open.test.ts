@@ -389,16 +389,7 @@ describe('a pull request that merges while its pass is open', { timeout: 180_000
     const { url } = await opened();
     // Read as merged with nothing following the watch, as before the close job starts.
     unsubscribe();
-    w.h.gh.setState(url, PrState.Merged);
-    w.h.state.write((ctx) => {
-      recordPullRequestStatus(ctx, w.opened.pass.batchId, {
-        state: PullRequestState.Merged,
-        checks: PullRequestChecks.Passing,
-        failingChecks: [],
-        checkedAt: ctx.now,
-        unknownReason: null,
-      });
-    });
+    merged(url);
     const shown = await closes.preview(w.opened.pass.id);
 
     await expect(

@@ -2,9 +2,9 @@ import { readAppPreviewHealth } from '../app-preview-health';
 import { AppCommandIntent, AppUrl, SignInCheckState, type TaskId } from '@10db/contracts';
 import { findOpenByFoldKey, getProject, patchProject } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import {
@@ -14,14 +14,8 @@ import {
   signInSetupTaskOf,
 } from '../inbox';
 import { silentLogger } from '../log';
-import { createGateRunner } from '../verify';
 import { ShotOutcome } from './camera';
-import {
-  createCommandRecorder,
-  createSignInReporter,
-  lastCommandRuns,
-  startPictures,
-} from './index';
+import { createCommandRecorder, createSignInReporter, lastCommandRuns } from './index';
 import { signInBasis, signInRecordOf } from './sign-in-record';
 
 let h: DeliveryHarness;
@@ -50,32 +44,13 @@ async function runChecks(
   const clock = new ManualClock();
   const started: TaskId[] = [];
   const cards = { state: h.ctx.state, inbox: h.inbox };
-  const pictures = startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera,
-    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
+  const pictures = picturesOver(h, camera, {
+    clock,
     signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
       now: () => clock.now().getTime(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-      answers: () => Promise.resolve(true),
-      stacks: {
-        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      copyName: () => null,
-      statusAt: () => Promise.resolve(200),
       ran: createCommandRecorder(h.ctx.state, silentLogger),
     },
     appAnswers: () => Promise.resolve(true),
-    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
     signInRepair: {
       dockerAnswers,
@@ -86,11 +61,6 @@ async function runChecks(
       if (report.problem === null) clearPictureSignInCard(cards, report.projectId);
       else raisePictureSignInCard(cards, { ...report, problem: report.problem });
     },
-    dataDir: h.dataDir,
-    clock,
-    logger: silentLogger,
-    devUi: null,
-    picturesNeed: () => null,
   });
   const record = () => signInRecordOf(h.state.db, h.project.id);
   await waitFor(() => record() ?? false);
@@ -105,11 +75,7 @@ async function runChecks(
   return { record, card, cards, clock, started, checkAfter, healthSentence };
 }
 
-// Value: protects=a sign-in that fails the same way is counted once per check and starts exactly one
-// repair task, never two, and none once one is open; fails_when=a check's inner and final failure both
-// count, a repeat inside ten minutes starts a repair, or a third failure starts another;
-// why_new=core: recovery, and the double count was an escaped plan-review finding;
-// no_claim=the repair task itself runs, or the card reads well.
+// The same failing check was once counted twice.
 it('counts a failed check once and starts one repair after the same failure repeats', async () => {
   const { record, card, started, checkAfter, healthSentence } = await runChecks(
     'echo "$(date +%T) container 3f9a1c0b77de: no such table"; exit 3',
@@ -133,10 +99,7 @@ it('counts a failed check once and starts one repair after the same failure repe
   expect(started).toHaveLength(1);
 });
 
-// Value: protects=a sign-in that works but lands on the wrong page still counts toward a repair;
-// fails_when=the check's own sign-in clears the failure record before the page loads, so the count
-// restarts at one every check; why_new=escaped bug: code review found the repair could never start
-// for a login that signs in and lands elsewhere; no_claim=the repair task itself runs.
+// The repair could once never start for a login that signs in and lands elsewhere.
 it('counts a sign-in that works but lands elsewhere', async () => {
   const camera = new FakeCamera();
   camera.outcomes = [ShotOutcome.Elsewhere, ShotOutcome.Elsewhere];
@@ -152,10 +115,7 @@ it('counts a sign-in that works but lands elsewhere', async () => {
   expect(card()?.body).toContain(healthSentence());
 });
 
-// Value: protects=a check's result is credited to the commit and settings it started on;
-// fails_when=the run or the failure record reads the project when it is written, so a commit landing
-// mid-check is credited with the result; why_new=escaped bug: code review of the merged health line;
-// no_claim=a pass's copy failure, which is dated by when its verdict arrives.
+// A check that a commit landed during could once be credited to the wrong commit.
 it('credits a check that a commit lands during to what it started on', async () => {
   const camera = new FakeCamera();
   let midCheck: () => void = () => undefined;
@@ -189,9 +149,7 @@ it('credits a check that a commit lands during to what it started on', async () 
   expect(lastCommandRuns(h.state.db, before).signIn?.ok).toBe(true);
 });
 
-// Value: protects=a failed check is counted and reported even when the stack cannot be probed;
-// fails_when=a throwing probe ends the check with no card; why_new=escaped bug: code review of the
-// merged repair found the probe outside any error handling; no_claim=which probe throws in real use.
+// A throwing stack probe once escaped all error handling.
 it('reports the check as failed when probing the stack throws', async () => {
   const { card, started, checkAfter } = await runChecks('exit 3', new FakeCamera(), () =>
     Promise.reject(new Error('the docker probe broke')),
@@ -202,9 +160,7 @@ it('reports the check as failed when probing the stack throws', async () => {
   expect(started).toEqual([]);
 });
 
-// Value: protects=a sign-in that works again leaves no failure behind; fails_when=a check that signs
-// in but cannot judge its page keeps the record and card, or a card with no record waits a day;
-// why_new=escaped bug: both reached main with the repair; no_claim=a copy's failure is cleared.
+// A working sign-in once left its failure behind.
 it('clears the failure once the login works, and rechecks a leftover card within the hour', async () => {
   const camera = new FakeCamera();
   camera.outcomes = [ShotOutcome.Elsewhere, ShotOutcome.Overlay];

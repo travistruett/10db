@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reportName } from './report-notice';
 
-// Value: protects=a radar report's card is titled by what it found when its input is a link;
-// fails_when=a URL becomes a card title again, or a question input stops naming its report;
-// why_new=escaped noise: report cards titled by a bare URL told the builder nothing;
-// no_claim=how the card renders
+// Report cards titled by a bare URL once told the builder nothing.
 describe('what a radar report is called', () => {
   const brief = 'The vendor dropped the old API in 4.2. Two of our calls break.';
 

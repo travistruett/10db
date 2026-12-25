@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import {
@@ -11,7 +10,7 @@ import {
 } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import {
   DOOR_FRAME_HEADERS,
   DOOR_HEADER,
@@ -26,33 +25,22 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { silentLogger } from '../log';
-import { createDoorHost, type DoorHost, type DoorLaunch } from './door-host';
+import { createDoorHost, type DoorHost } from './door-host';
 import type { DoorLink, DoorTable } from './table';
+import { listen } from '../../test/listen';
+import { plainDoorLaunch } from '../../test/review-road-flow';
 
 /**
  * The door as the daemon runs it, a process of its own on a socket in a temp dir, in front of two
  * stand-in guest servers on loopback ports that record every request they see.
  */
 
-const daemonRoot = resolve(import.meta.dirname, '../..');
 const LABEL_A = 'aaaaaaaabbbbbbbbbbcccccccc';
 const LABEL_B = 'aaaaaaaaddddddddddeeeeeeee';
 const LABEL_EXPIRED = 'aaaaaaaaffffffffffgggggggg';
 const LABEL_COUNTED = 'aaaaaaaahhhhhhhhhhiiiiiiii';
 const EPOCH = 2;
 const QUOTA_FROM = '2026-11-28T00:00:00.000Z';
-
-/** The plain launch: the door's entry from source under tsx, in its own process group. */
-const plainLaunch: DoorLaunch = ({ entry, dir }) =>
-  Promise.resolve({
-    child: spawn(process.execPath, ['--import', 'tsx', entry, dir], {
-      cwd: daemonRoot,
-      detached: true,
-      stdio: 'pipe',
-      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-    }),
-    dispose: () => Promise.resolve(),
-  });
 
 interface Seen {
   app: string;
@@ -61,15 +49,6 @@ interface Seen {
   headers: IncomingHttpHeaders;
   body: string;
 }
-
-const listen = (server: Server): Promise<number> =>
-  new Promise((done, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      done(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 interface Answer {
   status: number | undefined;
@@ -274,12 +253,12 @@ describe('the review door', () => {
         });
       }),
     );
-    ports = await Promise.all(apps.map(listen));
+    ports = await Promise.all(apps.map((app) => listen(app)));
     pickerFile = join(root, 'review-picker.js');
     writeFileSync(pickerFile, 'window.__picker = 1;\n');
     host = createDoorHost({
       dir: join(root, 'door'),
-      launch: plainLaunch,
+      launch: plainDoorLaunch,
       ledgerDir: join(root, 'ledger'),
       pickerFile,
       logger: silentLogger,

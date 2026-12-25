@@ -1,8 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepoWithOrigin, isolatedGitEnv, tempDir } from '../../test/fixtures';
+import { createTempRepoWithOrigin, tempDir, gitIn } from '../../test/fixtures';
 import type { TempDir } from '../../test/fixtures';
 import {
   createGit,
@@ -19,17 +18,13 @@ let git: Git;
 let folder: string;
 let noindexFolder: string;
 
-const raw = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-C', cwd, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 const main = () => fixture.repo.path;
 const at = (name: string) => join(folder, name);
 /** A worktree made by hand, as the builder's `git worktree add ../<repo>-worktrees/<name>` does. */
 const handMade = (name: string, where = folder): string => {
   mkdirSync(where, { recursive: true });
   const path = join(where, name);
-  raw(main(), 'worktree', 'add', '-b', `hand/${name}`, path, 'main');
+  gitIn(main(), 'worktree', 'add', '-b', `hand/${name}`, path, 'main');
   return path;
 };
 
@@ -78,7 +73,7 @@ describe('a worktree the builder made by hand', () => {
     await expect(git.removeHandMadeWorktree(main(), path)).resolves.toBe('removed');
 
     expect(existsSync(path)).toBe(false);
-    expect(raw(main(), 'branch', '--list', 'hand/feature')).toContain('hand/feature');
+    expect(gitIn(main(), 'branch', '--list', 'hand/feature')).toContain('hand/feature');
     await expect(git.removeHandMadeWorktree(main(), path)).resolves.toBe('absent');
   });
 
@@ -109,7 +104,7 @@ describe('a worktree the builder made by hand', () => {
     await expect(git.restoreHandMadeWorktree(main(), path, 'hand/feature')).resolves.toBe(
       'restored',
     );
-    expect(raw(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('hand/feature');
+    expect(gitIn(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('hand/feature');
     expect(existsSync(join(path, 'README.md'))).toBe(true);
     await expect(git.handMadeWorktreeChanges(main(), path)).resolves.toEqual([]);
     await expect(git.restoreHandMadeWorktree(main(), path, 'hand/feature')).resolves.toBe(
@@ -130,7 +125,7 @@ describe('a worktree the builder made by hand', () => {
   it('reads the newest touch of a worktree from its admin files, its root and its top level, not from deeper files', async () => {
     const path = handMade('feature');
     const day = new Date('2026-01-01T00:00:00Z');
-    const gitDir = raw(path, 'rev-parse', '--absolute-git-dir');
+    const gitDir = gitIn(path, 'rev-parse', '--absolute-git-dir');
     const old = (file: string): void => {
       utimesSync(file, day, day);
     };
@@ -161,7 +156,7 @@ describe('a worktree the builder made by hand', () => {
       name: 'locked, which is the builder’s mark that it stays',
       make: () => {
         const path = handMade('locked');
-        raw(main(), 'worktree', 'lock', path);
+        gitIn(main(), 'worktree', 'lock', path);
         return path;
       },
     },

@@ -161,18 +161,13 @@ describe('useEventStream', () => {
     const taskId = mintId('Task');
     const check = DesignCheckDto.parse({
       id: mintId('DesignCheck'),
-      projectId: mintId('Project'),
-      shapeId: null,
-      taskId,
-      attachmentId: mintId('ShapeAttachment'),
       purpose: 'lane_check',
       mockupSha256: null,
       shots: [],
-      designMdPath: null,
       verdict: null,
       createdAt: '2026-01-01T00:00:00.000Z',
     });
-    const checks = slowFirstRead({ taskId, checks: [] }, { taskId, checks: [check] });
+    const checks = slowFirstRead({ checks: [] }, { checks: [check] });
     const stream = await openStreamThenMount(<DesignCheckCount taskId={taskId} />, [
       http.get(daemonUrl('/tasks/:taskId/design-checks'), checks.answer),
     ]);

@@ -9,11 +9,6 @@ import { keepParked, parkedContainers, type ComposeEngine, type CopyStacks } fro
 import { retireCopy, skipTeardown } from './copy-retire';
 import { sweepOrphanStacks } from './orphan-stacks';
 
-// Value: protects=a profile copy's compose stack is removed before its pinned teardown runs, and a
-// removal that fails keeps the copy; fails_when=the stack outlives its copy, the parked stack is woken
-// first, or a failed removal retires the copy anyway; why_new=teardown and recovery (retiring a copy);
-// no_claim=real Docker removes what the labels name.
-
 const SOCKET = '/var/run/docker.sock';
 let h: DeliveryHarness;
 let ran: string;
@@ -168,10 +163,6 @@ describe('retiring a profile copy removes its compose stack before its teardown'
   });
 });
 
-// Value: protects=a stack left by a retire during a Docker outage is removed once Docker is back, and only
-// then; fails_when=the stack stays for good, or one whose folder still exists (a copy that is still there) or
-// one the builder chose to keep is removed with its volumes; why_new=recovery and data loss, an escaped bug
-// from M7 (#1551); no_claim=real Docker removes what the labels name.
 describe('a stack left by a retire while Docker was down', () => {
   const never = (): AbortSignal => new AbortController().signal;
   const retireDown = async (batch: Awaited<ReturnType<typeof closedCopy>>) => {

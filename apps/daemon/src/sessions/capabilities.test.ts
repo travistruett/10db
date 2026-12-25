@@ -7,7 +7,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import { capabilitiesOf } from './capabilities';
 
-// Value: protects=which judge each account kind and model gets, so a Codex harness is judged by 10db whatever model it names; fails_when=a harness or model starts a session in auto mode it can't run, or a model auto mode can't judge loses 10db's judge; why_new=judge floor (core), coverage moved from floor-notice.test.ts; no_claim=that the judge answers or that the floor text is right
 describe('capabilitiesOf judge', () => {
   it("is auto mode on a model it supports and 10db's judge otherwise, and always 10db's for Codex", () => {
     const rows: [string, SupportedAccountKind, string | null, JudgeKind][] = [

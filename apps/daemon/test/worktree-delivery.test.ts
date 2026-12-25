@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -31,10 +30,10 @@ import {
   createTempClone,
   createTempRepoWithOrigin,
   githubOrigin,
-  isolatedGitEnv,
   NETWORK_ENV,
   tempDir,
   waitForAsync,
+  gitIn,
 } from './fixtures';
 import { saveSlackWorkspace, setProjectSlack } from '../src/stakeholders';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -102,11 +101,6 @@ afterEach(async () => {
   worktrees.cleanup();
   data.cleanup();
 });
-
-const git = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
 
 async function start(gateCommand = 'true', maxLanes = 3) {
   const adapter = new FakeAdapter(BOOK);
@@ -189,13 +183,13 @@ describe('worktree mode through the daemon', () => {
     const { api, project, tasks, answerQuestions } = await start();
     const main = remote.repo.path;
     // The builder works on a branch of their own, with an edit not yet committed.
-    git(main, 'switch', '-q', '-c', 'mine');
+    gitIn(main, 'switch', '-q', '-c', 'mine');
     writeFileSync(join(main, 'README.md'), '# fixture, edited by hand\n');
     const snapshot = () => ({
-      head: git(main, 'rev-parse', 'HEAD'),
-      branch: git(main, 'symbolic-ref', 'HEAD'),
-      index: git(main, 'ls-files', '-s'),
-      status: git(main, 'status', '--porcelain'),
+      head: gitIn(main, 'rev-parse', 'HEAD'),
+      branch: gitIn(main, 'symbolic-ref', 'HEAD'),
+      index: gitIn(main, 'ls-files', '-s'),
+      status: gitIn(main, 'status', '--porcelain'),
       readme: readFileSync(join(main, 'README.md')),
     });
     const before = snapshot();
@@ -243,7 +237,7 @@ describe('worktree mode through the daemon', () => {
     expect(creates.map((c) => c.head).sort()).toEqual(shipped.map((b) => b.branch).sort());
 
     // Each branch on origin holds its own task's file and not the others'.
-    const onOrigin = git(
+    const onOrigin = gitIn(
       remote.origin.path,
       'for-each-ref',
       '--format=%(refname:short)',
@@ -253,7 +247,7 @@ describe('worktree mode through the daemon', () => {
       .filter(Boolean);
     expect(onOrigin).toHaveLength(3);
     for (const batch of shipped) {
-      const files = git(remote.origin.path, 'ls-tree', '-r', '--name-only', batch.branch ?? '')
+      const files = gitIn(remote.origin.path, 'ls-tree', '-r', '--name-only', batch.branch ?? '')
         .split('\n')
         .filter((f) => f.startsWith('src/'));
       expect(files).toEqual([fileOf(batch.title)]);
@@ -261,7 +255,7 @@ describe('worktree mode through the daemon', () => {
 
     // No worktree is left: git lists only the main checkout, and the root holds only the project's
     // empty directory beside the marker that keeps Spotlight out.
-    const listed = parseWorktreeList(git(main, 'worktree', 'list', '--porcelain', '-z') + '\0');
+    const listed = parseWorktreeList(gitIn(main, 'worktree', 'list', '--porcelain', '-z') + '\0');
     expect(listed.map((e) => e.path)).toEqual([realpathSync(main)]);
     const levels = readdirSync(worktrees.path);
     expect(levels).toHaveLength(1);
@@ -300,10 +294,10 @@ describe('worktree mode through the daemon', () => {
     try {
       mkdirSync(join(teammate.path, 'src'), { recursive: true });
       writeFileSync(join(teammate.path, 'src', 'teammate.txt'), 'later on main\n');
-      git(teammate.path, 'add', 'src/teammate.txt');
-      git(teammate.path, 'commit', '-q', '-m', 'Add the teammate file');
-      git(teammate.path, 'push', '-q', 'origin', 'main');
-      landed = git(teammate.path, 'rev-parse', 'HEAD');
+      gitIn(teammate.path, 'add', 'src/teammate.txt');
+      gitIn(teammate.path, 'commit', '-q', '-m', 'Add the teammate file');
+      gitIn(teammate.path, 'push', '-q', 'origin', 'main');
+      landed = gitIn(teammate.path, 'rev-parse', 'HEAD');
     } finally {
       teammate.cleanup();
     }
@@ -320,14 +314,16 @@ describe('worktree mode through the daemon', () => {
     expect(settled.baseSha).toBe(landed);
 
     // The pushed branch is the lane's commit merged with main: the commit the gate passed on.
-    const tip = git(remote.origin.path, 'rev-parse', `refs/heads/${settled.branch ?? ''}`);
-    const [ownCommit, second] = git(remote.origin.path, 'log', '-1', '--format=%P', tip).split(' ');
+    const tip = gitIn(remote.origin.path, 'rev-parse', `refs/heads/${settled.branch ?? ''}`);
+    const [ownCommit, second] = gitIn(remote.origin.path, 'log', '-1', '--format=%P', tip).split(
+      ' ',
+    );
     expect(second).toBe(landed);
-    expect(git(remote.origin.path, 'log', '-1', '--format=%s', ownCommit ?? '')).toBe(
+    expect(gitIn(remote.origin.path, 'log', '-1', '--format=%s', ownCommit ?? '')).toBe(
       `Add ${fileOf('Alpha')}`,
     );
     expect(
-      git(remote.origin.path, 'ls-tree', '-r', '--name-only', tip)
+      gitIn(remote.origin.path, 'ls-tree', '-r', '--name-only', tip)
         .split('\n')
         .filter((f) => f.startsWith('src/')),
     ).toEqual([fileOf('Alpha'), 'src/teammate.txt'].sort());
@@ -362,7 +358,7 @@ describe('holding a queued task in worktree mode', () => {
     const path = cut?.worktreePath ?? '';
     const branch = cut?.branch ?? '';
     expect(existsSync(path)).toBe(true);
-    expect(git(main, 'branch', '--list', branch)).not.toBe('');
+    expect(gitIn(main, 'branch', '--list', branch)).not.toBe('');
 
     // Hold: it leaves the queue, and its batch, worktree and branch stay.
     const held = await api.post(`/tasks/${queued.taskId}/hold`, WorkstreamDto);
@@ -389,9 +385,9 @@ describe('holding a queued task in worktree mode', () => {
     }, 30_000);
     expect(closed.state).toBe('CLOSED');
     expect(existsSync(path)).toBe(false);
-    expect(git(main, 'branch', '--list', branch)).toBe('');
+    expect(gitIn(main, 'branch', '--list', branch)).toBe('');
     expect(
-      parseWorktreeList(git(main, 'worktree', 'list', '--porcelain', '-z') + '\0').map(
+      parseWorktreeList(gitIn(main, 'worktree', 'list', '--porcelain', '-z') + '\0').map(
         (e) => e.path,
       ),
     ).not.toContain(path);

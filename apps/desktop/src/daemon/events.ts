@@ -12,7 +12,7 @@ import {
   WorkstreamId,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { z } from 'zod';
 import { readJson } from './client';
 import type { DaemonConnection } from './connection';
@@ -387,9 +387,8 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
   // Kept across reconnects: a restarted daemon has the same database, so its log continues this seq.
   // A daemon on a wiped data dir starts over at 1; the UI then needs a reload to see its events.
   const lastSeq = useRef<number | null>(null);
-  const listener = useRef(onEvent);
-  useEffect(() => {
-    listener.current = onEvent;
+  const listener = useEffectEvent((event: DaemonEvent) => {
+    onEvent?.(event);
   });
 
   useEffect(() => {
@@ -448,7 +447,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
         if (context.success)
           writeWorkstreamContext(queryClient, context.data.workstreamId, context.data.percentage);
       }
-      listener.current?.(event);
+      listener(event);
       for (const heard of eventListeners) heard(event);
     }
 

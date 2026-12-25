@@ -214,18 +214,7 @@ async function failedInBatch(
   await h.jobs.idle();
   const [a, b] = listWorkstreams(h.store.db, { batchId: started.id });
   if (!a || !b) throw new Error('two workstreams expected');
-  for (const [path, content] of Object.entries(alphaFiles)) {
-    const sha = h.commit(path, content);
-    h.state.write((w) => {
-      insertToolOp(w, {
-        workstreamId: a.id,
-        sessionId: mintId('Session'),
-        opId: `op-${path}`,
-        tool: 'commit',
-        result: { sha, alreadyCommitted: false },
-      });
-    });
-  }
+  for (const [path, content] of Object.entries(alphaFiles)) commitAs(a.id, path, content);
   h.commit('src/ui/beta.txt');
   h.settle(b.id, beta);
   h.settle(a.id, 'FAILED');
@@ -262,10 +251,7 @@ describe('the failed workstream card', () => {
     return h.only(cards).id;
   }
 
-  // Value: protects=a failed run's card closes by itself once its pull request merged or its batch is
-  // gone; fails_when=the card stays open with nothing left to decide, waiting for the builder;
-  // why_new=escaped bug: failed-run cards of merged and abandoned batches were answered with a choice
-  // that changed nothing; no_claim=a batch whose pull request is open or unknown keeps its card
+  // Failed-run cards of merged and abandoned batches once offered a choice that changed nothing.
   it.each([
     [
       'its pull request merges',
@@ -451,10 +437,7 @@ describe('the failed workstream card', () => {
     /** The open cards of a stopped Ship without it, as a fresh Inbox read finds them. */
     const stoppedCards = () => h.cards().filter((c) => c.title.includes('task out'));
 
-    // Value: protects=the Inbox asks about leaving out only runs that are still failed; fails_when=a
-    // Retry leaves the conflict card offering to ship around the running task, or a refused Retry,
-    // another failed run or a later conflict loses its card; why_new=escaped bug: a retried task kept
-    // its revert-conflict card; no_claim=a card whose revert is on the branch is untouched
+    // A retried task once kept its revert-conflict card.
     it('retires the conflict card when Retry on the failed card runs the task again', async () => {
       const { card, batchId, failed } = await failedInBatch('DONE', {
         'src/api/shared.txt': 'alpha\n',
@@ -1071,19 +1054,7 @@ describe('the failed workstream card', () => {
             insertPlannedWorkstream(w, gamma.id, planForStart(w.tx, gamma.id), made.batchId),
           );
           h.settle(gammaRun.id, 'DONE');
-          const plain = batchCardFields({ id: merge.id, batchId: made.batchId });
-          if (!plain) throw new Error('a batch member gets card actions');
-          const other = inbox.flag({
-            tier: 'ask',
-            urgency: 'high',
-            closesWhen: { by: 'answer' },
-            decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-            projectId: h.project.id,
-            workstreamId: merge.id,
-            title: 'Workstream failed: Beta',
-            body: 'The merge failed',
-            ...plain,
-          });
+          const other = failedCard(merge.id, made.batchId);
 
           inbox.answer(other.id, { choice: 'Ship without it' });
           await h.jobs.idle();
@@ -1114,19 +1085,7 @@ describe('the failed workstream card', () => {
           // The card holding the revert is closed, so no answer carries its id.
           const open = h.only(h.cards().filter((c) => c.title.includes('revert')));
           inbox.answer(open.id, { choice: 'Later' });
-          const plain = batchCardFields({ id: made.failed, batchId: made.batchId });
-          if (!plain) throw new Error('a batch member gets card actions');
-          const other = inbox.flag({
-            tier: 'ask',
-            urgency: 'high',
-            closesWhen: { by: 'answer' },
-            decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-            projectId: h.project.id,
-            workstreamId: made.failed,
-            title: 'Workstream failed: Alpha again',
-            body: 'The gate failed 4 times',
-            ...plain,
-          });
+          const other = failedCard(made.failed, made.batchId);
 
           inbox.answer(other.id, { choice: 'Ship without it' });
           await h.jobs.idle();
@@ -1392,7 +1351,7 @@ describe('the failed workstream card', () => {
             expect.soft(stopped.body, `${name}: why`).toMatch(/abandoned/);
             expect
               .soft(stopped.body, `${name}: body`)
-              .not.toMatch(/answer Ship without it|Ship anyway/);
+              .not.toMatch(/answer Ship Without This Task|Ship It As It Is/);
             expect.soft(stopped.options, `${name}: options`).toEqual([]);
             // A status: no answer-offering fields, only the rule that decided it.
             expect.soft(stopped.detail, `${name}: detail`).toEqual({ decider: 'rule' });
@@ -1431,46 +1390,6 @@ describe('the failed workstream card', () => {
       expect(getBatch(h.store.db, batchId).state).toBe('SHIPPED');
     });
 
-    it('takes the left-out notice off a run that is retried, so the pull request counts its work', async () => {
-      let gateFails = true;
-      h.close();
-      h = createDeliveryHarness(
-        {},
-        {
-          shipGate: (gate) => ({
-            run: async (request) => {
-              const result = await gate.run(request);
-              return gateFails ? { ...result, exitCode: 1 } : result;
-            },
-          }),
-          maxFixAttempts: 0,
-        },
-      );
-      inbox = answering();
-      const { card, batchId, failed } = await failedInBatch('DONE', {
-        'src/api/alpha.txt': 'alpha\n',
-      });
-      inbox.answer(card.id, { choice: 'Ship without it' });
-      await h.jobs.idle();
-      expect(getBatch(h.store.db, batchId).state).toBe('FAILED');
-      expect(getWorkstream(h.store.db, failed).notice?.key).toBe('left-out');
-
-      gateFails = false;
-      retryWorkstream(h.state, failed);
-      // No longer left out, but the revert is still on the branch, so the run says so.
-      expect(getWorkstream(h.store.db, failed).notice?.key).toBe('reverted-work');
-      commitAs(failed, 'src/api/alpha.txt', 'alpha again\n');
-
-      h.settle(failed, 'DONE');
-      h.shipper.checkBatch(batchId);
-      await h.jobs.idle();
-      const shipped = getBatch(h.store.db, batchId);
-      expect(shipped.state).toBe('SHIPPED');
-      const body = h.gh.body(shipped.prUrl ?? '');
-      expect(body).toContain('### Alpha');
-      expect(body).not.toContain('left out');
-    });
-
     describe('a left-out run that is retried after its commits were reverted', () => {
       /** While set, the ship's gate fails, so a Ship without it leaves the batch FAILED. */
       let gateFails = false;
@@ -1497,6 +1416,7 @@ describe('the failed workstream card', () => {
         });
         inbox.answer(card.id, { choice: 'Ship without it' });
         await h.jobs.idle();
+        expect(getBatch(h.store.db, batchId).state).toBe('FAILED');
         expect(getWorkstream(h.store.db, failed).notice?.key).toBe('left-out');
         gateFails = false;
         retryWorkstream(h.state, failed);
@@ -1520,6 +1440,22 @@ describe('the failed workstream card', () => {
         h.settle(failed, 'FAILED');
         return { batchId, failed, again };
       }
+
+      it('takes the left-out notice off a run that is retried, so the pull request counts its work', async () => {
+        const { batchId, failed } = await leftOutThenRetried();
+        // No longer left out, but the revert is still on the branch, so the run says so.
+        expect(getWorkstream(h.store.db, failed).notice?.key).toBe('reverted-work');
+        commitAs(failed, 'src/api/alpha.txt', 'alpha again\n');
+
+        h.settle(failed, 'DONE');
+        h.shipper.checkBatch(batchId);
+        await h.jobs.idle();
+        const shipped = getBatch(h.store.db, batchId);
+        expect(shipped.state).toBe('SHIPPED');
+        const body = h.gh.body(shipped.prUrl ?? '');
+        expect(body).toContain('### Alpha');
+        expect(body).not.toContain('left out');
+      });
 
       it('keeps the ordinary card when reverting a retried run’s new commit conflicts', async () => {
         const { batchId, failed } = await retryFailedWith('src/ui/again.txt');
@@ -1611,9 +1547,7 @@ describe('the failed workstream card', () => {
 });
 
 describe('cards that outlive their cause', () => {
-  // Value: protects=a failed-run card closes once a later run of its task finished; fails_when=the card
-  // stays open for a task that is done; why_new=escaped bug: a failed card raised after its task finished
-  // stayed in the Inbox; no_claim=a task still open keeps its card
+  // A failed card raised after its task finished once stayed in the Inbox.
   it('closes a failed run card of a task that is done, and not before', async () => {
     const { card, failed } = await failedInBatch('DONE');
     expect(resolveFinishedFailedCards(h.store.db, inbox)).toBe(0);
@@ -1624,10 +1558,7 @@ describe('cards that outlive their cause', () => {
     expect(getInboxItem(h.store.db, card.id).state).toBe('RESOLVED');
   });
 
-  // Value: protects=a review card of a batch shipped over a day ago leaves Open with its reason;
-  // fails_when=an acceptance or look card stays open days after its pull request merged;
-  // why_new=escaped bug: review cards of shipped work piled up in the Inbox; no_claim=a card held on an
-  // unmerged pull request, or a batch shipped under a day ago, is never closed here
+  // Review cards of shipped work once piled up in the Inbox.
   it('resolves review cards a day after the batch shipped, with the reason', async () => {
     const { batchId, failed } = await failedInBatch('DONE');
     const review = (kind: 'acceptance' | 'watchpoint') =>

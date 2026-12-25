@@ -4311,7 +4311,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     designCheck(taskId) {
       getTask(db, taskId);
-      return { taskId, checks: latestTaskDesignChecks(db, taskId) };
+      return { checks: latestTaskDesignChecks(db, taskId) };
     },
     designCheckFile(checkId, part) {
       const check = getDesignCheck(db, checkId);

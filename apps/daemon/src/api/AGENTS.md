@@ -5,8 +5,8 @@
 
 - `src/api/` is typechecked by the desktop app too (it imports `AppType`). Code there must not import
   `node:*` modules or `@10db/db`; receive services through the `ApiServices` interface (passed in `ApiDeps`).
-- The skill's token reaches only the routes in `AGENT_SKILL_ALLOWED` (`agent-skill-access.ts`). A new route goes
-  there, naming the skill command that calls it, or into `AGENT_SKILL_REFUSED` (`agent-skill-refused.ts`);
+- The agents' token (the 10db-task skill, the builder MCP) reaches only the routes in `AGENT_SKILL_ALLOWED`
+  (`agent-skill-access.ts`). A new route goes there, naming the skill command or builder tool that calls it, or into `AGENT_SKILL_REFUSED` (`agent-skill-refused.ts`);
   `render-reads.test.ts` fails while it is in neither. `PATCH /projects/:projectId` takes only
   `AGENT_SKILL_PROJECT_FIELDS` from the skill, and a patch that changes the account, backup or a harness needs both
   `expectedAccountId` and `expectedFallbackAccountId` (`project-patch-route.ts`).

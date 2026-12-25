@@ -1,23 +1,7 @@
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { afterEach, describe, expect, it } from 'vitest';
-import { openAppPage } from './tauri';
+import { describe, expect, it } from 'vitest';
+import { AppPageRefusedError, appPageUrl } from './tauri';
 
-describe('openAppPage', () => {
-  afterEach(() => {
-    clearMocks();
-    // clearMocks empties the internals but leaves the object, which is what isTauri looks for.
-    Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
-  });
-
-  function recordOpened(): string[] {
-    const opened: string[] = [];
-    mockIPC((cmd, args) => {
-      // The mocked IPC payload of the shell's open_app_page command.
-      if (cmd === 'open_app_page') opened.push((args as { url: string }).url);
-    });
-    return opened;
-  }
-
+describe('appPageUrl', () => {
   it.each([
     [
       'localhost with a port',
@@ -28,10 +12,8 @@ describe('openAppPage', () => {
     ['an IPv4 loopback address', 'http://127.0.0.1:3000/', '/', 'http://127.0.0.1:3000/'],
     ['an IPv6 loopback address', 'http://[::1]:5173', '/a/b', 'http://[::1]:5173/a/b'],
     ['a .localhost name', 'http://app.localhost:8800', '/x', 'http://app.localhost:8800/x'],
-  ])('opens a route of %s', async (_name, appUrl, route, expected) => {
-    const opened = recordOpened();
-    await openAppPage(appUrl, route);
-    expect(opened).toEqual([expected]);
+  ])('opens a route of %s', (_name, appUrl, route, expected) => {
+    expect(appPageUrl(appUrl, route)).toBe(expected);
   });
 
   it.each([
@@ -47,11 +29,7 @@ describe('openAppPage', () => {
     ],
     ['a route that is an absolute URL', 'http://localhost:8800', 'https://github.com/x'],
     ['a route without a leading slash', 'http://localhost:8800', 'settings'],
-  ])('refuses %s', async (_name, appUrl, route) => {
-    const opened = recordOpened();
-    await expect(openAppPage(appUrl, route)).rejects.toMatchObject({
-      name: 'AppPageRefusedError',
-    });
-    expect(opened).toEqual([]);
+  ])('refuses %s', (_name, appUrl, route) => {
+    expect(() => appPageUrl(appUrl, route)).toThrow(AppPageRefusedError);
   });
 });

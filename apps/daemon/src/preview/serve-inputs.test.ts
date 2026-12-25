@@ -1,25 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { createTempRepoWithOrigin, isolatedGitEnv } from '../../test/fixtures';
+import { createTempRepoWithOrigin, isolatedGitEnv, writeIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { PackageManager } from './serve-command';
 import { readServePackages } from './serve-inputs';
 
-// Value: protects=the web packages and their managers are read from the start commit; fails_when=a
-// working-tree edit, a bad package.json or a missing lockfile changes what is served;
-// why_new=reads the base's files for a command run in a copy; no_claim=the scripts serve an app
 it('reads packages and their managers at the commit, never the working tree', async () => {
   const remote = createTempRepoWithOrigin();
   const { repo } = remote;
   try {
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', repo.path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
-    const write = (path: string, text: string) => {
-      mkdirSync(join(repo.path, path, '..'), { recursive: true });
-      writeFileSync(join(repo.path, path), text);
-    };
+    const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
     write('pnpm-lock.yaml', '');
     write('package.json', '{"scripts":{"dev":"vite"}}');
     write('apps/web/package.json', '{"scripts":{"dev":"next dev"}}');

@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import type { BatchDto } from '@10db/contracts';
 import { getBatch, listWorkstreams, patchWorkstream } from '@10db/db';
 import Database from 'better-sqlite3';
@@ -18,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
 import { DRIZZLE_CONFIG, drizzleGenerate } from '../../test/drizzle-kit';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import type { DeliveryContext } from './context';
 import { createBaseUpdates } from './index';
 import { NOTICE_KEY, uncarriedIn } from './notices';
@@ -137,11 +136,7 @@ let scratch: string;
 let commits = 0;
 
 const statusOf = (dir: string): string =>
-  execFileSync('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=all'], {
-    env: isolatedGitEnv(),
-  })
-    .toString()
-    .trim();
+  gitIn(dir, 'status', '--porcelain', '--untracked-files=all');
 
 async function commitOnBatch(batch: BatchDto, files: Map<string, string>): Promise<void> {
   commits += 1;

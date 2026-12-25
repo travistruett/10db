@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   createTestStore,
   insertBatch,
@@ -8,7 +7,7 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, seedWorkstream } from '../../test/fixtures';
+import { createTempRepo, seedWorkstream, gitIn } from '../../test/fixtures';
 import { createGit, resolveGit } from '../git';
 import { resolveLaneOwner } from './lane-owner';
 
@@ -17,11 +16,7 @@ describe('the owner of a commit a lane needs', () => {
     const repo = createTempRepo();
     const { store, close } = createTestStore();
     try {
-      const git = (...args: string[]) =>
-        execFileSync('git', ['-C', repo.path, ...args], {
-          env: isolatedGitEnv(),
-          encoding: 'utf8',
-        }).trim();
+      const git = (...args: string[]) => gitIn(repo.path, ...args);
       const first = seedWorkstream(store, { repoPath: repo.path });
       const { project } = first;
       const later = seedWorkstream(store, { project, title: 'Later' });
@@ -60,11 +55,7 @@ describe('a commit already on the run’s batch branch', () => {
   function setup(opts: { batchBranch: string | null; rowBranch?: string }) {
     const repo = createTempRepo();
     const { store, close } = createTestStore();
-    const git = (...args: string[]) =>
-      execFileSync('git', ['-C', repo.path, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const git = (...args: string[]) => gitIn(repo.path, ...args);
     const other = seedWorkstream(store, { repoPath: repo.path, title: 'Other' });
     const base = git('rev-parse', 'HEAD');
     const batch = store.write((ctx) => {

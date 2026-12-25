@@ -16,9 +16,9 @@ const Pair = z.object({
 /**
  * Gives the project its own capped OpenRouter account as a Codex backup, so the Harness section shows the
  * Codex cards (only harnesses in use do). OpenRouter runs Codex, and the store refuses an uncapped
- * pay-as-you-go backup. Returns what puts the project back as it was.
+ * pay-as-you-go backup.
  */
-async function withCodexBackup(request: APIRequestContext): Promise<() => Promise<void>> {
+async function withCodexBackup(request: APIRequestContext): Promise<void> {
   const projects = z
     .array(Pair)
     .parse(await (await request.get(`${daemonUrl}/projects`, { headers: auth })).json());
@@ -43,20 +43,6 @@ async function withCodexBackup(request: APIRequestContext): Promise<() => Promis
   expect((await patch({ fallbackAccountId: account.id, fallbackHarness: 'codex' })).ok()).toBe(
     true,
   );
-  return async () => {
-    const back = await request.patch(`${daemonUrl}/projects/${project.id}`, {
-      headers: auth,
-      data: {
-        fallbackAccountId: project.fallbackAccountId,
-        expectedAccountId: project.accountId,
-        expectedFallbackAccountId: account.id,
-      },
-    });
-    expect(back.ok()).toBe(true);
-    expect(
-      (await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: auth })).ok(),
-    ).toBe(true);
-  };
 }
 
 const SAVED_SEEN = '__savedSeen';
@@ -95,131 +81,121 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   request,
 }) => {
   await createProject(request, 'network-hosts');
-  const putBack = await withCodexBackup(request);
-  try {
-    await claudeIsInstalled(page);
-    await page.addInitScript(() => {
-      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-    });
-    await page.goto('/settings/network-hosts');
-    await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
-    const card = page.getByRole('main');
-    await expect(card.getByText('No Hosts Allowed Yet')).toBeVisible();
-    // The project's sandbox permissions sit above the hosts.
-    await expect(page.getByRole('switch', { name: 'Allow Docker' })).toBeVisible();
+  await withCodexBackup(request);
+  await claudeIsInstalled(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem('mantine-color-scheme-value', 'dark');
+  });
+  await page.goto('/settings/network-hosts');
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
+  const card = page.getByRole('main');
+  await expect(card.getByText('No Hosts Allowed Yet')).toBeVisible();
+  // The project's sandbox permissions sit above the hosts.
+  await expect(page.getByRole('switch', { name: 'Allow Docker' })).toBeVisible();
 
-    const field = page.getByRole('textbox', { name: 'Host' });
-    for (const host of ['index.crates.io', 'static.crates.io']) {
-      await field.fill(host);
-      await page.getByRole('button', { name: 'Add Host' }).click();
-      await expect(page.getByRole('listitem').filter({ hasText: host })).toBeVisible();
-    }
-
-    await field.fill('localhost');
+  const field = page.getByRole('textbox', { name: 'Host' });
+  for (const host of ['index.crates.io', 'static.crates.io']) {
+    await field.fill(host);
     await page.getByRole('button', { name: 'Add Host' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Allow localhost' })).toBeVisible();
-    await expect(field).toHaveValue('localhost');
-    await expect(page.getByRole('listitem')).toHaveCount(2);
-
-    for (const host of ['index.crates.io', 'static.crates.io']) {
-      await page.getByRole('button', { name: `Remove ${host}` }).click();
-      await expect(page.getByRole('listitem').filter({ hasText: host })).toHaveCount(0);
-    }
-    await expect(card.getByText('No Hosts Allowed Yet')).toBeVisible();
-
-    // App Preview holds where the app runs and how its pictures are taken. Its fields wait for the save
-    // bar, which shows only while Save would send something; Discard puts the field back.
-    await page.goto('/settings/pages-and-pictures');
-    const preview = page.getByRole('textbox', { name: 'Preview Command' });
-    const unsaved = page.getByText('Unsaved changes');
-    await expect(preview).toHaveValue('');
-    await expect(unsaved).toHaveCount(0);
-    await preview.fill('pnpm dev');
-    await expect(unsaved).toBeVisible();
-    await page.getByRole('button', { name: 'Discard' }).click();
-    await expect(preview).toHaveValue('');
-    await expect(unsaved).toHaveCount(0);
-    // A value saved with a trailing space leaves nothing unsaved, so leaving does not ask.
-    await preview.fill('pnpm dev ');
-    const savedPreview = await recordSaved(page);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await savedPreview();
-    await expect(unsaved).toHaveCount(0);
-    await page.getByRole('link', { name: 'Sharing' }).click();
-    await expect(page).toHaveURL(/\/settings\/sharing$/);
-    await expect(page.getByRole('dialog', { name: 'Discard Your Changes?' })).toHaveCount(0);
-
-    // Sharing holds Pictures in Pull Requests and the Slack post; this daemon runs with Slack off. A page
-    // of switches saves each at once, with no bar to press.
-    const pictures = page.getByRole('switch', { name: 'Pictures in Pull Requests' });
-    await expect(pictures).toBeVisible();
-    const picturesOn = await pictures.isChecked();
-    const savedPictures = await recordSaved(page);
-    await pictures.click({ force: true });
-    await savedPictures();
-    await expect(unsaved).toHaveCount(0);
-    await page.reload();
-    await expect(pictures).toBeChecked({ checked: !picturesOn });
-    await pictures.click({ force: true });
-    await expect(pictures).toBeChecked({ checked: picturesOn });
-    await expect(page.getByRole('switch', { name: 'Post Pictures to Slack' })).toBeDisabled();
-    await expect(page.getByText('Slack is turned off in this copy of 10db.')).toBeVisible();
-
-    // Put the preview command back for the specs that share this project.
-    await page.getByRole('link', { name: 'App Preview' }).click();
-    await preview.fill('');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(unsaved).toHaveCount(0);
-
-    // Harness holds the builder's own Claude settings for the project's lanes, beside the Codex switches of
-    // its backup. Text that isn't a JSON object is never saved; keys Claude Code doesn't list, and keys 10db
-    // keeps, are named.
-    await page.getByRole('link', { name: 'Harness', exact: true }).click();
-    await expect(page).toHaveURL(/\/settings\/harness$/);
-    const claude = page.getByRole('textbox', { name: 'Claude Settings' });
-    await expect(claude).toHaveValue('');
-    await claude.fill('{ "env": ');
-    await expect(page.getByText(/^Not valid JSON/)).toBeVisible();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Fix the fields marked in red.')).toBeVisible();
-    // The error takes the place of "Unsaved changes"; Discard shows the edit is still unsaved.
-    await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
-    const harness = { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, sandbox: {}, notAKey: 1 };
-    await claude.fill(JSON.stringify(harness));
-    await expect(
-      page.getByRole('alert').filter({ hasText: "Not in Claude Code's settings" }),
-    ).toContainText('notAKey');
-    await expect(
-      page.getByRole('alert').filter({ hasText: 'Set by 10db, so its value is used' }),
-    ).toContainText('sandbox');
-    // Code Mode's REPL tool is one the guard has no rule for, and the editor says what a lane does with it.
-    await expect(
-      page.getByRole('alert').filter({ hasText: "10db can't judge Code Mode's REPL tool yet" }),
-    ).toContainText('skips each REPL call');
-    // The Codex card lists the installed Codex's features with their stage and state. A feature 10db sets
-    // for its guard can't be switched; one the builder switches is saved with the page.
-    const codeMode = page.getByRole('switch', { name: 'code_mode', exact: true });
-    await expect(codeMode).not.toBeChecked();
-    await expect(page.getByText('under development')).toBeVisible();
-    const hooks = page.getByRole('switch', { name: 'hooks', exact: true });
-    await expect(hooks).toBeChecked();
-    await expect(hooks).toBeDisabled();
-    await codeMode.check({ force: true });
-    await expect(page.getByText("1 switched for this project's Codex lanes.")).toBeVisible();
-    const savedHarness = await recordSaved(page);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await savedHarness();
-    await page.reload();
-    // The editor formats the text when it loses focus, and the text is kept as it was saved.
-    await expect(claude).toHaveValue(JSON.stringify(harness, null, 2));
-    await expect(codeMode).toBeChecked();
-    await codeMode.uncheck({ force: true });
-    await claude.fill('');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(unsaved).toHaveCount(0);
-  } finally {
-    await putBack();
+    await expect(page.getByRole('listitem').filter({ hasText: host })).toBeVisible();
   }
+
+  await field.fill('localhost');
+  await page.getByRole('button', { name: 'Add Host' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Allow localhost' })).toBeVisible();
+  await expect(field).toHaveValue('localhost');
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+
+  for (const host of ['index.crates.io', 'static.crates.io']) {
+    await page.getByRole('button', { name: `Remove ${host}` }).click();
+    await expect(page.getByRole('listitem').filter({ hasText: host })).toHaveCount(0);
+  }
+  await expect(card.getByText('No Hosts Allowed Yet')).toBeVisible();
+
+  // App Preview holds where the app runs and how its pictures are taken. Its fields wait for the save
+  // bar, which shows only while Save would send something; Discard puts the field back.
+  await page.goto('/settings/pages-and-pictures');
+  const preview = page.getByRole('textbox', { name: 'Preview Command' });
+  const unsaved = page.getByText('Unsaved changes');
+  await expect(preview).toHaveValue('');
+  await expect(unsaved).toHaveCount(0);
+  await preview.fill('pnpm dev');
+  await expect(unsaved).toBeVisible();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(preview).toHaveValue('');
+  await expect(unsaved).toHaveCount(0);
+  // A value saved with a trailing space leaves nothing unsaved, so leaving does not ask.
+  await preview.fill('pnpm dev ');
+  const savedPreview = await recordSaved(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await savedPreview();
+  await expect(unsaved).toHaveCount(0);
+  await page.getByRole('link', { name: 'Sharing' }).click();
+  await expect(page).toHaveURL(/\/settings\/sharing$/);
+  await expect(page.getByRole('dialog', { name: 'Discard Your Changes?' })).toHaveCount(0);
+
+  // Sharing holds Pictures in Pull Requests and the Slack post; this daemon runs with Slack off. A page
+  // of switches saves each at once, with no bar to press.
+  const pictures = page.getByRole('switch', { name: 'Pictures in Pull Requests' });
+  await expect(pictures).toBeVisible();
+  const picturesOn = await pictures.isChecked();
+  const savedPictures = await recordSaved(page);
+  await pictures.click({ force: true });
+  await savedPictures();
+  await expect(unsaved).toHaveCount(0);
+  await page.reload();
+  await expect(pictures).toBeChecked({ checked: !picturesOn });
+  await pictures.click({ force: true });
+  await expect(pictures).toBeChecked({ checked: picturesOn });
+  await expect(page.getByRole('switch', { name: 'Post Pictures to Slack' })).toBeDisabled();
+  await expect(page.getByText('Slack is turned off in this copy of 10db.')).toBeVisible();
+
+  // Harness holds the builder's own Claude settings for the project's lanes, beside the Codex switches of
+  // its backup. Text that isn't a JSON object is never saved; keys Claude Code doesn't list, and keys 10db
+  // keeps, are named.
+  await page.getByRole('link', { name: 'Harness', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/harness$/);
+  const claude = page.getByRole('textbox', { name: 'Claude Settings' });
+  await expect(claude).toHaveValue('');
+  await claude.fill('{ "env": ');
+  await expect(page.getByText(/^Not valid JSON/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Fix the fields marked in red.')).toBeVisible();
+  // The error takes the place of "Unsaved changes"; Discard shows the edit is still unsaved.
+  await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
+  const harness = { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, sandbox: {}, notAKey: 1 };
+  await claude.fill(JSON.stringify(harness));
+  await expect(
+    page.getByRole('alert').filter({ hasText: "Not in Claude Code's settings" }),
+  ).toContainText('notAKey');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Set by 10db, so its value is used' }),
+  ).toContainText('sandbox');
+  // Code Mode's REPL tool is one the guard has no rule for, and the editor says what a lane does with it.
+  await expect(
+    page.getByRole('alert').filter({ hasText: "10db can't judge Code Mode's REPL tool yet" }),
+  ).toContainText('skips each REPL call');
+  // The Codex card lists the installed Codex's features with their stage and state. A feature 10db sets
+  // for its guard can't be switched; one the builder switches is saved with the page.
+  const codeMode = page.getByRole('switch', { name: 'code_mode', exact: true });
+  await expect(codeMode).not.toBeChecked();
+  await expect(page.getByText('under development')).toBeVisible();
+  const hooks = page.getByRole('switch', { name: 'hooks', exact: true });
+  await expect(hooks).toBeChecked();
+  await expect(hooks).toBeDisabled();
+  await codeMode.check({ force: true });
+  await expect(page.getByText("1 switched for this project's Codex lanes.")).toBeVisible();
+  const savedHarness = await recordSaved(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await savedHarness();
+  await page.reload();
+  // The editor formats the text when it loses focus, and the text is kept as it was saved.
+  await expect(claude).toHaveValue(JSON.stringify(harness, null, 2));
+  await expect(codeMode).toBeChecked();
+  await codeMode.uncheck({ force: true });
+  await claude.fill('');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(unsaved).toHaveCount(0);
 });
 
 const Held = z.array(

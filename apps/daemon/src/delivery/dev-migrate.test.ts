@@ -60,10 +60,7 @@ describe('a landing that brings migrations', () => {
     expect(h.notices().filter((n) => n.key.startsWith('migrate-after-landing:'))).toEqual([]);
   });
 
-  // Value: protects=a migrations card closes once the Migrate Command has run cleanly after it;
-  // fails_when=the card of a failed or unrun migrate stays open after a later landing migrated the
-  // database; why_new=escaped bug: cards of landings long since migrated stayed in the Inbox;
-  // no_claim=migrations the builder applied by hand without the command are not found applied
+  // Cards of landings long since migrated once stayed in the Inbox.
   it('closes the cards waiting on the command once it runs cleanly after a landing', async () => {
     setMigrate('exit 3');
     await land(await landing('Notes', 'db/migrations/0042_notes.sql'));

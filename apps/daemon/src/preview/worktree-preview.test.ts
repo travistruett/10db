@@ -1,4 +1,3 @@
-import { createServer } from 'node:http';
 import { getProject, patchProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
@@ -7,6 +6,7 @@ import { silentLogger } from '../log';
 import { createGateRunner } from '../verify';
 import { answers } from './probe';
 import { createWorktreePreviews, type WorktreePreviews } from './worktree-preview';
+import { freePort } from './free-port';
 
 // A worktree lane's check runs the project's preview command in its worktree on a port of its own, and
 // stops it after; a command that keeps its own port is said to, not waited on in silence. Real child
@@ -23,19 +23,6 @@ afterEach(async () => {
   dir.cleanup();
 });
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) =>
-    probe.close(() => {
-      resolve();
-    }),
-  );
-  if (address === null || typeof address === 'string') throw new Error('no port');
-  return address.port;
-}
-
 /** A dev server listening on `port`, which may name the shell's PORT. */
 const serving = (port: string): string =>
   `exec '${process.execPath}' -e "require('http').createServer((q, s) => s.end(process.cwd())).listen(${port}, '127.0.0.1')"`;
@@ -43,7 +30,7 @@ const serving = (port: string): string =>
 async function setUp(command: (appPort: number) => string): Promise<{ app: string }> {
   dir = tempDir('worktree-preview');
   w = await openPassWorld({ project: { sandboxLoopback: true } });
-  const appPort = await freePort();
+  const appPort = await freePort(null);
   const app = `http://127.0.0.1:${String(appPort)}`;
   w.h.state.write((ctx) =>
     patchProject(ctx, w.h.project.id, { appUrl: app, previewCommand: command(appPort) }),

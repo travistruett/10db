@@ -7,9 +7,6 @@ const area = (role: AreaDef['role'], globs: string[]): Pick<AreaDef, 'role' | 'g
   globs,
 });
 
-// Value: protects=frontend detection that adds a QA step to a run under way; fails_when=an edit to a page
-// file adds no QA step, or a docs, test or server change adds one; why_new=pure rule table in step-routing
-// core; no_claim=the QA step really drives a browser.
 describe('qaForcedBy', () => {
   const pages = [area(AreaRole.Page, ['apps/web/**'])];
 

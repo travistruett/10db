@@ -9,24 +9,33 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
+  ConversationOwnerKind,
+  ConversationProfile,
+  mintId,
+  TaskDto,
   TRUST_DEFAULTS,
+  type ConversationState,
   type ProjectDto,
-  type TaskDto,
+  type ProjectId,
   type TrustPolicy,
   type TrustSurface,
   type WorkstreamDto,
 } from '@10db/contracts';
 import {
   getSession,
+  insertChat,
+  insertConversation,
   insertSession,
   insertTask,
   insertWorkstream,
   seedProject,
   updateSessionUsage,
+  type ChatRow,
   type SessionRow,
   type Store,
+  type WriteContext,
 } from '@10db/db';
 import { inject, onTestFinished } from 'vitest';
 import { KeychainService, type Keychain } from '../src/environment';
@@ -59,6 +68,14 @@ export function tempDir(prefix: string): TempDir {
       rmSync(path, { recursive: true, force: true });
     },
   };
+}
+
+/** Writes `text` at `rel` under `dir`, making its folders, and answers the file's path. */
+export function writeIn(dir: string, rel: string, text: string): string {
+  const path = join(dir, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  return path;
 }
 
 /** A directory owned by the current test, including any work its afterEach hooks finish. */
@@ -152,6 +169,23 @@ export function isolatedGitEnv(): NodeJS.ProcessEnv {
     GIT_CONFIG_KEY_0: 'core.excludesFile',
     GIT_CONFIG_VALUE_0: '/dev/null',
   };
+}
+
+/** Runs git in `dir` under `isolatedGitEnv` and returns its trimmed output. */
+export function gitIn(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
+    .toString()
+    .trim();
+}
+
+/** The blob id git gives `text` in the repository at `dir`, writing nothing. */
+export function hashText(dir: string, text: string): string {
+  return execFileSync('git', ['-C', dir, 'hash-object', '--stdin'], {
+    env: isolatedGitEnv(),
+    input: text,
+  })
+    .toString()
+    .trim();
 }
 
 /**
@@ -358,6 +392,20 @@ export async function waitFor<T>(
   }
 }
 
+/** A fake script step that writes `path`, its content the path itself. */
+export const writeStep = (path: string) => ({
+  do: 'tool' as const,
+  toolName: 'Write',
+  input: { file_path: path, content: `${path}\n` },
+});
+
+/** A fake script step that commits `path` alone. */
+export const commitStep = (opId: string, path: string) => ({
+  do: 'mcp' as const,
+  tool: 'commit',
+  args: { opId, paths: [path], message: `Add ${path}` },
+});
+
 /** Arguments for the write_handoff MCP tool in fake scripts. */
 export function handoffArgs(opId: string, nextAction: string): Record<string, unknown> {
   return {
@@ -385,8 +433,13 @@ export async function waitForAsync<T>(
   }
 }
 
+export interface MemoryKeychain extends Keychain {
+  /** The accounts that hold an item, sorted. */
+  accounts(): string[];
+}
+
 /** A Keychain double at the `Keychain` interface: items live in memory, `items` seeds it (with no label). */
-export function createMemoryKeychain(items: Record<string, string> = {}): Keychain {
+export function createMemoryKeychain(items: Record<string, string> = {}): MemoryKeychain {
   const map = new Map<string, { secret: string; label: string | null }>(
     Object.entries(items).map(([account, secret]) => [account, { secret, label: null }]),
   );
@@ -401,7 +454,30 @@ export function createMemoryKeychain(items: Record<string, string> = {}): Keycha
       map.delete(account);
     },
     items: () => Promise.resolve([...map].map(([account, { label }]) => ({ account, label }))),
+    accounts: () => [...map.keys()].sort(),
   };
+}
+
+/** A chat of `projectId` in the first tab, its conversation in `state`. */
+export function seedChat(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  { title, state }: { readonly title: string; readonly state: ConversationState },
+): ChatRow {
+  const id = mintId('Chat');
+  const conversation = insertConversation(ctx, {
+    projectId,
+    owner: { kind: ConversationOwnerKind.Chat, id },
+    profile: ConversationProfile.Explore,
+    state,
+  });
+  return insertChat(ctx, {
+    id,
+    projectId,
+    conversationId: conversation.id,
+    title,
+    tabPosition: 0,
+  });
 }
 
 /** One session on `project`'s account that has spent `costUsd`, started at the store's now. */
@@ -443,3 +519,53 @@ export function testPolicy(surface: TrustSurface = 'lane'): TrustPolicy {
     devAccess: { docker: false, localhost: false, compose: null },
   });
 }
+
+/** A task as the API sends one, open in the backlog; `over` names what the test reads. */
+export function taskDto(over: Readonly<Record<string, unknown>>): TaskDto {
+  const now = new Date(0).toISOString();
+  return TaskDto.parse({
+    id: mintId('Task'),
+    projectId: mintId('Project'),
+    why: '',
+    description: '',
+    acceptanceCriteria: ['it works'],
+    areas: ['api'],
+    landing: { kind: 'base' },
+    workspaceMode: 'worktree',
+    placementReason: null,
+    status: 'open',
+    boardOrder: 0,
+    boardColumnId: null,
+    dependsOn: [],
+    boardStatus: 'backlog',
+    workstreamId: null,
+    modelSetting: null,
+    rigor: null,
+    rigorSource: null,
+    effectiveRigorSource: 'default',
+    effectiveRigorReason: null,
+    kindsOff: [],
+    sizedByRules: true,
+    kinds: [],
+    effortPin: null,
+    effectiveRigor: 'standard',
+    createdAt: now,
+    updatedAt: now,
+    ...over,
+  });
+}
+
+/** A git that reads no repository: a project with no reading gets none from it. */
+export const NO_GIT = {
+  commitAt: () => Promise.reject(new Error('no repository')),
+  folderAt: () => Promise.reject(new Error('no repository')),
+  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
+};
+
+/** A fetch that never answers: it rejects as `fetch` does once `signal` aborts. */
+export const hang = (signal: AbortSignal | null | undefined): Promise<Response> =>
+  new Promise<Response>((_resolve, reject) => {
+    signal?.addEventListener('abort', () => {
+      reject(new DOMException('aborted', 'AbortError'));
+    });
+  });

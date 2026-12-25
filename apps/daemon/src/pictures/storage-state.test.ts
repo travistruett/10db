@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cutToApp, type StorageState } from './storage-state';
 
-// Value: protects=only the app host's cookies and its own origin's storage reach a QA lane;
-// fails_when=a cookie of another host (a provider's) or another origin's storage is handed over, or
-// the app's own host is dropped; why_new=the credential handed to a lane (core: secrets);
-// no_claim=the state is fresh, or that a cookie on localhost is not sent to other ports.
-
 const cookie = (domain: string) => ({
   name: 'c',
   value: 'v',

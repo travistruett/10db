@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
@@ -39,7 +39,7 @@ import { freePort } from '../src/preview';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
 import { FakeCamera } from './fake-camera';
-import { createTempRepo, tempDir } from './fixtures';
+import { tempDir } from './fixtures';
 
 // The 10db-task skill's `pictures <taskId>`: the bundled CLI, in a process of its own under a temp HOME, reads
 // one task's recorded pictures, stored verdict and outlook from a real daemon with a fake browser, and so does
@@ -70,15 +70,7 @@ beforeAll(async () => {
 afterAll(() => skill.close());
 
 async function createProject(name: string, appUrl: string | null): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  const created = await api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
+  const created = await skill.createProject(name);
   return appUrl === null ? created : api.patch(`/projects/${created.id}`, ProjectDto, { appUrl });
 }
 
@@ -227,11 +219,6 @@ const counts = (c: Partial<Record<'same' | 'changed' | 'after_only' | 'unsettled
 const plain = { failure: null, failedStep: null };
 
 describe('10db-task pictures, bundled, against the real daemon', () => {
-  // Value: protects=an agent reads what a task's pictures and replays actually came to, and a newer after never
-  // shows an older verdict; fails_when=the summary reads an older verdict as current, calls a legacy after
-  // compared, mixes tasks, or lets a route, title, reason or note out over HTTP or the CLI;
-  // why_new=permissions (agent-skill access, a new route the skill's token reaches); no_claim=the stored rows
-  // are planted, so the capture that writes them is not exercised.
   it("reads each task's recorded pictures, current verdict and outlook as counts and categories", async () => {
     const project = await createProject('demo', APP);
     const fresh = await createTask(project, 'fresh');
@@ -362,10 +349,7 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
     });
   });
 
-  // Value: protects=an agent reads a memory refusal as its own cause through the built command, in one GET;
-  // fails_when=the bundle's contract rejects the cause, or the command reads anything else; why_new=escaped bug
-  // (a memory refusal read as a generic capture failure); no_claim=a stand-in app answers, since this daemon
-  // captures nothing; worktree-ship.test.ts covers how the cause is chosen.
+  // A memory refusal once read as a generic capture failure.
   it('prints a memory refusal as its own cause', async () => {
     const taskId = mintId('Task');
     const refused = {
@@ -404,10 +388,6 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
     }
   });
 
-  // Value: protects=the skill's token reaches the summary alone, never a task's raw pictures, and an error never
-  // echoes what was asked; fails_when=a raw screen, design-check or project-pictures route opens to the skill, or
-  // the summary's or the CLI's refusals carry the ID, a message or a server body; why_new=permissions
-  // (agent-skill access); no_claim=the builder's own token is not exercised here.
   it('refuses the skill every raw picture route and answers bad IDs in fixed words', async () => {
     const project = await createProject('refusals', APP);
     const task = await createTask(project, 'pictured');

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { eq } from 'drizzle-orm';
 import {
   mkdirSync,
@@ -21,9 +20,9 @@ import {
   MCP_APPROVAL_DETAIL,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
+  type Rigor,
 } from '@10db/contracts';
 import {
-  insertBatch,
   insertKind,
   listEvidence,
   findOpenByFoldKey,
@@ -38,7 +37,6 @@ import {
   schema,
   seedAccount,
   setAppSetting,
-  transitionBatch,
   listJudgeCalls,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,11 +68,10 @@ import {
   FAKE_SRT,
   handoffArgs,
   homeOutsideTemp,
-  isolatedGitEnv,
   SANDBOXED,
-  tempDir,
   waitFor,
   type TempDir,
+  gitIn,
 } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { captureLogs } from '../../test/log-capture';
@@ -85,6 +82,8 @@ import {
   turn,
   shell,
   runnerScenario,
+  recordSpecs,
+  worktreeBatch,
 } from '../../test/runner-scenario';
 
 let engine: TestEngine;
@@ -102,15 +101,19 @@ function confirmRulesFloorIdentity(): void {
   );
 }
 
-/** Every spec the fake adapter is started with, in order. */
-const recordSpecs = (): LaneSessionSpec[] => {
-  const specs: LaneSessionSpec[] = [];
-  engine.adapter.seen = (spec) => {
-    specs.push(spec);
-    return {};
-  };
-  return specs;
-};
+/** Runs Alpha, approves the repo's MCP servers its run asked about, then runs Beta. */
+async function runApprovedLane() {
+  const first = engine.addTask('Alpha');
+  engine.launch(first.workstream.id);
+  await engine.runner.idle();
+  for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
+    if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
+      engine.inbox.answer(card.id, { choice: 'approve' });
+  const second = engine.addTask('Beta');
+  engine.launch(second.workstream.id);
+  await engine.runner.idle();
+  return second;
+}
 
 // The probe's temp root is a short path under the shared `/tmp`, which no sandbox can write.
 describe.skipIf(SANDBOXED)('lane sandbox', () => {
@@ -194,7 +197,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       {},
       { laneSandbox: probe.laneSandbox, codexLaneTempRoot: probe.codexLanes },
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -258,11 +261,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         mkdirSync(dirname(join(engine.repoPath, path)), { recursive: true });
         writeFileSync(join(engine.repoPath, path), text);
       }
-      const repoGit = (...args: string[]) =>
-        execFileSync('git', ['-C', engine.repoPath, ...args], {
-          env: isolatedGitEnv(),
-          stdio: 'pipe',
-        });
+      const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
       repoGit('add', '--', ...Object.keys(files));
       repoGit('commit', '-q', '-m', 'setup');
     };
@@ -283,9 +282,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       return seen;
     };
 
-    // Value: protects=a kind's builder skill reaches every session, named for Claude and inlined for Codex;
-    // fails_when=the runner drops a `yours:` name or briefs Codex without its text; why_new=trust (core);
-    // no_claim=that either agent follows the skill.
     it("starts a lane with the project's instructions, the builder's skills and the setup reads in its profile, a kind's builder skill named for Claude and inlined for Codex", async () => {
       const probe = sandboxProbe();
       engine = await setupEngine(probe, {
@@ -312,7 +308,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       );
       const seen = recordSetups();
       const { workstream } = engine.addTask('Alpha', ['api'], [], {
-        flow: 'quick',
+        rigor: 'light',
         kinds: ['craft'],
       });
       engine.launch(workstream.id);
@@ -354,9 +350,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect(readdirSync(probe.filesRoot)).toEqual([]);
     });
 
-    // Value: protects=a sandboxed lane runs a repo hook only once the builder approved its exact hash, and never
-    // waits on the card; fails_when=an unapproved or changed hook reaches the spec, or the lane holds for the card;
-    // why_new=trust (core); no_claim=that Claude Code runs the hook.
     it("starts a lane without the repo's unapproved hooks, runs them once approved, and asks again when one changes", async () => {
       const probe = sandboxProbe();
       engine = await setupEngine(probe, { Alpha: [[turn]], Beta: [[turn]], Gamma: [[turn]] });
@@ -614,7 +607,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         RULES_FLOOR_ACCOUNT,
       );
       confirmRulesFloorIdentity();
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -652,7 +645,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       engine.state.write((ctx) =>
         patchAccount(ctx, engine.project.accountId, { expectedIdentity: 'me@example.com' }),
       );
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -676,7 +669,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         patchAccount(ctx, engine.project.accountId, { expectedIdentity: 'me@example.com' });
         setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, web: false });
       });
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -699,7 +692,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       setup: Parameters<typeof createTestEngine>[3],
       project: Parameters<typeof createTestEngine>[1] = {},
       book: FakeScriptBook = { Alpha: [[turn]] },
-      flow?: string,
+      rigor?: Rigor,
     ) => {
       const probe = sandboxProbe();
       engine = await createTestEngine(
@@ -714,12 +707,12 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         );
       }
       if (setup === RULES_FLOOR_ACCOUNT) confirmRulesFloorIdentity();
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { task, workstream } = engine.addTask(
         'Alpha',
         ['api'],
         [],
-        flow === undefined ? undefined : { flow },
+        rigor === undefined ? undefined : { rigor },
       );
       return { specs, task, workstream };
     };
@@ -935,6 +928,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       setup: Parameters<typeof createTestEngine>[3] = RULES_FLOOR_ACCOUNT,
       project: Parameters<typeof createTestEngine>[1] = {},
       launchId?: string,
+      web?: boolean,
     ) => {
       const probe = sandboxProbe();
       engine = await createTestEngine(
@@ -962,7 +956,11 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             },
           ]),
         );
-      const specs = recordSpecs();
+      if (web !== undefined)
+        engine.state.write((ctx) => {
+          setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, web });
+        });
+      const specs = recordSpecs(engine);
       const { task, workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -1094,36 +1092,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       await engine.runner.idle();
     });
 
-    const CODEX: Parameters<typeof createTestEngine>[3] = {
-      account: { kind: 'codex_signin', label: 'ChatGPT plan' },
-    };
-    const startCodex = async (switches: { web: boolean } = { web: true }) => {
-      const probe = sandboxProbe();
-      engine = await createTestEngine(
-        { Alpha: [[turn]] },
-        {},
-        { laneSandbox: probe.laneSandbox, codexLaneTempRoot: probe.codexLanes },
-        { ...CODEX, openRouter: { fetch: judgeFetch } },
-      );
-      engine.state.write((ctx) =>
-        patchAccount(ctx, engine.project.accountId, {
-          expectedIdentity: 'chatgpt@example.com · ws-1',
-        }),
-      );
-      engine.state.write((ctx) => {
-        setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, ...switches });
-      });
-      const specs = recordSpecs();
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      const spec = await waitFor(() => specs[0]);
-      const judgeCall = spec.judgeCall;
-      if (judgeCall === undefined) throw new Error('the lane has no session judge');
-      return { spec, judgeCall, workstream };
-    };
-
     it("a Codex lane's patch that deletes a file reaches the model with the hunk named, and its deploy is a tendb_judge skip, with web search live under the Web switch", async () => {
-      const { spec, judgeCall, workstream } = await startCodex();
+      const { spec, judgeCall, workstream } = await start();
       expect(spec.webSearch).toBe('live');
       await hook(spec, judgeCall, {
         ...call('Edit', { file_path: join(spec.cwd, 'src', 'api', 'a.txt') }, 'call_2'),
@@ -1138,7 +1108,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     });
 
     it("a Codex lane's web search is disabled with the Web switch off", async () => {
-      const { spec } = await startCodex({ web: false });
+      const { spec } = await start(RULES_FLOOR_ACCOUNT, {}, undefined, false);
       expect(spec.webSearch).toBe('disabled');
     });
 
@@ -1223,7 +1193,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       { account: { kind: 'codex_signin', label: 'ChatGPT plan' } },
     );
     confirmIdentity();
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const spec = await waitFor(() => specs[0]);
@@ -1410,16 +1380,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       join(engine.repoPath, '.mcp.json'),
       JSON.stringify({ mcpServers: { mantine, docs } }),
     );
-    const specs = recordSpecs();
-    const first = engine.addTask('Alpha');
-    engine.launch(first.workstream.id);
-    await engine.runner.idle();
-    for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
-      if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
-        engine.inbox.answer(card.id, { choice: 'approve' });
-    const second = engine.addTask('Beta');
-    engine.launch(second.workstream.id);
-    await engine.runner.idle();
+    const specs = recordSpecs(engine);
+    await runApprovedLane();
 
     expect(probe.inputs.map((input) => input.mcpServers)).toEqual([
       {},
@@ -1458,16 +1420,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       join(engine.repoPath, '.mcp.json'),
       JSON.stringify({ mcpServers: { inArgs, inEnv } }),
     );
-    const specs = recordSpecs();
-    const first = engine.addTask('Alpha');
-    engine.launch(first.workstream.id);
-    await engine.runner.idle();
-    for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
-      if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
-        engine.inbox.answer(card.id, { choice: 'approve' });
-    const second = engine.addTask('Beta');
-    engine.launch(second.workstream.id);
-    await engine.runner.idle();
+    const specs = recordSpecs(engine);
+    await runApprovedLane();
 
     const servers = specs[1]?.projectMcpServers ?? {};
     expect(Object.keys(servers)).toEqual(['inEnv']);
@@ -1498,16 +1452,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       join(engine.repoPath, '.mcp.json'),
       JSON.stringify({ mcpServers: { mantine, broken } }),
     );
-    const specs = recordSpecs();
-    const first = engine.addTask('Alpha');
-    engine.launch(first.workstream.id);
-    await engine.runner.idle();
-    for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
-      if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
-        engine.inbox.answer(card.id, { choice: 'approve' });
-    const second = engine.addTask('Beta');
-    engine.launch(second.workstream.id);
-    await engine.runner.idle();
+    const specs = recordSpecs(engine);
+    const second = await runApprovedLane();
 
     expect(ws(second.workstream.id).state).toBe('DONE');
     expect(Object.keys(specs[1]?.projectMcpServers ?? {})).toEqual(['mantine']);
@@ -1533,7 +1479,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     ).entries()) {
       if (i > 0) await engine.close();
       engine = await createTestEngine({ Alpha: [[turn]] }, {}, overrides);
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       await engine.runner.idle();
@@ -1552,7 +1498,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       {},
       { laneSandbox: probe.laneSandbox },
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const first = engine.addTask('Alpha');
     engine.launch(first.workstream.id);
     await engine.runner.idle();
@@ -1578,7 +1524,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       {},
       { laneSandbox: probe.laneSandbox },
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const providerId = await waitFor(
@@ -1746,38 +1692,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     expect(probe.sessions[1]?.spec.settings.network.allowedDomains).toEqual([host]);
   });
   describe('in a worktree batch', () => {
-    /** A project whose batch has a real worktree made by git, as the daemon's cut would leave it. */
-    function worktreeBatch() {
-      const worktrees = tempDir('runner-worktrees');
-      const path = join(worktrees.path, 'wt');
-      execFileSync(
-        'git',
-        ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path],
-        {
-          env: isolatedGitEnv(),
-          stdio: 'pipe',
-        },
-      );
-      const batch = engine.state.write((ctx) => {
-        const inserted = insertBatch(ctx, {
-          projectId: engine.project.id,
-          title: 'Greetings',
-          baseBranch: 'main',
-          worktreePath: realpathSync(path),
-        });
-        return transitionBatch(ctx, inserted.id, {
-          to: 'OPEN',
-          patch: { branch: 'batch/one', baseSha: 'x' },
-        });
-      });
-      return {
-        batch,
-        path: realpathSync(path),
-        cleanup: () => {
-          worktrees.cleanup();
-        },
-      };
-    }
     const realGate = createGateRunner({ sandbox: null, logger: silentLogger });
     let cleanups: (() => void)[] = [];
     afterEach(() => {
@@ -1815,8 +1729,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         },
       );
       book['Alpha'] = script(realpathSync(engine.repoPath));
-      const specs = recordSpecs();
-      const made = worktreeBatch();
+      const specs = recordSpecs(engine);
+      const made = worktreeBatch(engine);
       cleanups.push(made.cleanup);
       const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, made.batch.id);
       engine.launch(workstream.id);
@@ -1845,8 +1759,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         { delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
         { laneSandbox: probe.laneSandbox },
       );
-      const specs = recordSpecs();
-      const made = worktreeBatch();
+      const specs = recordSpecs(engine);
+      const made = worktreeBatch(engine);
       cleanups.push(made.cleanup);
       // A task with no batch works in Your folder, whatever copies the project holds.
       const { workstream } = engine.addTask('Beta', ['api']);
@@ -1934,10 +1848,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         }
       });
 
-      // Value: protects=a copy-setup lane's copy stays at the pass's start commit, which its teardown is pinned to;
-      // fails_when=a setup lane's launch or gate brings the base into the copy;
-      // why_new=escaped bug: a setup lane merged origin into a pass copy, so its pinned
-      // teardown failed on Discard; no_claim=the real git merge is not run.
+      // A setup lane once merged origin into a pass copy, so its pinned teardown failed on Discard.
       it('brings no base into the copy of a copy-setup lane, at its launch or before its gate', async () => {
         const order: string[] = [];
         const restore = watchGates(order);
@@ -2017,7 +1928,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
           { laneSandbox: probe.laneSandbox, gate: recordingGate, baseUpdates: behindASibling },
         );
         book['Alpha'] = [[write('src/api/a.txt'), commit('op-wt-base-3', ['src/api/a.txt']), turn]];
-        const made = worktreeBatch();
+        const made = worktreeBatch(engine);
         cleanups.push(made.cleanup);
         const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, made.batch.id);
         engine.launch(workstream.id);

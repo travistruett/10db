@@ -63,7 +63,7 @@ clock resumes only once that request has passed, since the rail's query results 
 sign-in that name the host and open nothing here, and adds a keyed account whose secret request is dropped, since
 saving one would write the login Keychain. Revoke on the main
 page brings up Pair Again. The window's screenshots are attached to the test.
-`prepare.ts` builds `dist-app/` first, then the daemon bundle (below). It stops sharing and revokes the devices when it ends.
+`prepare.ts` builds `dist-app/` first, then the daemon bundle (below).
 `run-playwright.ts` runs Playwright with the caller's arguments, then fails the run when a process still has its working directory in the run's folder (`leftover-apps.ts`): a pass's app must end with the daemon.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:
@@ -75,13 +75,13 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - The session flows are four files, split by flow so no one file sets a CI job's floor (one file took about six
   minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
   a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts`. Each adds its own
-  projects and stands alone. They share `escape-menu.ts`, `session-rows.ts`
-  and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file past about 90 s on CI is
+  projects and stands alone. They share `escape-menu.ts`, `open-session.ts`,
+  `session-rows.ts` and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file past about 90 s on CI is
   split, by the rule above.
 - `sessions.spec.ts`'s File as Tasks step is typed words, not a menu item. A script book names a task by title
   with `$task:<title>`.
-- `sessions-plan.spec.ts` cancels the runs it started (`POST /workstreams/:id/cancel`) before it archives, and
-  archives every plan session it leaves open; its `archive()` waits for the screen to leave the session.
+- `sessions-plan.spec.ts` archives every plan session it leaves open; its `archive()` waits for the screen to
+  leave the session.
 - **A flow that needs the desktop app** (a Preview's picks) uses `tauri-window.ts`, which stands in for Tauri's IPC:
   it answers `daemon_connection` with the e2e daemon, records the commands the UI sends and emits the shell's
   events. `workbench.spec.ts`'s pick test uses it, and `inbox-phone.spec.ts`'s second window its `fakeTauriShell`.

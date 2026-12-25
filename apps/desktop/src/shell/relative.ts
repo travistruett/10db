@@ -26,6 +26,14 @@ export function fromNow(at: number | string, now: number = Date.now()): string {
   return dayjs(at).from(now);
 }
 
+/** How long ago, in the largest whole unit: "12m", "3h", "2d". */
+export function elapsedWords(since: string, now: number = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
+  if (minutes >= 24 * 60) return `${String(Math.floor(minutes / (24 * 60)))}d`;
+  if (minutes >= 60) return `${String(Math.floor(minutes / 60))}h`;
+  return `${String(minutes)}m`;
+}
+
 /** A time of day, with the date only when it is not today: `22:29`, or `Nov 24 09:05`. */
 export function clockTime(at: number | string, now: number = Date.now()): string {
   const when = dayjs(at);

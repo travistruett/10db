@@ -1,7 +1,6 @@
 import {
   GoalPassPagesDto,
   OnboardingState,
-  PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
   PassCopyLogDto,
   passHoldsTasks,
@@ -16,7 +15,6 @@ import {
   WorkbenchSetupDto,
   type DaemonEvent,
   type GoalId,
-  type InboxItemId,
   type AppAnswer,
   type PassId,
   type PassJoinRequest,
@@ -258,7 +256,7 @@ export function usePassCopyLog(passId: PassId, enabled: boolean) {
 }
 
 /** A mutation that reads the passes, and then these, again once it lands. */
-function useRefetchAfter(...more: readonly QueryKey[]) {
+export function useRefetchAfter(...more: readonly QueryKey[]) {
   const queryClient = useQueryClient();
   return () =>
     Promise.all(
@@ -453,23 +451,6 @@ export function usePostTaskMessage(taskId: TaskId) {
           },
         }),
         TaskMessageDto,
-      ),
-    onSuccess: refetch,
-  });
-}
-
-/** Retry Turn: answers the failed turn's flag, which sends the builder's last message again. */
-export function useRetryTurn() {
-  const { client } = useDaemon();
-  const refetch = useRefetchAfter(queryKeys.inbox);
-  return useMutation({
-    mutationFn: async (itemId: InboxItemId) =>
-      readJson(
-        await client.inbox[':id'].answer.$post({
-          param: { id: itemId },
-          json: { choice: PASS_RETRY_TURN_CHOICE },
-        }),
-        z.unknown(),
       ),
     onSuccess: refetch,
   });
