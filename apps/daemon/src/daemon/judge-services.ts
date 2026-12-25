@@ -37,12 +37,7 @@ import {
 import type { ApiServices } from '../api';
 import { openRouterLatencyMs } from '../catalogue';
 import type { Clock } from '../clock';
-import {
-  KeychainError,
-  readAccountSecretAsync,
-  type AccountSecret,
-  type Keychain,
-} from '../environment';
+import { readAccountSecretAsync, type AccountSecret, type Keychain } from '../environment';
 import type { StateStore } from '../events';
 import {
   type CreditsWatch,
@@ -55,6 +50,7 @@ import {
   type JudgeService,
   JudgeTestKind,
 } from '../judge';
+import { keychainConflict } from './keychain-conflict';
 
 /** The judge's side of the HTTP API: its config, the account it runs on, the account test and the call log. */
 export type JudgeApiServices = Pick<
@@ -169,16 +165,6 @@ function switchedTo(
     ]),
   );
   return JudgeConfigPatch.parse({ ...patch, decisions });
-}
-
-/** A Keychain that refuses is a conflict the builder can act on, not a server fault. */
-async function keychainConflict<T>(fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof KeychainError) throw new ConflictError(error.message);
-    throw error;
-  }
 }
 
 /**
