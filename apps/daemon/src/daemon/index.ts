@@ -11,4 +11,3 @@ export {
   type SandboxRoots,
 } from './sandbox-roots';
 export { DEFAULT_WORKTREE_BASE, WorktreeRootError } from './worktree-root';
-export { gitRefusalWords } from './git-refusal-words';
