@@ -14,12 +14,12 @@ const TASKS_FORMAT = 1;
 const MAX_MATCHES = 20;
 const UNREADABLE = 'The 10db app answered tasks in a form this skill does not read.';
 
-/** Enough of every project to choose one. */
 const REFUSALS = {
   unreadable: UNREADABLE,
   failed: 'The 10db app could not answer the tasks read.',
 };
 
+/** Enough of every project to choose one. */
 const Projects = z.array(z.looseObject({ id: ProjectId, name: z.string() }));
 
 /**
