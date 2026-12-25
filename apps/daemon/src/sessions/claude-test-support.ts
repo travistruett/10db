@@ -14,8 +14,12 @@ import type {
   SDKUserMessage,
   SlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
+import { mintId } from '@10db/contracts';
+import { testPolicy } from '../../test/fixtures';
+import type { LaneSandboxSpec } from '../sandbox';
+import type { LaneSessionSpec } from './types';
 
-/** Test fixtures: SDK messages built with the SDK's own types. */
+/** Test fixtures: session specs, and SDK messages built with the SDK's own types. */
 export const PROVIDER_SESSION = 'prov-session-1';
 
 type Content = SDKAssistantMessage['message']['content'];
@@ -259,5 +263,66 @@ export function commandsChanged(commands: SlashCommand[]): SDKCommandsChangedMes
     commands,
     uuid: randomUUID(),
     session_id: PROVIDER_SESSION,
+  };
+}
+
+/** A lane's spec on an API-key account, which holds a key and no saved login. */
+export function keyedSpec(overrides: Partial<LaneSessionSpec> = {}): LaneSessionSpec {
+  return {
+    sessionId: mintId('Session'),
+    conversationId: null,
+    policy: testPolicy(),
+    cwd: '/repo',
+    prompt: 'Task: Alpha\nDo it.',
+    model: 'claude-sonnet-5-5',
+    effort: 'medium',
+    resumeProviderSessionId: null,
+    env: { PATH: '/usr/bin:/bin', CLAUDE_AGENT_SDK_CLIENT_APP: '10db/0.1.0' },
+    account: {
+      accountId: mintId('Account'),
+      label: 'API key',
+      kind: 'anthropic_api_key',
+      harness: 'claude',
+      identity: null,
+    },
+    projectMcpServers: {},
+    yourMcpServers: {},
+    claudeConnectors: false,
+    sandbox: null,
+    mcp: { url: 'http://127.0.0.1:4317/mcp', token: 'session-token', toolTimeoutMs: 900_000 },
+    preToolUse: () => ({ decision: 'allow' }),
+    canUseTool: () => Promise.resolve({ behavior: 'allow' }),
+    profile: {
+      kind: 'lane',
+      workstreamId: mintId('Workstream'),
+      sequence: 1,
+      allowedTools: ['Read', 'mcp__10db__*'],
+    },
+    ...overrides,
+  };
+}
+
+/** A sandboxed lane's sandbox whose profile opens nothing. */
+export function laneSandboxSpec(overrides: Partial<LaneSandboxSpec> = {}): LaneSandboxSpec {
+  return {
+    settings: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      allowAppleEvents: false,
+      autoAllowBashIfSandboxed: false,
+      filesystem: { denyRead: ['/'], allowRead: [], allowWrite: [], denyWrite: [] },
+      network: { allowedDomains: [], allowMachLookup: [], allowUnixSockets: [] },
+      credentials: { envVars: [] },
+    },
+    checkout: '/repo',
+    env: {},
+    shellEnv: {},
+    disallowedTools: [],
+    secretPatterns: [],
+    openReads: null,
+    closedSettings: null,
+    askRules: ['Read(//secret/**)'],
+    ...overrides,
   };
 }

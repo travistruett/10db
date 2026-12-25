@@ -9,6 +9,7 @@ import { ManualClock } from '../clock';
 import { createLogger, silentLogger } from '../log';
 import type { LaneSandboxSpec } from '../sandbox';
 import type { ShapeAccess } from '../shape';
+import { laneSandboxSpec } from './claude-test-support';
 import { CODEX_HOOK_TIMEOUT_SECONDS, codexHomes } from './codex-home';
 import { startCodexSession, type CodexSessionDeps } from './codex-session';
 import { fakeAppServer, type FakeAppServer } from './codex-test-support';
@@ -75,26 +76,11 @@ const FINE = {
   'turn/start': { turn: { id: 'turn-1', status: 'inProgress' } },
 };
 
-const sandbox: LaneSandboxSpec = {
-  settings: {
-    enabled: true,
-    failIfUnavailable: true,
-    allowUnsandboxedCommands: false,
-    allowAppleEvents: false,
-    autoAllowBashIfSandboxed: false,
-    filesystem: { denyRead: ['/'], allowRead: [], allowWrite: [], denyWrite: [] },
-    network: { allowedDomains: [], allowMachLookup: [], allowUnixSockets: [] },
-    credentials: { envVars: [] },
-  },
+const sandbox = laneSandboxSpec({
   checkout: '/w/lane',
-  env: {},
   shellEnv: { PATH: '/usr/bin', TMPDIR: '/tmp/lane-1' },
-  disallowedTools: [],
-  secretPatterns: [],
-  openReads: null,
-  closedSettings: null,
   askRules: [],
-};
+});
 
 let root: string;
 let checkout: string;
