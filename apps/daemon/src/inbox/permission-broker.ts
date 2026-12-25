@@ -38,6 +38,8 @@ import {
   firstUnread,
   hazardHit,
   isEditTool,
+  isTooDeep,
+  MONITOR_INPUT_KEYS,
   passGitCall,
   runsInBackground,
   runsOutsideSandbox,
@@ -294,8 +296,6 @@ const OUTSIDE_NOT_AVAILABLE =
   'A command outside the sandbox is not available in this session. Run it inside the sandbox.';
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
-/** The Monitor input keys a card-free call may carry; any other (`ws`, or one added later) cards. */
-const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
 
 const HOST_CARD_BODY =
   'The command was refused. Allow the host for the project and the next session gets it; allow once only reaches a session that is still running.';
@@ -428,14 +428,6 @@ const unattendedLimit = (kind: SkipKind): LimitName | null => {
   if (kind === SkipKind.MonitorSocket) return LimitName.SendsDataOut;
   return kind === SkipKind.SecretRead ? LimitName.ReadsSecrets : null;
 };
-
-/**
- * A command nested deeply enough to overflow the stack in a shell scanner is one nothing can
- * read, so a person is asked. The name is checked because the error may come from another realm.
- */
-function isTooDeep(cause: unknown): boolean {
-  return cause instanceof Error && cause.name === 'RangeError';
-}
 
 /** The result of `read`, or `fallback` when the command is too deeply nested to scan. */
 function unlessTooDeep<T>(read: () => T, fallback: T): T {
