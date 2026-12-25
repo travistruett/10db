@@ -13,7 +13,7 @@ import {
 import { IconCheck, IconCircleDashed, IconCopy, IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
-import { useReviewLinkUrl, useRevokeLink } from '../../daemon/review-link-queries';
+import { LinkAction, useLinkAction, useReviewLinkUrl } from '../../daemon/review-link-queries';
 import { useNow } from '../../shell/relative';
 import { ShareStepState, shareSteps } from './share-steps';
 import { snapshotLabel } from './review-snapshot';
@@ -92,7 +92,7 @@ export function ShareBuilding({
   readonly onStopped: () => void;
   readonly onTryAgain: () => void;
 }) {
-  const stop = useRevokeLink();
+  const stop = useLinkAction();
   const now = useNow(1000);
   const failed = link.state === ReviewLinkState.Failed;
   // A failed link no longer reports where it was, so the last step seen stands.
@@ -146,7 +146,7 @@ export function ShareBuilding({
             variant="default"
             loading={stop.isPending}
             onClick={() => {
-              stop.mutate(link.id, { onSuccess: onStopped });
+              stop.mutate({ id: link.id, action: LinkAction.Revoke }, { onSuccess: onStopped });
             }}
           >
             Stop

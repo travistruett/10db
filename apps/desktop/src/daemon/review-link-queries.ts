@@ -159,20 +159,6 @@ export function useLinkAction() {
   });
 }
 
-/** Stop in the dialog, which is Revoke of the link that is building. */
-export function useRevokeLink() {
-  const { client } = useDaemon();
-  const after = useAfter();
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: async (id: ReviewLinkId) =>
-      readJson(await client['review-links'][':id'].$delete({ param: { id } }), ReviewLinkDto),
-    onSettled: () => {
-      void after();
-    },
-  });
-}
-
 /** End All: every link that hasn't ended. */
 export function useRevokeAll() {
   const { client } = useDaemon();

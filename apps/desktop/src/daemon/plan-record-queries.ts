@@ -5,7 +5,6 @@ import {
   PlanRecordPage,
   TaskPlanContextDto,
   type PlanRecordList,
-  type PlanRecordPageSize,
   type PlanRecordQuery,
   type ShapeAttachmentId,
   type ShapeId,
@@ -30,14 +29,7 @@ export const planRecordKeys = {
 } as const;
 
 /** What a list is narrowed by and which page of it is shown; the daemon applies all of it. */
-export interface PlanRecordFilters {
-  readonly state?: NonNullable<PlanRecordQuery['state']>;
-  readonly kind?: NonNullable<PlanRecordQuery['kind']>;
-  readonly document?: string;
-  readonly q?: string;
-  readonly page: number;
-  readonly pageSize: PlanRecordPageSize;
-}
+export type PlanRecordFilters = Readonly<PlanRecordQuery>;
 
 /**
  * The record: documents with every revision and their sections, and each list's count. A screen's
