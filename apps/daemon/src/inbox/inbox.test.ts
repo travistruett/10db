@@ -164,7 +164,7 @@ describe('permission broker', () => {
     inbox.answer(card.id, { choice: 'Yes' }, Answerer.Agent);
     const decision = await pending;
     expect(decision.behavior === 'allow' && decision.updatedInput?.['answers']).toEqual({
-      'Ship it?': 'Yes',
+      'Ship it?': 'Yes\nAn agent (not the builder) answered this.',
     });
     expect(events).toEqual(['start', 'end']);
     expect(getInboxItem(state.db, card.id).answer?.answerer).toBe(Answerer.Agent);

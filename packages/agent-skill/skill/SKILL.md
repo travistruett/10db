@@ -897,8 +897,9 @@ open task waits on. No field says a task is ready, which branch it is on or that
   (a plan, finished work, a watched change, an acceptance criterion, a rule for the project, a reviewer's notes).
   The builder can hand some over in Settings › Lane Permissions, "Let an Agent Answer for You": plans, finished work
   and Looks Right, one plain command at a time, plain reads, and acceptance. When you are refused, leave the card to
-  them and go on with other work. A card whose `outOfMoves.decider` is `builder` is theirs even then. Never claim to
-  be the builder.
+  them and go on with other work. Your note on an answer, or on a retry, reaches the session and the record marked as
+  an agent's: it never counts as the builder's word, so it can't allow a call. A card whose `outOfMoves.decider` is
+  `builder` is theirs even then. Never claim to be the builder.
 
 ## Import a planning effort
 

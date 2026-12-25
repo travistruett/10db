@@ -677,6 +677,8 @@ export interface AnsweredCard {
   /** Who answered, when it was a stakeholder in Slack: their name. */
   readonly answeredBy: string | null;
   readonly via: 'inbox' | 'slack';
+  /** Whose answer it is; empty for one stored before answers named who gave them. */
+  readonly given: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>;
 }
 
 /**
@@ -713,17 +715,28 @@ export function answeredCardsForTask(db: DbReader, taskId: TaskId): AnsweredCard
                   ? null
                   : (findPersonByHandle(db, row.answer.answeredBy)?.name ?? row.answer.answeredBy),
               via: row.answer.via ?? 'inbox',
+              given: givenBy(row.answer),
             },
           ]
         : [],
     );
 }
 
-/** A call the builder denied, as a later session of the workstream is told about it. */
+/** Who gave an answer, without the answer. */
+const givenBy = (
+  answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>,
+): Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'> => ({
+  ...(answer.answerer === undefined ? {} : { answerer: answer.answerer }),
+  ...(answer.onBehalfOf === undefined ? {} : { onBehalfOf: answer.onBehalfOf }),
+});
+
+/** A call denied on its card, as a later session of the workstream is told about it. */
 export interface DeniedPermission {
   readonly toolName: string;
   readonly summary: string;
   readonly note: string | null;
+  /** Who denied it. */
+  readonly given: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>;
 }
 
 /**
@@ -754,6 +767,8 @@ export function deniedPermissionsForWorkstream(
     const toolName = row.detail?.['toolName'];
     const summary = row.detail?.['summary'];
     if (typeof toolName !== 'string' || typeof summary !== 'string') return [];
-    return [{ toolName, summary, note: row.answer?.note ?? null }];
+    return [
+      { toolName, summary, note: row.answer?.note ?? null, given: givenBy(row.answer ?? {}) },
+    ];
   });
 }

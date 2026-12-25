@@ -9,6 +9,7 @@ import {
   CheckChoice,
   DelegableCard,
   FeedbackChoice,
+  fromAgent,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
   InboxAnswerRefused,
@@ -42,6 +43,7 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import {
+  BUILDER_HANDLE,
   createTestStore,
   getInboxItem,
   insertInboxItem,
@@ -782,7 +784,6 @@ describe('an agent answering for the builder', () => {
   it("proposes no standing rule from its note, while the builder's same note proposes one to accept", async () => {
     delegate(Object.values(DelegableCard));
     const note = 'Never infer it from current records.';
-    const answered = { choice: 'Store it', note };
     const answerQuestion = async (answerer: Answerer) => {
       const ws = seedWorkstream(base);
       const { item, answer } = inbox.ask({
@@ -799,13 +800,22 @@ describe('an agent answering for the builder', () => {
         detail: null,
         signal: controller.signal,
       });
-      inbox.answer(item.id, answered, answerer);
+      inbox.answer(item.id, { choice: 'Store it', note }, answerer);
+      // An agent's note is stored as an agent's, so nothing that reads it later takes it for the builder's.
+      const answered = {
+        choice: 'Store it',
+        note: answerer === Answerer.Agent ? fromAgent(note) : note,
+      };
       await expect(answer).resolves.toMatchObject(answered);
       const card = getInboxItem(state.db, item.id);
       expect(card).toMatchObject({ state: InboxState.Resolved, answer: { ...answered, answerer } });
       expect(card.answer?.onBehalfOf).toBeUndefined();
       expect(listDecisions(state.db, { projectId: ws.project.id })).toMatchObject([
-        { choice: 'Store it', rationale: note },
+        {
+          choice: 'Store it',
+          rationale: answered.note,
+          decidedBy: answerer === Answerer.Agent ? Answerer.Agent : BUILDER_HANDLE,
+        },
       ]);
       return { projectId: ws.project.id, card };
     };

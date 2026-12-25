@@ -1,6 +1,8 @@
 import { fitTitle } from './card-words';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  agentWordsOf,
+  fromAgent,
   visibleLine,
   type ConversationId,
   type DecisionRule,
@@ -299,7 +301,7 @@ const WORDS_LIMIT = 20_000;
 
 export interface InboxService {
   /** Folds into an open identical card; the returned promise never causes an unhandled rejection. */
-  ask(input: AskInput): { item: InboxItemDto; answer: Promise<InboxAnswer> };
+  ask(input: AskInput): { item: InboxItemDto; answer: Promise<RecordedAnswer> };
   /**
    * The insert `ask` makes (routing, assignees, folding into an open identical card), inside the
    * caller's write and with no waiter: a lane that goes ahead on its own asks this way. Its
@@ -614,7 +616,7 @@ function parksTask(item: InboxItemDto, answer: InboxAnswer): boolean {
 }
 
 interface Waiter {
-  resolve(answer: InboxAnswer): void;
+  resolve(answer: RecordedAnswer): void;
 }
 
 /**
@@ -688,7 +690,7 @@ function postDelegatedAnswerNotice(
     line: `An agent answered for you: ${item.title}: ${answer.choice}`,
     body: [
       'You let a coordinating agent answer this kind of card in Settings › Lane Permissions.',
-      ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
+      ...(answer.note === undefined ? [] : [`Its note: ${agentWordsOf(answer.note)}`]),
     ].join('\n'),
   });
 }
@@ -893,17 +895,25 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
 }
 
 /**
- * The answer as it is recorded and acted on, with only the builder's words in its note. A failed run's card
- * starts its note field with 10db's own text, which comes back as `context` (`splitRetryNote`).
+ * The answer as it is recorded and acted on, with only the answerer's words in its note, and an agent's under
+ * their mark (`fromAgent`), so no reader takes them for the builder's. A failed run's card starts its note field
+ * with 10db's own text, which comes back as `context` (`splitRetryNote`).
  */
 function ownWords(
   item: InboxItemDto,
   sent: InboxAnswer,
+  answerer: Answerer,
 ): { readonly answer: InboxAnswer; readonly context: string | undefined } {
+  if (sent.note === undefined) return { answer: sent, context: undefined };
+  const byAgent = answerer === Answerer.Agent;
+  const words = (own: string): string => (byAgent ? fromAgent(own) : own);
   const retry = RetryNote.safeParse(item.detail?.[RETRY_NOTE_DETAIL]);
-  if (!retry.success || sent.note === undefined) return { answer: sent, context: undefined };
-  const { own, context } = splitRetryNote(sent.note, retry.data.note);
-  const answer = { ...sent, note: own };
+  if (!retry.success) return { answer: { ...sent, note: words(sent.note) }, context: undefined };
+  let { own, context } = splitRetryNote(sent.note, retry.data.note);
+  // 10db's words in an agent's note are its note whole: a line that quotes a few of them is the agent's.
+  if (byAgent && context !== retry.data.note.replace(/\r\n?/g, '\n').trim())
+    ({ own, context } = { own: sent.note, context: '' });
+  const answer = { ...sent, note: words(own) };
   if (own === '') Reflect.deleteProperty(answer, 'note');
   return { answer, context: context === '' ? undefined : context };
 }
@@ -1292,7 +1302,7 @@ export function createInboxService(deps: {
       const { item, afterCommit } = deps.state.write((ctx) => service.raiseQuestion(ctx, raw));
       afterCommit();
       const input = raw;
-      const answer = new Promise<InboxAnswer>((resolve, reject) => {
+      const answer = new Promise<RecordedAnswer>((resolve, reject) => {
         const forItem = waiters.get(item.id) ?? new Map<SessionId, Waiter>();
         const onAbort = (): void => {
           forItem.delete(input.sessionId);
@@ -1312,7 +1322,7 @@ export function createInboxService(deps: {
     answer(id, raw, answerer = Answerer.Builder) {
       const sent = InboxAnswer.parse(raw);
       const current = getInboxItem(deps.state.db, id);
-      const { answer, context } = ownWords(current, sent);
+      const { answer, context } = ownWords(current, sent, answerer);
       const flagActed = current.kind === InboxKind.Flag && current.state === InboxState.Open;
       if (
         flagActed &&
@@ -1431,7 +1441,7 @@ export function createInboxService(deps: {
           postWaitingSettledNotice(ctx, updated, {
             what: `answered ${answer.choice}`,
             by: answerer,
-            note: answer.note,
+            note: answer.note === undefined ? undefined : agentWordsOf(answer.note),
           });
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
