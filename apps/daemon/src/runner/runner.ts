@@ -10508,16 +10508,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
-      if (attempt > opts.limits.maxFixAttempts) {
-        // The builder keeps sending the same run back with nothing changing: the failure card takes over.
-        // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
-        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
-        failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true });
-        return () => {
-          flagFailed(row, reason, undefined, undefined, true);
-          opts.onLaneFreed();
-        };
-      }
       const evidence = insertEvidence(ctx, {
         workstreamId: id,
         kind: 'builder',
@@ -10527,6 +10517,24 @@ export function createRunner(opts: RunnerOptions): Runner {
         logPath: null,
         commitShas: checkedCommits(ctx.tx, id),
       });
+      if (attempt > opts.limits.maxFixAttempts) {
+        // The builder keeps sending the same run back with nothing changing: the failure card takes over.
+        // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
+        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
+        failIn(
+          ctx,
+          id,
+          null,
+          row,
+          { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true },
+          // A retry starts from the note.
+          { nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null } },
+        );
+        return () => {
+          flagFailed(row, reason, undefined, undefined, true);
+          opts.onLaneFreed();
+        };
+      }
       // Counted against the fix attempts like any send back, in place or in the carried run.
       return requeueHeld(
         heldDeps,
