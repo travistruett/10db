@@ -21,39 +21,29 @@ export const ClosedChat = z.object({
 });
 export type ClosedChat = z.infer<typeof ClosedChat>;
 
-export type ClosedTab = ClosedChat;
-
-/** The id a closed tab is kept under: its chat's. */
-export function closedId(entry: ClosedTab): string {
-  return entry.chatId;
-}
-
 /** `entry` on top of the stack; a tab already in it moves to the top, and only the newest five stay. */
-export function pushClosed(stack: readonly ClosedTab[], entry: ClosedTab): readonly ClosedTab[] {
-  return [entry, ...stack.filter((held) => closedId(held) !== closedId(entry))].slice(
-    0,
-    CLOSED_LIMIT,
-  );
+export function pushClosed(stack: readonly ClosedChat[], entry: ClosedChat): readonly ClosedChat[] {
+  return [entry, ...stack.filter((held) => held.chatId !== entry.chatId)].slice(0, CLOSED_LIMIT);
 }
 
 /** The entry for the chat `id`, wherever it sits, and the stack without it. */
 export function takeClosed(
-  stack: readonly ClosedTab[],
+  stack: readonly ClosedChat[],
   id: string,
-): { readonly entry: ClosedTab | null; readonly rest: readonly ClosedTab[] } {
+): { readonly entry: ClosedChat | null; readonly rest: readonly ClosedChat[] } {
   return {
-    entry: stack.find((held) => closedId(held) === id) ?? null,
-    rest: stack.filter((held) => closedId(held) !== id),
+    entry: stack.find((held) => held.chatId === id) ?? null,
+    rest: stack.filter((held) => held.chatId !== id),
   };
 }
 
 /** A store that does not parse reads as empty; an entry that does not parse, as a task's tab once was, is dropped. */
-export function parseClosed(raw: string | null): readonly ClosedTab[] {
+export function parseClosed(raw: string | null): readonly ClosedChat[] {
   if (raw === null) return [];
   try {
     const parsed = z.array(z.unknown()).safeParse(JSON.parse(raw));
     if (!parsed.success) return [];
-    const kept: ClosedTab[] = [];
+    const kept: ClosedChat[] = [];
     for (const item of parsed.data) {
       const entry = ClosedChat.safeParse(item);
       if (entry.success) kept.push(entry.data);
@@ -64,15 +54,15 @@ export function parseClosed(raw: string | null): readonly ClosedTab[] {
   }
 }
 
-let held: readonly ClosedTab[] | null = null;
+let held: readonly ClosedChat[] | null = null;
 const listeners = new Set<() => void>();
 
-function current(): readonly ClosedTab[] {
+function current(): readonly ClosedChat[] {
   held ??= parseClosed(localStorage.getItem(CLOSED_TABS_KEY));
   return held;
 }
 
-function replace(next: readonly ClosedTab[]): void {
+function replace(next: readonly ClosedChat[]): void {
   held = next;
   try {
     localStorage.setItem(CLOSED_TABS_KEY, JSON.stringify(next));
@@ -85,17 +75,17 @@ function replace(next: readonly ClosedTab[]): void {
 /** The window's closed tabs: the store behind All Tabs, ⌘⇧T and the Inbox's Open Session. */
 export const closedTabs = {
   list: current,
-  push: (entry: ClosedTab): void => {
+  push: (entry: ClosedChat): void => {
     replace(pushClosed(current(), entry));
   },
-  take: (id: string): ClosedTab | null => {
+  take: (id: string): ClosedChat | null => {
     const { entry, rest } = takeClosed(current(), id);
     if (entry !== null) replace(rest);
     return entry;
   },
 };
 
-export function useClosedTabs(): readonly ClosedTab[] {
+export function useClosedTabs(): readonly ClosedChat[] {
   return useSyncExternalStore((listener) => {
     listeners.add(listener);
     return () => listeners.delete(listener);

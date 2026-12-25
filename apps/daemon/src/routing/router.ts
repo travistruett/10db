@@ -1,11 +1,10 @@
-import type { AccountModelDto, ModelProfileDto, StepRole, WorkstreamStep } from '@10db/contracts';
+import type { AccountModelDto, ModelProfileDto, WorkstreamStep } from '@10db/contracts';
 import { costOnAccount } from './cost-on-account';
 import { climbLadder } from './ladder';
 import { automatic } from './pools';
 import { ROLE_DEFAULT, strongerDefault } from './role-defaults';
 
 export interface RouteInput {
-  readonly role: StepRole;
   readonly need: number;
   readonly budgetCeiling: number | null;
   /** The profiles to choose among: the caller has already narrowed them to the account and the setting. */

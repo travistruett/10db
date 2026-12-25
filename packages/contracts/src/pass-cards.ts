@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import { PassId, TaskId, WorkstreamId } from './ids';
-import { SharedAskDetail } from './pass-shared';
 import { PageRoute } from './task-screens';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §5.3, §5.4, §7.2, §8.3,
-// §8.4: the Inbox cards a pass raises. Each card's `detail` is one of these, told apart by `kind`, so
-// the built `POST /inbox/:id/answer` dispatches on it.
+// §8.4: the Inbox cards a pass raises. A card's `detail` is told apart by `kind`, so the built
+// `POST /inbox/:id/answer` dispatches on it.
 
 /** Why the folder's branch was not realigned with the base by itself (D22). */
 export const PassMoveReason = {
@@ -63,11 +62,3 @@ export const PassMoveToCopyDetail = z
 export type PassMoveToCopyDetail = z.infer<typeof PassMoveToCopyDetail>;
 export const PASS_MOVE_TO_COPY_CHOICE = 'Move to a Separate Copy';
 export const PASS_NOT_NOW_CHOICE = 'Not Now';
-
-export const PassCardDetail = z.discriminatedUnion('kind', [
-  SharedAskDetail,
-  PassMoveDetail,
-  PassRetargetDetail,
-  PassMoveToCopyDetail,
-]);
-export type PassCardDetail = z.infer<typeof PassCardDetail>;

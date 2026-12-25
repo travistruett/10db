@@ -2,7 +2,7 @@ import {
   InvalidError,
   NotFoundError,
   ShapeAttachment,
-  isShapePictureType,
+  isShapeImage,
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeProposalBody,
@@ -85,7 +85,7 @@ export function attach(
     const file = listShapeFiles(ctx.tx, shapeId).find((f) => f.id === fileId);
     if (file === undefined)
       throw new InvalidError(`${fileId} is not a file dropped into this plan`);
-    if (!isShapePictureType(file.mediaType))
+    if (!isShapeImage(file.mediaType))
       throw new InvalidError(
         `${file.name} is not a PNG, JPEG or WebP picture, so it is no mock-up`,
       );

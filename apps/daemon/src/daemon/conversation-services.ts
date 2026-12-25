@@ -133,7 +133,7 @@ function offerOf(db: DbReader, row: ConversationItemRow): NoticeOffer | null {
 export function createConversationServices(deps: {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
-  readonly chat: Pick<ChatService, 'send' | 'post' | 'sendNow' | 'stop' | 'redo' | 'waiting'>;
+  readonly chat: Pick<ChatService, 'send' | 'sendNow' | 'stop' | 'redo' | 'waiting'>;
   /** The tracked files of the conversation's checkout an `@` query matches. */
   readonly files: (id: ConversationId, q: string) => Promise<ProjectFileMatchDto[]>;
   readonly dataDir: string;

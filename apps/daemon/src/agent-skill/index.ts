@@ -6,7 +6,6 @@ import type { Logger } from '../log';
 import {
   inspectAgentSkill,
   installAgentSkill,
-  installedSkillDir,
   readSkillVersion,
   uninstallAgentSkill,
 } from './install';
@@ -100,7 +99,6 @@ export function createAgentSkill(deps: {
       installable: placement.kind === 'installable' ? true : { reason: placement.reason },
       version: shippedVersion(),
       installedVersion: found.installedVersion,
-      installedPath: installedSkillDir(home),
       links: found.links,
       error: lastError,
     };

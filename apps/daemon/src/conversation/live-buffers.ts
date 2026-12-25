@@ -12,7 +12,7 @@ import type { Clock, Timer } from '../clock';
 
 // Sessions spec §6.5. What a conversation streams, held in memory and never stored: each in-flight
 // item's text, or a call's view and output tail, sent to the UI as frames at absolute offsets. A text
-// coalesces into at most one frame per `frameMs`, from the lowest offset changed since its last frame.
+// coalesces into at most one frame per `FRAME_MS`, from the lowest offset changed since its last frame.
 
 /** The time a frame of an item waits for more deltas. */
 export const FRAME_MS = 50;
@@ -58,9 +58,7 @@ export function createLiveBuffers(deps: {
   readonly conversationId: ConversationId;
   readonly clock: Clock;
   readonly send: (frame: ConversationDeltaFrame) => void;
-  readonly frameMs?: number;
 }): LiveBuffers {
-  const frameMs = deps.frameMs ?? FRAME_MS;
   const ids = new Map<string, ConversationItemId>();
   const buffers = new Map<string, TextBuffer | CallBuffer>();
   const itemIdOf = (adapterId: string): ConversationItemId => {
@@ -96,7 +94,7 @@ export function createLiveBuffers(deps: {
     buffer.timer ??= deps.clock.setTimeout(() => {
       buffer.timer = null;
       flush(buffer);
-    }, frameMs);
+    }, FRAME_MS);
   };
   const dto = (buffer: TextBuffer | CallBuffer): LiveItemDto =>
     buffer.kind === 'tool_call'

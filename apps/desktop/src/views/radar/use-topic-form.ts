@@ -114,12 +114,13 @@ export interface TopicForm {
   ) => void;
   /** A field was left: a draft saves it. */
   readonly leave: (field: BriefField) => void;
-  /** Sends what is unsent, waits for every patch, and says whether all of them landed. */
+  /**
+   * Sends what is unsent (a saved topic's Save Changes is one PATCH of it all), waits for every patch, and
+   * says whether all of them landed.
+   */
   readonly flush: () => Promise<boolean>;
   /** Checks what Save Topic needs, showing each problem on its field; true when there are none. */
   readonly check: () => boolean;
-  /** One PATCH of everything unsaved (a saved topic's Save Changes); whether it landed. */
-  readonly saveAll: () => Promise<boolean>;
   /** Drops the builder's edits. */
   readonly reset: () => void;
 }
@@ -374,10 +375,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
       const found = problemsOf(values);
       setProblems(found);
       return Object.keys(found).length === 0;
-    },
-    saveAll: async () => {
-      const ok = await flush();
-      return ok;
     },
     reset: () => {
       setEdits({});

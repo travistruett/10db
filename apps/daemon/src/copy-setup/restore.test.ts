@@ -76,9 +76,6 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
       start: () => {
         throw new Error('not worked out here');
       },
-      retry: () => {
-        throw new Error('not worked out here');
-      },
       isWorkedOut: () => true,
       passDraft: () => null,
     },
@@ -205,9 +202,6 @@ it("cuts an abandoned setup's teardown when its run is stopped, and leaves the c
     onboarding: {
       get: () => null,
       start: () => {
-        throw new Error('not worked out here');
-      },
-      retry: () => {
         throw new Error('not worked out here');
       },
       isWorkedOut: () => true,

@@ -7,23 +7,18 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { buildShellModule } from '../scripts/build-shell.ts';
-import { createCloudflareStandin, type CloudflareStandin } from './cloudflare-standin.ts';
+import { createCloudflareStandin } from './cloudflare-standin.ts';
 import { forwardToSocket } from './unix-forward.ts';
 
 // The built Worker under Miniflare, with generated secrets and stand-ins for Cloudflare's API and the
-// tunnel: a fetch of `t-<install>.<domain>` goes to the Unix socket its ingress names, or to the handler a
-// test passes. The shell and the app stay one site on `*.review.localhost`, served on a loopback port.
+// tunnel: a fetch of `t-<install>.<domain>` goes to the Unix socket its ingress names. The shell and the app
+// stay one site on `*.review.localhost`, served on a loopback port.
 
 const ROUTER = fileURLToPath(new URL('..', import.meta.url));
 export const STANDIN_DOMAIN = 'review.localhost';
 const LOOPBACK = '127.0.0.1';
 /** The control API's name, which reaches it only through a lookup or a `Host` header. */
 const CONTROL_HOST = `control.${STANDIN_DOMAIN}`;
-
-export interface StandinOptions {
-  /** Answers every fetch of the tunnel's name instead of the socket its ingress names. */
-  tunnel?: (request: Request) => Promise<Response>;
-}
 
 export interface StandinRequest {
   method?: string;
@@ -39,9 +34,6 @@ export interface Standin {
   port: number;
   /** Where Miniflare keeps the Durable Objects' SQLite files. */
   persistDir: string;
-  cloudflare: CloudflareStandin;
-  /** Requests the Worker made of any host but Cloudflare's API and a tunnel's name. */
-  strayFetches: string[];
   /** A request to the Worker, under any of its host names. */
   fetch(url: string, init?: StandinRequest): Promise<Response>;
   close(): Promise<void>;
@@ -90,11 +82,10 @@ async function bundleWorker(): Promise<string> {
   return output.text;
 }
 
-export async function startStandin(options: StandinOptions = {}): Promise<Standin> {
+export async function startStandin(): Promise<Standin> {
   const [script, date] = await Promise.all([bundleWorker(), compatibilityDate()]);
   const persistDir = await mkdtemp(join(tmpdir(), '10db-router-'));
   const cloudflare = createCloudflareStandin();
-  const strayFetches: string[] = [];
   const setupKey = randomBytes(32).toString('base64url');
   const tunnelSuffix = `.${STANDIN_DOMAIN}`;
 
@@ -102,7 +93,6 @@ export async function startStandin(options: StandinOptions = {}): Promise<Standi
     const url = new URL(request.url);
     if (url.hostname === 'api.cloudflare.com') return cloudflare.handle(request);
     if (url.hostname.startsWith('t-') && url.hostname.endsWith(tunnelSuffix)) {
-      if (options.tunnel !== undefined) return options.tunnel(request);
       const service = [...cloudflare.tunnels.values()]
         .map((tunnel) => tunnel.ingress.get(url.hostname))
         .find((found) => found !== undefined);
@@ -116,7 +106,6 @@ export async function startStandin(options: StandinOptions = {}): Promise<Standi
         return new Response('connector error', { status: 502 });
       }
     }
-    strayFetches.push(request.url);
     return new Response('the stand-in refuses this host', { status: 502 });
   }
 
@@ -158,8 +147,6 @@ export async function startStandin(options: StandinOptions = {}): Promise<Standi
     domain: STANDIN_DOMAIN,
     port,
     persistDir,
-    cloudflare,
-    strayFetches,
     fetch: async (url, init) => {
       const response = await miniflare.dispatchFetch(url, { ...init, redirect: 'manual' });
       // Miniflare's Response is its own undici's; the tests read it as the platform's.

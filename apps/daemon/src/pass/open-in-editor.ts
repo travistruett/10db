@@ -238,12 +238,6 @@ const NOT_STANDING: ReadonlySet<PassCopyState> = new Set([
   PassCopyState.Gone,
 ]);
 
-/** A file of the copy to open, and the line to go to, where the editor can. */
-export interface EditorTarget {
-  readonly path: string;
-  readonly line?: number;
-}
-
 /**
  * Opens the pass's copy in the builder's editor, or one file of it (`fileInCopy`, refused with 400 outside
  * the copy); refused (409) while no copy stands.
@@ -252,7 +246,7 @@ export async function openPassInEditor(
   deps: OpenInEditorDeps,
   passId: PassId,
   signal: AbortSignal,
-  target?: EditorTarget,
+  target?: OpenFile,
 ): Promise<void> {
   const pass = getPass(deps.db, passId);
   // A failed cut or install removed its folder; a failed app or setup left the copy standing.

@@ -720,7 +720,7 @@ export interface PassCopyRuns {
   verify(passId: PassId, answer?: AppAnswer): void;
   /** Picks up the app of a copy that waits on Work It Out, if it can now; a run going already stays. */
   pickUp(passId: PassId): void;
-  /** Try Again on a copy waiting on Work It Out: retries a failed run, or starts one that repairs. */
+  /** Try Again on a copy waiting on Work It Out: starts a run that repairs. */
   workItOut(passId: PassId): void;
   /** Whether a run of the pass's copy goes now. */
   active(passId: PassId): boolean;

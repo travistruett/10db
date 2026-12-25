@@ -195,11 +195,8 @@ export function listTaskAttachments(db: DbReader, taskId: TaskId): TaskAttachmen
 
 export const toTaskAttachmentDto = (row: TaskAttachmentRow): TaskAttachmentDto => ({
   id: row.id,
-  taskId: row.taskId,
   name: row.name,
   size: row.size,
   mediaType: row.mediaType,
   description: row.description,
-  sha256: row.sha256,
-  createdAt: row.createdAt,
 });

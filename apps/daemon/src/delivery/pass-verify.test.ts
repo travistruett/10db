@@ -85,9 +85,6 @@ function copyRuns(apps: RunningPassApps): PassCopyRuns {
       start: () => {
         throw new Error('not worked out here');
       },
-      retry: () => {
-        throw new Error('not worked out here');
-      },
       isWorkedOut: () => true,
       passDraft: () => null,
     },
@@ -118,9 +115,6 @@ describe("a pass's copy is ready once its app answers", () => {
       onboarding: {
         get: () => ({ state: OnboardingState.Proved, profile: null }),
         start: () => {
-          throw new Error('already proved');
-        },
-        retry: () => {
           throw new Error('already proved');
         },
         isWorkedOut: () => true,

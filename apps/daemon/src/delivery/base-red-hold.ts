@@ -52,7 +52,6 @@ export interface BaseRedHold {
   readonly commit: string;
   /** The base's failures the gate's failures all matched. */
   readonly keys: readonly string[];
-  readonly logLink: string | null;
   readonly reason: string;
 }
 
@@ -146,7 +145,7 @@ export function syncBaseRedCards(
   write: WriteContext,
   projectId: ProjectId,
   branch: string,
-  seen: Pick<BaseRedHold, 'commit' | 'keys' | 'logLink'> | null = null,
+  seen: Pick<BaseRedHold, 'commit' | 'keys'> | null = null,
 ): InboxItemId | null {
   const key = baseRedKey(projectId, branch);
   const open = findOpenByFoldKey(write.tx, projectId, key);
@@ -167,7 +166,6 @@ export function syncBaseRedCards(
     branch,
     commit: seen?.commit ?? first?.nextAction.heldAt ?? '',
     keys: keys.slice(0, BASE_RED_CARD_KEYS),
-    logLink: seen?.logLink ?? null,
     waiting: held.length,
   });
   if (open === undefined) raiseIn(write, projectId, card);

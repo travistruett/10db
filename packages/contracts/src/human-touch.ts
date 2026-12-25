@@ -34,9 +34,7 @@ export const HumanTouchDayDto = z.object({
   cards: z.int().nonnegative(),
   /** Questions 10db answered from a recorded decision that day: they needed nobody, so no other count has them. */
   fromRecords: z.int().nonnegative().default(0),
-  /** Tasks with a session running at some point of the day. */
-  tasksRan: z.int().nonnegative(),
-  /** `cards` over `tasksRan`; null when no task ran. */
+  /** `cards` over the tasks with a session running at some point of the day; null when no task ran. */
   cardsPerTask: z.number().nonnegative().nullable(),
   /**
    * Minutes work waited on an answer: the time a card was open while the workstream it targets was

@@ -41,7 +41,6 @@ export interface BarPrimary extends BarButton {
 export interface BarNote {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly onFocus?: () => void;
   /** What ⌘↵ in the note does: the card's answer. */
   readonly onSubmit: () => void;
   /** The chosen answer needs the note, so the field says so before anything is sent. */
@@ -225,7 +224,6 @@ export function CardActions({
               }}
               onFocus={() => {
                 setNoting(true);
-                note.onFocus?.();
               }}
               onKeyDown={(event) => {
                 if (!isSend(event)) return;

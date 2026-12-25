@@ -13,7 +13,7 @@ import { SANDBOXED, tempDir } from '../../test/fixtures';
 import {
   classifyPath,
   type FileAccessJudge,
-  hazardFor,
+  hazardHit,
   judgeToolUse,
   protectedPaths,
   resolveInRepo,
@@ -2847,7 +2847,7 @@ describe('account isolation with a nested data directory', () => {
   });
 });
 
-describe('hazardFor agrees with the guard on which commands need a hazard claim', () => {
+describe('hazardHit agrees with the guard on which commands need a hazard claim', () => {
   it('names the hazard each command needs, and the guard refuses exactly those', () => {
     const rows: { command: string; hazard: string | null }[] = [
       { command: 'pnpm add x', hazard: 'deps' },
@@ -2988,7 +2988,7 @@ describe('hazardFor agrees with the guard on which commands need a hazard claim'
       { command: 'echo pnpm add x', hazard: null },
     ];
     for (const { command, hazard } of rows) {
-      expect.soft(hazardFor(command, DEFAULT_HAZARDS), command).toBe(hazard);
+      expect.soft(hazardHit(command, DEFAULT_HAZARDS)?.name ?? null, command).toBe(hazard);
       const verdict = judge('Bash', { command });
       expect
         .soft(verdict.decision === 'deny' && verdict.reason.includes('hazard claim'), command)

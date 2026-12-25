@@ -6,7 +6,6 @@ import {
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
   type OnboardingCommit,
-  type OnboardingRunDto,
   type ProjectDto,
 } from '@10db/contracts';
 import type { StateStore } from '../events';
@@ -242,10 +241,9 @@ async function commitToFolder(
 export async function commitOnboarding(
   deps: CommitDeps,
   project: ProjectDto,
-  run: OnboardingRunDto,
   signal: AbortSignal,
 ): Promise<OnboardingCommit> {
-  const record = readRecord(deps.state.db, run.projectId);
+  const record = readRecord(deps.state.db, project.id);
   const open =
     record?.commit?.merged === false && record.commit.kind === OnboardingCommitKind.PullRequest;
   if (

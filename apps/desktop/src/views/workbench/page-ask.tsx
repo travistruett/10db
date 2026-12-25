@@ -79,7 +79,6 @@ export function PageAsk({ item }: { readonly item: InboxItemDto }) {
         // A question or permission has no send-back note; only a check card does.
         sendBackNote=""
         onSendBackNote={() => undefined}
-        onNoteFocus={() => undefined}
         onSubmit={submit}
         // A question or permission always has options, so it is never dismissed.
         onDismiss={() => undefined}

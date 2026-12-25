@@ -29,7 +29,6 @@ export {
   type KeychainItem,
 } from './keychain';
 export {
-  ACCOUNT_NAMES_VERIFIED_ON,
   AccountLaunchError,
   claudeMcpSignInCommand,
   connectorProbeEnv,

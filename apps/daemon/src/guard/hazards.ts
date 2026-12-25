@@ -54,8 +54,3 @@ export function hazardHit(
   }
   return null;
 }
-
-/** The name of the first hazard the command runs, or null when it runs none. */
-export function hazardFor(command: string, hazards: readonly HazardDef[]): string | null {
-  return hazardHit(command, hazards)?.name ?? null;
-}

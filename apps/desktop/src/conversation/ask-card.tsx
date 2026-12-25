@@ -47,14 +47,12 @@ export function AskCard({
   item,
   queued,
   agentLabel,
-  onAnswered,
 }: {
   readonly item: InboxItemDto;
   /** The conversation's agent (Claude or Codex); unknown, the line says no name. */
   readonly agentLabel?: string | undefined;
   /** Other cards waiting behind this one. */
   readonly queued: number;
-  readonly onAnswered?: () => void;
 }) {
   const answer = useAnswerInbox();
   const field = useRef<HTMLInputElement>(null);
@@ -70,7 +68,6 @@ export function AskCard({
     answer.mutate(
       { id: item.id, answer: trimmed === '' ? { choice } : { choice, note: trimmed } },
       {
-        ...(onAnswered === undefined ? {} : { onSuccess: onAnswered }),
         onError: (failure) => {
           setError(
             failure instanceof DaemonRequestError && failure.status === 409

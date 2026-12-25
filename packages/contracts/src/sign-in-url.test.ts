@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AccountConnectDto, AccountConnectingDto, AccountLoginEndedData } from './accounts';
+import { AccountConnectDto } from './accounts';
 import { mintId } from './ids';
 import { isSignInUrl, SIGN_IN_HOSTS } from './sign-in-url';
 
@@ -58,22 +58,5 @@ describe('AccountConnectDto', () => {
   });
   it.each(REFUSED)('refuses $name as the page', ({ url }) => {
     expect(AccountConnectDto.safeParse({ accountId, authUrl: url }).success).toBe(false);
-  });
-});
-
-describe('the sign-in event and slot', () => {
-  const accountId = mintId('Account');
-  it('an ended sign-in says whether the builder cancelled it', () => {
-    const ended = { accountId, ok: false, message: 'The sign-in was cancelled.', cancelled: true };
-    expect(AccountLoginEndedData.parse(ended)).toEqual(ended);
-    expect(AccountLoginEndedData.safeParse({ accountId, ok: true, message: 'x' }).success).toBe(
-      false,
-    );
-  });
-  it('the slot names the account that is connecting', () => {
-    expect(AccountConnectingDto.parse({ accountId, label: 'Plan A' })).toEqual({
-      accountId,
-      label: 'Plan A',
-    });
   });
 });

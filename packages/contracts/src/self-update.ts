@@ -57,8 +57,6 @@ export type SelfUpdateNotInstalling = z.infer<typeof SelfUpdateNotInstalling>;
 export const SelfUpdateStatusDto = z.object({
   /** The effective setting: the builder's choice, else off. */
   enabled: z.boolean(),
-  /** True while the builder has made no choice, so `enabled` is the default. */
-  isDefault: z.boolean(),
   /** The commit this app was built from; null for a source run, which never updates itself. */
   runningCommit: CommitSha.nullable(),
   /** The commit at the head of main when 10db last saw it ahead of the running one; null otherwise. */

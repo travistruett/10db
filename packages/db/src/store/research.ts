@@ -120,7 +120,6 @@ export function toResearchRunDto(
     startedAt: row.startedAt,
     endedAt: row.endedAt,
     error: row.error,
-    searchMode: row.searchMode,
     conversationId: row.conversationId,
     brief: row.brief,
     claims: row.claims,

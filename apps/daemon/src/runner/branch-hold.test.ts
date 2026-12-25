@@ -284,7 +284,6 @@ describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
       const checkCard = raiseBuilderCheck(ctx, {
         workstreamId: beside,
         projectId: engine.project.id,
-        taskTitle: task.title,
         baseHead: 'a'.repeat(40),
         head: 'b'.repeat(40),
         commits: [],

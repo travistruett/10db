@@ -113,9 +113,8 @@ export const AgentSkillStatus = z.object({
   installable: z.union([z.literal(true), z.object({ reason: z.enum(AgentSkillNotInstallable) })]),
   /** The version this daemon ships; null when it ships none. */
   version: z.string().nullable(),
-  /** The version of the copy in `installedPath`; null when there is none. */
+  /** The version of the installed copy; null when there is none. */
   installedVersion: z.string().nullable(),
-  installedPath: z.string(),
   links: z.array(AgentSkillLink),
   /** The last install's failure, in words; null when it succeeded or never ran. */
   error: z.string().nullable(),

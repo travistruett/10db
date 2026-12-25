@@ -6,7 +6,6 @@ import type { StateStore } from '../events';
 import { CardTier, type InboxService } from '../inbox';
 import {
   accountFoldKey,
-  cardFields,
   chosenModelCard,
   MOVED_CARD,
   movedCard,
@@ -64,7 +63,7 @@ export function createAccountLimits(opts: {
     opts.inbox.flag({
       projectId,
       workstreamId: null,
-      ...cardFields(card),
+      ...card,
       ...(card.tier === CardTier.Ask ? { refresh: true } : {}),
     });
   };

@@ -80,11 +80,8 @@ function toDto(row: TaskScreenRow, turnSeq: number | null): TaskScreenDto {
     theme: row.theme,
     width: row.width,
     height: row.height,
-    size: row.size,
     sha256: row.sha256,
-    keptSha: row.keptSha,
     url: row.url,
-    title: row.title,
     note: row.note,
     createdAt: row.createdAt,
   };

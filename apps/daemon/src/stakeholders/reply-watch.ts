@@ -101,7 +101,6 @@ export interface ReplyWatchDeps {
   readonly answerWriter: AnswerWriter;
   /** Shared by every watch; saved after each tick. */
   readonly matched: MatchState;
-  readonly intervalMs?: number;
 }
 
 export interface ReplyWatch {
@@ -170,7 +169,6 @@ function questionLabel(db: DbReader, open: OpenSendRow): string {
 
 export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
   const { state, slack, clock, log, connections, teamId, matched } = deps;
-  const interval = deps.intervalMs ?? REPLY_INTERVAL_MS;
   let running = false;
   let stopped = false;
   let paused = false;
@@ -186,9 +184,9 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
   const quiet = new Map<string, string>();
   const handledMentions = new Set<string>();
 
-  async function identity(client: SlackClient): Promise<string> {
+  async function identity(): Promise<string> {
     if (botUserId !== null) return botUserId;
-    const found = await client.authTest();
+    const found = await slack.authTest();
     // A token for another team than this watch's is a refusal; no bot is recorded on this team's entry.
     if (found.teamId !== teamId) throw new SlackError('auth.test', 'invalid_auth');
     botUserId = found.botUserId;
@@ -200,11 +198,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     return botUserId;
   }
 
-  async function reading(
-    client: SlackClient,
-    opens: OpenSendRow[],
-    bot: string,
-  ): Promise<Reading[]> {
+  async function reading(opens: OpenSendRow[], bot: string): Promise<Reading[]> {
     const out: Reading[] = [];
     const channels = [...new Set(opens.map((o) => o.channelId))];
     for (const channel of channels) {
@@ -217,18 +211,18 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
       for (const threadTs of new Set(here.map((o) => o.threadTs))) {
         const inThread = here.filter((o) => o.threadTs === threadTs);
         const from = inThread.map((o) => o.lastReadTs).sort(compareTs)[0] ?? oldest;
-        const read = await guard(inThread, () => client.replies(channel, threadTs, from));
+        const read = await guard(inThread, () => slack.replies(channel, threadTs, from));
         if (read === null) for (const o of inThread) lost.add(o.id);
         else threadMessages.set(threadTs, read);
       }
       const live = here.filter((o) => !lost.has(o.id));
       if (live.length === 0) continue;
-      const top = await guard(live, () => client.history(channel, oldest));
+      const top = await guard(live, () => slack.history(channel, oldest));
       if (top === null) continue;
       const assigned = await matchReply(
         {
           judge: deps.judge,
-          slack: client,
+          slack,
           log,
           state: matched,
           titleOf: (o) => questionLabel(state.db, o),
@@ -249,7 +243,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
         const movedFrom = open.movedFrom;
         const old = movedFrom
           ? await guard([open], () =>
-              client.replies(
+              slack.replies(
                 movedFrom.channelId,
                 movedFrom.threadTs,
                 movedFrom.lastReadTs ?? movedFrom.threadTs,
@@ -280,8 +274,8 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
 
   const judged = new Map<string, boolean | null>();
 
-  const agreeDeps = (client: SlackClient): AgreeDeps => ({
-    client,
+  const agreeDeps = (): AgreeDeps => ({
+    client: slack,
     state,
     judge: deps.judge,
     inbox: deps.inbox,
@@ -377,7 +371,6 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
    * the thread is told once per question, when the binding allows a post.
    */
   async function ask(
-    client: SlackClient,
     c: Conversation,
     reply: Reply,
     read: ReplyKindRead,
@@ -407,7 +400,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     const text = askedAckLine(draftContext(state.db, c.card).builderName);
     if (scanOutbound(text).some((hit) => hit.severity === 'hold')) return;
     try {
-      await postLine(client, {
+      await postLine(slack, {
         channel: open.channelId,
         threadTs: open.threadTs,
         text,
@@ -429,16 +422,11 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
    * question to the builder; a change while the answer was being written posts nothing and leaves the reply for
    * the next tick.
    */
-  async function autoAnswer(
-    client: SlackClient,
-    c: Conversation,
-    reply: Reply,
-    read: ReplyKindRead,
-  ): Promise<void> {
+  async function autoAnswer(c: Conversation, reply: Reply, read: ReplyKindRead): Promise<void> {
     const { open, card } = c;
     const bound = (): boolean => bindingIntact(c);
     if (!bound()) {
-      await ask(client, c, reply, read, 'slack_unavailable');
+      await ask(c, reply, read, 'slack_unavailable');
       return;
     }
     // The reply's first message keys the line: it holds if more is written before a restart.
@@ -474,7 +462,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
       )
         return;
       if (written.kind !== 'answer') {
-        await ask(client, c, reply, read, written.reason);
+        await ask(c, reply, read, written.reason);
         return;
       }
       const letters = stakeholderOptions(card)
@@ -486,11 +474,11 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
         draftContext(state.db, card).builderName,
       );
       if (scanOutbound(text).some((hit) => hit.severity === 'hold')) {
-        await ask(client, c, reply, read, 'held');
+        await ask(c, reply, read, 'held');
         return;
       }
       try {
-        await postLine(client, {
+        await postLine(slack, {
           channel: open.channelId,
           threadTs: open.threadTs,
           text,
@@ -510,7 +498,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
         )
           throw error;
         log.warn({ err: error, sendId: open.id }, 'an automated answer could not be posted');
-        await ask(client, c, reply, read, 'failed');
+        await ask(c, reply, read, 'failed');
         return;
       }
     }
@@ -530,12 +518,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
    * done here: chatter is handled, a question is answered or goes to the builder. A returned send never
    * auto-answers.
    */
-  async function sortReply(
-    client: SlackClient,
-    c: Conversation,
-    reply: Reply,
-    group: boolean,
-  ): Promise<boolean> {
+  async function sortReply(c: Conversation, reply: Reply, group: boolean): Promise<boolean> {
     const read = await classifyReply(
       {
         judge: deps.judge,
@@ -566,14 +549,14 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
         });
         return false;
       case ReplyKind.BuilderQuestion:
-        await ask(client, c, reply, read, null);
+        await ask(c, reply, read, null);
         return false;
       case ReplyKind.SimpleQuestion:
         if (replyKindSwitchedOff()) {
           // Switched off on purpose: nothing is posted, not even an acknowledgement.
-          await ask(client, c, reply, read, null, false);
-        } else if (c.open.returnedAt !== null) await ask(client, c, reply, read, null);
-        else await autoAnswer(client, c, reply, read);
+          await ask(c, reply, read, null, false);
+        } else if (c.open.returnedAt !== null) await ask(c, reply, read, null);
+        else await autoAnswer(c, reply, read);
         return false;
       default: {
         const unreachable: never = read.kind;
@@ -595,7 +578,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
   }
 
   /** In a group, each participant message is sorted on its own, oldest first, a few a tick. */
-  async function sortGroup(client: SlackClient, c: Conversation): Promise<void> {
+  async function sortGroup(c: Conversation): Promise<void> {
     if (!(await deps.judge.ready(JudgeDecision.ReplyKind))) return;
     let sorted = 0;
     // After a bring-in, what was said before the move (the mention that brought someone in) is context.
@@ -617,7 +600,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
         name: open.people.find((p) => p.userId === m.userId)?.name ?? m.userId,
       };
       const ok = await turn(open, async () => {
-        await sortReply(client, { ...c, open }, reply, true);
+        await sortReply({ ...c, open }, reply, true);
       });
       if (!ok) return;
     }
@@ -626,14 +609,14 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
   const personIdOf = (open: OpenSendRow, userId: string): PersonId | null =>
     open.people.find((p) => p.userId === userId)?.personId ?? null;
 
-  async function process(client: SlackClient, r: Reading, bot: string): Promise<void> {
+  async function process(r: Reading, bot: string): Promise<void> {
     const { open } = r;
     const card = getInboxItem(state.db, open.inboxItemId);
     // Someone mentioned in the conversation is brought in; the move settles again on the next tick.
     if (
       await bringIn(
         {
-          client,
+          client: slack,
           state,
           log,
           handled: handledMentions,
@@ -662,7 +645,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     const proposal = open.proposal;
     const reactions =
       proposal !== null && proposal.ts !== null
-        ? await client.reactions(open.channelId, proposal.ts)
+        ? await slack.reactions(open.channelId, proposal.ts)
         : [];
     const approver =
       open.approvalBy === null ? null : open.people.find((p) => p.personId === open.approvalBy);
@@ -695,10 +678,10 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
           : null,
       optionCount: stakeholderOptions(card).length,
       afterDisagreement: open.returnedReason === 'disagreed',
-      judgedApprovals: await judgeApprovals(agreeDeps(client), conversation, judged),
+      judgedApprovals: await judgeApprovals(agreeDeps(), conversation, judged),
     };
     // A group's messages are each sorted before the conversation settles as it always has.
-    if (!onLoneBranch(verdictInput) && proposal === null) await sortGroup(client, conversation);
+    if (!onLoneBranch(verdictInput) && proposal === null) await sortGroup(conversation);
     const verdict = conversationState(verdictInput);
     const newest = counted.at(-1);
     const countedSinceMove =
@@ -711,14 +694,14 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
         ? countedSinceMove
         : countedSinceMove.filter((m) => compareTs(m.ts, open.handledThroughTs ?? '0') > 0);
     if (newestSinceMove) quiet.set(open.id, newestSinceMove.ts);
-    const agree = agreeDeps(client);
+    const agree = agreeDeps();
     switch (verdict.kind) {
       case 'lone_reply': {
         const person = open.people.find((p) => p.recipient);
         if (recipients.length !== 1 || !person) break;
         await turn(open, async () => {
           const reply: Reply = { ...verdict, userId: person.userId, name: person.name };
-          if (await sortReply(client, conversation, reply, false))
+          if (await sortReply(conversation, reply, false))
             if (!answerLone(conversation, verdict))
               // No one to answer as: it is sorted once and not again every tick.
               state.write((ctx) => {
@@ -783,7 +766,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
   }
 
   /** Posts the reminder once, unless the thread already holds it; a reminder that comes due is re-checked first. */
-  async function remind(client: SlackClient, r: Reading, bot: string): Promise<void> {
+  async function remind(r: Reading, bot: string): Promise<void> {
     const timers = getStakeholderTimers(state.db);
     const fresh = openSends(state.db, teamId).find((o) => o.id === r.open.id);
     if (!fresh || dueTimers(fresh, timers, clock.now()) !== 'remind') return;
@@ -798,7 +781,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     // One reminder per wait: Keep Waiting or a builder's reply starts a new one, which is owed its own.
     const wait = fresh.waitStartedAt;
     if (findLine(r.messages, fresh.id, 'reminder', { bot, key: wait }) === undefined) {
-      await postLine(client, {
+      await postLine(slack, {
         channel: fresh.channelId,
         threadTs: fresh.threadTs,
         text: reminderLine(),
@@ -836,16 +819,16 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     }
   }
 
-  async function once(client: SlackClient): Promise<void> {
+  async function once(): Promise<void> {
     try {
-      const bot = await identity(client);
+      const bot = await identity();
       await deps.sends.recoverSending(teamId);
       const opens = openSends(state.db, teamId);
-      for (const r of await reading(client, opens, bot)) {
+      for (const r of await reading(opens, bot)) {
         const stillOpen = getInboxItem(state.db, r.open.inboxItemId).state === InboxState.Open;
-        if (stillOpen) await guard([r.open], () => process(client, r, bot));
+        if (stillOpen) await guard([r.open], () => process(r, bot));
         if (openSends(state.db, teamId).some((o) => o.id === r.open.id))
-          await guard([r.open], () => remind(client, r, bot));
+          await guard([r.open], () => remind(r, bot));
       }
       failures = 0;
       if (connections.get(teamId)?.state !== 'connected') connections.set(teamId, 'connected');
@@ -883,26 +866,26 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     if (paused) return;
     const now = clock.now().getTime();
     if (now < notBefore) return;
-    const slept = now - lastTickAt > SLEPT_AFTER_INTERVALS * interval;
+    const slept = now - lastTickAt > SLEPT_AFTER_INTERVALS * REPLY_INTERVAL_MS;
     lastTickAt = now;
-    await once(slack);
+    await once();
     // After a sleep the first look only finds what was said; a second one finds it quiet.
-    if (slept && !isPaused()) await once(slack);
+    if (slept && !isPaused()) await once();
   }
 
   function schedule(): void {
     if (!running) return;
     timer = clock.setTimeout(() => {
       inFlight = tick().finally(schedule);
-    }, interval);
+    }, REPLY_INTERVAL_MS);
   }
 
   /** Asks Slack who the token is now, so the connection says where it stands. */
-  async function check(client: SlackClient): Promise<void> {
+  async function check(): Promise<void> {
     botUserId = null;
     failures = 0;
     try {
-      await identity(client);
+      await identity();
       paused = false;
     } catch (error) {
       classify(error);
@@ -915,7 +898,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
       if (running) return;
       running = true;
       // The connection is checked at once, so it never reads "none" for an interval after a restart.
-      inFlight = check(slack).finally(schedule);
+      inFlight = check().finally(schedule);
     },
     async stop() {
       running = false;
@@ -927,7 +910,7 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
     },
     async reconnect() {
       // A tick in flight read with the old token; its outcome must not overwrite this check's.
-      inFlight = inFlight.then(() => check(slack));
+      inFlight = inFlight.then(() => check());
       await inFlight;
       // A watch made for a new workspace starts reading here.
       if (!running && !stopped) {

@@ -1,15 +1,6 @@
 import { WorkPlace } from '@10db/contracts';
 import { TabState, tabWords, type TabDetail } from './tab-state';
 
-/** Where a session works, which the row's icon says. */
-export const RowIcon = {
-  Reading: 'reading',
-  Here: 'here',
-  Branch: 'branch',
-  Terminal: 'terminal',
-} as const;
-export type RowIcon = (typeof RowIcon)[keyof typeof RowIcon];
-
 /** The mark at a row's right; each has a shape of its own, so none is told by colour alone. */
 export const RowMark = {
   Working: 'working',
@@ -35,7 +26,6 @@ export interface RowStateInput {
 }
 
 export interface RowState {
-  readonly icon: RowIcon;
   readonly mark: RowMark | null;
   /** The title is in weight 600: a reply the builder has not seen. */
   readonly bold: boolean;
@@ -45,31 +35,16 @@ export interface RowState {
   readonly spoken: string;
 }
 
-function iconOf({ tab, place }: RowStateInput): RowIcon {
-  if (tab === TabState.InTerminal) return RowIcon.Terminal;
-  switch (place) {
-    case null:
-    case WorkPlace.Choosing:
-      return RowIcon.Reading;
-    case WorkPlace.Here:
-      return RowIcon.Here;
-    case WorkPlace.Moving:
-    case WorkPlace.Branch:
-      return RowIcon.Branch;
-  }
-}
-
 /**
- * What a panel row shows: where the session works, and the first mark that holds. A card to answer, a
+ * What a panel row shows: the first mark that holds. A card to answer, a
  * choice of where to work or an error comes before a spinner, since the builder is needed and the spinner
  * would hide it; then a turn or a move, an open pull request, a merged one, a Plan waiting for Accept
  * (which keeps an unseen reply's bold title) and an unseen reply.
  */
 export function rowState(input: RowStateInput, detail: TabDetail = {}): RowState {
   const { tab, place, pullRequest, planWaiting = 0 } = input;
-  const icon = iconOf(input);
   const words = tabWords(tab, detail);
-  const base = { icon, bold: false, dim: tab === TabState.InTerminal };
+  const base = { bold: false, dim: tab === TabState.InTerminal };
   if (place === WorkPlace.Choosing && tab !== TabState.Error)
     return { ...base, mark: RowMark.NeedsYou, spoken: 'needs you: choose where it works' };
   if (tab === TabState.NeedsYou) return { ...base, mark: RowMark.NeedsYou, spoken: words.spoken };
@@ -105,7 +80,7 @@ const URGENCY: readonly RowMark[] = [
   RowMark.PlanWaiting,
 ];
 
-/** What a folded session's row shows: its own place, and the most urgent mark among it and those `inside` it. */
+/** What a folded session's row shows: its own state, with the most urgent mark among it and those `inside` it. */
 export function foldedState(own: RowState, inside: readonly RowState[]): RowState {
   if (inside.length === 0) return own;
   const all = [own, ...inside];

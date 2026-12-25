@@ -39,7 +39,6 @@ const DeadlockPair = z.object({ heldBy: WorkstreamId, asker: WorkstreamId });
 
 export interface DeadlockTask {
   readonly workstreamId: WorkstreamId;
-  readonly title: string;
   /** What this task gives up when it yields: the claims it holds that the others wait for. */
   readonly yields: readonly { readonly kind: ClaimKind; readonly name: string }[];
 }

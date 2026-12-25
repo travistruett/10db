@@ -462,18 +462,19 @@ describe('commandPrefix', () => {
   });
 });
 
+const rule = (toolName: string, pattern: string | null): PermissionRuleDto => ({
+  id: mintId('PermissionRule'),
+  projectId: mintId('Project'),
+  workstreamId: null,
+  toolName,
+  pattern,
+  sourceInboxId: null,
+  foundIn: null,
+  source: null,
+  createdAt: '2026-10-13T12:00:00.000Z',
+});
+
 describe('matchPermissionRule', () => {
-  const rule = (toolName: string, pattern: string | null): PermissionRuleDto => ({
-    id: mintId('PermissionRule'),
-    projectId: mintId('Project'),
-    workstreamId: null,
-    toolName,
-    pattern,
-    sourceInboxId: null,
-    foundIn: null,
-    source: null,
-    createdAt: '2026-10-13T12:00:00.000Z',
-  });
   const match = (toolName: string, input: unknown, rules: PermissionRuleDto[]): boolean =>
     matchPermissionRule({ toolName, input }, rules) !== undefined;
 
@@ -863,17 +864,6 @@ describe('matchPermissionRule', () => {
 describe('a project rule for every tool an approved MCP server listed', () => {
   const HASH_A = 'a'.repeat(64);
   const HASH_B = 'b'.repeat(64);
-  const rule = (toolName: string, pattern: string | null): PermissionRuleDto => ({
-    id: mintId('PermissionRule'),
-    projectId: mintId('Project'),
-    workstreamId: null,
-    toolName,
-    pattern,
-    sourceInboxId: null,
-    foundIn: null,
-    source: null,
-    createdAt: '2026-11-05T12:00:00.000Z',
-  });
   const COST = 'mcp__aws-billing__cost-explorer';
   const granted = [
     rule(COST, mcpServerPattern('aws-billing', HASH_A)),

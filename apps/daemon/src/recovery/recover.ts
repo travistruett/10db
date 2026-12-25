@@ -176,7 +176,6 @@ async function upgradeWaitingRun(
           raiseBuilderCheck(ctx, {
             workstreamId: row.id,
             projectId,
-            taskTitle: getTask(ctx.tx, row.taskId).title,
             ...(facts ?? unreadCheckFacts(row)),
             evalLines: coverageLinesOf(ctx.tx, row.id),
           });
@@ -187,7 +186,6 @@ async function upgradeWaitingRun(
         raisePlanApproval(ctx, {
           workstreamId: row.id,
           projectId,
-          taskTitle: getTask(ctx.tx, row.taskId).title,
           plan: planOf(row),
         });
       return { kind: 'plan_approval', inboxId: card.id };
@@ -358,7 +356,6 @@ export async function recoverOnStartup(opts: {
           raisePlanApproval(ctx, {
             workstreamId: ws.id,
             projectId: project.id,
-            taskTitle: getTask(ctx.tx, row.taskId).title,
             plan: planOf(row),
           });
         patchWorkstream(ctx, ws.id, null, {
@@ -384,7 +381,6 @@ export async function recoverOnStartup(opts: {
           raiseBuilderCheck(ctx, {
             workstreamId: ws.id,
             projectId: project.id,
-            taskTitle: getTask(ctx.tx, row.taskId).title,
             ...(facts ?? unreadCheckFacts(row)),
             evalLines: coverageLinesOf(ctx.tx, ws.id),
           });

@@ -43,41 +43,6 @@ function write(rel: string, text: string): void {
   writeFileSync(file, text);
 }
 
-describe('moveBranchCas', () => {
-  const move = (expect: string) =>
-    git.moveBranchCas({ repo: repo.path, branch: 'main', to: tip, expect });
-
-  it('moves the branch only from where it was expected, answering already on a rerun and raced once it moved or is gone', async () => {
-    expect(
-      await git.moveBranchCas({ repo: repo.path, branch: 'gone', to: tip, expect: start }),
-    ).toBe('raced');
-
-    expect(await move(start)).toBe('moved');
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(tip);
-    expect(await move(start)).toBe('already');
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(tip);
-
-    const other = rawGit('commit-tree', '-p', start, '-m', 'own', `${start}^{tree}`);
-    rawGit('update-ref', 'refs/heads/main', other);
-    expect(await move(start)).toBe('raced');
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(other);
-  });
-
-  it('moves the branch HEAD names only when the trees match, writing no file', async () => {
-    rawGit('switch', '-q', 'main');
-    await expect(move(start)).rejects.toThrow(/checked out/);
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(start);
-
-    const same = rawGit('commit-tree', '-p', start, '-m', 'squash', `${start}^{tree}`);
-    write('src/a.ts', 'dirt\n');
-    expect(
-      await git.moveBranchCas({ repo: repo.path, branch: 'main', to: same, expect: start }),
-    ).toBe('moved');
-    expect(rawGit('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
-    expect(readFileSync(join(repo.path, 'src/a.ts'), 'utf8')).toBe('dirt\n');
-  });
-});
-
 describe('moveCheckedOutBranch', () => {
   /** The base as a squash merge left it: the pass's change fixed by CI, and another pull request's file. */
   function squashedBase(): string {
@@ -157,7 +122,7 @@ describe('mergeKeepingTree', () => {
   });
 });
 
-describe('branchInUseElsewhere', () => {
+describe('branchInUse', () => {
   /** Runs git in the other worktree; `fails` when the command is meant to stop part way. */
   const gitIn = (path: string, args: string[], fails = false): void => {
     const run = () =>
@@ -207,10 +172,12 @@ describe('branchInUseElsewhere', () => {
         busy(path, branch);
         expect.soft(currentIn(path), name).toBe(detached ? '' : branch);
 
+        expect.soft(await git.branchInUse(repo.path, branch), name).toBe(realpathSync(path));
+        // HEAD may be named onto a branch only the checkout itself has checked out.
+        const own = '10db/pass-abc123';
         expect
-          .soft(await git.branchInUseElsewhere(repo.path, branch), name)
-          .toBe(realpathSync(path));
-        expect.soft(await git.branchInUseElsewhere(repo.path, '10db/pass-abc123'), name).toBeNull();
+          .soft(await git.pointHeadAt({ repo: repo.path, from: own, to: own, sha: tip }), name)
+          .toBe(true);
         rawGit('worktree', 'remove', '--force', path);
       } finally {
         rmSync(root, { recursive: true, force: true });

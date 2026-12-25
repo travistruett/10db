@@ -8,7 +8,7 @@
   `tests/repo/src/benchmarks-off.test.ts` checks they do. `scripts/dev.sh` leaves it on, so `pnpm dev` sees
   real data; the fetch is one daily GET with no key. A new launcher of a throwaway daemon sets it too.
   `DaemonOptions.catalogueSync` is off unless given, so an in-process test harness never reaches the network.
-- `TENDB_CATALOGUE_SNAPSHOT` (an absolute path; `catalogueSnapshotFromEnv`) names the catalogue file read when none is
+- `TENDB_CATALOGUE_SNAPSHOT` (an absolute path; `main.ts`) names the catalogue file read when none is
   stored, instead of the one beside the bundle. `startDaemon` rebuilds the model profiles from the catalogue it holds
   (stored, else snapshot) before it returns, whatever `catalogueSync` says, so a daemon that never fetches still plans
   and launches on real models. Every launcher that sets `TENDB_CATALOGUE=off` also sets this to

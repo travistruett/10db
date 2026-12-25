@@ -68,13 +68,13 @@ export function signInRepairVerdict(i: {
   readonly dockerAnswers: boolean | null;
   readonly ledger: SignInRepairLedger | null;
   readonly ruleAsking: boolean;
-  /** The command text the builder answered Not Now for. */
-  readonly notNowFor: string | null;
   readonly setupTaskOpen: boolean;
 }): SignInRepairVerdict {
   const { record, ledger } = i;
   if (i.setupTaskOpen) return SignInRepairVerdict.SetupOpen;
-  if (i.ruleAsking || (i.notNowFor !== null && i.notNowFor === record.command))
+  // The command text the builder answered Not Now for.
+  const notNowFor = ledger?.notNowFor ?? null;
+  if (i.ruleAsking || (notNowFor !== null && notNowFor === record.command))
     return SignInRepairVerdict.BuilderAsks;
   if (NOT_THE_COMMAND.test(record.problem)) return SignInRepairVerdict.TimedOut;
   if (!i.appAnswers || i.dockerAnswers === false) return SignInRepairVerdict.StackDown;

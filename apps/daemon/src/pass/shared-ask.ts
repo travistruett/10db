@@ -93,11 +93,6 @@ export function sharedAskOthers(input: {
   }));
 }
 
-/** Whether a task asking for a shared area asks the builder first (spec §7.2 step 3). Pure. */
-export function sharedAskNeeded(input: Parameters<typeof sharedAskOthers>[0]): boolean {
-  return sharedAskOthers(input).length > 0;
-}
-
 /** How the builder answered: the claim goes on, or the agent is told what to do instead. */
 export type SharedAnswer =
   | { readonly allowed: true }

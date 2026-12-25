@@ -89,11 +89,6 @@ export const TRUST_PAGE_ROWS: readonly TrustRow[] = TRUST_SWITCH_KEYS.filter(isP
   (key) => ({ key, ...ROWS[key] }),
 );
 
-/** Every switch's row, in order. */
-export const TRUST_ROWS: readonly TrustRow[] = TRUST_SWITCH_KEYS.map((key) =>
-  isPageKey(key) ? { key, ...ROWS[key] } : MCP_ROW,
-);
-
 /** Who judges an account's calls, as Settings › Trust's Judge list names it. */
 export const JUDGE_LABELS: Readonly<Record<JudgeKind, string>> = {
   [JudgeKind.Native]: "Claude Code's auto mode",

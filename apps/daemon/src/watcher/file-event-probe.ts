@@ -39,23 +39,17 @@ export interface FileEventProbeDeps {
    * once at the first event after `start` (`stalledSince` null), so a stall told before a restart is cleared.
    */
   readonly onHeard: (stalledSince: Date | null) => void;
-  readonly intervalMs?: number;
-  readonly graceMs?: number;
-  readonly missesToStall?: number;
   readonly missesToTell?: number;
 }
 
 /**
  * Notices when the system stops delivering file events, which a recursive watch on macOS depends on
  * (FSEvents, served by one system daemon for every watcher). It writes a small file in a folder of its
- * own every `intervalMs` and listens for the event; `missesToStall` writes in a row with no event within
- * `graceMs` is a stall, and `missesToTell` in a row is one worth telling. Any event, even a late one, ends it.
+ * own every `PROBE_INTERVAL_MS` and listens for the event; `MISSES_TO_STALL` writes in a row with no event within
+ * `PROBE_GRACE_MS` is a stall, and `missesToTell` in a row is one worth telling. Any event, even a late one, ends it.
  * Nothing is written in a checkout.
  */
 export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
-  const intervalMs = deps.intervalMs ?? PROBE_INTERVAL_MS;
-  const graceMs = deps.graceMs ?? PROBE_GRACE_MS;
-  const missesToStall = deps.missesToStall ?? MISSES_TO_STALL;
   const missesToTell = deps.missesToTell ?? MISSES_TO_TELL;
   let handle: { close(): void } | null = null;
   let timer: Timer | null = null;
@@ -93,20 +87,20 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
     } catch (error) {
       // A folder that can't be written says nothing about events: try again at the next probe.
       deps.logger.warn({ err: String(error) }, 'could not write the file-event probe');
-      schedule(write, intervalMs);
+      schedule(write, PROBE_INTERVAL_MS);
       return;
     }
     schedule(() => {
       if (!running) return;
-      const late = deps.clock.now().getTime() - wrote > graceMs * 2;
+      const late = deps.clock.now().getTime() - wrote > PROBE_GRACE_MS * 2;
       // The daemon was asleep or blocked for longer than the wait: its event is queued behind this timer.
       if (late) {
-        schedule(write, intervalMs);
+        schedule(write, PROBE_INTERVAL_MS);
         return;
       }
       if (heardCount === mark) {
         misses += 1;
-        if (misses >= missesToStall && !stalled) {
+        if (misses >= MISSES_TO_STALL && !stalled) {
           stalled = true;
           deps.logger.warn(
             { lastHeard: lastHeard.toISOString() },
@@ -115,8 +109,8 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
         }
         if (misses === missesToTell) deps.onStalled(lastHeard);
       }
-      schedule(write, Math.max(0, intervalMs - graceMs));
-    }, graceMs);
+      schedule(write, Math.max(0, PROBE_INTERVAL_MS - PROBE_GRACE_MS));
+    }, PROBE_GRACE_MS);
   }
 
   return {

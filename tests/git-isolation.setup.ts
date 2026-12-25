@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, inject } from 'vitest';
 
@@ -12,6 +13,12 @@ import { afterAll, inject } from 'vitest';
 for (const name of Object.keys(process.env)) {
   if (name.startsWith('GIT_')) Reflect.deleteProperty(process.env, name);
 }
+
+// macOS reaches its temp folder through a link (`/var` to `/private/var`), and git, a shell and the
+// daemon answer with the real path, so a test makes its temp folders under the real one. Where the
+// temp folder is no link, nothing changes.
+const realTemp = realpathSync(tmpdir());
+if (realTemp !== tmpdir()) process.env['TMPDIR'] = realTemp;
 
 // Nor may a test read or write the contributor's own config: their signing, hooksPath or identity
 // would reach every commit a test makes. An empty global file, rather than /dev/null, lets a test

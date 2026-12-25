@@ -15,7 +15,6 @@ import {
   type InboxItemDto,
   type InboxOption,
   type ProjectDto,
-  type SessionId,
 } from '@10db/contracts';
 import {
   chatsInPlace,
@@ -96,7 +95,7 @@ export interface ChatMoveDeps {
 
 export interface ChatWorkService {
   /** A reading session's first change: asks where, once; a later one only raises `askedAt`. */
-  firstChange(chatId: ChatId, kind: FirstChangeKind, sessionId?: SessionId): void;
+  firstChange(chatId: ChatId, kind: FirstChangeKind): void;
   /**
    * The builder's choice of where the work happens. A repeat of the settled choice answers it; any other
    * choice is a `ChatWorkConflict` carrying the settled state.
@@ -110,10 +109,6 @@ export interface ChatWorkService {
   state(chatId: ChatId, signal: AbortSignal): Promise<ChatWorkStateDto>;
   /** A pull request of the session's branch was opened or merged: its next read asks GitHub afresh. */
   forgetPullRequest(chatId: ChatId, branch?: string): void;
-  /** Why the last move of this session failed, in the bar's words; null once it works or before any move. */
-  moveFailure(chatId: ChatId): string | null;
-  /** Resolves once the session's move, if one runs, has ended; for a caller that must not act mid-move. */
-  moveSettled(chatId: ChatId): Promise<void>;
   /**
    * A branch session with no worktree (archived, swept) is reopened: it records a fresh path and remakes the
    * worktree from its branch, with no turn, notice or carry-on. One that is not such a session is left alone.
@@ -466,10 +461,6 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const chat = getChat(state.db, chatId);
       const named = branch ?? chat.branch;
       if (named !== null) deps.facts.forgetPullRequest(chat.projectId, named);
-    },
-    moveFailure: (chatId) => failures.get(chatId) ?? null,
-    moveSettled: async (chatId) => {
-      await moves.get(chatId);
     },
 
     enterHere: (chatId) => {

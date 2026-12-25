@@ -148,7 +148,6 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   'apps/daemon/test/task-sizing-api.test.ts': 5,
   'apps/desktop/src/views/board/batch/batch-sheet.test.tsx': 5,
   'apps/desktop/src/views/board/goals-board.test.tsx': 5,
-  'apps/desktop/src/views/factory/factory-view.test.tsx': 5,
   'apps/desktop/src/views/inbox/slack-preview.test.tsx': 5,
   'apps/desktop/src/views/knowledge/knowledge-capture.test.tsx': 5,
   'apps/desktop/src/views/project-setup/project-setup.test.tsx': 5,

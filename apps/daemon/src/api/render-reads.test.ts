@@ -13,23 +13,23 @@ import { createApp } from './app';
 import type { ApiServices } from './services';
 import { noSharing } from '../../test/api-stub';
 
+const app = createApp({
+  ...noSharing,
+  startedAt: new Date(),
+  allowedOrigins: [],
+  token: 'ui',
+  services: {} as ApiServices,
+  upgradeWebSocket: defineWebSocketHelper(() => undefined as never) as never,
+  mcp: () => Promise.resolve(new Response()),
+  onUnexpectedError: () => undefined,
+});
+const gets = [...new Set(app.routes.filter((r) => r.method === 'GET').map((r) => r.path))].sort();
+
 // Shape spec §5.5: a screen's token reads only what a screen shows. Every GET the daemon serves is
 // named in screens/render-access.ts, allowed or refused, so a new GET (one that moves a mark, runs a
 // command) can't be reached by a screen until someone has decided about it.
 
 describe('every GET the daemon serves is classified for a screen', () => {
-  const app = createApp({
-    ...noSharing,
-    startedAt: new Date(),
-    allowedOrigins: [],
-    token: 'ui',
-    services: {} as ApiServices,
-    upgradeWebSocket: defineWebSocketHelper(() => undefined as never) as never,
-    mcp: () => Promise.resolve(new Response()),
-    onUnexpectedError: () => undefined,
-  });
-  const gets = [...new Set(app.routes.filter((r) => r.method === 'GET').map((r) => r.path))].sort();
-
   it('is allowed or refused by name, so a new GET fails here until someone decides', () => {
     const classified = [...RENDER_READS.map((r) => r.route), ...Object.keys(RENDER_REFUSED_READS)];
     expect(gets.filter((path) => !classified.includes(path))).toEqual([]);
@@ -46,18 +46,6 @@ describe('every GET the daemon serves is classified for a screen', () => {
 // Decision 2026-11-11-10db-runs-the-preview-while-a-pass-is-open: the dev UI's token is deny by
 // default too, so a new GET is refused to it until someone names it a read.
 describe('every GET the daemon serves is classified for the dev UI', () => {
-  const app = createApp({
-    ...noSharing,
-    startedAt: new Date(),
-    allowedOrigins: [],
-    token: 'ui',
-    services: {} as ApiServices,
-    upgradeWebSocket: defineWebSocketHelper(() => undefined as never) as never,
-    mcp: () => Promise.resolve(new Response()),
-    onUnexpectedError: () => undefined,
-  });
-  const gets = [...new Set(app.routes.filter((r) => r.method === 'GET').map((r) => r.path))].sort();
-
   it('is allowed or refused by name, never both, and nothing stale is named', () => {
     const refused = Object.keys(DEV_UI_REFUSED_READS);
     const classified = [...DEV_UI_READS, ...refused];
@@ -76,16 +64,6 @@ describe('every GET the daemon serves is classified for the dev UI', () => {
 // The skill's token reaches only the routes it is allowed. Every route the daemon serves is named,
 // allowed or refused, so a new route stays closed to the skill and fails here until someone decides.
 describe('every route the daemon serves is classified for the skill', () => {
-  const app = createApp({
-    ...noSharing,
-    startedAt: new Date(),
-    allowedOrigins: [],
-    token: 'ui',
-    services: {} as ApiServices,
-    upgradeWebSocket: defineWebSocketHelper(() => undefined as never) as never,
-    mcp: () => Promise.resolve(new Response()),
-    onUnexpectedError: () => undefined,
-  });
   const served = [
     ...new Set(
       app.routes.filter((r) => !isGlobalMiddleware(r)).map((r) => `${r.method} ${r.path}`),

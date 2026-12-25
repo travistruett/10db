@@ -7,8 +7,6 @@ export const SELF_UPDATE_ENABLED_KEY = 'self_update.enabled';
 export interface SelfUpdateSetting {
   /** Whether 10db installs main's build by itself. */
   readonly enabled: boolean;
-  /** True while the builder has made no choice, so `enabled` is the default. */
-  readonly isDefault: boolean;
 }
 
 /**
@@ -18,9 +16,7 @@ export interface SelfUpdateSetting {
  */
 export function selfUpdateSetting(db: DbReader): SelfUpdateSetting {
   const stored = getAppSetting(db, SELF_UPDATE_ENABLED_KEY);
-  return typeof stored === 'boolean'
-    ? { enabled: stored, isDefault: false }
-    : { enabled: false, isDefault: true };
+  return { enabled: typeof stored === 'boolean' ? stored : false };
 }
 
 /** How many minutes a staged update waits for an idle moment before the factory drains for it. */

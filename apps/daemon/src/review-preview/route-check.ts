@@ -188,7 +188,7 @@ export async function selectedRouteHealth(input: {
           ok: false,
           why: `The page ${input.route} answered ${String(answer.status)} without a location after sign-in.`,
         };
-      const next = urlOf(location, url);
+      const next = URL.parse(location, url);
       if (next === null || next.origin !== origin)
         return {
           ok: false,
@@ -232,15 +232,6 @@ export function hostOnly(setCookie: string): string {
     .split(';')
     .filter((part, index) => index === 0 || !/^\s*domain\s*=/i.test(part))
     .join(';');
-}
-
-/** The URL, or null for one that can't be parsed. */
-function urlOf(text: string, base?: URL): URL | null {
-  try {
-    return new URL(text, base);
-  } catch {
-    return null;
-  }
 }
 
 export type SessionCookies =

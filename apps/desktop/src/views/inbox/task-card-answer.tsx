@@ -118,7 +118,6 @@ export function TaskCardAnswer({ item }: { readonly item: InboxItemDto }) {
         onAnsweredElsewhere={() => {
           setStale(true);
         }}
-        onNoteFocus={() => undefined}
         onSubmit={submit}
         onDismiss={() => undefined}
         shortcuts={false}

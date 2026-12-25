@@ -1,7 +1,6 @@
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { InvalidError, type ProjectDto } from '@10db/contracts';
-import { slugOf } from './branch-name';
+import { InvalidError, slugOf, type ProjectDto } from '@10db/contracts';
 
 /** The worktree root, made owner-only when missing, as a real path. */
 export function madeWorktreeRoot(root: string): string {

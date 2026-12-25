@@ -8,7 +8,6 @@ import {
   OPENROUTER_SECOND_OPINION_MODEL,
   StepRole,
   type SupportedAccountKind,
-  type AccountModelDto,
   type DecisionModelDto,
 } from '@10db/contracts';
 import {
@@ -25,11 +24,6 @@ import { routingInputs } from '../team';
 
 /** The model every decision starts on for an OpenRouter account. */
 const OPENROUTER_DEFAULT_MODEL = DEFAULT_JUDGE_CONFIG.decisions.shape_record.model;
-
-/** The models an Anthropic API key or Bedrock account lists, by the id a call is made with. */
-function listed(db: DbReader, account: Pick<AccountRow, 'id'>): AccountModelDto[] {
-  return listAccountModels(db, account.id);
-}
 
 /**
  * The model every decision is set to when Decisions move to the account: OpenRouter's System One model, else the
@@ -137,7 +131,7 @@ function tierModel(
   account: Pick<AccountRow, 'id' | 'kind' | 'label' | 'settings'>,
   tier: ModelTier,
 ): string | null {
-  const models = listed(db, account);
+  const models = listAccountModels(db, account.id);
   if (models.length === 0) return null;
   const choice = chooseModel({
     ...routingInputs(db, { accountId: account.id, harness: signInAgentOf(account).harness }),
@@ -163,7 +157,7 @@ export function offeredDecisionModels(
   account: Pick<AccountRow, 'id' | 'kind'>,
 ): ReadonlySet<string> | null {
   if (account.kind === AccountKind.OpenRouter) return null;
-  return new Set(listed(db, account).map((m) => m.launchId));
+  return new Set(listAccountModels(db, account.id).map((m) => m.launchId));
 }
 
 /** Who makes the models an account of this kind lists. */
@@ -186,7 +180,7 @@ export function accountDecisionModelList(
   account: Pick<AccountRow, 'id' | 'kind'>,
 ): DecisionModelDto[] {
   const maker = makerOf(account.kind);
-  return listed(db, account).map((m) => ({
+  return listAccountModels(db, account.id).map((m) => ({
     id: m.launchId,
     name: m.model,
     maker,

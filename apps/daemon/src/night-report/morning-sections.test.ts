@@ -46,7 +46,6 @@ describe('morningSections', () => {
       title,
       cardType,
       ask: true,
-      createdAt: '2026-12-13T02:00:00.000Z',
     });
     const sections = morningSections({
       projects: [],

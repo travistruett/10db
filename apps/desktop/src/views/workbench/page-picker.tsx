@@ -15,7 +15,6 @@ import { IconCheck, IconSubtask } from '@tabler/icons-react';
 import {
   blockedReason,
   changedLine,
-  othersOf,
   pageLabelIn,
   type JoinableTask,
   type PickTicks,
@@ -171,7 +170,7 @@ export function PagePicker(props: PagePickerProps) {
     const value = taskValue(task.taskId);
     const blocked = ticks.tasks.some((t) => t.taskId === task.taskId)
       ? null
-      : blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas, inPass);
+      : blockedReason(task, ticks, areas, inPass);
     choices.set(value, {
       name: task.title,
       route: null,

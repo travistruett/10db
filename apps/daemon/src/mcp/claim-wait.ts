@@ -769,8 +769,8 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
   const askerHolds = waits.claimsAwaitedFrom(a.workstreamId, heldBy);
   const holderHolds = [{ kind: a.kind, name: a.name }];
   const { options, detail } = deadlockAnswers([
-    { workstreamId: a.workstreamId, title: asker, yields: askerHolds },
-    { workstreamId: heldBy, title: holder, yields: holderHolds },
+    { workstreamId: a.workstreamId, yields: askerHolds },
+    { workstreamId: heldBy, yields: holderHolds },
   ]);
   // The answers name the tasks by letter, so both are above them whole, with what each holds.
   const block = blockDetail([

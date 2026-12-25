@@ -49,16 +49,12 @@ const revisionOf = (row: AttachmentRevisionRow): AttachmentRevisionRow => ({
   sections: Sections.parse(row.sections),
 });
 
-function attachmentById(db: DbReader, id: ShapeAttachmentId): ShapeAttachmentRow | undefined {
-  return db.select().from(schema.shapeAttachments).where(eq(schema.shapeAttachments.id, id)).get();
-}
-
 /** An attachment by its id: a document, an app spec or an eval. */
 export function getDocumentAttachment(
   db: DbReader,
   id: ShapeAttachmentId,
 ): ShapeAttachmentRow | undefined {
-  return attachmentById(db, id);
+  return db.select().from(schema.shapeAttachments).where(eq(schema.shapeAttachments.id, id)).get();
 }
 
 function latestRevision(
@@ -91,7 +87,7 @@ export function insertAttachmentRevision(
     readonly authoredAt: string | null;
   },
 ): { row: AttachmentRevisionRow; created: boolean } {
-  const attachment = attachmentById(ctx.tx, input.attachmentId);
+  const attachment = getDocumentAttachment(ctx.tx, input.attachmentId);
   if (!attachment) throw new Error(`No attachment ${input.attachmentId}`);
   const latest = latestRevision(ctx.tx, input.attachmentId);
   if (latest && input.bundleNumber === null && latest.sha256 === input.sha256)

@@ -8,7 +8,7 @@
   A file upload is the exception to JSON writes: `files.getUploadURLExternal` takes query arguments, its bytes go
   to the returned address with no token, and one `files.completeUploadExternal` posts every file as one message.
 - `TENDB_SLACK=off` keeps a daemon from reading the Slack bot tokens (the daemon's Keychain service, one
-  account per workspace, `slack-bot:<teamId>`, `slackBotAccount`) and from calling Slack (`slackOnFromEnv`; `DaemonOptions.slack` is off unless
+  account per workspace, `slack-bot:<teamId>`, `slackBotAccount`) and from calling Slack (`daemon/options-from-env.ts`; `DaemonOptions.slack` is off unless
   given, so an in-process harness never reaches Slack). Only the installed app's daemon messages people; the e2e
   web server, the live acceptance daemon, `scripts/dev.sh` (as a default, so `TENDB_SLACK=on pnpm dev:window` turns
   it on for one run) and every daemon test that spawns the entry set it, and

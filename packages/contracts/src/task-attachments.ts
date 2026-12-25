@@ -32,14 +32,11 @@ export type AttachmentQuery = z.infer<typeof AttachmentQuery>;
 /** A file attached to a task. Where the daemon keeps it stays with the daemon. */
 export const TaskAttachmentDto = z.object({
   id: TaskAttachmentId,
-  taskId: TaskId,
   name: z.string(),
   size: z.int().min(0),
   mediaType: z.enum(TaskAttachmentKind),
   /** One line saying what it is: its first line of text, or its kind. */
   description: z.string(),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  createdAt: Timestamp,
 });
 export type TaskAttachmentDto = z.infer<typeof TaskAttachmentDto>;
 

@@ -390,19 +390,15 @@ export function useTakeOutPage() {
   });
 }
 
-/** `POST /projects/:projectId/workbench-setup`: read again once Apply saves the project. */
-export const setupKeys = {
-  of: queryKeys.workbenchSetup,
-};
-
 /**
- * The Workbench setup: the project's areas rebuilt and the settings 10db suggests. Leaving the screen
- * aborts the request, which stops the daemon's reading; a failure is shown, not retried.
+ * The Workbench setup (`POST /projects/:projectId/workbench-setup`): the project's areas rebuilt and the
+ * settings 10db suggests, read again once Apply saves the project. Leaving the screen aborts the request,
+ * which stops the daemon's reading; a failure is shown, not retried.
  */
 export function useWorkbenchSetup(projectId: ProjectId, enabled = true) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: setupKeys.of(projectId),
+    queryKey: queryKeys.workbenchSetup(projectId),
     queryFn: async ({ signal }) =>
       readJson(
         await client.projects[':projectId']['workbench-setup'].$post(

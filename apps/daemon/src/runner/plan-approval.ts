@@ -30,7 +30,6 @@ import { fitSentence, fitTitle, raisedAsCardLine } from '../inbox';
 export interface PlanApproval {
   readonly workstreamId: WorkstreamId;
   readonly projectId: ProjectId;
-  readonly taskTitle: string;
   readonly plan: string;
   /** Why the plan did not go ahead by itself: a clause after "Raised as a card because". */
   readonly reason?: string;

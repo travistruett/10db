@@ -1040,12 +1040,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           ...(record.profile === null ? {} : { profile: record.profile }),
         };
 
-  const lineOf = (text: string): string =>
-    text
-      .split('\n')
-      .filter((l) => l.trim() !== '')
-      .join('\n');
-
   /** A line diff of two texts: lines only one has, the base's marked `-` and the draft's `+`. */
   function simpleDiff(base: string, draft: string): string {
     const before = base.split('\n');
@@ -1377,12 +1371,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         return Promise.reject(new ConflictError('It is being proved again.'));
       const work = (async () => {
         const project = getProject(deps.state.db, projectId);
-        const commit = await commitOnboarding(
-          commitDeps,
-          project,
-          runDto(found, deps.clock.now()),
-          stopping.signal,
-        );
+        const commit = await commitOnboarding(commitDeps, project, stopping.signal);
         return recordCommit(projectId, commit);
       })().finally(() => {
         committing.delete(projectId);
@@ -1500,7 +1489,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const path = live.get(projectId)?.logPath ?? null;
       if (path === null) return '';
       try {
-        return maskedProse(loginOutputTail(lineOf(readFileSync(path, 'utf8'))));
+        return maskedProse(loginOutputTail(readFileSync(path, 'utf8')));
       } catch {
         return '';
       }

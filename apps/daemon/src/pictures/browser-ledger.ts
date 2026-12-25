@@ -19,7 +19,7 @@ const run = promisify(execFile);
  * Reads the executable each pid runs, by its real path (no link in it). A pid it cannot read is
  * left out.
  */
-export type CommandReader = (pids: readonly number[]) => Promise<ReadonlyMap<number, string>>;
+type CommandReader = (pids: readonly number[]) => Promise<ReadonlyMap<number, string>>;
 
 /**
  * macOS: `ps -o pid=,comm=`, which with `comm` last prints the path the process was started from,
@@ -72,7 +72,7 @@ const procExecutables: CommandReader = async (pids) => {
   return commands;
 };
 
-export const systemCommands: CommandReader =
+const systemCommands: CommandReader =
   process.platform === 'linux' ? procExecutables : psExecutables;
 
 /**
@@ -136,7 +136,6 @@ export interface BrowserLedgerDeps {
   readonly root: string;
   readonly sweep: LedgerSweep;
   readonly processes: LaneProcessSetup;
-  readonly commands?: CommandReader;
   readonly onError?: (failure: LaneProcessFailure, error: unknown) => void;
   /** Shared by every browser's ledger; absent, the ledger has one of its own. */
   readonly launches?: BrowserLaunches;
@@ -168,7 +167,6 @@ export function openBrowserLedger(deps: BrowserLedgerDeps): BrowserLedger {
     ledgerKind: LedgerKind.Browser,
     ...(deps.onError === undefined ? {} : { onError: deps.onError }),
   });
-  const commands = deps.commands ?? systemCommands;
   const launches = deps.launches ?? createBrowserLaunches();
   let ended = false;
   let marked: ReadonlySet<number> = new Set();
@@ -187,7 +185,7 @@ export function openBrowserLedger(deps: BrowserLedgerDeps): BrowserLedger {
       const skip = new Set([...marked, ...launches.held()]);
       const found = browserRoot(
         rows,
-        await commands(children.map((row) => row.pid)),
+        await systemCommands(children.map((row) => row.pid)),
         real,
         ownPid,
         skip,

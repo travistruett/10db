@@ -49,7 +49,6 @@ export interface CutInput {
   readonly title: string;
   /** The commit the copy is cut at. */
   readonly sha: string;
-  readonly teardownCommand: string | null;
   /** The review link the copy serves, for a share. */
   readonly share?: { readonly linkId: ReviewLinkId; readonly generation: number };
   /** The copy proves a start, which may reach a stack that is not its own: its teardown is held to `standing`. */
@@ -82,7 +81,7 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
     branch,
     path,
     sha: input.sha,
-    teardownCommand: input.teardownCommand,
+    teardownCommand: project.copyTeardownCommand,
     port: copyAppPort(copyId),
     share: input.share === undefined ? null : { ...input.share, ready: false },
     // Until the start notes what stood, nothing is known: a daemon that dies before then left a copy that ran nothing.

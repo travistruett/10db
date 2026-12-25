@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { KEYS_IGNORE_ATTRIBUTE, workbenchKey, type WorkbenchKey } from './workbench-keys';
+import { workbenchKey, type WorkbenchKey } from './workbench-keys';
 
 /** What each Workbench key does where this hook is used; a key with no handler is left alone. */
 export type WorkbenchKeyHandlers = Partial<Record<WorkbenchKey, () => void>>;
@@ -22,9 +22,6 @@ export function useWorkbenchKeys(handlers: WorkbenchKeyHandlers): void {
       if (event.defaultPrevented) return;
       const key = workbenchKey(event, {
         editing: editing(event.target),
-        ignored:
-          event.target instanceof Element &&
-          event.target.closest(`[${KEYS_IGNORE_ATTRIBUTE}]`) !== null,
         dialog: document.querySelector('[role="dialog"], [role="menu"]') !== null,
       });
       const handler = key === null ? undefined : latest.current[key];

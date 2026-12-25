@@ -10,7 +10,6 @@ import {
   type KnowledgeDryRunDto,
   type KnowledgeItemDto,
   type KnowledgeSearchState,
-  type PrincipleDto,
   type PrincipleItem,
   type ProposalDto,
   type ProposalId,
@@ -371,7 +370,7 @@ export function createKnowledgeServices(deps: {
     acceptProposal(id, { dryRun: dry, scope, area, note, source, ...edits }) {
       const accept = (ctx: WriteContext): ProposalDto => {
         const { proposal, principle } = principleProposal(ctx, id);
-        const target = resolveTarget({ scope, area }, proposal.projectId, whereOf(principle));
+        const target = resolveTarget({ scope, area }, proposal.projectId, principle);
         const accepted = acceptProposal(
           ctx,
           id,
@@ -400,12 +399,4 @@ export function createKnowledgeServices(deps: {
         return rejected;
       }),
   };
-}
-
-function whereOf(p: PrincipleDto) {
-  return {
-    scope: p.scope,
-    area: p.area,
-    projectId: p.projectId,
-  } satisfies { scope: KnowledgeScope; area: string | null; projectId: PrincipleDto['projectId'] };
 }

@@ -391,9 +391,7 @@ import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
-  ACCOUNT_NAMES_VERIFIED_ON,
   type AgentTool,
-  CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
   sessionConfigDir,
   createLauncher,
@@ -1147,9 +1145,9 @@ function servedPickerFile(): string | null {
 /** Used when no system check is wired (tests): every tool reads as not found. */
 function noSystemCheck(): Promise<SystemCheckDto> {
   return Promise.resolve({
-    loginEnv: { source: 'inherited', warning: 'The login environment was not captured' },
-    claudeCode: { verifiedOn: ACCOUNT_NAMES_VERIFIED_ON, warning: null },
-    codex: { verifiedOn: CODEX_VERIFIED_ON, warning: null },
+    loginEnv: { warning: 'The login environment was not captured' },
+    claudeCode: { warning: null },
+    codex: { warning: null },
     tools: REQUIRED_TOOLS.map((t) => ({
       name: t.name,
       path: null,
@@ -3983,10 +3981,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
       return onboardingOfFiles.start(projectId, why, options);
     },
-    retry: (projectId) => {
-      if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
-      return onboardingOfFiles.retry(projectId);
-    },
     isWorkedOut: (projectId) => onboardingOfFiles?.isWorkedOut(projectId) ?? true,
     passDraft: (projectId) => onboardingOfFiles?.passDraft(projectId) ?? null,
   };
@@ -5209,7 +5203,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     areaNamer,
     projectIcons: createProjectIcons({ dataDir: opts.dataDir, state }),
     listeners: opts.listeners ?? systemListeners,
-    probe: opts.probe ?? loopbackProbe(),
+    probe: opts.probe ?? loopbackProbe,
     hazards: hazardAssessor,
     evals: evalsService,
     evalsAssessor,
@@ -6371,8 +6365,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       loadGuard.stop();
       memoryHold.stop();
       fileChangeService.stop();
-      updateDrain.stop();
-      installHold.stop();
+      updateDrain.end();
+      installHold.end();
       // After every source that holds or releases a line: a pending timer must not write to the closed database.
       status.stop();
       // After the runner too: what its sessions could not stop stays for the next start.

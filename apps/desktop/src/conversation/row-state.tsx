@@ -4,8 +4,8 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 // unmounts rows that scroll away, and a row drawn again must not offer a second go-ahead. The list
 // holds one store, keyed by row id; a row drawn outside a list keeps its own state.
 
-/** How far a row is open: closed, showing a failed command's last lines, or whole. */
-export type RowOpen = 'closed' | 'peek' | 'open';
+/** Whether a row is open. */
+export type RowOpen = 'closed' | 'open';
 
 class RowStateStore {
   private readonly open = new Map<string, RowOpen>();

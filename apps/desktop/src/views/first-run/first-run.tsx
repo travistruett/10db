@@ -240,7 +240,7 @@ export function FirstRun({
                 <Title order={2} mb="xs">
                   {`Setting up ${created.name}'s app`}
                 </Title>
-                <WorkItOut projectId={created.id} place="add_project" onBackground={onDone} />
+                <WorkItOut projectId={created.id} onBackground={onDone} />
               </Stack>
             ) : null}
             {created === null && active === ADD_PROJECT ? (

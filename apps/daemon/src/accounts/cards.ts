@@ -34,7 +34,6 @@ import {
   fitSentence,
   fitTitle,
   type CardClosesWhen,
-  type FlagInput,
   type StoredTier,
 } from '../inbox';
 import { signInCommand, signInCommandFor } from '../environment';
@@ -58,39 +57,6 @@ export interface AccountCard {
 /** The longest an account's or project's name runs in a title or sentence of a card: the rest is cut. */
 const NAME_ROOM = 20;
 const named = (name: string): string => clipText(name, NAME_ROOM);
-
-/**
- * What a card says as the fields `InboxService.flag` takes, brief included, so each place that raises one
- * writes the same card.
- */
-export function cardFields(
-  card: AccountCard,
-): Pick<
-  FlagInput,
-  | 'tier'
-  | 'urgency'
-  | 'closesWhen'
-  | 'decision'
-  | 'title'
-  | 'body'
-  | 'detail'
-  | 'foldKey'
-  | 'options'
-  | 'brief'
-> {
-  return {
-    tier: card.tier,
-    urgency: card.urgency,
-    closesWhen: card.closesWhen,
-    decision: card.decision,
-    title: card.title,
-    body: card.body,
-    detail: card.detail,
-    foldKey: card.foldKey,
-    ...(card.options ? { options: card.options } : {}),
-    ...(card.brief ? { brief: card.brief } : {}),
-  };
-}
 
 /**
  * The detail an open card is reworded to: the card's own, with its brief and decision, which a reword replaces

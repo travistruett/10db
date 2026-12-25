@@ -56,9 +56,9 @@ function serve(accounts: ReturnType<typeof accountDto>[]) {
     http.get(daemonUrl('/system'), () =>
       HttpResponse.json(
         SystemCheckDto.parse({
-          loginEnv: { source: 'login_shell', warning: null },
-          claudeCode: { verifiedOn: '2.1.302', warning: null },
-          codex: { verifiedOn: '0.154.0', warning: null },
+          loginEnv: { warning: null },
+          claudeCode: { warning: null },
+          codex: { warning: null },
           tools: [],
           agents: [
             {
@@ -93,7 +93,6 @@ function serve(accounts: ReturnType<typeof accountDto>[]) {
       HttpResponse.json(
         SelfUpdateStatusDto.parse({
           enabled: true,
-          isDefault: true,
           runningCommit: 'a'.repeat(40),
           availableCommit: null,
           readyCommit: null,

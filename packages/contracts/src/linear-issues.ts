@@ -47,7 +47,6 @@ export const LinearIssuesDto = z.strictObject({
   /** What cut the list short: the list's own size, Linear's rate limit, or Linear not answering in time; null when whole. */
   cutBy: z.enum(['count', 'rate', 'time']).nullable(),
   workspaceName: z.string(),
-  keyOwnerName: z.string(),
 });
 export type LinearIssuesDto = z.infer<typeof LinearIssuesDto>;
 

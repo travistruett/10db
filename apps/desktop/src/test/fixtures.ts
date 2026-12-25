@@ -136,7 +136,6 @@ export function taskDto(overrides: Partial<TaskDto> = {}): TaskDto {
     rigor: null,
     effectiveRigor: 'standard',
     rigorSource: null,
-    rigorReason: null,
     effectiveRigorSource: 'default',
     effectiveRigorReason: null,
     kindsOff: [],

@@ -8,9 +8,7 @@ export const AGENT_UPDATE_ENABLED_KEY = 'agent_update.enabled';
 /** On until the builder turns it off; a new major is never adopted by itself either way. */
 export function agentUpdateSetting(db: DbReader): AgentUpdatesDto {
   const stored = getAppSetting(db, AGENT_UPDATE_ENABLED_KEY);
-  return typeof stored === 'boolean'
-    ? { enabled: stored, isDefault: false }
-    : { enabled: true, isDefault: true };
+  return { enabled: typeof stored === 'boolean' ? stored : true };
 }
 
 /** Stores the builder's choice; null forgets it, so the default applies again. */

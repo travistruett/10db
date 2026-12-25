@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   ANSWERER_HEADER,
   Answerer,
@@ -25,27 +25,6 @@ import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { createTempRepo, FAKE_SRT, SANDBOXED, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
-
-/**
- * The shortest directory this process can create in: `/tmp`, or, where a sandbox denies it, the
- * nearest writable ancestor of the OS temp dir. Lane temp paths must stay within 44 bytes.
- */
-function shortWritableDir(): string {
-  const candidates = ['/tmp'];
-  for (let dir = realpathSync(tmpdir()); dir !== dirname(dir); dir = dirname(dir)) {
-    candidates.push(dir);
-  }
-  candidates.sort((a, b) => a.length - b.length);
-  for (const dir of candidates) {
-    try {
-      rmSync(mkdtempSync(join(dir, 'nh-')), { recursive: true });
-      return realpathSync(dir);
-    } catch {
-      // Not writable here; try the next one.
-    }
-  }
-  throw new Error('No writable temp directory');
-}
 
 let data: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
@@ -276,7 +255,7 @@ describe('network hosts of a project', () => {
       const home = join(root, 'home');
       mkdirSync(home);
       // The run's sealed settings file goes in its home, which this test removes.
-      const tmpRoot = shortWritableDir();
+      const tmpRoot = realpathSync('/tmp');
       const git = createGit();
       const sandbox = createGateSandbox({
         home,

@@ -73,7 +73,7 @@ export type CopyAppResult =
     };
 
 /** The loopback origin the command's last non-empty line names; null when it names none. */
-function printedAddress(output: string): AppUrl | null {
+export function printedAddress(output: string): AppUrl | null {
   const last = output
     .split('\n')
     .map((line) => line.trim())
@@ -85,15 +85,6 @@ function printedAddress(output: string): AppUrl | null {
     last.endsWith('/') && !last.endsWith('//') ? last.slice(0, -1) : last,
   );
   return parsed.success ? parsed.data : null;
-}
-
-/**
- * The copy's app address: the command's last non-empty line when it is a loopback origin off the
- * daemon's own port; null for anything else.
- */
-export function copyAppAddress(output: string, daemonPort: number): AppUrl | null {
-  const printed = printedAddress(output);
-  return printed === null || isDaemonAddress(printed, daemonPort) ? null : printed;
 }
 
 /** Whether `url` answers within `waitMs`, or before the run is stopped. */

@@ -7,7 +7,6 @@ import { systemClock } from './clock';
 import {
   AlreadyRunningError,
   aaKeyReaderFromEnv,
-  catalogueSnapshotFromEnv,
   daemonOptionsFromEnv,
   startDaemon,
   STOP_DEADLINE_MS,
@@ -264,10 +263,9 @@ try {
     appDir: resolveServedAppDir(),
     harnessDir: resolveHarnessDir(),
     agentSkill: agentSkillPlacement(resolveAgentSkillDir(), dataDir, defaultDataDir()),
-    catalogueSnapshot: catalogueSnapshotFromEnv(
-      env,
-      join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),
-    ),
+    // Read when no catalogue is stored: the file the environment names, else the release's own.
+    catalogueSnapshot:
+      env.TENDB_CATALOGUE_SNAPSHOT ?? join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),
     aaKey: aaKeyReaderFromEnv(env, () => keychain.read(AA_KEY_ACCOUNT)),
     loginEnv: login.vars,
     keychain,

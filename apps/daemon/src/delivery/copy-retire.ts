@@ -7,7 +7,6 @@ import {
   type CopyId,
   Urgency,
   type BatchDto,
-  type LocalCopyDto,
   type ProjectDto,
 } from '@10db/contracts';
 import {
@@ -158,7 +157,7 @@ async function retire(
     if (copy !== null && copy.step !== CopyStep.Retired) {
       if (copy.step !== CopyStep.Retiring)
         ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retiring }));
-      if (!(await tearDown(ctx, batch, copy, signal))) return 'failed';
+      if (!(await runPinnedTeardown(ctx, batch, copy, signal))) return 'failed';
     }
     const outcome = await retireWorktree(ctx, batchId);
     if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
@@ -298,15 +297,6 @@ export interface PinnedTeardown {
    * the app did. Absent for a local or pull-request copy, whose port is its id's (`copyAppPort`).
    */
   readonly appPort?: number | null;
-}
-
-async function tearDown(
-  ctx: DeliveryContext,
-  batch: BatchDto,
-  copy: LocalCopyDto,
-  signal: AbortSignal,
-): Promise<boolean> {
-  return runPinnedTeardown(ctx, batch, copy, signal);
 }
 
 /**

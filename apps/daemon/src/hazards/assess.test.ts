@@ -167,7 +167,6 @@ describe('scheduled hazard assessment', () => {
         .reduce((sum, line) => sum + line.length + 1, 0);
       expect(chars).toBe(299_945);
       expect(found?.files.at(-1)?.lines.at(-1)).toBe('x'.repeat(238));
-      expect(found?.skipped).toBe(54);
     } finally {
       repo.cleanup();
     }

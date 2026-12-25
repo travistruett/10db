@@ -22,20 +22,17 @@ describe('what the image of a changed page shows', () => {
     const tall = { width: 1440, height: 4000 };
     // One spot: its box with 48 px round it, and at least 480 by 270 on a small spot.
     const spot = planCrop([cluster(600, 2000, 160, 32)], tall, VIEWPORT);
-    expect(spot).toMatchObject({ kind: 'crop' });
-    expect(spot.box.width).toBeGreaterThanOrEqual(CROP_MIN_WIDTH);
-    expect(spot.box.height).toBeGreaterThanOrEqual(CROP_MIN_HEIGHT);
-    expect(spot.box.x).toBeLessThanOrEqual(600 - CROP_PAD);
+    expect(spot.bands[0]?.width).toBeGreaterThanOrEqual(CROP_MIN_WIDTH);
+    expect(spot.bands[0]?.height).toBeGreaterThanOrEqual(CROP_MIN_HEIGHT);
+    expect(spot.bands[0]?.x).toBeLessThanOrEqual(600 - CROP_PAD);
     expect(spot.outlines).toEqual([{ x: 600, y: 2000, width: 160, height: 32, bracket: false }]);
 
     // An insertion near the top moves everything below it: the viewport's worth, from just above the first cluster.
     const shifted = planCrop([cluster(0, 300, 1440, 3000)], tall, VIEWPORT);
-    expect(shifted.kind).toBe('viewport');
-    expect(shifted.box).toEqual({ x: 0, y: 300 - CROP_PAD, width: 1440, height: 900 });
+    expect(shifted.bands).toEqual([{ x: 0, y: 300 - CROP_PAD, width: 1440, height: 900 }]);
 
     // Two spots far apart: the whole page, each outlined, and only the rows round them drawn.
     const apart = planCrop([cluster(100, 100, 64, 32), cluster(900, 3800, 64, 32)], tall, VIEWPORT);
-    expect(apart.kind).toBe('page');
     expect(apart.outlines).toHaveLength(2);
     expect(apart.bands).toEqual([
       { x: 52, y: 0, width: 960, height: CROP_MIN_HEIGHT },
@@ -66,15 +63,15 @@ describe('what the image of a changed page shows', () => {
     expect(long.omitted).toBe(true);
     // Changes ending near the page's left are shown from that edge, so the labels that name a control stay whole;
     // ones further right keep a crop round them.
-    expect(spot.box).toMatchObject({ x: 0, width: 808 });
+    expect(spot.bands[0]).toMatchObject({ x: 0, width: 808 });
     const far = planCrop([cluster(1200, 2000, 160, 32)], tall, VIEWPORT);
-    expect(far.box).toMatchObject({ x: 960, width: CROP_MIN_WIDTH });
+    expect(far.bands[0]).toMatchObject({ x: 960, width: CROP_MIN_WIDTH });
     // A narrow page keeps its whole width.
     const narrow = planCrop([cluster(700, 2000, 64, 1000)], { width: 900, height: 4000 }, VIEWPORT);
     expect(narrow.bands[0]).toMatchObject({ x: 0, width: 900 });
 
     // A text change with no pixel cluster: the top of the page, nothing outlined.
-    expect(planCrop([], tall, VIEWPORT)).toMatchObject({ kind: 'viewport', outlines: [] });
+    expect(planCrop([], tall, VIEWPORT)).toMatchObject({ outlines: [] });
 
     // A page that grew by a row: the padding under the shorter one is the change.
     const grew = comparePages(white(320, 320), white(320, 400), new Set());

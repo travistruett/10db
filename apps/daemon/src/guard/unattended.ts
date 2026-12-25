@@ -131,38 +131,6 @@ function reasonOf(kind: AskKind, toolName: string, path: string | null, asked: s
   }
 }
 
-/** The skip kind each ask kind is recorded as: the same word. */
-const skipKindOf = (kind: AskKind): SkipKindValue => {
-  switch (kind) {
-    case AskKind.WebOrMcp:
-      return SkipKind.WebOrMcp;
-    case AskKind.UnknownTool:
-      return SkipKind.UnknownTool;
-    case AskKind.MonitorSocket:
-      return SkipKind.MonitorSocket;
-    case AskKind.MonitorNoCommand:
-      return SkipKind.MonitorNoCommand;
-    case AskKind.ReadOutside:
-      return SkipKind.ReadOutside;
-    case AskKind.SecretRead:
-      return SkipKind.SecretRead;
-    case AskKind.ConfigWrite:
-      return SkipKind.ConfigWrite;
-    case AskKind.EditorConfigWrite:
-      return SkipKind.EditorConfigWrite;
-    case AskKind.HomeRcWrite:
-      return SkipKind.HomeRcWrite;
-    case AskKind.UnreadEditPath:
-      return SkipKind.UnreadEditPath;
-    case AskKind.EndlessLoop:
-      return SkipKind.EndlessLoop;
-    case AskKind.UnreadHazard:
-      return SkipKind.UnreadHazard;
-    case AskKind.PassGit:
-      return SkipKind.PassGit;
-  }
-};
-
 export interface UnattendedInput {
   readonly verdict: GuardVerdict;
   readonly judge: JudgeKind;
@@ -236,8 +204,7 @@ export function answerUnattended(input: UnattendedInput): UnattendedAnswer {
       reason: reasonOf(AskKind.UnknownTool, input.toolName, input.path, verdict.reason),
     });
   const { kind } = verdict;
-  const skipKind = skipKindOf(kind);
-  if (approvalOf(skipKind, false) === Approval.Exact && input.approvedKeys.includes(input.callKey))
+  if (approvalOf(kind, false) === Approval.Exact && input.approvedKeys.includes(input.callKey))
     return { verdict: BARE_ALLOW, skip: null };
   switch (unattendedOutcome(kind, input.judge)) {
     case O.ToJudge:
@@ -245,7 +212,7 @@ export function answerUnattended(input: UnattendedInput): UnattendedAnswer {
       return { verdict: BARE_ALLOW, skip: null };
     case O.Skip:
       return skipped({
-        kind: skipKind,
+        kind,
         limit: limitOfAsk(kind),
         reason: reasonOf(kind, input.toolName, input.path, verdict.reason),
       });

@@ -26,7 +26,6 @@ const run = (n: number, taskId: TaskId, batchId: string): NightReportRunRows => 
   handoffCauses: [],
   gates: [],
   commitTimes: [],
-  rejects: 0,
 });
 const batch = (id: string, over: Partial<NightReportBatch> = {}): NightReportBatch => ({
   id: id as BatchId,

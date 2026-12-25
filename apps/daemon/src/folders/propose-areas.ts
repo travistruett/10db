@@ -1,5 +1,3 @@
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   AreaProposalSource,
   type ProjectDto,
@@ -7,7 +5,7 @@ import {
   type AreaProposalResult,
   type ProposedArea,
 } from '@10db/contracts';
-import { equalOrUnder, type Git } from '../git';
+import { comparablePath, equalOrUnder, type Git } from '../git';
 import { deriveAreaCandidates, mergeCoupledCandidates } from './area-candidates';
 import { areasFromModel, areasFromStructure, namingPrompt } from './area-naming';
 import { broadAreaSplit } from './broad-areas';
@@ -53,14 +51,6 @@ const EVERYTHING: ProposedArea = {
 };
 
 const refuse = (message: string): AreaProposalResult => ({ ok: false, message });
-
-function realOrResolved(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
 
 async function named(
   namer: AreaNamer | null,
@@ -136,8 +126,8 @@ export async function proposeAreas(
   path: string,
   signal?: AbortSignal,
 ): Promise<AreaProposalResult> {
-  const given = realOrResolved(path);
-  if (deps.protectedRoots.some((p) => equalOrUnder(given, realOrResolved(p))))
+  const given = comparablePath(path);
+  if (deps.protectedRoots.some((p) => equalOrUnder(given, comparablePath(p))))
     return refuse('10db keeps its own files here; choose another folder.');
 
   const survey = await deps.git.survey(given, HISTORY_COMMITS);

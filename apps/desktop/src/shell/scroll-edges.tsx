@@ -13,7 +13,7 @@ export const SCROLL_EDGE_SHADE = 'var(--tendb-shade-edge)';
  * A faint inner shadow on a pane's top and bottom edges, drawn only while content is hidden past that edge,
  * so a pane that scrolls says so and a pane at rest is flat. Lay it over a relatively positioned pane.
  */
-export function EdgeShadows({ edges }: { readonly edges: Pick<HiddenEdges, 'top' | 'bottom'> }) {
+export function EdgeShadows({ edges }: { readonly edges: HiddenEdges }) {
   const still = useReducedMotion();
   const shadow = (side: 'top' | 'bottom', shown: boolean) => (
     <Box
