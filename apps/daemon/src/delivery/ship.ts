@@ -249,6 +249,7 @@ import {
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import type { LineBranchCheck } from './landing-line';
+import { landsItself } from './landing-line-round';
 import { findBatch } from './shared-ci-fix';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { removeComposeStacks } from './compose-stack-removal';
@@ -3062,21 +3063,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (stopped()) notStarted('10db was stopping');
       else stopWith(leftOutCards.failed(batch, attempt, detailOf(error)));
     }
-  }
-
-  /**
-   * A shipped batch whose pull request 10db keeps landing: the one that opened it (not a CI fix), set
-   * to merge by itself. A pull request held for the builder is the builder's to update.
-   */
-  function landsItself(batch: BatchDto): boolean {
-    return (
-      batch.state === BatchState.Shipped &&
-      batch.ciFixOf === null &&
-      batch.autoMerge &&
-      batch.prUrl !== null &&
-      batch.branch !== null &&
-      batch.repo !== null
-    );
   }
 
   /** Pull requests being caught up or merged again, so a watch round that meets one again queues nothing twice. */
