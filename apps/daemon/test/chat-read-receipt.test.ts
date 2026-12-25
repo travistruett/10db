@@ -1,5 +1,5 @@
-import { ConversationItemKind, EventType } from '@10db/contracts';
-import { listItems } from '@10db/db';
+import { AccountKind, ConversationItemKind, EventType } from '@10db/contracts';
+import { getConversation, listItems } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chatWorld, type ChatWorld } from './chat-world';
 
@@ -110,5 +110,39 @@ describe('a chat message while the reply streams', () => {
 
     endSecond();
     await w.engine.settled(chat.conversationId);
+  });
+});
+
+describe('a chat message a crash cut off before it was seen taken', () => {
+  it('is delivered at the next start when the agent’s own thread holds it, not handed back', async () => {
+    const crashed = chatWorld();
+    crashed.launchOn(AccountKind.CodexSignin);
+    const chat = crashed.open();
+    const running = new Promise<void>((resolve) => {
+      // The turn says nothing and never ends, as one the daemon died under.
+      crashed.adapter.shapeBehaviour = () => {
+        resolve();
+        return new Promise(() => undefined);
+      };
+    });
+    crashed.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    await running;
+    // Codex has named its thread; the daemon dies with the turn still unanswered.
+    await vi.waitFor(() => {
+      expect(
+        getConversation(crashed.state.db, chat.conversationId).providerSessionId,
+      ).not.toBeNull();
+    });
+
+    w = chatWorld({ over: crashed });
+    // The thread can be read, as a Codex account's can; the world's project row stays on its Claude plan.
+    w.launchOn(AccountKind.CodexSignin);
+    w.adapter.capabilityOverrides = { readBack: true };
+    w.adapter.readBack = (spec) => Promise.resolve(spec.wanted);
+    await w.engine.recover();
+
+    expect(messages(chat.conversationId)[0]?.deliveredAt).toEqual(expect.any(String));
+    expect(w.adapter.reads.map((read) => read.cwd)).toEqual(['/repo']);
+    await crashed.close();
   });
 });
