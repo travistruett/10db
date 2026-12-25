@@ -35,8 +35,9 @@ it reads read-only at `.10db/attachments/<name>` in its copy.
   nothing a lane can call writes its copy, since the lane can swap a folder for a link while the daemon writes.
 - Links (`links.ts`): a file or folder in the builder's home that 10db never copies; only its path is kept
   (`task_links`). `addTaskLink` refuses, saying why, a path outside the home or the home itself, one under
-  Downloads, Desktop or Documents (macOS keeps them from the daemon), one that is gone, and one that is or holds a
-  protected read. `linksForSession` gives the runner the links for the brief and a Read rule per path, as written
+  Downloads, Desktop or Documents (macOS keeps them from the daemon), one that is gone, one that is or holds a
+  protected read, and one in the project's repository that leads out of it (a session can swap a folder there for a
+  link). An agent links only what is in the repository; it gives a task any other file as an attached copy. `linksForSession` gives the runner the links for the brief and a Read rule per path, as written
   and resolved, which go into the lane's sandbox rules for Claude and Codex alike; a link that is gone, or can no
   longer be linked, opens nothing and the brief names it.
 - Remove (`remove.ts`) takes the row off the task; Open (`openTaskAttachment`) runs `/usr/bin/open` on the kept

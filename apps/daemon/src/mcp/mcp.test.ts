@@ -722,6 +722,7 @@ describe('edits left behind in a shared checkout', () => {
         moveProject: () => undefined,
         cancelSignInRepair: () => Promise.resolve(),
         restoreWorktree: () => Promise.resolve(),
+        restoreProjectFields: () => Promise.resolve(),
         forgetClaimDeadlock: (a, b) => {
           const found = state.write((ctx) => dropPair(ctx, a, b));
           if (!found) throw new ConflictError('This claim deadlock has no record any more');

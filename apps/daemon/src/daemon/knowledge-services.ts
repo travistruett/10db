@@ -120,7 +120,25 @@ export function createKnowledgeServices(deps: {
 
   /**
    * Runs the real write and rolls it back, so a dry run meets every check the write does (the same
-   * 409, the same 400) and writes nothing. `replaces` is read after the rollback, as the record is now;
+   * 409, the same 400) and writes nothing.
+   */
+  function rolledBack<T>(write: (ctx: WriteContext) => T): T {
+    const seen: T[] = [];
+    try {
+      state.write((ctx) => {
+        seen.push(write(ctx));
+        throw new RolledBack('dry run');
+      });
+    } catch (error) {
+      if (!(error instanceof RolledBack)) throw error;
+    }
+    const [result] = seen;
+    if (result === undefined) throw new Error('a dry run wrote nothing to read');
+    return result;
+  }
+
+  /**
+   * What a write of one record would do. `replaces` is read after the rollback, as the record is now;
    * `restores` is read inside the write, since only there is the record current again.
    */
   function dryRun<T extends KnowledgeItemDto>(
@@ -128,19 +146,10 @@ export function createKnowledgeServices(deps: {
     replaced: (item: T) => KnowledgeItemDto | null,
     restored: (ctx: WriteContext, item: T) => KnowledgeItemDto | null = () => null,
   ): KnowledgeDryRunDto {
-    let written: T | undefined;
-    let restores: KnowledgeItemDto | null = null;
-    try {
-      state.write((ctx) => {
-        const item = write(ctx);
-        written = item;
-        restores = restored(ctx, item);
-        throw new RolledBack('dry run');
-      });
-    } catch (error) {
-      if (!(error instanceof RolledBack)) throw error;
-    }
-    if (written === undefined) throw new Error('a dry run wrote nothing to read');
+    const { written, restores } = rolledBack((ctx) => {
+      const item = write(ctx);
+      return { written: item, restores: restored(ctx, item) };
+    });
     return { dryRun: true, wouldWrite: draftOf(written), replaces: replaced(written), restores };
   }
 
@@ -316,7 +325,10 @@ export function createKnowledgeServices(deps: {
     },
     tagRecords(projectId, body) {
       getProject(db, projectId);
-      return { tagged: state.write((ctx) => tagRecords(ctx, projectId, body)) };
+      const write = (ctx: WriteContext) => tagRecords(ctx, projectId, body);
+      return body.dryRun === true
+        ? { dryRun: true, wouldTag: rolledBack(write) }
+        : { tagged: state.write(write) };
     },
 
     recordDecision(projectId, { dryRun: dry, ...body }, by) {

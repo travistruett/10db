@@ -1,13 +1,11 @@
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { InvalidError, type PlanExportResult, type ShapeId } from '@10db/contracts';
 import type { DbReader } from '@10db/db';
-import { existsAsEntry } from '../git';
-import { realPathOf } from '../guard';
 import { exportLayout } from './export-layout';
-import { daemonRoots, forbiddenPlaceOf, liesAtOrUnder } from './forbidden-places';
+import { exists, exportFolderOf, type ExportForbidden } from './export-folder';
 import { readRecordForExport } from './lookup';
 
 // Exporting a Plan's record as Markdown, only ever outside every checkout, 10db's own roots and any
@@ -25,43 +23,6 @@ const writing = new Set<string>();
 
 const isMarkerTemp = (name: string): boolean =>
   TEMP_NAME.exec(name)?.groups?.['file'] === EXPORT_MARKER;
-
-export interface ExportForbidden {
-  readonly checkouts: readonly string[];
-  readonly worktreeRoot: string;
-  readonly dataDir: string;
-  readonly sandboxRoots: readonly string[];
-}
-
-/** The real path a folder names, made or not yet; a folder that can't be resolved is refused. */
-function realFolderOf(dir: string): string {
-  try {
-    return realPathOf(dir);
-  } catch {
-    throw new InvalidError(`${dir} could not be resolved`);
-  }
-}
-
-/** Refuses a folder at or under any forbidden place, read both as written and as the kernel opens it. */
-function refuseForbidden(dir: string, real: string, forbidden: ExportForbidden): void {
-  const place = forbiddenPlaceOf(
-    [real, resolve(dir)],
-    [
-      ...forbidden.checkouts.map((path) => ({ path, what: 'a registered checkout' })),
-      ...daemonRoots(forbidden),
-    ],
-  );
-  if (place !== null) throw new InvalidError(`${real} ${liesAtOrUnder(place)}`);
-}
-
-/** Refuses a folder in a git work tree: a `.git`, folder or file, at it or any folder above it. */
-function refuseGitTree(real: string): void {
-  for (let at = real; ; at = dirname(at)) {
-    if (existsAsEntry(join(at, '.git')))
-      throw new InvalidError(`${real} lies in a git work tree (${at})`);
-    if (dirname(at) === at) return;
-  }
-}
 
 /**
  * Writes a file under a fresh name opened with O_EXCL and O_NOFOLLOW, then renames it over `path`, so
@@ -123,11 +84,8 @@ export async function exportPlan(
   db: DbReader,
 ): Promise<PlanExportResult> {
   const { dir, shapeId } = input;
-  if (!isAbsolute(dir)) throw new InvalidError('The export folder must be an absolute path');
-  const real = realFolderOf(dir);
-  refuseForbidden(dir, real, input.forbidden);
-  refuseGitTree(real);
-  if (existsAsEntry(real)) {
+  const real = await exportFolderOf(dir, input.forbidden);
+  if (await exists(real)) {
     const stat = await lstat(real);
     if (!stat.isDirectory()) throw new InvalidError(`${real} is not a folder`);
     const held = await readdir(real);

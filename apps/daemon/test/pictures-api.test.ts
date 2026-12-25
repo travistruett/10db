@@ -1,5 +1,7 @@
 import type { PassId, ProjectId } from '@10db/contracts';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   AppUrl,
   EventType,
   InboxItemDto,
@@ -131,7 +133,9 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 const get = (path: string) =>
-  fetch(`${daemon.url}${path}`, { headers: { Authorization: `Bearer ${daemon.token}` } });
+  fetch(`${daemon.url}${path}`, {
+    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
+  });
 
 async function project(more: Record<string, unknown> = {}): Promise<ProjectDto> {
   const made = await api().post('/projects', ProjectDto, {

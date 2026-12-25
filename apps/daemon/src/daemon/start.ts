@@ -16,6 +16,7 @@ import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-se
 import {
   AcceptanceChoice,
   AccountKind,
+  Answerer,
   Provider,
   ConversationOwnerKind,
   Delivery,
@@ -830,6 +831,7 @@ import {
   sandboxesFor,
   type SandboxRootOptions,
 } from './sandbox-roots';
+import { createWhatGoes } from './what-goes';
 import { assertWorktreeRootAllowed, DEFAULT_WORKTREE_BASE, worktreeRootFor } from './worktree-root';
 
 /** How long one Slack call may take before it counts as unreachable. */
@@ -1603,6 +1605,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onParkAnswer: parkAnswers,
     log: logger,
+    refuseAgentTurn: (conversationId) => {
+      exploreEngine.refuseAgent(conversationId, Answerer.Agent);
+    },
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const held = applyHeldAnswer(runner, ctx, item, answer, logger);
@@ -3151,8 +3156,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold,
       clock,
     }),
-    carryOn: (chatId, text, shown) => {
-      chat.carryOn(chatId, text, shown);
+    carryOn: (chatId, text, shown, by) => {
+      chat.carryOn(chatId, text, shown, by);
     },
     log: logger.child({ component: 'chat-work' }),
     now: () => clock.now(),
@@ -4734,6 +4739,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     backupsDir,
     worktreeRoot,
+    sandboxRoots: allSandboxRoots,
     migrationsDir,
     ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
     clock,
@@ -4875,7 +4881,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       dataDir: opts.dataDir,
       laneLive,
       task: {
-        post: (taskId, message, how) => thread.postTaskMessage(taskId, message, how),
+        post: (taskId, message, by, how) => thread.postTaskMessage(taskId, message, by, how),
       },
     }),
     chat: createChatApiServices({
@@ -4926,8 +4932,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       taskAttachmentThumbnail: (taskId, id) => attachmentThumbnail(db, taskId, id),
       openTaskAttachment: (taskId, id) => openTaskAttachment(db, taskId, id),
       listTaskLinks: (taskId) => taskLinks(db, taskId),
-      addTaskLink: (taskId, path) =>
-        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path),
+      addTaskLink: (taskId, path, by) =>
+        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path, by),
       removeTaskLink: (taskId, id) => {
         removeTaskLink({ state }, taskId, id);
       },
@@ -4968,7 +4974,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     retryPassCopy: (passId, answer) => {
       retryPassCopy(delivery, passCopies, passId, answer);
     },
-    joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
+    joinPass: (passId, input, by) => joinPass(delivery, passId, input, by, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     discardKeptWorkWith: (taskId, inWrite) => discardKeptWorkWith(passWork, taskId, inWrite),
     passPullRequests,
@@ -5600,6 +5606,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     token,
     agentSkillToken,
     services,
+    askFirst: {
+      whatGoes: createWhatGoes({
+        db,
+        git,
+        services,
+        radar: radar.routes,
+        selfUpdate: selfUpdateServices,
+      }),
+      now: () => clock.now(),
+    },
     taskRemoval: services,
     builderMcp: createBuilderMcpHandler({ services, log: logger }),
     screens: {
@@ -5681,7 +5697,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           }),
         headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
-          await services.patchProject(projectId, { devLoginCommand });
+          await services.patchProject(projectId, { devLoginCommand }, Answerer.Builder);
         },
         tried: (projectId, attempt) => {
           noteSignInSetupTry({ state, inbox }, projectId, attempt);

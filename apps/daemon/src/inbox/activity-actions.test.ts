@@ -43,6 +43,7 @@ function setup(restoreWorktree: () => Promise<void> = () => Promise.resolve()) {
       forgetClaimDeadlock: () => undefined,
       cancelSignInRepair: () => Promise.resolve(),
       restoreWorktree,
+      restoreProjectFields: () => Promise.resolve(),
     },
   });
   /** Posts a rule-decided notice and returns its row's seq. */

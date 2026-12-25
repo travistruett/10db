@@ -5,6 +5,7 @@ import {
   TASK_MESSAGE_MAX_CHARS,
   TASK_MESSAGE_PICTURES_MAX,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
+  Answerer,
   type InboxItemId,
   type ReviewLinkId,
   type ReviewNoteId,
@@ -48,7 +49,7 @@ export interface PageMessages {
 /** How the builder writes to a task's conversation, named as the HTTP API's services name it. */
 export interface TaskThread {
   /**
-   * Keeps the builder's message and its pictures. Throws NotFoundError for an unknown task and
+   * Keeps the builder's message, or an agent's under its mark, and its pictures. Throws NotFoundError for an unknown task and
    * InvalidError, naming what is refused, for a message with neither words nor a picture or for a
    * file that is no PNG, JPEG or WebP by its bytes; nothing is kept then. A message to a page of a
    * Workbench pass goes to its agent at once; it is refused (ConflictError) while the pass is not
@@ -62,6 +63,7 @@ export interface TaskThread {
       readonly pictures: readonly PastedFile[];
       readonly mentions?: readonly string[];
     },
+    by: Answerer,
     opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
 }
@@ -96,7 +98,7 @@ export function createTaskThread(deps: {
 }): TaskThread {
   const { state } = deps;
   return {
-    async postTaskMessage(taskId, input, opts = {}) {
+    async postTaskMessage(taskId, input, by, opts = {}) {
       const task = getTask(state.db, taskId);
       const redo = opts.redo === true;
       const reviewNoteIds = opts.reviewNoteIds ?? [];
@@ -120,35 +122,41 @@ export function createTaskThread(deps: {
           if (card !== null) closed.set(link.id, card);
         }
       };
-      const { message, answered } = keepBuilderMessage(input, {
-        limits: {
-          maxChars: TASK_MESSAGE_MAX_CHARS,
-          maxPictures: TASK_MESSAGE_PICTURES_MAX,
-          maxPicturesBytes: TASK_MESSAGE_PICTURES_MAX_BYTES,
+      const { message, answered } = keepBuilderMessage(
+        { ...input, by },
+        {
+          limits: {
+            maxChars: TASK_MESSAGE_MAX_CHARS,
+            maxPictures: TASK_MESSAGE_PICTURES_MAX,
+            maxPicturesBytes: TASK_MESSAGE_PICTURES_MAX_BYTES,
+          },
+          filesDir: taskFilesDir(deps.dataDir, taskId),
+          write: (body, files) =>
+            state.write((ctx) => {
+              // Read again where the message is written, so a take-out or an Abandon that began
+              // meanwhile refuses it too.
+              if (pass) refusedByPass(ctx.tx, task);
+              feedback(ctx, 'send');
+              // The builder's first word after a Ready page is when the page was answered.
+              const latest = pass ? latestPassTurn(ctx.tx, taskId) : undefined;
+              const answers =
+                by === Answerer.Builder &&
+                latest !== undefined &&
+                latest.readyAt !== null &&
+                latest.answeredAt === null;
+              if (answers) markPassTurnAnswered(ctx, latest.id);
+              return {
+                message: insertBuilderMessage(ctx, taskId, {
+                  body,
+                  files,
+                  mentions: input.mentions ?? [],
+                  reviewNoteIds,
+                }),
+                answered: answers ? latest.id : null,
+              };
+            }),
         },
-        filesDir: taskFilesDir(deps.dataDir, taskId),
-        write: (body, files) =>
-          state.write((ctx) => {
-            // Read again where the message is written, so a take-out or an Abandon that began
-            // meanwhile refuses it too.
-            if (pass) refusedByPass(ctx.tx, task);
-            feedback(ctx, 'send');
-            // The builder's first word after a Ready page is when the page was answered.
-            const latest = pass ? latestPassTurn(ctx.tx, taskId) : undefined;
-            const answers =
-              latest !== undefined && latest.readyAt !== null && latest.answeredAt === null;
-            if (answers) markPassTurnAnswered(ctx, latest.id);
-            return {
-              message: insertBuilderMessage(ctx, taskId, {
-                body,
-                files,
-                mentions: input.mentions ?? [],
-                reviewNoteIds,
-              }),
-              answered: answers ? latest.id : null,
-            };
-          }),
-      });
+      );
       if (!pass) return message;
       try {
         await deps.pages.deliver(taskId, message.id, { redo });

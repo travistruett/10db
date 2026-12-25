@@ -1,3 +1,4 @@
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { resolve } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
@@ -8,7 +9,7 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_REPO, E2E_TOKEN } from './paths';
 import { runSeed } from './run-seed';
 
-const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
+const auth = { Authorization: `Bearer ${E2E_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder };
 const WAITING_TASK = 'Settle the retry window';
 const QUESTION = 'How long should a customer keep access?';
 const Projects = z.array(z.object({ id: z.string(), name: z.string() }));

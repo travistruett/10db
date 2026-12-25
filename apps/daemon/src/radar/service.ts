@@ -76,7 +76,7 @@ export function createRadar(deps: RadarDeps): Radar {
       topic: (id) => deps.topics.detail(id),
       recommendations: (project) => deps.topics.recommendations(project),
       draftTopic: (body) => deps.topics.draft(body),
-      startTopicConversation: (id) => deps.topics.conversation(id),
+      startTopicConversation: (id, by) => deps.topics.conversation(id, by),
       patchTopic: (id, patch) => deps.topics.patch(id, patch),
       saveTopic: (id) => deps.topics.save(id),
       pauseTopic: (id) => deps.topics.pause(id),

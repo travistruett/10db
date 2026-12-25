@@ -7,6 +7,8 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   CreateLinkAnswer,
   ReviewRoadFailure,
   ReviewRouterState,
@@ -184,6 +186,7 @@ export function control(
     method,
     headers: {
       authorization: `Bearer ${token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

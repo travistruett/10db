@@ -1,8 +1,10 @@
 import {
   BuilderOwns,
+  Answerer,
   CHAT_DEFAULT_TITLE,
   ChatId as ChatIdSchema,
   ConflictError,
+  ForbiddenError,
   ConversationItemAuthor,
   ConversationItemKind,
   Urgency,
@@ -64,7 +66,7 @@ export interface ChatWorkServiceDeps {
   readonly folderHold: FolderHold;
   /** Posts the message that resumes a session after the builder's choice, and asks for its turn. */
   /** The agent reads `text`; the builder reads `shown`. */
-  readonly carryOn: (chatId: ChatId, text: string, shown: string) => void;
+  readonly carryOn: (chatId: ChatId, text: string, shown: string, by: Answerer) => void;
   readonly log: Logger;
   readonly now: () => Date;
   /** What the move to a new branch needs of git and the worktree root. */
@@ -100,7 +102,7 @@ export interface ChatWorkService {
    * The builder's choice of where the work happens. A repeat of the settled choice answers it; any other
    * choice is a `ChatWorkConflict` carrying the settled state.
    */
-  choose(chatId: ChatId, place: 'here' | 'branch'): Promise<ChatWork>;
+  choose(chatId: ChatId, place: 'here' | 'branch', by: Answerer): Promise<ChatWork>;
   /** A push, pull request or merge the judge allowed: Here, and the turn takes the checkout. */
   takeHereForGitTool(chatId: ChatId): void;
   /** A reading or choosing session works Here from now on, its card withdrawn; any other place is untouched. */
@@ -150,10 +152,12 @@ export function applyChatWorkAnswer(
   const place = index === 0 ? 'here' : index === 1 ? 'branch' : null;
   if (place === null) return undefined;
   return () => {
-    work.choose(named.data, place).catch((error: unknown) => {
-      if (error instanceof ConflictError) return;
-      log.warn({ err: error, chatId: named.data }, 'the answer to a session’s question failed');
-    });
+    work
+      .choose(named.data, place, item.answer?.answerer ?? Answerer.Agent)
+      .catch((error: unknown) => {
+        if (error instanceof ConflictError) return;
+        log.warn({ err: error, chatId: named.data }, 'the answer to a session’s question failed');
+      });
   };
 }
 
@@ -222,7 +226,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
   const moves = new Map<ChatId, Promise<void>>();
   const workOf = (chatId: ChatId): ChatWork | null => chatView(state.db, chatId).work;
 
-  async function chooseHere(chatId: ChatId): Promise<ChatWork> {
+  async function chooseHere(chatId: ChatId, by: Answerer): Promise<ChatWork> {
     const chat = getChat(state.db, chatId);
     engine.holdStarts(chat.conversationId);
     try {
@@ -232,6 +236,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
       const applied = state.write((ctx) => {
+        engine.refuseAgent(chat.conversationId, by);
         if (!setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Here })) return false;
         rememberChoice(ctx, chat.projectId, WorkPlace.Here);
         forgetAskedFor(ctx, chatId);
@@ -245,6 +250,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         chatId,
         carryOnText(refused, { place: 'here', branch }),
         `You chose your checkout${branch === null ? '' : ` (${branch})`}.`,
+        by,
       );
     } finally {
       // A turn that waits for the checkout stays parked: its wait releases it.
@@ -256,7 +262,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
   }
 
   /** Records the move and starts it: the answer does not wait for the cut. */
-  async function chooseBranch(chatId: ChatId): Promise<ChatWork> {
+  async function chooseBranch(chatId: ChatId, by: Answerer): Promise<ChatWork> {
     const chat = getChat(state.db, chatId);
     const project = getProject(state.db, chat.projectId);
     engine.holdStarts(chat.conversationId);
@@ -266,6 +272,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         const picked = await deps.move.pick(project, chat.title ?? CHAT_DEFAULT_TITLE);
         try {
           recorded = state.write((ctx) => {
+            engine.refuseAgent(chat.conversationId, by);
             if (
               !setChatWork(ctx, chatId, WorkPlace.Choosing, {
                 place: WorkPlace.Moving,
@@ -282,7 +289,8 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           if (!recorded) throw new ChatWorkConflict(SETTLED_WORDS, workOf(chatId));
         } catch (error) {
           // Another session took the same path between the pick and the write: pick again, once.
-          if (error instanceof ChatWorkConflict || attempt > 0) throw error;
+          if (error instanceof ChatWorkConflict || error instanceof ForbiddenError || attempt > 0)
+            throw error;
         }
       }
       // A turn still running is stopped here, not waited for: the move's own step closes the warm session.
@@ -292,16 +300,19 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       throw error;
     }
     failures.delete(chatId);
-    startMove(chatId);
+    startMove(chatId, by);
     const settled = workOf(chatId);
     if (settled === null) throw new ChatWorkConflict(NOT_ASKED_WORDS, null);
     return settled;
   }
 
-  /** Runs a recorded move on its own; the one run per chat is kept so nothing starts a second. */
-  function startMove(chatId: ChatId): void {
+  /**
+   * Runs a recorded move on its own; the one run per chat is kept so nothing starts a second. `by` is who chose the
+   * branch, which is not kept over a restart: a move finished then counts as an agent's.
+   */
+  function startMove(chatId: ChatId, by: Answerer): void {
     if (moves.has(chatId)) return;
-    const run = runMove(chatId)
+    const run = runMove(chatId, by)
       .catch((error: unknown) => {
         log.warn({ err: error, chatId }, 'a session’s move failed');
       })
@@ -311,7 +322,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
     moves.set(chatId, run);
   }
 
-  async function runMove(chatId: ChatId): Promise<void> {
+  async function runMove(chatId: ChatId, by: Answerer): Promise<void> {
     const chat = getChat(state.db, chatId);
     const project = getProject(state.db, chat.projectId);
     const reopen = chat.baseHead !== null;
@@ -364,6 +375,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           chatId,
           carryOnText(refused, { place: 'branch', branch }),
           `You chose a new branch (${branch}).`,
+          by,
         );
       }
       engine.releaseStarts(chat.conversationId);
@@ -442,7 +454,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       } finally {
         if (!recorded) engine.releaseStarts(chat.conversationId);
       }
-      if (recorded) startMove(chatId);
+      if (recorded) startMove(chatId, Answerer.Agent);
     },
 
     holdMoving() {
@@ -452,7 +464,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
 
     async finishMoves() {
       const moving = chatsInPlace(state.db, WorkPlace.Moving);
-      for (const chat of moving) startMove(chat.id);
+      for (const chat of moving) startMove(chat.id, Answerer.Agent);
       for (const chat of moving) await moves.get(chat.id);
     },
 
@@ -471,8 +483,10 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       takeHereForGitTool({ state, folderHold: deps.folderHold }, chatId);
     },
 
-    async choose(chatId, place) {
+    async choose(chatId, place, by) {
       const chat = getChat(state.db, chatId);
+      // Before a running turn is stopped for the choice.
+      engine.refuseAgent(chat.conversationId, by);
       const current = workOf(chatId);
       if (chat.workPlace === null) throw new ChatWorkConflict(NOT_ASKED_WORDS, null);
       const settledChoice =
@@ -484,7 +498,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         throw new ChatWorkConflict(SETTLED_WORDS, current);
       choosing.add(chatId);
       try {
-        return place === 'branch' ? await chooseBranch(chatId) : await chooseHere(chatId);
+        return place === 'branch' ? await chooseBranch(chatId, by) : await chooseHere(chatId, by);
       } finally {
         choosing.delete(chatId);
       }

@@ -1,6 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassOpenedDto, PassViewDto, ProjectDto, TaskDto, mintId } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  PassOpenedDto,
+  PassViewDto,
+  ProjectDto,
+  TaskDto,
+  mintId,
+} from '@10db/contracts';
 import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
@@ -48,7 +56,7 @@ const api = () => apiClient(running().url, running().token);
 const post = (path: string) =>
   fetch(`${running().url}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${running().token}` },
+    headers: { Authorization: `Bearer ${running().token}`, [ANSWERER_HEADER]: Answerer.Builder },
   });
 
 const answers = async (url: string): Promise<boolean> =>
