@@ -50,6 +50,7 @@ import {
 } from '@10db/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { alive } from './orphan-gate';
 import { ManualClock } from '../src/clock';
 import { COPY_JOURNAL_PREFIX, CopyJournal } from '../src/delivery';
 import { createTaskThread } from '../src/conversation';
@@ -184,15 +185,6 @@ interface Mac {
   /** As the daemon's shutdown: the links, the watch on their apps, the road, then the apps. */
   stop(): Promise<void>;
 }
-
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 describe('review links', () => {
   let root: string;
