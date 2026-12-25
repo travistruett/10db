@@ -171,7 +171,8 @@ export function createProjectMcpReader(deps: ProjectMcpReaderDeps): ProjectMcpRe
         env,
         exportAwsCredentials: deps.exportAwsCredentials,
       });
-      for (const warning of mcp.warnings) {
+      // One card for all of them: a card each would fold into the first and drop the rest.
+      if (mcp.warnings.length > 0) {
         deps.inbox.flag({
           projectId: project.id,
           workstreamId,
@@ -186,7 +187,7 @@ export function createProjectMcpReader(deps: ProjectMcpReaderDeps): ProjectMcpRe
             did: ['Read .mcp.json and let the session start.'],
             ifLeft: 'Nothing is blocked; this card closes when the config changes.',
           },
-          body: warning,
+          body: mcp.warnings.join('\n'),
           foldKey: `project-mcp-warning:${project.id}`,
         });
       }
