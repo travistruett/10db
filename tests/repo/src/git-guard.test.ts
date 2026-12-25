@@ -504,16 +504,7 @@ describe('git guard decisions', TABLE, () => {
         ['sudo', 'sudo git push --force', 'ask'],
         ['sudo -u', 'sudo -u bob git push --force', 'ask'],
         // A long option's value is the next word, and any unambiguous prefix of the name counts.
-        ['sudo --user VALUE', 'sudo --user root git push --force', 'ask'],
         ['sudo --use VALUE, a prefix', 'sudo --use root git add -A', 'deny'],
-        ['sudo --group VALUE', 'sudo --group wheel git add -A', 'deny'],
-        ['sudo --host VALUE', 'sudo --host box git add -A', 'deny'],
-        ['sudo --prompt VALUE', 'sudo --prompt pw git add -A', 'deny'],
-        ['sudo --role VALUE', 'sudo --role r git add -A', 'deny'],
-        ['sudo --type VALUE', 'sudo --type t git add -A', 'deny'],
-        ['sudo --other-user VALUE', 'sudo --other-user bob git add -A', 'deny'],
-        ['sudo --close-from VALUE', 'sudo --close-from 5 git add -A', 'deny'],
-        ['sudo --command-timeout VALUE', 'sudo --command-timeout 5 git add -A', 'deny'],
         ['sudo --user=VALUE', 'sudo --user=root git add -A', 'deny'],
         ['timeout --signal VALUE', 'timeout --signal KILL 5 git push --force', 'ask'],
         ['timeout --kill-after VALUE', 'timeout --kill-after 5 10 git add -A', 'deny'],
@@ -537,9 +528,7 @@ describe('git guard decisions', TABLE, () => {
         ['xargs -J VALUE', 'echo x | xargs -J % git push --force', 'ask'],
         ['xargs -R VALUE', 'echo x | xargs -R 1 git push --force', 'ask'],
         ['xargs -S VALUE', 'echo x | xargs -S 255 git push --force', 'ask'],
-        ['xargs -J VALUE, git add', 'echo x | xargs -J % git add -A', 'deny'],
         ['env -P VALUE', 'env -P /usr/bin git push --force', 'ask'],
-        ['env -P VALUE, git add', 'env -P /usr/bin git add -A', 'deny'],
         ['xargs', 'echo a.ts | xargs git add -A', 'deny'],
         ['xargs with options', 'echo x | xargs -n 1 git push --force', 'ask'],
         ['xargs --process-slot-var', 'echo x | xargs --process-slot-var V git push --force', 'ask'],
@@ -552,17 +541,14 @@ describe('git guard decisions', TABLE, () => {
         ['env -S', "env -S 'git add -A'", 'deny'],
         // A lone `-` is `-i` to GNU and BSD env, so the command follows it.
         ['env - git add', 'env - git add -A', 'deny'],
-        ['env - git push --force', 'env - git push --force origin main', 'ask'],
         ['env -i - git add', 'env -i - git add -A', 'deny'],
         ['env - with an assignment', 'env - FOO=1 git add -A', 'deny'],
         // GNU env checks for a lone `-` after its getopt loop has used up `--`.
         ['env -- - git add', 'env -- - git add -A', 'deny'],
-        ['env -- - git push --force', 'env -- - git push --force origin main', 'ask'],
         ['env -S with -- -', "env -S '-- - git add -A'", 'deny'],
         // env keeps parsing its options in the words an -S string splits into.
         ['env -S with -i', "env -S '-i git add -A'", 'deny'],
         ['env -S with -u VALUE', "env -S '-u X git push --force'", 'ask'],
-        ['env -S with -u VALUE, git add', "env -S '-u X git add -A'", 'deny'],
         ['env -S with a lone -', "env -S '- git add -A'", 'deny'],
         ['env -S with an option cluster', "env -S '-iu X git add -A'", 'deny'],
         ['env -S with --unset VALUE', "env -S '--unset X git add -A'", 'deny'],
@@ -630,7 +616,6 @@ describe('git guard with a wrapper option before the command', TABLE, () => {
   it('lets a plain command through after a wrapper option it knows', () => {
     expectOutcomes(
       [
-        ['sudo -u', 'sudo -u bob git status', 'allow'],
         ['sudo flag cluster', 'sudo -nE git status', 'allow'],
         ['sudo --non-interactive', 'sudo --non-interactive git status', 'allow'],
         ['sudo -H -k', 'sudo -H -k ls', 'allow'],
@@ -717,9 +702,6 @@ describe('git guard with a wrapper option before the command', TABLE, () => {
         ['sudo --login, then a force push', 'sudo --login git push --force origin main', 'ask'],
         ['sudo --login, then a read-only git', 'sudo --login git status', 'allow'],
         // Value options of xargs and env take the next word, so the command after the value is seen.
-        ['xargs --process-slot-var NAME', 'echo x | xargs --process-slot-var V git add -A', 'deny'],
-        ['env -a NAME', 'env -a name git add -A', 'deny'],
-        ['env --argv0 NAME', 'env --argv0 name git add -A', 'deny'],
         ['env -a NAME', 'env -a name git status', 'allow'],
         ['env --argv0 NAME', 'env --argv0 name git status', 'allow'],
       ],

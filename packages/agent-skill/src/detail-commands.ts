@@ -8,6 +8,7 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { InboxCardView, TaskDetailView } from './api-views';
+import { read } from './checked-call';
 import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
@@ -20,20 +21,6 @@ import { printTaskProgress } from './task-progress';
 const TASK_USAGE = usageOf('task');
 const INBOX_USAGE = usageOf('inbox');
 const INBOX_ITEM_USAGE = usageOf('inbox-item');
-
-export async function read<S extends z.ZodType>(
-  deps: CommandDeps,
-  path: string,
-  schema: S,
-): Promise<z.output<S>> {
-  const parsed = schema.safeParse(await deps.api('GET', path));
-  if (!parsed.success) {
-    throw new TendbError(
-      `GET ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
 
 const print = (deps: CommandDeps, value: unknown): void => {
   deps.out(JSON.stringify(value, null, 2));

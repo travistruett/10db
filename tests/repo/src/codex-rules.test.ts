@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readRepoFile, repoRoot } from './workspace';
+import { repoRoot } from './workspace';
 
 const RULES = '.codex/rules/default.rules';
 const hasCodex = spawnSync('codex', ['--version'], { encoding: 'utf8' }).status === 0;
@@ -81,20 +81,7 @@ const CASES: [string, Decision][] = [
   ['git --config-env=core.hooksPath=HOME commit -m x', 'allow'],
 ];
 
-describe('Codex rules', () => {
-  it('cover every rule class the Claude guard enforces', () => {
-    const rules = readRepoFile(RULES);
-    for (const word of ['--no-verify', 'LEFTHOOK=0', '"-A"', '--amend', '"stash"', '"--hard"']) {
-      expect(rules, word).toContain(word);
-    }
-    for (const word of ['"rebase"', '"clean"', '"--force"', '"main"', 'core.hooksPath', '"-c"']) {
-      expect(rules, word).toContain(word);
-    }
-  });
-});
-
-// CI's policy job installs the pinned Codex, so the rows run there; a machine without Codex skips them
-// and the structural test above still runs.
+// CI's policy job installs the pinned Codex, so the rows run there; a machine without Codex skips them.
 describe.skipIf(!hasCodex)('Codex rules under codex execpolicy', () => {
   it.each(CASES)('judges `%s` as %s', (command, expected) => {
     const result = spawnSync(

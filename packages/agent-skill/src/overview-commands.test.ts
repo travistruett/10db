@@ -123,11 +123,6 @@ const foreign = (record: object) => ({
 });
 
 describe('batch --runs', () => {
-  // Value: protects=a run list is printed only when it reads whole, names each run once, and every run and
-  // batch record is of the confirmed batch and project; fails_when=a stray, repeated, half-shaped or cut-off
-  // answer prints a list, or its text reaches the agent; why_new=project scoping at the skill's boundary
-  // (permissions, core); no_claim=a list that reads is complete; agent-skill-overview.test.ts covers that,
-  // and repeated tasks and an empty list, against the daemon.
   const rows: { name: string; body: string; lists?: Lists; error: string }[] = [
     {
       name: "a batch labelled as another project's",

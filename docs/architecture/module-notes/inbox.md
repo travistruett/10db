@@ -1,6 +1,6 @@
 # Inbox: longer explanations
 
-These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; each section below is text moved from it unchanged.
+These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; each section below holds the detail its rules leave out.
 
 ## The read request
 
@@ -24,22 +24,14 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 
 ## A cause card carries the symptoms attached to it
 
-- **A cause card carries the symptoms attached to it** (`cause.ts`, `cause-detail.ts`; spec
-  `~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser calls `planAttach` (read only) or
-  `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
-  `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
-  default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`), and the ended-prerequisite card
-  (`prerequisite-ended:<id>`, `ended-prerequisite-card.ts`) for a cancelled prerequisite or a failed one with no
+- The ended-prerequisite card (`ended-prerequisite-card.ts`) is for a cancelled prerequisite, or a failed one with no
   open card. The card's detail keeps `causeSymptoms` (every attached fold key, so a repeat past the 20 shown
   lines is a no-op, and the newest 20 lines); its body ends in "Holding up: N tasks" (`withHoldingUp`, which
   every rewrite of the body must reapply: `flagFailedRun`, `noteOnFailedCard`) and it offers Retry Dependency,
   Drop Dependency and Cancel Waiting Tasks (`withCauseOptions` leaves Retry Dependency out beside the card's own
   Retry). `flagFailedRun` carries `causeSymptoms` across a refresh. One
   Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
-  stopped waiting, and the block and answers with the last
-  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`). A failed card with waiters
-  takes no Later (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
+  stopped waiting, and the block and answers with the last.
 
 ## A project's gate-crash card
 
@@ -70,43 +62,32 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
   transaction, and records what it did in the answered card's note (`updateInboxItem`) or raises the card again
   (`changedSinceCard`, `trusted-writes.ts`) when the file changed or could not be put back. `home` is injected, the
   builder's home by default.
-- A pull request that touches a guardrail path is held with one flag card, "A change to your `<label>` is ready"
-  (`guardrail-card.ts`: `guardrailPrTitle`, `GuardrailPrChoice` Merge and Close, `guardrailPrOptions`,
-  `GUARDRAIL_HOLD_DETAIL` holding the root batch, the diff hash and the pull request), with the capped diff in
-  `detail.guardrailDiff` (`guardrailPatchDetail`). It is raised and answered from `delivery/guardrail-hold-card.ts`;
-  `createGuardrailHoldAnswers(...).onAnswerInWrite` is called from `onFlagAnswerInWrite` in `daemon/start.ts`. A diff
-  that could not be read offers only Close, since no hash can be approved.
-- A Look card (`InboxKind.Watchpoint`) that holds a pull request carries `detail.held` and offers Merge and Send Back.
-  `onWatchpointAnswer` returns what runs after the answering write commits (`createWatchpointHoldAnswers` in
-  `daemon/start.ts`): Merge arms the pull request, Send Back closes it. Merge on a card with a holding entry that has
-  no `hash` is refused (`InboxAnswerRefused`) and the card stays open.
+- A guardrail pull request's hold card is built by `guardrail-card.ts` (`guardrailPrTitle`, `GuardrailPrChoice`,
+  `guardrailPrOptions`), with `GUARDRAIL_HOLD_DETAIL` holding the root batch, the diff hash and the pull request, and
+  the capped diff in `detail.guardrailDiff` (`guardrailPatchDetail`). `createGuardrailHoldAnswers(...).onAnswerInWrite`
+  is called from `onFlagAnswerInWrite` in `daemon/start.ts`.
+- On a held Look card, `onWatchpointAnswer` returns what runs after the answering write commits
+  (`createWatchpointHoldAnswers` in `daemon/start.ts`).
 
 ## Proposals
 
-- A lane's proposal is routed in `proposal-task.ts` (`decisions/2026-11-27-a-lanes-proposal-is-routed-by-rule.md`):
-  `planReviewRoute` turns `plan_review` on Core work into a step, `proposalFiling` always files a new-task
-  `prerequisite`, and `fileProposalByItself` files it once, by its first description line. A question option's
-  prerequisite is `lane-prerequisite.ts`. Each move posts a rule notice; a proposal that still cards says why the builder is asked and, when the lane said, what it costs (`proposalCardBody`); a new-task card's answers are Create Task and Not Now (`ProposalChoice`; `isProposalYes` also reads the older `accept`), and its owner follows the risk (`proposalOwns`). Accepting a `plan_review`
-  card marks the lane's Plan step as the automatic route does (`acceptPlanReview`); once that step has ended the answer
-  is refused, since a yes could add nothing.
+- `fileProposalByItself` files a proposal once, by its first description line. A question option's prerequisite is
+  `lane-prerequisite.ts`. A proposal that still cards also says what it costs, when the lane said (`proposalCardBody`).
+  `isProposalYes` also reads the older `accept`, and the card's owner follows the risk (`proposalOwns`).
 - Another lane's proposal for the same work joins a waiting proposal's card (`proposal-join.ts`, called by `propose`):
   it stays pending, its id is added to the card's `joinedProposalIds`, and the card opens with "Asked by N lanes."
   (distinct tasks whose lanes raised its proposals, also `askedByLanes`) and the other titles, replacing an earlier
   heading. `applyProposalVerdict` resolves every joined proposal still pending with the card's verdict.
-- A new-task proposal with `needsFiles` (the lane asks for an input) always cards, before `proposalFiling`, with
-  Attach Files, Create Task and Not Now, the asking task in `detail.attachToTaskId` and `NEEDS_FILES_REASON` as its
-  reason (no risk sentence). Attach Files (`applyAttachFiles`) is refused while that task carries no file or link;
-  otherwise it resolves the proposal, and the joined ones, as accepted, files no task and posts a notice on the task.
+- A `needsFiles` proposal's card holds the asking task in `detail.attachToTaskId` and `NEEDS_FILES_REASON` as its
+  reason (no risk sentence). Attach Files posts a notice on the task.
   The files reach the lane when its next session starts.
 
 ## Cards that close by themselves
 
-- A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
-  run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
-  closes it, and the batch's `branch_ready` and `batch_shipped` cards, once the batch is over; a FAILED batch's not-shipped card stays.
-- A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
-  (`settleRetriedLeftOutCard`): kept while its own run is still stopped, else withdrawn (other failed runs keep their
-  own cards); a card holding a revert stays (`keptRevertOf`).
+- `flagFailedRun` raises a failed run's card in a batch, with `resolvesWhen` from the run's `batchId`;
+  `resolveOverBatchCards` runs at start and on every `batch.updated`.
+- A left-out card that a taken Retry settles is kept while its own run is still stopped, else withdrawn (other failed
+  runs keep their own cards).
 - Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
   Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
   batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
@@ -123,9 +104,7 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 
 ## A CI stop
 
-- A CI stop has its card or its pending notice, never neither, and replaces "Pull request checks failed":
-  `stopCiFixing` (`delivery/ci-stop.ts`) withdraws the root's `prCardKey.checks` card in the stop's write, and
-  `pr-watch` raises none while `ciStopped` is set. A stop at the limit or on an unchanged head shows the
+- A CI stop at the limit or on an unchanged head shows the
   `ci-out-of-moves` notice, and `pr-watch` replaces it with the out-of-moves card in one write 30 minutes later; a
   missing log or a refused cut raises its card at once. `clearCiStop` lifts a stop and its notice before then. The
   `ci_out_of_moves.<root id>` setting holds the stop time, More's `ignoreFixesBefore`, Change's note (the next fix
@@ -134,13 +113,9 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 
 ## The precedent card and its counts
 
-- The precedent card (`precedent-card.ts`) is one per project. `refreshPrecedentCard` drops each candidate that
-  already has a `trust_precedents` row, read inside its write, and `precedent-service.ts` computes the candidates
-  before it writes, so a slow refresh never re-offers an answered kind. Run and Make Routine
-  (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt. Nothing here writes a trust grant
-  (`trust/AGENTS.md`). `precedent-advice.ts` recommends by fixed rules, no model call: Approve only a kind whose calls
-  all ran in copies, whose program is not Docker or Podman and with no limit stop; its reason says the stop, where it runs, the skips and the
-  judge's top worry. It never reads what a target runs.
+- `precedent-service.ts` computes the precedent card's candidates before it writes. Run and Make Routine
+  (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt. An Approve recommendation's reason
+  says the stop, where it runs, the skips and the judge's top worry.
 - Uses and conflicts (`hook-judge.ts`) count only a fresh verdict, never a cached one. An allow by precedent adds
   a use; a limit with `precedentConflict` adds a conflict, and at `PRECEDENT_CONFLICTS_MAX` (3) the row is paused
   and `onPrecedentPaused` raises the conflict card (`precedent-conflict:<id>`, with Keep, Edit and Remove; answered
@@ -150,15 +125,11 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 
 ## Notice cards and the lane-park card
 
-- A card that asks nothing of the builder is a notice (`what-reaches-the-builder` spec §3): a write outside every
-  claim to a path that is no guardrail (`watcher/AGENTS.md`), a flaky check (`prCards.flakyCheck`, key
-  `flaky-check:<name>`; `resolveNoticeCards` closes an older open card of it), and a judge outage whose cause may clear
-  alone, a timeout or a 5xx (`createJudgeOutageCard`, key `judge-outage`). No key, no credits, a 401 or 403 and an
-  expired AWS sign-in are `hard` (`JudgeOutage.hard`): one high-urgency card at once, even after a notice for a transient outage.
-  The card's detail keeps `outageSince`, `pushedAt` and `failedCalls`, which its body shows as how long and how many;
+- A flaky check's notice key is `flaky-check:<name>` (`resolveNoticeCards` closes an older open card of it); a judge
+  outage whose cause may clear alone folds under `judge-outage` (`createJudgeOutageCard`).
+  The judge-outage card's detail keeps `outageSince`, `pushedAt` and `failedCalls`, which its body shows as how long and how many;
   a day after `pushedAt` it is withdrawn and raised again, so the push repeats until the judge answers.
 - A lane park that keeps its claims because Your folder is off the base leaves one status card per project
   (`park-held-card.ts`, key `lane-park-off-base:<projectId>`, `holdOffBaseCard`): it names the held runs, grows and
-  shrinks as parks settle (`settleOffBaseCard`), closes with the last run, and asks the builder after 15 minutes. A
-  failed run's open failed card also says its files stayed; it gets no task notice. A `changed` or `git` hold goes
-  on the run's failed card or a `lane-park:<taskId>` notice instead. Either names the lane branch only if it exists.
+  shrinks as parks settle (`settleOffBaseCard`), closes with the last run, and asks the builder after 15 minutes.
+- A failed run's open failed card also says a held lane park's files stayed; it gets no task notice.

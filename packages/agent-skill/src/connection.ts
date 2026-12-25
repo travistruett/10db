@@ -15,6 +15,7 @@ import {
   sendThroughMailbox,
   type MailboxCall,
 } from './mailbox-fetch';
+import { parseJson } from './read-json';
 
 export interface Connection {
   base: string;
@@ -213,13 +214,4 @@ export function httpApi(
     }
     return parsed;
   };
-}
-
-/** The JSON in `text`, or undefined when it isn't. */
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }

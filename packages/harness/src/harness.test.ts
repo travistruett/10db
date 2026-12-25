@@ -1,96 +1,32 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SKILL_NAMES } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  HARNESS_PLUGIN_DIR,
-  listSkills,
-  MAX_SKILL_BYTES,
-  readPluginManifest,
-  readSkillBody,
-  SkillManifestError,
-} from './index';
+import { HARNESS_PLUGIN_DIR, readSkillBody } from './index';
+
+/** Skills load into every session's context, so each one stays small. */
+const MAX_SKILL_BYTES = 2048;
 
 describe('the shipped harness plugin', () => {
   it('ships its manifest where the daemon injects it and exactly the five craft skills, each small, described and named after its directory', () => {
-    expect(existsSync(join(HARNESS_PLUGIN_DIR, '.claude-plugin', 'plugin.json'))).toBe(true);
-    expect(readPluginManifest().name).toBe('10db-harness');
-    const skills = listSkills();
-    expect(skills.map((s) => s.name)).toEqual([...SKILL_NAMES].sort());
+    const manifest = join(HARNESS_PLUGIN_DIR, '.claude-plugin', 'plugin.json');
+    expect(JSON.parse(readFileSync(manifest, 'utf8'))).toMatchObject({ name: '10db-harness' });
+    const root = join(HARNESS_PLUGIN_DIR, 'skills');
+    const folders = readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(folders.sort()).toEqual([...SKILL_NAMES].sort());
     for (const name of SKILL_NAMES) {
-      const skill = skills.find((s) => s.name === name);
-      expect.soft(skill?.bytes, `${name} size`).toBeGreaterThan(200);
-      expect.soft(skill?.bytes, `${name} size`).toBeLessThan(MAX_SKILL_BYTES);
-      expect.soft(skill?.description, `${name} description`).toMatch(/^Use when /);
+      const text = readFileSync(join(root, name, 'SKILL.md'), 'utf8');
+      const block = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
+      expect.soft(/^name: (.*)$/m.exec(block)?.[1], `${name} name`).toBe(name);
+      expect
+        .soft(/^description: (.*)$/m.exec(block)?.[1], `${name} description`)
+        .toMatch(/^Use when /);
+      expect.soft(Buffer.byteLength(text, 'utf8'), `${name} size`).toBeGreaterThan(200);
+      expect.soft(Buffer.byteLength(text, 'utf8'), `${name} size`).toBeLessThan(MAX_SKILL_BYTES);
     }
-  });
-});
-
-describe('listSkills on a malformed plugin dir', () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
-
-  function pluginWith(skillDir: string, content: string | undefined): string {
-    const dir = mkdtempSync(join(tmpdir(), 'harness-skills-'));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'skills', skillDir), { recursive: true });
-    if (content !== undefined) writeFileSync(join(dir, 'skills', skillDir, 'SKILL.md'), content);
-    return dir;
-  }
-
-  const body = '\n# Body\n';
-  const rejected: { name: string; skillDir: string; content: string | undefined }[] = [
-    { name: 'no frontmatter', skillDir: 'a', content: '# Just a body\n' },
-    { name: 'missing name', skillDir: 'a', content: `---\ndescription: Use when x\n---\n${body}` },
-    { name: 'missing description', skillDir: 'a', content: `---\nname: a\n---\n${body}` },
-    {
-      name: 'quoted value',
-      skillDir: 'a',
-      content: `---\nname: a\ndescription: "Use when x"\n---\n${body}`,
-    },
-    {
-      name: 'block scalar',
-      skillDir: 'a',
-      content: `---\nname: a\ndescription: >\n  Use when x\n---\n${body}`,
-    },
-    {
-      name: 'directory and name differ',
-      skillDir: 'a',
-      content: `---\nname: b\ndescription: Use when x\n---\n${body}`,
-    },
-    { name: 'skill directory without SKILL.md', skillDir: 'drafts', content: undefined },
-  ];
-
-  it('rejects a malformed skill with a SkillManifestError', () => {
-    for (const { name, skillDir, content } of rejected) {
-      const dir = pluginWith(skillDir, content);
-      let thrown: unknown;
-      try {
-        listSkills(dir);
-      } catch (error) {
-        thrown = error;
-      }
-      expect.soft(thrown, name).toBeInstanceOf(SkillManifestError);
-    }
-  });
-
-  it('accepts a well-formed skill, and returns nothing when there is no skills directory', () => {
-    const dir = pluginWith('a', `---\nname: a\ndescription: Use when x\n---\n${body}`);
-    expect(listSkills(dir).map((s) => s.name)).toEqual(['a']);
-    const empty = mkdtempSync(join(tmpdir(), 'harness-skills-'));
-    dirs.push(empty);
-    expect(listSkills(empty)).toEqual([]);
   });
 });
 

@@ -1,9 +1,8 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { PRIVATE, runAgainst } from './fake-app';
 
 const TASK = mintId('Task');
-const PRIVATE = 'PRIVATE-xyz';
 
 const project = (name: string) => ({
   id: mintId('Project'),
@@ -26,44 +25,21 @@ async function pagesWith(
   args: readonly string[],
   replies: { readonly projects?: Reply; readonly task?: Reply } = {},
 ) {
-  const calls: string[] = [];
-  const lines: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (url, init) => {
-      const path = new URL(url instanceof Request ? url.url : url).pathname.replace('/api', '');
-      calls.push(`${init?.method ?? 'GET'} ${path}`);
-      const reply =
-        path === '/projects'
-          ? (replies.projects ?? { body: listed })
-          : (replies.task ?? { body: task });
-      const body = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
-      return Promise.resolve(new Response(body, { status: reply.status ?? 200 }));
-    }),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  let error = '';
-  try {
-    await runCommand(['pages', ...args], deps);
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-  }
-  return { calls, out: lines.join('\n'), error };
+  const ran = await runAgainst(['pages', ...args], (path) => {
+    const reply =
+      path === '/projects'
+        ? (replies.projects ?? { body: listed })
+        : (replies.task ?? { body: task });
+    const body = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
+    return new Response(body, { status: reply.status ?? 200 });
+  });
+  return { calls: ran.asked, out: ran.out, error: ran.error ?? '' };
 }
 
 const TASK_ARGS = ['demo', '--preview', '--task', TASK];
 const READS = ['GET /projects', `GET /tasks/${TASK}`];
 
 describe('pages --task', () => {
-  // Value: protects=--task is parsed before any call, reads one project list and one task, and fails closed
-  // in fixed words; fails_when=a mixed or malformed line reaches the app, or a server body, another
-  // project's name or a task's text reaches the agent; why_new=parser at the skill's boundary (core);
-  // no_claim=the routes previewed; agent-skill-pages.test.ts covers those against the daemon.
   it('refuses a bad line before it calls the app, and a bad answer without repeating it', async () => {
     for (const [args, says] of [
       [['demo', '--preview', '--task', PRIVATE], "--task takes a task's ID"],
