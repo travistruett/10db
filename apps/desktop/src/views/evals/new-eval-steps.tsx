@@ -36,9 +36,12 @@ import {
   GOAL_MAX,
   MIN_CASES,
   cleanModelId,
-  type NewEvalPrefill,
-  markedCases,
+  completeCases,
+  draftCase,
+  markedAnswers,
+  type DraftCase,
   type EvalDraft,
+  type NewEvalPrefill,
 } from './new-eval-draft';
 import { SuggestButton, type Suggestions } from './new-eval-suggest';
 
@@ -56,11 +59,6 @@ function Why({ children }: { readonly children: ReactNode }) {
     </Text>
   );
 }
-
-const SAMPLE = {
-  name: 'Order status replies',
-  goal: 'When a customer asks where an order is, it replies with the status from the order data and never makes up a tracking number.',
-} as const;
 
 /** A suggestion the builder has not accepted yet: the text shown, with Use This and Dismiss. */
 function Proposal({
@@ -106,65 +104,58 @@ export function GoalStep({
   draft,
   change,
   suggestions,
-}: StepProps & { readonly suggestions: Suggestions }) {
+  onSuggest,
+}: StepProps & {
+  readonly suggestions: Suggestions;
+  /** Opens the suggested evals instead of writing one from nothing. */
+  readonly onSuggest: (() => void) | undefined;
+}) {
   const [better, setBetter] = useState<string | null>(null);
   const tighten = async (): Promise<void> => {
     const answer = await suggestions.ask({ kind: 'tighten', behavior: draft.goal.trim() });
     if (answer?.kind === 'tighten') setBetter(answer.behavior);
   };
   return (
-    <Stack gap="sm">
-      <Text fw={600}>What should it do well?</Text>
-      <Why>
-        An eval is only as sharp as its goal. “Works well” can’t be checked; “never makes up a
-        tracking number” can.
-      </Why>
-      <TextInput
-        label="Short name"
-        description="It ends up in the task’s title."
-        placeholder="Order status replies"
-        maxLength={BEHAVIOR_MAX}
-        value={draft.name}
-        onChange={(e) => {
-          change({ name: e.currentTarget.value });
-        }}
-      />
-      <Textarea
-        label="In one sentence: what should it do, and what does a good result look like?"
-        description="Pick one behavior, not the whole app, and say what you would check by eye."
-        placeholder={SAMPLE.goal}
-        autosize
-        minRows={2}
-        maxRows={6}
-        maxLength={GOAL_MAX}
-        value={draft.goal}
-        onChange={(e) => {
-          change({ goal: e.currentTarget.value });
-        }}
-      />
-      <Group gap="md">
-        <Anchor
-          component="button"
-          type="button"
-          size="sm"
-          onClick={() => {
-            change({
-              goal: SAMPLE.goal,
-              ...(draft.name.trim() === '' ? { name: SAMPLE.name } : {}),
-            });
+    <Stack gap="md">
+      <div>
+        <Text fw={600}>What should it do well?</Text>
+        <Why>
+          Pick one behavior, not the whole app, and say it so anyone could check it. “Works well”
+          can’t be checked; “never makes up a tracking number” can.
+        </Why>
+      </div>
+      {onSuggest === undefined || !suggestions.available ? null : (
+        <Text size="sm">
+          Not sure where to start?{' '}
+          <Anchor component="button" type="button" size="sm" onClick={onSuggest}>
+            See what 10db suggests
+          </Anchor>
+        </Text>
+      )}
+      <Stack gap="xs">
+        <Textarea
+          label="In one sentence, what should it do?"
+          placeholder="When a customer asks where an order is, it replies with the status from the order data and never makes up a tracking number."
+          autosize
+          minRows={2}
+          maxRows={6}
+          maxLength={GOAL_MAX}
+          value={draft.goal}
+          onChange={(e) => {
+            change({ goal: e.currentTarget.value });
           }}
-        >
-          Show an Example
-        </Anchor>
+        />
         {suggestions.available ? (
-          <SuggestButton
-            label="Tighten This"
-            busy={suggestions.busy}
-            disabled={draft.goal.trim() === ''}
-            onClick={() => void tighten()}
-          />
+          <Group>
+            <SuggestButton
+              label="Tighten This"
+              busy={suggestions.busy}
+              disabled={draft.goal.trim() === ''}
+              onClick={() => void tighten()}
+            />
+          </Group>
         ) : null}
-      </Group>
+      </Stack>
       {better === null ? null : (
         <Proposal
           onUse={() => {
@@ -185,13 +176,21 @@ export function GoalStep({
           <Text size="sm">{better}</Text>
         </Proposal>
       )}
+      <TextInput
+        label="Short name"
+        description="It names the task and the eval."
+        placeholder="Order status replies"
+        maxLength={BEHAVIOR_MAX}
+        value={draft.name}
+        onChange={(e) => {
+          change({ name: e.currentTarget.value });
+        }}
+      />
     </Stack>
   );
 }
 
-let nextCaseId = 1;
-const newCaseId = (): number => nextCaseId++;
-
+/** One example: what goes in, what a good answer does, and a real answer to mark when there is one. */
 function CaseRow({
   index,
   row,
@@ -199,12 +198,14 @@ function CaseRow({
   onRemove,
 }: {
   readonly index: number;
-  readonly row: EvalDraft['cases'][number];
-  readonly onChange: (patch: Partial<EvalDraft['cases'][number]>) => void;
+  readonly row: DraftCase;
+  readonly onChange: (patch: Partial<DraftCase>) => void;
   readonly onRemove: () => void;
 }) {
+  const place = `Example ${String(index + 1)}`;
   const mark = (verdict: EvalCaseVerdict, color: string, label: string) => (
     <Button
+      size="xs"
       variant={row.verdict === verdict ? 'light' : 'default'}
       {...(row.verdict === verdict ? { color } : {})}
       aria-pressed={row.verdict === verdict}
@@ -219,52 +220,106 @@ function CaseRow({
     <Stack
       gap="xs"
       p="sm"
+      role="group"
+      aria-label={place}
       style={{
         border: '1px solid var(--mantine-color-default-border)',
         borderRadius: 'var(--mantine-radius-md)',
       }}
     >
-      <Group gap="xs" wrap="nowrap" align="flex-start">
-        <Textarea
-          aria-label={`Example ${String(index + 1)} input`}
-          placeholder="Where is my order 4412?"
-          autosize
-          minRows={1}
-          maxRows={4}
-          maxLength={1000}
-          style={{ flex: 1 }}
-          value={row.input}
-          onChange={(e) => {
-            onChange({ input: e.currentTarget.value });
-          }}
-        />
+      <Group justify="space-between" wrap="nowrap">
+        <Text size="xs" c="dimmed">
+          {place}
+        </Text>
         <ActionIcon
           variant="subtle"
           color="gray"
+          size="sm"
           aria-label={`Remove example ${String(index + 1)}`}
           onClick={onRemove}
         >
-          <IconX size={16} />
+          <IconX size={14} />
         </ActionIcon>
       </Group>
-      <Group gap="xs" wrap="nowrap">
-        <Button.Group>
-          {mark(EvalCaseVerdict.Good, 'green', 'Good')}
-          {mark(EvalCaseVerdict.Bad, 'red', 'Bad')}
-        </Button.Group>
-        <TextInput
-          aria-label={`Example ${String(index + 1)} reason`}
-          placeholder="Why, in one line"
-          maxLength={300}
-          style={{ flex: 1 }}
-          value={row.reason}
-          onChange={(e) => {
-            onChange({ reason: e.currentTarget.value });
-          }}
-        />
-      </Group>
+      <Textarea
+        label="What goes in"
+        placeholder="Where is my order 4412?"
+        autosize
+        minRows={1}
+        maxRows={4}
+        maxLength={1000}
+        value={row.input}
+        onChange={(e) => {
+          onChange({ input: e.currentTarget.value });
+        }}
+      />
+      <Textarea
+        label="What a good answer does"
+        placeholder="Says it shipped on Tuesday, as the order data does"
+        autosize
+        minRows={1}
+        maxRows={4}
+        maxLength={600}
+        value={row.expected}
+        onChange={(e) => {
+          onChange({ expected: e.currentTarget.value });
+        }}
+      />
+      {row.answer === null ? (
+        <Group>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            onClick={() => {
+              onChange({ answer: '' });
+            }}
+          >
+            Add a Real Answer
+          </Button>
+        </Group>
+      ) : (
+        <Stack gap="xs">
+          <Textarea
+            label="What it really answered"
+            placeholder="Paste an answer you have seen, a wrong one above all"
+            autosize
+            minRows={1}
+            maxRows={6}
+            maxLength={2000}
+            value={row.answer}
+            onChange={(e) => {
+              onChange({ answer: e.currentTarget.value });
+            }}
+          />
+          <Group gap="xs">
+            <Button.Group>
+              {mark(EvalCaseVerdict.Good, 'green', 'Good')}
+              {mark(EvalCaseVerdict.Bad, 'red', 'Bad')}
+            </Button.Group>
+            <Button
+              size="xs"
+              variant="subtle"
+              color="gray"
+              onClick={() => {
+                onChange({ answer: null, verdict: null });
+              }}
+            >
+              Leave It Out
+            </Button>
+          </Group>
+        </Stack>
+      )}
     </Stack>
   );
+}
+
+/** How the examples stand and what would make them stronger, in one line. */
+function examplesNote(draft: EvalDraft): string {
+  const have = completeCases(draft).length;
+  if (have < MIN_CASES) return `${String(have)} of ${String(MIN_CASES)} to start.`;
+  if (markedAnswers(draft).every((c) => c.verdict !== EvalCaseVerdict.Bad))
+    return `${String(have)} ready. One it really got wrong makes the eval much sharper: add its answer and mark it Bad.`;
+  return `${String(have)} ready. The agent adds more in the same spirit; 20 or so is a solid eval.`;
 }
 
 export function ExamplesStep({
@@ -272,9 +327,9 @@ export function ExamplesStep({
   change,
   suggestions,
 }: StepProps & { readonly suggestions: Suggestions }) {
-  const [proposed, setProposed] = useState<readonly { key: number; row: EvalSuggestedCase }[]>([]);
-  const addRow = (input = ''): void => {
-    change({ cases: [...draft.cases, { id: newCaseId(), input, verdict: null, reason: '' }] });
+  const [proposed, setProposed] = useState<readonly EvalSuggestedCase[]>([]);
+  const add = (row: DraftCase): void => {
+    change({ cases: [...draft.cases, row] });
   };
   const suggest = async (): Promise<void> => {
     const answer = await suggestions.ask({
@@ -282,20 +337,22 @@ export function ExamplesStep({
       behavior: draft.goal.trim(),
       cases: draft.cases
         .filter((c) => c.input.trim() !== '')
-        .map((c) => ({ input: c.input, verdict: c.verdict, reason: c.reason })),
+        .map((c) => ({ input: c.input, expected: c.expected })),
     });
-    if (answer?.kind === 'cases')
-      setProposed(answer.cases.map((row) => ({ key: newCaseId(), row })));
+    if (answer?.kind === 'cases') setProposed(answer.cases);
   };
-  const unmarked = draft.cases.filter((c) => c.input.trim() !== '' && c.verdict === null).length;
+  const drop = (row: EvalSuggestedCase): void => {
+    setProposed((now) => now.filter((x) => x !== row));
+  };
   return (
     <Stack gap="sm">
-      <Text fw={600}>Real examples, good and bad</Text>
-      <Why>
-        Real cases show what you actually care about. Start with {MIN_CASES}; aim for 5 or more, and
-        include real failures, odd inputs (empty, very long, off-topic) and hard calls. Mark each
-        Good or Bad and say why in a line. You mark them, never the AI.
-      </Why>
+      <div>
+        <Text fw={600}>Show it what good looks like</Text>
+        <Why>
+          Start with things that have really gone wrong, then a typical one, then one where the
+          right answer is to say no or leave a blank.
+        </Why>
+      </div>
       {draft.cases.map((row, index) => (
         <CaseRow
           key={row.id}
@@ -313,65 +370,66 @@ export function ExamplesStep({
         <CreateButton
           label="Add Example"
           onClick={() => {
-            addRow();
+            add(draftCase());
           }}
         />
       )}
-      {unmarked === 0 ? null : (
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Text size="xs" c="dimmed">
-          {unmarked === 1
-            ? '1 example has no mark yet and won’t be included.'
-            : `${String(unmarked)} examples have no mark yet and won’t be included.`}
+          {examplesNote(draft)}
         </Text>
-      )}
-      {suggestions.available ? (
-        <Group>
-          <SuggestButton
-            label="Suggest Cases"
-            busy={suggestions.busy}
-            disabled={draft.goal.trim() === ''}
-            onClick={() => void suggest()}
-          />
-        </Group>
-      ) : null}
-      {proposed.map((p) => (
+        {suggestions.available ? (
+          <div style={{ flex: 'none' }}>
+            <SuggestButton
+              label="Suggest Cases"
+              busy={suggestions.busy}
+              disabled={draft.goal.trim() === ''}
+              onClick={() => void suggest()}
+            />
+          </div>
+        ) : null}
+      </Group>
+      {proposed.map((row) => (
         <Proposal
-          key={p.key}
+          key={row.input}
           blocked={
             draft.cases.length >= MAX_NEW_EVAL_CASES
               ? `The list is full at ${String(MAX_NEW_EVAL_CASES)} examples.`
               : null
           }
           onUse={() => {
-            addRow(p.row.input);
-            setProposed((now) => now.filter((x) => x !== p));
+            add(draftCase(row));
+            drop(row);
           }}
           onDismiss={() => {
-            setProposed((now) => now.filter((x) => x !== p));
+            drop(row);
           }}
         >
-          <Text size="sm">{p.row.input}</Text>
-          {p.row.reason === '' ? null : (
-            <Text size="xs" c="dimmed">
-              {p.row.reason}
+          <div>
+            <Text size="sm" fw={500}>
+              {row.input}
             </Text>
-          )}
+            <Text size="sm">{row.expected}</Text>
+            {row.reason === '' ? null : (
+              <Text size="xs" c="dimmed" mt={2}>
+                {row.reason}
+              </Text>
+            )}
+          </div>
         </Proposal>
       ))}
-      {proposed.length === 0 ? null : (
-        <Text size="xs" c="dimmed">
-          A suggestion arrives with no mark: add the ones you want, then mark each Good or Bad.
-        </Text>
-      )}
     </Stack>
   );
 }
 
+/** The fewest marked real answers a judge is worth checking against. */
+const JUDGE_ANSWERS = 2;
+
 const CHECK_HELP = {
   [EvalCheckKind.Rule]:
-    'An exact answer, a “contains” or “doesn’t contain”, or a command that passes. Cheapest and most reliable. Recommended when it fits.',
+    'An exact answer, a “contains” or “doesn’t contain”, or a command that passes. Cheapest and most reliable.',
   [EvalCheckKind.Judge]:
-    'An AI reads each result, for tone or meaning a rule can’t see. The agent first checks the judge agrees with your Good and Bad marks.',
+    'An AI reads each result, for tone or meaning a rule can’t see. The agent first checks that it agrees with the real answers you marked.',
   [EvalCheckKind.Review]:
     'The agent leaves a short list of results for you to read, with no automatic grade.',
 } as const satisfies Record<EvalCheckKind, string>;
@@ -396,11 +454,7 @@ export function CheckingStep({
     const answer = await suggestions.ask({
       kind: 'check',
       behavior: draft.goal.trim(),
-      cases: markedCases(draft).map((c) => ({
-        input: c.input,
-        verdict: c.verdict,
-        reason: c.reason,
-      })),
+      cases: completeCases(draft).map((c) => ({ input: c.input, expected: c.expected })),
     });
     if (answer?.kind === 'check') setProposal({ check: answer.check, rule: answer.rule });
   };
@@ -443,6 +497,12 @@ export function CheckingStep({
           ))}
         </Stack>
       </Radio.Group>
+      {draft.check === EvalCheckKind.Judge && markedAnswers(draft).length < JUDGE_ANSWERS ? (
+        <Text size="xs" c="dimmed">
+          A judge is only as good as its agreement with you. Go back and mark a real answer on at
+          least two examples, one good and one bad.
+        </Text>
+      ) : null}
       {draft.check === EvalCheckKind.Review ? null : (
         <Textarea
           label="What should the check look at? (optional)"
@@ -516,7 +576,8 @@ const modelNote = (row: ModelRowDto): string => {
   return `${score} · ${price}`;
 };
 
-export function ModelsStep({
+/** The models to compare, which an eval can do without: it runs on the one the code uses until some are picked. */
+function ModelsToCompare({
   draft,
   change,
   models,
@@ -536,13 +597,9 @@ export function ModelsStep({
   };
   return (
     <Stack gap="sm">
-      <Text fw={600}>Which models, and what can it cost?</Text>
-      <Why>
-        The same eval can show which cheaper model is good enough. Try the one you use now and one
-        cheaper.
-      </Why>
       <MultiSelect
         label="Models to try"
+        description="Pick the one you use now and a cheaper one, to see whether the cheaper one is good enough."
         placeholder={draft.modelIds.length === 0 ? 'Search models' : ''}
         searchable
         clearable
@@ -635,20 +692,23 @@ function Line({ label, children }: { readonly label: string; readonly children: 
 
 export function ReviewStep({
   draft,
+  change,
   prefill,
   models,
-}: {
-  readonly draft: EvalDraft;
+}: StepProps & {
   readonly prefill: NewEvalPrefill;
   readonly models: readonly ModelRowDto[];
 }) {
-  const marked = markedCases(draft);
-  const good = marked.filter((c) => c.verdict === EvalCaseVerdict.Good).length;
-  const nameOf = (id: string): string => models.find((m) => m.model === id)?.name ?? id;
+  // A plan's own models are shown to be changed; anyone else opts in.
+  const [comparing, setComparing] = useState(draft.modelIds.length > 0);
+  const cases = completeCases(draft).length;
+  const marked = markedAnswers(draft).length;
   return (
     <Stack gap="sm">
-      <Text fw={600}>What the agent will build</Text>
-      <Why>Nothing runs yet. This is the brief the agent gets; go back to change any of it.</Why>
+      <div>
+        <Text fw={600}>What the agent will build</Text>
+        <Why>Creating the task runs no model. Go back to change any of this.</Why>
+      </div>
       <Line label="Task">{`Write the eval for ${draft.name.trim()}`}</Line>
       <Line label="What it should do well">{draft.goal.trim()}</Line>
       {(
@@ -661,12 +721,14 @@ export function ReviewStep({
       ).map(([label, text]) =>
         text === undefined || text.trim() === '' ? null : (
           <Line key={label} label={label}>
-            {text}
+            <span style={{ whiteSpace: 'pre-line' }}>{text}</span>
           </Line>
         ),
       )}
       <Line label="Examples">
-        {`${String(marked.length)} real examples: ${String(good)} good, ${String(marked.length - good)} bad`}
+        {`${String(cases)} ${cases === 1 ? 'example' : 'examples'}${
+          marked === 0 ? '' : `, ${String(marked)} with a real answer you marked`
+        }`}
       </Line>
       <Line label="How it tells good from bad">
         {draft.check === null ? '' : CHECK_LABEL[draft.check]}
@@ -675,15 +737,27 @@ export function ReviewStep({
           : `: ${draft.checkRule.trim()}`}
       </Line>
       <Line label="How often it must pass">{draft.bar === null ? '' : BAR_LABEL[draft.bar]}</Line>
-      <Line label="Models">
-        {draft.modelIds.map(nameOf).join(', ')}
-        {draft.costCap === null ? '' : `; at most $${String(draft.costCap)} a run`}
-        {draft.pick === EvalPick.Best ? '; pick the best score' : '; pick the cheapest that passes'}
-      </Line>
       <Line label="How it runs">
         The free check runs with your project’s other checks. A paid run happens only when you start
         it.
       </Line>
+      {comparing ? (
+        <ModelsToCompare draft={draft} change={change} models={models} />
+      ) : (
+        <Line label="Model">
+          The one your code uses now.{' '}
+          <Anchor
+            component="button"
+            type="button"
+            size="sm"
+            onClick={() => {
+              setComparing(true);
+            }}
+          >
+            Compare others too
+          </Anchor>
+        </Line>
+      )}
     </Stack>
   );
 }

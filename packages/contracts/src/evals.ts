@@ -573,6 +573,8 @@ export const NewEvalOrigin = {
   Gap: 'gap',
   /** A goal's proposed eval in a Shape plan. */
   PlanEval: 'plan_eval',
+  /** One of the evals 10db suggested, which the builder picked. */
+  Suggestion: 'suggestion',
   /** A suite's drawer: Let 10db Pick Models, which has its live command read its models from an env var. */
   PickModels: 'pick_models',
 } as const;
@@ -619,12 +621,23 @@ export type EvalPick = (typeof EvalPick)[keyof typeof EvalPick];
 export const EvalCaseVerdict = { Good: 'good', Bad: 'bad' } as const;
 export type EvalCaseVerdict = (typeof EvalCaseVerdict)[keyof typeof EvalCaseVerdict];
 
-/** One real input, as the builder marked it. Only the builder marks good or bad; a suggestion arrives unmarked. */
-export const EvalCaseInput = z.strictObject({
-  input: RationaleText.min(1).max(1000),
-  verdict: z.enum(EvalCaseVerdict),
-  reason: RationaleText.max(300).default(''),
-});
+/**
+ * One example: what goes in and what a good answer does. It may carry an answer the model really gave, which the
+ * builder, never a model, marks good or bad: those are what an AI judge is checked against.
+ */
+export const EvalCaseInput = z
+  .strictObject({
+    input: RationaleText.min(1).max(1000),
+    expected: RationaleText.min(1).max(600),
+    /** A real answer to this input; empty when the builder has none. */
+    answer: RationaleText.max(2000).default(''),
+    /** The builder's mark of `answer`. */
+    verdict: z.enum(EvalCaseVerdict).nullable().default(null),
+  })
+  .refine(
+    (c) => (c.answer === '') === (c.verdict === null),
+    'a real answer and its mark come together',
+  );
 export type EvalCaseInput = z.output<typeof EvalCaseInput>;
 
 /** A model id as the model list gives it: one line, no backtick. */
@@ -656,7 +669,7 @@ export const NewEvalRequest = z.strictObject({
   execution: RationaleText.default(''),
   /** What a good result looks like, in the builder's words; the wizard's first step. */
   goal: RationaleText.default(''),
-  /** Real examples the builder marked good or bad, each with one line on why. */
+  /** The builder's examples: an input, what a good answer does, and a marked real answer where there is one. */
   cases: z.array(EvalCaseInput).max(MAX_NEW_EVAL_CASES).default([]),
   /** How a result is checked; null when the builder left it to the agent. */
   check: z.enum(EvalCheckKind).nullable().default(null),
@@ -674,9 +687,7 @@ export const NewEvalRequest = z.strictObject({
   where: z.array(BriefPath).max(20).default([]),
   /** The suite Let 10db Pick Models asks for, so a second click finds the task the first one filed. */
   suiteKey: EvalSuiteKey.optional(),
-  origin: z
-    .enum([NewEvalOrigin.Page, NewEvalOrigin.Gap, NewEvalOrigin.PlanEval, NewEvalOrigin.PickModels])
-    .default('page'),
+  origin: z.enum(NewEvalOrigin).default('page'),
 });
 export type NewEvalBody = z.output<typeof NewEvalRequest>;
 
@@ -687,15 +698,16 @@ const SuggestContext = {
   where: z.array(BriefPath).max(10).default([]),
 };
 
-/** A case as the model is shown it: input and the builder's mark, if any. */
+/** A case as the model is shown it. */
 const SuggestCaseInput = z.strictObject({
   input: RationaleText.max(1000),
-  verdict: z.enum(EvalCaseVerdict).nullable().default(null),
-  reason: RationaleText.max(300).default(''),
+  expected: RationaleText.max(600).default(''),
 });
 
-/** One question to the project's model from the New Eval wizard: no chat, no tool, one answer. */
+/** One question to the project's model about a new eval: no chat, no tool, one answer. */
 export const EvalSuggestRequest = z.discriminatedUnion('kind', [
+  /** Which evals the project is missing, from what 10db finds in it. */
+  z.strictObject({ kind: z.literal('evals') }),
   z.strictObject({ kind: z.literal('tighten'), ...SuggestContext }),
   z.strictObject({
     kind: z.literal('cases'),
@@ -710,19 +722,64 @@ export const EvalSuggestRequest = z.discriminatedUnion('kind', [
 ]);
 export type EvalSuggestRequest = z.output<typeof EvalSuggestRequest>;
 
-/** A proposed example: unmarked, since only the builder says whether a result is good or bad. */
+/** A proposed example, which counts only once the builder takes it. */
 export const EvalSuggestedCase = z.strictObject({
   input: z.string().min(1).max(1000),
+  /** What a good answer to it does, for the builder to correct. */
+  expected: z.string().min(1).max(600),
   /** What makes this input worth testing, in a line. */
   reason: z.string().max(300),
 });
 export type EvalSuggestedCase = z.infer<typeof EvalSuggestedCase>;
+
+/** What in the project a suggested eval rests on. */
+export const EvalEvidenceKind = {
+  /** A model call no eval covers. */
+  Gap: 'gap',
+  /** A commit that fixed something. */
+  Fix: 'fix',
+  /** An open bug on the Board. */
+  Bug: 'bug',
+} as const;
+export type EvalEvidenceKind = (typeof EvalEvidenceKind)[keyof typeof EvalEvidenceKind];
+
+/** One thing 10db found, in the project's own words: never the model's. */
+export const EvalEvidence = z.strictObject({
+  kind: z.enum(EvalEvidenceKind),
+  text: z.string().min(1).max(300),
+  /** Where to look: `path:line`, a short commit or a task's id. */
+  ref: z.string().min(1).max(300),
+});
+export type EvalEvidence = z.infer<typeof EvalEvidence>;
+
+/** The most evals one ask suggests. */
+export const MAX_SUGGESTED_EVALS = 5;
+
+/** An eval the project is missing, drafted far enough to open New Eval filled in. */
+export const EvalProposal = z.strictObject({
+  name: z.string().min(1).max(150),
+  behavior: z.string().min(1).max(600),
+  /** Why this one, in a line. */
+  why: z.string().max(300),
+  evidence: z.array(EvalEvidence).min(1).max(4),
+  /** Tracked paths the behavior lives in. */
+  where: z.array(BriefPath).max(10),
+  check: z.enum(EvalCheckKind),
+  rule: z.string().max(400),
+  cases: z.array(EvalSuggestedCase).max(5),
+});
+export type EvalProposal = z.infer<typeof EvalProposal>;
 
 /** The model's answer, by what was asked; or why there is none. */
 export const EvalSuggestResult = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
     answer: z.discriminatedUnion('kind', [
+      /** Empty when nothing in the project points at an eval worth writing. */
+      z.strictObject({
+        kind: z.literal('evals'),
+        evals: z.array(EvalProposal).max(MAX_SUGGESTED_EVALS),
+      }),
       z.strictObject({ kind: z.literal('tighten'), behavior: z.string().min(1).max(600) }),
       z.strictObject({
         kind: z.literal('cases'),

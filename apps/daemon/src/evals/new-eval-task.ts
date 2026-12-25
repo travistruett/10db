@@ -82,6 +82,8 @@ const ORIGIN_LINES = {
   page: 'Asked for from the Evals page.',
   gap: 'Asked for from a row of the No Eval tab: LLM work no suite covers.',
   plan_eval: "Asked for from a goal's proposed eval in a Shape plan.",
+  suggestion:
+    'Suggested by 10db from the evidence below; the builder picked it and settled its examples.',
   pick_models:
     "Asked for from the suite's drawer, Let 10db Pick Models: change the suite's live command so it reads the models to run from an environment variable, which 10db sets to a comma-separated list of model ids to try other models and compare cost. Follow the pattern of ampsio's `MODELS ?=` make variable (a default the command keeps when the variable is unset), then record the variable's name in the suite's manifest `live.models` (`env`, and `ids`: `openrouter` or the project's own `choices`). Run free checks only: never run the live command or any paid model call.",
 } as const satisfies Record<NewEvalBody['origin'], string>;
@@ -90,7 +92,7 @@ const CHECK_LINES = {
   [EvalCheckKind.Rule]:
     'A rule or test: an exact answer, a contains or does-not-contain check, or a command that passes. Prefer this; it is the cheapest and the most reliable.',
   [EvalCheckKind.Judge]:
-    "An AI judge reads each result. Before trusting it, run it on the good and bad examples above and report how often it agrees with the builder's marks; fix the judge's instructions until it does.",
+    "An AI judge reads each result and answers pass or fail. Before trusting it, run it on the real answers above and report how often it agrees with the builder's marks; fix the judge's instructions until it does. With no marked answer above, say in the pull request that the judge is unchecked.",
   [EvalCheckKind.Review]:
     'The builder reads the results. Leave a short review list instead of an automatic grade.',
 } as const satisfies Record<EvalCheckKind, string>;
@@ -123,11 +125,19 @@ const written = (heading: string, text: string): string =>
 function caseLines(cases: NewEvalBody['cases']): string {
   if (cases.length === 0) return '';
   const row = (c: NewEvalBody['cases'][number]): string =>
-    `- ${c.verdict === EvalCaseVerdict.Good ? 'Good' : 'Bad'}: ${JSON.stringify(oneLine(c.input))}${c.reason === '' ? '' : ` (${oneLine(c.reason)})`}`;
+    [
+      `- Input: ${JSON.stringify(oneLine(c.input))}`,
+      `  A good answer: ${JSON.stringify(oneLine(c.expected))}`,
+      ...(c.verdict === null
+        ? []
+        : [
+            `  A real answer, marked ${c.verdict === EvalCaseVerdict.Good ? 'good' : 'bad'} by the builder: ${JSON.stringify(oneLine(c.answer))}`,
+          ]),
+    ].join('\n');
   return [
     section(
-      'Real examples',
-      'The builder marked each one. Use them as cases; never change a mark.',
+      'Examples',
+      'The builder settled each one. Use them as cases; never change what a good answer is, or a mark.',
     ),
     ...cases.map(row),
   ].join('\n');
@@ -136,7 +146,9 @@ function caseLines(cases: NewEvalBody['cases']): string {
 function modelLines(request: NewEvalBody): string {
   const parts = [
     request.modelIds.length === 0
-      ? ''
+      ? request.models === ''
+        ? 'Run it on the model the code uses today.'
+        : ''
       : ['Models to compare:', ...request.modelIds.map((m) => `- \`${m}\``)].join('\n'),
     request.costCapUsd === null
       ? ''

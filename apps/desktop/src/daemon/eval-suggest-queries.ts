@@ -36,3 +36,27 @@ export function useEvalSuggest(projectId: ProjectId) {
       ),
   });
 }
+
+/**
+ * The evals the project is missing, asked of its model the first time `wanted` is true and kept for the session:
+ * reading them again is a model call, so only `refetch` asks again. Keyed outside the evals' own keys, which every
+ * project event reads again.
+ */
+export function useEvalProposals(projectId: ProjectId, wanted: boolean) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: ['eval-proposals', projectId] as const,
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].evals.suggest.$post({
+          param: { projectId },
+          json: { kind: 'evals' },
+        }),
+        EvalSuggestResult,
+      ),
+    enabled: wanted,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  });
+}
