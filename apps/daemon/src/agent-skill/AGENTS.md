@@ -7,6 +7,25 @@ Installs the `10db-task` skill the app ships into `<builderHome>/.10db/skills/10
 - A link path is judged by where it resolves, not by its text. Only a missing path or a link to nothing is
   written; a link to anywhere else, a real folder or a real file is the builder's and is left as it is.
 - Turning the skill off removes only links that resolve to 10db's copy.
+- `mcp-registration.ts` keeps 10db's MCP server `10db-builder` in Claude Code's and Codex's own settings while the
+  same switch is on (`docs/architecture/decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`):
+  - It changes them only through `mcp add` and `mcp remove`, and only an entry that is just as `mcp add` writes it
+    (`AsAdded`), the tools Codex was told to always allow aside. A CLI release whose `mcp add` writes another key makes 10db's own entries read as the builder's: add the
+    key there.
+  - Both files are read, never written. `claude mcp get` starts the server to check on it, `codex mcp get` leaves out part
+    of an entry, and `codex mcp add` replaces one of the same name without a word.
+  - It runs the `claude` and `codex` of the builder's terminal, by their login PATH, never the copies sessions run: the
+    version that owns a settings file is the only one that changes it. They run outside any sandbox, so nothing comes from
+    `closedRoots`: the data folder and every folder a lane writes.
+  - A tool with no command there, or no settings on this Mac, counts as not installed: 10db makes no `~/.codex` for a
+    builder without Codex.
+  - No session of 10db's own loads the server. `refusalOf` in `session-setup` leaves it out of what 10db relays, and
+    `fullAccessOptions` in `sessions` denies it where Claude Code reads the builder's settings. Codex adds a home's
+    servers to a thread's own, so there it rests on the home: an account's folder, never the terminal's, whose
+    `config.toml` `prepare` (`sessions/codex-home.ts`) writes afresh before each session.
+  - Only `main.ts` of the installed app passes the bridge, and only on its own data folder is it used. A
+    test gives it a temp home and fake CLIs; by hand it runs with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` on throwaway
+    folders.
 - The daemon never imports `@10db/agent-skill`; it copies the folder the build put beside `daemon.mjs`.
 - `mailbox.ts` is the skill's way in when a sandbox blocks the port
   (`docs/architecture/decisions/2026-12-14-the-skill-reaches-10db-through-a-file-mailbox-when-the-port-is-blocked.md`).

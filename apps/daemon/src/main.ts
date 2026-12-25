@@ -45,7 +45,7 @@ import {
   resolveServedAppDir,
   resolveSqliteBinding,
 } from './paths';
-import { agentSkillPlacement } from './agent-skill';
+import { agentSkillPlacement, appBridge } from './agent-skill';
 import { defaultDataDir, readWindowToken, WindowTokenError } from './runtime-files';
 import { readBuildInfo } from './self-update';
 import {
@@ -139,7 +139,7 @@ const check = (resolved: ResolvedTools, ghLogin: GhLoginProbe): Promise<SystemCh
   systemCheck(login, resolved, ghLogin);
 
 // Real sessions run the pinned copies of Claude Code and Codex, fetched into the data dir and checked
-// against the recorded checksums; the builder's own installs are never run. Fake sessions run neither.
+// against the recorded checksums; no session runs the builder's own installs. Fake sessions run neither.
 const agents: RunningAgentTools | null = env.TENDB_FAKE_SCRIPTS
   ? null
   : startPinnedTools({
@@ -261,6 +261,9 @@ try {
   const keychain = systemKeychainFor(
     keychainServiceFor({ bundled: build !== null, dataDir, defaultDataDir: defaultDataDir() }),
   );
+  // Only the installed app has a bridge to name in the builder's Claude Code and Codex settings.
+  const bridge =
+    build === null || agents === null ? null : appBridge(process.execPath, import.meta.dirname);
   const daemon = await startDaemon({
     ...(build ? { build } : {}),
     ...daemonOptionsFromEnv(env, build !== null),
@@ -281,6 +284,7 @@ try {
     appDir: resolveServedAppDir(),
     harnessDir: resolveHarnessDir(),
     agentSkill: agentSkillPlacement(resolveAgentSkillDir(), dataDir, defaultDataDir()),
+    ...(bridge === null ? {} : { agentServerBridge: bridge }),
     // Read when no catalogue is stored: the file the environment names, else the release's own.
     catalogueSnapshot:
       env.TENDB_CATALOGUE_SNAPSHOT ?? join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),

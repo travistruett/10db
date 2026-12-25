@@ -36,7 +36,7 @@ afterEach(() => {
 
 const installable = (): AgentSkillPlacement => ({ kind: 'installable', shippedDir: shipped });
 const make = (placement: AgentSkillPlacement) =>
-  createAgentSkill({ state, placement, home, logger: silentLogger });
+  createAgentSkill({ state, placement, home, servers: null, logger: silentLogger });
 
 describe('createAgentSkill', () => {
   it('is on by default and installs at start', () => {

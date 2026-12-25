@@ -493,8 +493,6 @@ export interface ApiDeps {
   readonly upgradeWebSocket: UpgradeWebSocket;
   /** The MCP endpoint; it authenticates sessions itself. */
   mcp(req: Request): Promise<Response>;
-  /** The builder's MCP endpoint, for the agents the builder runs; `by` is who the call acts as. */
-  builderMcp?(req: Request, by: Answerer): Promise<Response>;
   /** Draws Shape's `see_screen` pictures in the window (§5.5); the routes answer 501 without it. */
   readonly screens?: ScreenRoutes;
   /** Called with every error the API answers as a 500, so the daemon can log it. */
@@ -770,15 +768,6 @@ export function createApp(deps: ApiDeps) {
   base.get('/app/*', served);
   const routes = base
     .all('/mcp', (c) => deps.mcp(c.req.raw))
-    // Behind the credential middleware above: a managed session's token fails it.
-    .all('/builder/mcp', async (c) =>
-      deps.builderMcp
-        ? await deps.builderMcp(
-            c.req.raw,
-            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
-          )
-        : c.json({ error: 'not_implemented', message: 'This daemon has no builder endpoint' }, 501),
-    )
     .get('/health', (c) =>
       c.json(
         c.var.principal.kind === 'none'
@@ -3754,7 +3743,10 @@ export function createApp(deps: ApiDeps) {
       // An empty body is a plain start.
       const input = StartTaskInput.parse(await optionalJson(c.req));
       // A refusal of the start itself goes back in this answer, so it needs no card.
-      const started = deps.services.startTask(taskId, input, { refusalAnswered: true });
+      const started = deps.services.startTask(taskId, input, {
+        refusalAnswered: true,
+        byAgent: !byBuilder(c),
+      });
       // A pull-request start answers before its branch is cut: 202, as a batch start does.
       switch (started.kind) {
         case 'workstream':

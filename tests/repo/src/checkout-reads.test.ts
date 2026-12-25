@@ -70,6 +70,7 @@ const BY_PATH: Record<string, string> = {
   'agent-skill/install.ts': "reads the VERSION of 10db's skill installed in the builder's home",
   'agent-skill/mailbox.ts':
     'reads request files in the mailbox folder it made in its temp folder, never a checkout file; a session may write there, so each is opened with O_NOFOLLOW, must be a regular file with one link within a size cap, and is only ever parsed as a request that the API guards then check',
+  'agent-skill/mcp-registration.ts': `${BUILDER_HOME}: Claude Code's own .claude.json`,
   'api/app-static.ts': BUNDLE,
   'attachments/receive.ts': DATA_DIR,
   'builder-bridge/bridge.ts': `${DATA_DIR}: daemon.json and the skill's token`,

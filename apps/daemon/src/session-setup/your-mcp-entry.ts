@@ -1,4 +1,9 @@
-import { YourMcpSource, yourMcpServerKey, type YourMcpServerKey } from '@10db/contracts';
+import {
+  BUILDER_MCP_SERVER,
+  YourMcpSource,
+  yourMcpServerKey,
+  type YourMcpServerKey,
+} from '@10db/contracts';
 import { z } from 'zod';
 import {
   ClaudeOAuth,
@@ -10,7 +15,7 @@ import {
   TENDB_MCP_SERVER,
   type CodexServerExtras,
 } from '../sessions';
-import type { LeftOut } from './left-out';
+import { OWN_SERVER_REASON, type LeftOut } from './left-out';
 import { yourMcpConfigHash } from './your-mcp-hash';
 
 /** One of the builder's servers as its file declares it, before approval or expansion. */
@@ -270,6 +275,7 @@ export function refusalOf(
   parsed: Parsed,
 ): string | null {
   if (!McpServerName.safeParse(name).success) return "Its name can't be an MCP server name.";
+  if (name === BUILDER_MCP_SERVER) return OWN_SERVER_REASON;
   if (reservedName(name)) return "Its name is kept for 10db's own server.";
   const fields = RawEntry.safeParse(raw);
   if (!fields.success) return "It can't be read: (root)";
