@@ -1,16 +1,13 @@
 import { CatalogueAttempt, CatalogueSource, type CatalogueStatusDto } from '@10db/contracts';
 import { getAppSetting, readAppSetting, setAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
-import type { Clock, Timer } from '../clock';
+import { createSyncSchedule, type Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { Catalogue, CATALOGUE_URL, CatalogueError, parseCatalogue } from './source';
 
 /** models.dev is checked daily; it updates within hours, and only a real change counts. */
 export const CATALOGUE_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-/** The wait before the retry after one failure; each further failure in a row doubles it, up to the cap. */
-const RETRY_BASE_MS = 15 * 60 * 1000;
-const RETRY_CAP_MS = 6 * 60 * 60 * 1000;
 /** The file is 5.9 MB; a fetch slower than this is a failure. */
 const FETCH_TIMEOUT_MS = 60 * 1000;
 
@@ -19,10 +16,6 @@ const DOCUMENT_KEY = 'catalogue.document';
 const DELIVERED_KEY = 'catalogue.delivered';
 const StoredDocument = z.object({ fetchedAt: z.iso.datetime(), catalogue: Catalogue });
 type StoredDocument = z.infer<typeof StoredDocument>;
-
-/** The wait before the retry that follows `failures` failures in a row. */
-const retryDelayMs = (failures: number): number =>
-  Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_CAP_MS);
 
 /** A model of the stored catalogue, by the ID it is run under and the name its maker gives it. */
 export interface NamedModel {
@@ -80,11 +73,6 @@ export interface CatalogueSync {
 
 export function createCatalogueSync(deps: CatalogueSyncDeps): CatalogueSync {
   const { state } = deps;
-  let running: Promise<CatalogueStatusDto> | null = null;
-  let timer: Timer | null = null;
-  let active = false;
-  /** Failures in a row; the next wait grows with it and a good fetch resets it. */
-  let failures = 0;
   /** What this process holds when the database can't be read or written. */
   let remembered: StoredDocument | null = null;
   let deliveredInMemory: string | null = null;
@@ -183,14 +171,14 @@ export function createCatalogueSync(deps: CatalogueSyncDeps): CatalogueSync {
   /** A failure anywhere (the network, the document, the database) keeps the last catalogue and retries. */
   async function run(): Promise<CatalogueStatusDto> {
     let fetched = false;
+    let handedOn = false;
     try {
       const parsed = await fetchAndStore();
       fetched = true;
       attempt = CatalogueAttempt.Succeeded;
-      failures = (await deliver(parsed)) ? 0 : failures + 1;
+      handedOn = await deliver(parsed);
     } catch (error) {
       attempt = CatalogueAttempt.Failed;
-      failures += 1;
       deps.logger.warn(
         { err: error instanceof Error ? error.name : 'error' },
         'model catalogue sync failed; keeping the last catalogue',
@@ -204,52 +192,27 @@ export function createCatalogueSync(deps: CatalogueSyncDeps): CatalogueSync {
         'model refresh after the catalogue sync failed',
       );
     }
-    rearm();
+    schedule.rearm(!handedOn);
     return status();
   }
 
-  const sync = (): Promise<CatalogueStatusDto> => {
-    running ??= run().finally(() => {
-      running = null;
-    });
-    return running;
-  };
-
-  const syncQuietly = (): Promise<void> =>
-    sync().then(
-      () => undefined,
-      (error: unknown) => {
-        deps.logger.error({ err: error instanceof Error ? error.name : 'error' }, 'sync failed');
-      },
-    );
-  const schedule = (ms: number): void => {
-    if (!active) return;
-    timer = deps.clock.setTimeout(() => {
-      void syncQuietly();
-    }, ms);
-  };
-  const rearm = (): void => {
-    timer?.cancel();
-    timer = null;
-    schedule(failures === 0 ? CATALOGUE_SYNC_INTERVAL_MS : retryDelayMs(failures));
-  };
+  const schedule = createSyncSchedule({
+    clock: deps.clock,
+    logger: deps.logger,
+    intervalMs: CATALOGUE_SYNC_INTERVAL_MS,
+    run,
+  });
 
   return {
     status,
     catalogue,
-    sync,
+    sync: schedule.sync,
     start() {
-      active = true;
       const doc = stored();
       const age = doc === null ? Infinity : deps.clock.now().getTime() - Date.parse(doc.fetchedAt);
-      if (age >= CATALOGUE_SYNC_INTERVAL_MS) void syncQuietly();
-      else schedule(CATALOGUE_SYNC_INTERVAL_MS - age);
+      schedule.start(CATALOGUE_SYNC_INTERVAL_MS - age);
     },
-    stop() {
-      active = false;
-      timer?.cancel();
-      timer = null;
-    },
+    stop: schedule.stop,
   };
 }
 
