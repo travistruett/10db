@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-24
 - **Amends:** `decisions/2026-12-07-main-reruns-failed-e2e-once.md`
+- **Amended by:** `decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md`, for which job asks on main
 
 ## Decision
 
