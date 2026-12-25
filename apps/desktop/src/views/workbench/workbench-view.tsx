@@ -51,7 +51,6 @@ import { HeaderNotices } from './header-notices';
 import { PassHeader } from './pass-header';
 import { PassWorkspace } from './pass-workspace';
 import { queueRows } from './queue-rows';
-import type { PassWorkspaceProps } from './pass-workspace-props';
 import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
@@ -135,7 +134,7 @@ export interface WorkbenchActions {
   readonly findPages: () => Promise<unknown>;
 }
 
-export interface WorkbenchScreenProps {
+interface WorkbenchScreenProps {
   readonly project: ProjectViewDto;
   /** The project's live pass; null with none, undefined until read. */
   readonly live: PassViewDto | null | undefined;
@@ -153,8 +152,6 @@ export interface WorkbenchScreenProps {
   readonly now: number;
   /** Selects a page of the pass; the view's address holds the selection. */
   readonly onSelect: (taskId: TaskId) => void;
-  /** Draws the pass's queue and the selected page's thread. */
-  readonly renderWorkspace: (props: PassWorkspaceProps) => ReactNode;
   readonly actions: WorkbenchActions;
 }
 
@@ -177,7 +174,7 @@ function closeFinished(before: PassDto | null, after: PassDto | null): PassDto |
  * The Workbench (spec §4) for one project: why a pass needs a page area when it has none, the picker
  * while no pass is open, else the pass's header over its workspace.
  */
-export function WorkbenchScreen(props: WorkbenchScreenProps) {
+function WorkbenchScreen(props: WorkbenchScreenProps) {
   const navigate = useNavigate();
   // The checklist follows the address, above whichever state the Workbench is in: a notification, a card or the
   // start page's line opens it, whether or not a pass is open; its own close takes it out of the address.
@@ -206,7 +203,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
 
 function WorkbenchBody(props: WorkbenchScreenProps) {
   const { project, live, start, tasks, inbox, search, goalPages, now, newPages } = props;
-  const { onSelect, renderWorkspace, actions } = props;
+  const { onSelect, actions } = props;
   const [dialog, setDialog] = useState<Dialog>(null);
   // The live pass last read, and the one whose close finished while it was on screen, which the picker
   // confirms in a line until another pass opens.
@@ -401,24 +398,24 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       />
       <HeaderNotices view={live} inbox={inbox} />
       <HeldNoteAsk project={project} />
-      {renderWorkspace({
-        view: live,
-        inbox,
-        project,
-        selected: search.task ?? null,
-        onSelect,
-        onAddPage: () => {
+      <PassWorkspace
+        view={live}
+        inbox={inbox}
+        project={project}
+        selected={search.task ?? null}
+        onSelect={onSelect}
+        onAddPage={() => {
           setDialog('add-page');
-        },
-        passActions: {
+        }}
+        passActions={{
           onClose: () => {
             setDialog('close');
           },
           onAbandon: () => {
             setDialog('abandon');
           },
-        },
-      })}
+        }}
+      />
       {dialog === 'add-page' ? (
         <AddPageModal
           project={project}
@@ -551,7 +548,6 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
       onSelect={(task) => {
         void navigate({ to: '/workbench', search: { task } });
       }}
-      renderWorkspace={(props) => <PassWorkspace {...props} />}
       actions={actions}
     />
   );

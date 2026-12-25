@@ -5,11 +5,7 @@ import { queueRank } from './queue-order';
 // Workbench spec §4.3, §4.6: J and K move through the queue and Enter selects; N goes to the next page
 // that waits on the builder; ⌘L copies the shown page's link; ⌘E opens the latest turn's files in the
 // builder's editor; Escape leaves the composer for the queue.
-// Letters typed into the composer are text, and a region marked with `KEYS_IGNORE_ATTRIBUTE` keeps its
-// own keys. Enter and Shift+Enter are the composer's.
-
-/** Marks a region that handles its own keys; the Workbench's keys skip it. */
-export const KEYS_IGNORE_ATTRIBUTE = 'data-workbench-keys-ignore';
+// Letters typed into the composer are text. Enter and Shift+Enter are the composer's.
 
 export const WorkbenchKey = {
   Next: 'next',
@@ -35,8 +31,6 @@ export interface KeyPress {
 export interface KeyPlace {
   /** The key landed in a field: a letter there is text. */
   readonly editing: boolean;
-  /** The key landed inside a region that keeps its own keys. */
-  readonly ignored: boolean;
   /** A dialog or menu is open over the view. */
   readonly dialog: boolean;
 }
@@ -49,7 +43,7 @@ const LETTERS: Readonly<Record<string, WorkbenchKey>> = {
 
 /** What a key press does in the Workbench, or null when it is left to where it landed. */
 export function workbenchKey(press: KeyPress, place: KeyPlace): WorkbenchKey | null {
-  if (place.ignored || place.dialog || press.isComposing) return null;
+  if (place.dialog || press.isComposing) return null;
   const command = press.metaKey || press.ctrlKey;
   // ⌘L types nothing, so it copies from the composer too.
   if (command && !press.shiftKey && !press.altKey && press.key.toLowerCase() === 'l')

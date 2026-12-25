@@ -19,7 +19,6 @@ import {
 import {
   blockedReason,
   changedLine,
-  othersOf,
   pageLabelIn,
   type JoinableTask,
   type PickTicks,
@@ -384,7 +383,7 @@ export function PageList({
               }}
               isRecordSelectable={(task) =>
                 ticks.tasks.some((t) => t.taskId === task.taskId) ||
-                blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas) === null
+                blockedReason(task, ticks, areas) === null
               }
               getRecordSelectionCheckboxProps={(task) => ({ 'aria-label': task.title })}
               allRecordsSelectionCheckboxProps={{ 'aria-label': 'Tick every task' }}
@@ -395,7 +394,7 @@ export function PageList({
                   render: (task) => {
                     const blocked = ticks.tasks.some((t) => t.taskId === task.taskId)
                       ? null
-                      : blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas);
+                      : blockedReason(task, ticks, areas);
                     return (
                       <NameCell label={task.title} notes={blocked === null ? [] : [blocked]} />
                     );
