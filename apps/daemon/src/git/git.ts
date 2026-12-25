@@ -5449,11 +5449,7 @@ export function createGit(opts: GitOptions = {}): Git {
         if (!valid)
           throw new InvalidError(`${ref} is not a branch name, so the copy is not restored`);
         // A session may have made the branch a symbolic ref to another one: moving it would move that one.
-        const symbolic = await git(c, ['symbolic-ref', '-q', ref]).then(
-          () => true,
-          () => false,
-        );
-        if (symbolic)
+        if (await isSymbolic(c, ref))
           throw new InvalidError(`${ref} is a symbolic ref, so the copy is not restored`);
         const held = await revParse(c, `${ref}^{commit}`);
         // A session may have switched HEAD to another branch or detached it: HEAD goes back to the copy's own

@@ -514,6 +514,20 @@ describe('worktreeIgnoredFiles', () => {
   });
 });
 
+describe('restoreCopy', () => {
+  it('stops before moving HEAD when git cannot say whether the branch is a symbolic ref', async () => {
+    const start = await add('r');
+    gitIn(at('r'), 'checkout', '--detach', '-q');
+    writeFileSync(join(main(), '.git', 'refs', 'heads', '10db', 'r'), 'garbage\n');
+
+    await expect(git.restoreCopy(at('r'), '10db/r', start, [])).rejects.toMatchObject({
+      name: 'GitError',
+      exitCode: 128,
+    });
+    expect(gitIn(at('r'), 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+  });
+});
+
 describe('deleteBranchIfAt', () => {
   /** The local config keys of branch `name`'s section, sorted. */
   const branchKeys = (name: string) =>
