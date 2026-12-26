@@ -5,6 +5,7 @@
   `decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`,
   `decisions/2026-12-14-the-builder-mcp-is-the-one-channel.md`, `decisions/2026-10-29-builder-mcp-endpoint.md`,
   `decisions/2026-10-29-dev-ui-over-the-factory.md`
+- **Amended by:** `decisions/2026-12-25-an-agents-tools-are-the-commands.md`, for `/builder/mcp`, now gone
 
 ## Decision
 

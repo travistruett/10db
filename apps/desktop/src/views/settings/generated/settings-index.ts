@@ -4,7 +4,8 @@ import type { SettingsIndexEntry } from '../settings-search';
 
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"agent-skill","kind":"card","label":"Status"},
-  {"section":"agent-skill","kind":"row","label":"Agents in any repo can use 10db","description":"Links the 10db-task skill into Claude Code and Codex."},
+  {"section":"agent-skill","kind":"card","label":"Tools"},
+  {"section":"agent-skill","kind":"row","label":"Agents in any repo can use 10db","description":"Adds 10db's tools and its 10db-task skill to Claude Code and Codex."},
   {"section":"appearance","kind":"row","label":"Theme","description":"The window's title bar follows it too."},
   {"section":"areas","kind":"card","label":"Areas","description":"Split the project into parts, so tasks in different parts run at the same time."},
   {"section":"areas","kind":"card","label":"Hazards","description":"Lockfiles, migrations and other files any task might change, kept to one task at a time."},

@@ -36,7 +36,7 @@ afterEach(() => {
 
 const installable = (): AgentSkillPlacement => ({ kind: 'installable', shippedDir: shipped });
 const make = (placement: AgentSkillPlacement) =>
-  createAgentSkill({ state, placement, home, logger: silentLogger });
+  createAgentSkill({ state, placement, home, servers: null, logger: silentLogger });
 
 describe('createAgentSkill', () => {
   it('names the folder a link was written through when its parent folder is itself a link', () => {

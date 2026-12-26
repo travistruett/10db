@@ -52,7 +52,7 @@ import { taskForChat } from './task-view';
 // Removing a task the chat didn't file, and retiring, withdrawing or superseding a record, ask the
 // builder on a card first; a filed task, an edit, a start and a rename answer a row the tab draws.
 
-/** What the builder's MCP tools answer, by name, over the daemon's services, for who the call acts as. */
+/** What the tools on the Board, the Inbox and Knowledge answer, by name, over the daemon's services, for who the call acts as. */
 export type BuilderTools = Record<BuilderToolName, (args: unknown, by: Answerer) => unknown>;
 
 export interface ChatToolsDeps {

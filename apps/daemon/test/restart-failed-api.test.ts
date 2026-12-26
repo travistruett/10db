@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
+  AGENT_SKILL_TOKEN_FILE,
   ANSWERER_HEADER,
   Answerer,
   BatchDto,
@@ -124,6 +127,41 @@ describe('POST /tasks/:id/start on a task whose run failed in an open batch', ()
     expect(fresh.id).not.toBe(batchId);
     const old = (await batchesOf(project.id)).find((b) => b.id === batchId);
     expect(old?.state).toBe('ABANDONED');
+    // The repo has no origin, so the new batch's cut is refused; wait for it before the daemon stops.
+    await waitForAsync(async () =>
+      (await batchesOf(project.id)).every((b) => b.id !== fresh.id) ? true : undefined,
+    );
+  });
+});
+
+describe("POST /tasks/:id/start with an agent's token", () => {
+  it('starts only a task that is Ready, or failed and started over', async () => {
+    const { project, task, batchId } = await failedInOpenBatch();
+    const beta = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
+      title: 'Beta',
+      acceptanceCriteria: ['x'],
+      areas: ['src'],
+      dependsOn: [task.id],
+    });
+    const token = readFileSync(join(data.path, AGENT_SKILL_TOKEN_FILE), 'utf8');
+    const agentStart = (taskId: TaskId, body: unknown) =>
+      apiClient(daemon.url, token).send('POST', `/tasks/${taskId}/start`, body);
+
+    // The window starts the first of these, as the case above shows.
+    for (const [id, body] of [
+      [task.id, {}],
+      [beta.id, {}],
+      [beta.id, { fresh: true }],
+    ] as const) {
+      const refused = await agentStart(id, body);
+      expect(refused.status).toBe(409);
+      expect(JSON.stringify(refused.body)).toContain("not ready, so it can't be started");
+    }
+    expect((await batchesOf(project.id)).map((b) => [b.id, b.state])).toEqual([[batchId, 'OPEN']]);
+
+    const started = await agentStart(task.id, { fresh: true });
+    expect(started.status).toBe(202);
+    const fresh = BatchDto.parse(started.body);
     // The repo has no origin, so the new batch's cut is refused; wait for it before the daemon stops.
     await waitForAsync(async () =>
       (await batchesOf(project.id)).every((b) => b.id !== fresh.id) ? true : undefined,

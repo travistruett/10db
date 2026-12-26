@@ -43,7 +43,6 @@ function app(
     services,
     upgradeWebSocket: noUpgrade,
     mcp: () => Promise.resolve(new Response('mcp')),
-    builderMcp: () => Promise.resolve(new Response('builder')),
   });
 }
 const auth = { headers: { Authorization: `Bearer ${TOKEN}` } };
@@ -304,19 +303,6 @@ describe('API', () => {
       (await app().request('/projects', { headers: { Authorization: 'Bearer wrong' } })).status,
     ).toBe(401);
     expect((await app().request('/projects', auth)).status).toBe(200);
-  });
-
-  it("serves /builder/mcp to the UI token and the agents', and to no session", async () => {
-    const post = (headers: Record<string, string>) =>
-      app().request('/builder/mcp', { method: 'POST', headers });
-    expect((await post({})).status).toBe(401);
-    // A managed session's token is neither.
-    expect((await post({ Authorization: 'Bearer lane-session-token' })).status).toBe(401);
-    for (const headers of [auth.headers, { Authorization: `Bearer ${SKILL_TOKEN}` }]) {
-      const ok = await post(headers);
-      expect(ok.status).toBe(200);
-      expect(await ok.text()).toBe('builder');
-    }
   });
 
   it('opens the event stream by a ticket only, never by the token', async () => {
