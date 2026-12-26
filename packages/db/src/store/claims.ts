@@ -172,10 +172,7 @@ export function claimConflictIn(
 }
 
 /** Grants every requested claim or none. Active claims never overlap (spec §8.1). */
-export function acquireClaims(
-  ctx: WriteContext,
-  input: ClaimAsk & { readonly leaseExpiresAt: string },
-): AcquireResult {
+export function acquireClaims(ctx: WriteContext, input: ClaimAsk): AcquireResult {
   const conflict = claimConflict(ctx.tx, input);
   if (conflict !== null) return { ok: false, conflict };
   const toInsert = uniqueRequests(input.requests).filter(
@@ -192,8 +189,6 @@ export function acquireClaims(
         workstreamId: input.workstreamId,
         kind: request.kind,
         name: request.name,
-        exclusive: true,
-        leaseExpiresAt: input.leaseExpiresAt,
         releasedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
@@ -281,22 +276,4 @@ export function workstreamsHoldingClaims(db: DbReader): WorkstreamId[] {
     .where(isNull(schema.claims.releasedAt))
     .all()
     .map((row) => row.id);
-}
-
-export function renewClaimLeases(
-  ctx: WriteContext,
-  workstreamIds: readonly WorkstreamId[],
-  expiresAt: string,
-): void {
-  if (workstreamIds.length === 0) return;
-  ctx.tx
-    .update(schema.claims)
-    .set({ leaseExpiresAt: expiresAt, updatedAt: ctx.now })
-    .where(
-      and(
-        inArray(schema.claims.workstreamId, [...workstreamIds]),
-        isNull(schema.claims.releasedAt),
-      ),
-    )
-    .run();
 }

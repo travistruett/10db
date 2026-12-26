@@ -107,8 +107,6 @@ export type PutBackKeptWork = (input: {
 }) => Promise<PutBackResult>;
 
 export interface PassOpenDeps {
-  /** How long the page claims are leased before the scheduler renews them. */
-  readonly leaseMs: number;
   /** Called for each task with saved work, once it joins a pass's copy. */
   readonly putBack: PutBackKeptWork;
 }
@@ -303,8 +301,7 @@ export async function openPass(
         made.map((t) => t.id),
       );
       stackOn(w, id, target);
-      const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
-      const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks, leaseExpiresAt);
+      const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks);
       if (input.send) sendFirstMessages(w, id, input.send);
       return { ...inserted, waiting };
     });
@@ -416,7 +413,6 @@ export function startPassTasks(
   passId: PassId,
   batchId: BatchId,
   tasks: readonly TaskDto[],
-  leaseExpiresAt: string,
 ): PassPageWaitDto[] {
   const waiting: PassPageWaitDto[] = [];
   const areas = passAreasOf(w.tx, passId);
@@ -430,7 +426,6 @@ export function startPassTasks(
         name,
       })),
       copyHazards: copyHazardNames(project),
-      leaseExpiresAt,
     });
     if (claimed.ok) continue;
     const holder = getTask(w.tx, getWorkstreamRow(w.tx, claimed.conflict.heldBy).taskId);

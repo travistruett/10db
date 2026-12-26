@@ -14,7 +14,6 @@ import {
   copyHazardNames,
   releaseClaim,
   releaseClaims,
-  renewClaimLeases,
   type ClaimRequest,
 } from './claims';
 import { findToolOp, insertToolOp, replaceToolOp } from './tool-ops';
@@ -268,7 +267,6 @@ describe('claims', () => {
         projectId: project.id,
         workstreamId: ws.id,
         requests: claimRequestsForTask(task, project),
-        leaseExpiresAt: '2026-10-13T12:01:00.000Z',
       }),
     );
     const retag = () => store.write((ctx) => patchTask(ctx, task.id, { areas: ['ui'] })).value;
@@ -310,7 +308,6 @@ describe('claims', () => {
         projectId: project.id,
         workstreamId: held.ws.id,
         requests: claimRequestsForTask(held.task, project),
-        leaseExpiresAt: '2026-10-13T12:01:00.000Z',
       }),
     );
     expect(split).toThrow(ConflictError);
@@ -321,7 +318,6 @@ describe('claims', () => {
         projectId: elsewhere.project.id,
         workstreamId: elsewhere.ws.id,
         requests: claimRequestsForTask(elsewhere.task, elsewhere.project),
-        leaseExpiresAt: '2026-10-13T12:01:00.000Z',
       }),
     );
     expect(getTask(store.db, open.id).areas).toEqual(['ui', 'api']);
@@ -363,14 +359,12 @@ describe('claims', () => {
   it('is all-or-nothing and reports who holds a conflicting claim', () => {
     const a = seedWorkstream('A', ['api']);
     const b = seedWorkstream('B', ['api', 'ui'], a.project);
-    const lease = '2026-10-13T12:01:00.000Z';
     const sameProject = a.project.id;
     const first = store.write((ctx) =>
       acquireClaims(ctx, {
         projectId: sameProject,
         workstreamId: a.ws.id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: lease,
       }),
     ).value;
     expect(first.ok).toBe(true);
@@ -383,7 +377,6 @@ describe('claims', () => {
           { kind: 'area', name: 'ui' },
           { kind: 'area', name: 'api' },
         ],
-        leaseExpiresAt: lease,
       }),
     ).value;
     expect(second).toEqual({ ok: false, conflict: { kind: 'area', name: 'api', heldBy: a.ws.id } });
@@ -394,7 +387,6 @@ describe('claims', () => {
         projectId: sameProject,
         workstreamId: a.ws.id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: lease,
       }),
     ).value;
     expect(again.ok).toBe(true);
@@ -406,14 +398,12 @@ describe('claims', () => {
         projectId: sameProject,
         workstreamId: b.ws.id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: lease,
       }),
     ).value;
     expect(third.ok).toBe(true);
   });
 
   it('releases one claim and keeps the rest, once', () => {
-    const lease = '2026-10-13T12:01:00.000Z';
     const a = seedWorkstream('A', ['api']);
     const claimed = store.write((ctx) =>
       acquireClaims(ctx, {
@@ -423,7 +413,6 @@ describe('claims', () => {
           { kind: 'area', name: 'api' },
           { kind: 'hazard', name: 'migrations' },
         ],
-        leaseExpiresAt: lease,
       }),
     ).value;
     const hazard = claimed.ok ? claimed.claims.find((c) => c.kind === 'hazard') : undefined;
@@ -439,7 +428,6 @@ describe('claims', () => {
 });
 
 describe('per-copy hazards', () => {
-  const lease = '2026-10-13T12:01:00.000Z';
   const b1 = mintId('Batch');
   const b2 = mintId('Batch');
   const copyHazards = new Set(['harness']);
@@ -449,7 +437,6 @@ describe('per-copy hazards', () => {
         projectId: who.project.id,
         workstreamId: who.ws.id,
         requests: [{ kind: 'hazard', name }],
-        leaseExpiresAt: lease,
         copyHazards,
         ...(areaScope ? { areaScope } : {}),
       }),
@@ -481,7 +468,6 @@ describe('per-copy hazards', () => {
 });
 
 describe('claims by scope', () => {
-  const lease = '2026-10-13T12:01:00.000Z';
   const b1 = mintId('Batch');
   const b2 = mintId('Batch');
   interface Held {
@@ -532,7 +518,6 @@ describe('claims by scope', () => {
           projectId: who.project.id,
           workstreamId: who.ws.id,
           requests: [{ kind: held.kind, name: held.name }],
-          leaseExpiresAt: lease,
           ...(held.areaScope ? { areaScope: held.areaScope } : {}),
         }),
       ).value;
@@ -542,17 +527,13 @@ describe('claims by scope', () => {
 });
 
 describe('claim cases', () => {
-  const lease = '2026-10-13T12:01:00.000Z';
   const area = (name: string): ClaimRequest => ({ kind: 'area', name });
   const hazard = (name: string): ClaimRequest => ({ kind: 'hazard', name });
   const acquire = (
     projectId: ReturnType<typeof seedProject>['id'],
     workstreamId: ReturnType<typeof seedWorkstream>['ws']['id'],
     requests: ClaimRequest[],
-  ) =>
-    store.write((ctx) =>
-      acquireClaims(ctx, { projectId, workstreamId, requests, leaseExpiresAt: lease }),
-    );
+  ) => store.write((ctx) => acquireClaims(ctx, { projectId, workstreamId, requests }));
   const names = (events: { type: string }[], type: string) =>
     events.filter((e) => e.type === type).length;
 
@@ -613,26 +594,6 @@ describe('claim cases', () => {
     expect(second.events).toEqual([]);
   });
 
-  it('renews only active claims of the listed workstreams and stamps updatedAt', () => {
-    const a = seedWorkstream('A', ['api']);
-    const b = seedWorkstream('B', ['ui'], a.project);
-    const c = seedWorkstream('C', ['api'], a.project);
-    acquire(a.project.id, a.ws.id, [area('api')]);
-    acquire(a.project.id, b.ws.id, [area('ui')]);
-    acquire(a.project.id, c.ws.id, [area('data')]);
-    store.write((ctx) => releaseClaims(ctx, c.ws.id));
-    const renewed = '2026-10-13T13:00:00.000Z';
-    nowMs = Date.parse('2026-10-13T12:30:00.000Z');
-    store.write((ctx) => {
-      renewClaimLeases(ctx, [a.ws.id, c.ws.id], renewed);
-    });
-    const [ca] = activeClaims(store.db, a.ws.id);
-    expect(ca).toMatchObject({ leaseExpiresAt: renewed, updatedAt: '2026-10-13T12:30:00.000Z' });
-    const [cb] = activeClaims(store.db, b.ws.id);
-    expect(cb).toMatchObject({ leaseExpiresAt: lease, updatedAt: '2026-10-13T12:00:00.000Z' });
-    expect(activeClaims(store.db, c.ws.id)).toEqual([]);
-  });
-
   it('lists the ids of every run that is not done, failed or cancelled, and no other', () => {
     const queued = seedWorkstream('Q', ['api']);
     const running = seedWorkstream('R', ['ui'], queued.project);
@@ -649,16 +610,6 @@ describe('claim cases', () => {
       transitionWorkstream(ctx, cancelled.ws.id, { to: S.Cancelled, fence: null });
     });
     expect(liveWorkstreamIds(store.db).sort()).toEqual([queued.ws.id, running.ws.id].sort());
-  });
-
-  it('treats an empty renewal list as a no-op', () => {
-    const a = seedWorkstream('A', ['api']);
-    acquire(a.project.id, a.ws.id, [area('api')]);
-    nowMs += 60_000;
-    store.write((ctx) => {
-      renewClaimLeases(ctx, [], '2026-10-13T13:00:00.000Z');
-    });
-    expect(activeClaims(store.db, a.ws.id)[0]).toMatchObject({ leaseExpiresAt: lease });
   });
 });
 

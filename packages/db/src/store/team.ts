@@ -144,11 +144,7 @@ function writeContacts(ctx: WriteContext, personId: PersonId, list: PersonInput[
     }
     ctx.tx
       .update(schema.personContacts)
-      .set(
-        existing.userId === fields.userId
-          ? fields
-          : { ...fields, dmChannelId: null, dmCursor: null },
-      )
+      .set(existing.userId === fields.userId ? fields : { ...fields, dmChannelId: null })
       .where(eq(schema.personContacts.id, existing.id))
       .run();
   }
@@ -294,7 +290,7 @@ export function setDmChannel(
 export function clearTeamDmChannels(ctx: WriteContext, teamId: string): number {
   return ctx.tx
     .update(schema.personContacts)
-    .set({ dmChannelId: null, dmCursor: null, updatedAt: ctx.now })
+    .set({ dmChannelId: null, updatedAt: ctx.now })
     .where(eq(schema.personContacts.teamId, teamId))
     .returning({ id: schema.personContacts.id })
     .all().length;

@@ -875,7 +875,6 @@ describe('a failing check a fix of this head owns', () => {
         projectId: h.project.id,
         workstreamId: holder.id,
         requests: [{ kind: 'hazard', name: 'api' }],
-        leaseExpiresAt: '2099-01-01T00:00:00.000Z',
       });
     });
     h.settle(holder.id, 'RUNNING');

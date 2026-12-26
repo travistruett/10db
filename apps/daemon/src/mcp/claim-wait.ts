@@ -553,7 +553,6 @@ function tryAcquire(a: Asking): {
       projectId: a.projectId,
       workstreamId: me,
       requests: [{ kind: a.kind, name: a.name }],
-      leaseExpiresAt: row.leaseExpiresAt ?? ctx.now,
       copyHazards: copyHazardNames(getProject(ctx.tx, a.projectId)),
       ...(areaScope ? { areaScope } : {}),
     };

@@ -172,7 +172,6 @@ function running(title = 'Alpha', areas = ['api']): { task: TaskDto; workstream:
       projectId: project.id,
       workstreamId: seeded.workstream.id,
       requests: claimRequestsForTask(seeded.task, project),
-      leaseExpiresAt: '2999-01-01T00:00:00.000Z',
     });
     transitionWorkstream(ctx, seeded.workstream.id, { to: WorkstreamState.Starting, fence: null });
     transitionWorkstream(ctx, seeded.workstream.id, { to: WorkstreamState.Running, fence: null });
@@ -188,7 +187,6 @@ function idleHolder(title: string, areas: string[]) {
       projectId: project.id,
       workstreamId: idle.workstream.id,
       requests: claimRequestsForTask(idle.task, project),
-      leaseExpiresAt: '2999-01-01T00:00:00.000Z',
     });
   });
   return idle;
@@ -277,7 +275,6 @@ describe('watcher', () => {
         projectId: project.id,
         workstreamId: workstream.id,
         requests: claimRequestsForTask(task, project),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Starting, fence: null });
       transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Running, fence: null });
@@ -295,7 +292,6 @@ describe('watcher', () => {
         projectId: project.id,
         workstreamId: workstream.id,
         requests: [{ kind: 'area', name: 'ui' }],
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
     });
 
@@ -994,7 +990,6 @@ describe('worktree checkouts', () => {
         projectId: project.id,
         workstreamId: workstream.id,
         requests: claimRequestsForTask(task, project),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
         areaScope: batch.id,
         copyHazards: copyHazardNames(project),
       });

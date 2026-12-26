@@ -76,7 +76,7 @@ async function stacked(a: Awaited<ReturnType<typeof closedPass>>) {
   const opened = await openPassInCopy(
     w.h.ctx,
     { projectId: w.h.project.id, name: 'More pages', taskIds: [task.id] },
-    { leaseMs: 60_000, putBack: nothingKept },
+    { putBack: nothingKept },
     w.copies,
   );
   const folder = copyFolderOf(w.h.ctx, opened);

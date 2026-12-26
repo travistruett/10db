@@ -55,7 +55,6 @@ describe('the Start Pass preview', () => {
         projectId: h.project.id,
         workstreamId: ws.id,
         requests: [{ kind: 'area', name: 'people' }],
-        leaseExpiresAt: '2099-01-01T00:00:00.000Z',
       });
     });
 

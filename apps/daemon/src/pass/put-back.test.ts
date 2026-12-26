@@ -89,7 +89,7 @@ async function inLaterPass(put: PutBackKeptWork): Promise<string> {
   const later = await openPass(
     ctx,
     { projectId: w.h.project.id, name: 'Again', taskIds: [w.settings.id] },
-    { leaseMs: 60_000, putBack: put },
+    { putBack: put },
   );
   return copyFolderOf(ctx, later);
 }

@@ -171,7 +171,7 @@ describe('takeOut', () => {
           w.opened.pass.id,
           { pages: [], taskIds: [w.settings.id], firstMessage: null },
           Answerer.Builder,
-          { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
+          { putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read(w, 'src/settings/new.tsx'), label).toBe('added in the turn\nand by hand\n');
         w.write('src/settings/new.tsx', 'added in the turn\nand by hand\nand after Add Page\n');

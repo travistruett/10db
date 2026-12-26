@@ -141,8 +141,8 @@ describe('the mailbox pull', () => {
     const first = note(shared.label, 1);
     batch = [first];
     await mailbox.pull();
-    expect(rows().map((row) => [row.id, row.linkId, row.state, row.late])).toEqual([
-      [first.id, shared.id, 'received', false],
+    expect(rows().map((row) => [row.id, row.linkId, row.late])).toEqual([
+      [first.id, shared.id, false],
     ]);
     expect(lastAck()).toEqual({ v: REVIEW_V, answers: [applied(first.id)] });
 

@@ -360,7 +360,6 @@ describe('the lane pull', () => {
         projectId: engine.project.id,
         workstreamId: run.id,
         requests: [FOLDER_CLAIM],
-        leaseExpiresAt: new Date(engine.clock.now().getTime() + 60_000).toISOString(),
       });
     });
 

@@ -68,8 +68,6 @@ export function insertKind(ctx: WriteContext, input: KindInput): KindDto {
   const row: KindRow = {
     id: mintId('Kind'),
     ...config,
-    // The column is unread but not null: every kind fails at the review limit.
-    failsAtLimit: true,
     position: (last?.value ?? -1) + 1,
     createdAt: ctx.now,
     updatedAt: ctx.now,

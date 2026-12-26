@@ -159,7 +159,7 @@ async function openedPass(): Promise<{ passId: PassId; settings: TaskDto; people
   const opened = await openPass(
     h.ctx,
     { projectId: h.project.id, name: 'Polish pages', taskIds: [settings.id, people.id] },
-    { leaseMs: 60_000, putBack: nothingKept },
+    { putBack: nothingKept },
   );
   copy = copyFolderOf(h.ctx, opened);
   return { passId: opened.pass.id, settings, people };

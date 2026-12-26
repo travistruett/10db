@@ -672,7 +672,6 @@ describe('scheduler', () => {
           projectId: project.id,
           workstreamId: holder.workstream.id,
           requests: [request],
-          leaseExpiresAt: new Date(clock.now().getTime() + 3_600_000).toISOString(),
         });
       });
     };
@@ -802,14 +801,12 @@ describe('scheduler', () => {
   });
 
   describe('claim waits between runs', () => {
-    const lease = () => new Date(clock.now().getTime() + 60_000).toISOString();
     const claim = (id: WorkstreamId, project: { id: ProjectId }, name: string): void => {
       state.write((ctx) => {
         const held = acquireClaims(ctx, {
           projectId: project.id,
           workstreamId: id,
           requests: [{ kind: 'area', name }],
-          leaseExpiresAt: lease(),
         });
         if (!held.ok) throw new Error(`${name} was not claimed`);
       });
@@ -1068,7 +1065,6 @@ describe('scheduler', () => {
         projectId: a.project.id,
         workstreamId: holder.workstream.id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: new Date(clock.now().getTime() + 60_000).toISOString(),
       });
       if (!held.ok) throw new Error('the holder did not claim api');
     });
@@ -1233,7 +1229,6 @@ describe('UI Workbench passes', () => {
         projectId: project.id,
         workstreamId: ws.id,
         requests: [{ kind: 'area', name: 'settings' }],
-        leaseExpiresAt: clock.now().toISOString(),
       });
       if (!claimed.ok) throw new Error('the page was not claimed');
       return { pass, batch, task, workstream: ws };
@@ -1259,9 +1254,6 @@ describe('UI Workbench passes', () => {
     });
     const [claim] = activeClaims(store.db, opened.workstream.id);
     expect(claim?.name).toBe('settings');
-    // The heartbeat renews it, as it renews every live workstream's claims.
-    expect(claim?.leaseExpiresAt).not.toBe(clock.now().toISOString());
-    expect(Date.parse(claim?.leaseExpiresAt ?? '')).toBeGreaterThan(clock.now().getTime());
   });
 
   /** The builder writes to the page's task. */
@@ -1440,7 +1432,6 @@ describe('UI Workbench passes', () => {
         projectId: project.id,
         workstreamId: holder.workstream.id,
         requests: [{ kind: 'area', name: 'settings' }],
-        leaseExpiresAt: clock.now().toISOString(),
       }),
     );
     moveWorkstream(holder.workstream.id, 'STARTING');

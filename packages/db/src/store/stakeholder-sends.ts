@@ -448,13 +448,9 @@ export function markAnswered(
   });
 }
 
-export function closeSend(
-  ctx: WriteContext,
-  id: StakeholderSendId,
-  reason: 'builder' | 'taken_back' | 'cancelled',
-): void {
+export function closeSend(ctx: WriteContext, id: StakeholderSendId): void {
   const row = guarded(ctx, id, 'close', [SendState.Draft, SendState.Sending, SendState.Sent]);
-  change(ctx, row, { state: SendState.Closed, closedReason: reason });
+  change(ctx, row, { state: SendState.Closed });
 }
 
 export function failSend(ctx: WriteContext, id: StakeholderSendId, error: string): void {

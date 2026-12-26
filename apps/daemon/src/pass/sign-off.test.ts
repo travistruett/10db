@@ -96,7 +96,6 @@ describe('signOffSteps', () => {
         projectId: w.h.project.id,
         workstreamId: w.runOf(w.settings),
         requests: claimRequestsForTask(w.settings, getProject(c.tx, w.h.project.id)),
-        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
       }),
     );
     w.write('src/notes.md', 'dirt no page owns\n');

@@ -85,7 +85,6 @@ async function world(
     gateWhere: (pass) => closeGateOf(passGateKind(getProject(w.h.store.db, pass.projectId))),
     openFollowOn: (input) =>
       openPass(w.h.ctx, input, {
-        leaseMs: 60_000,
         putBack: (put) => putBackKeptWork(w.deps, put),
       }),
   };

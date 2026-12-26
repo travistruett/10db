@@ -198,7 +198,6 @@ describe('POST /tasks/:id/start on a task whose failed lane run kept its claims'
         projectId: project.id,
         workstreamId: ws.id,
         requests: claimRequestsForTask(task, getProject(ctx.tx, project.id)),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!claimed.ok) throw new Error('the failed run could not claim its area');
       for (const to of ['STARTING', 'RUNNING', 'FAILED'] as const)

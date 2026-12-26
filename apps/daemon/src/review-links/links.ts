@@ -485,7 +485,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         state.write((ctx) =>
           setReviewGeneration(ctx, id, FIRST, {
             reviewSha: made.sha,
-            keptSha: made.keptSha,
             throughTurn: made.throughTurn,
           }),
         );
@@ -524,7 +523,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       (ctx) =>
         setReviewGeneration(ctx, id, FIRST, {
           state: ReviewGenerationState.Live,
-          liveAt: ctx.now,
         }) &&
         setReviewLinkState(ctx, id, {
           state: link.state,
@@ -1086,7 +1084,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           setReviewGeneration(ctx, id, FIRST, {
             state: ReviewGenerationState.Queued,
             builtAt: null,
-            liveAt: null,
           });
         });
         await deps.crops.cancel(id);

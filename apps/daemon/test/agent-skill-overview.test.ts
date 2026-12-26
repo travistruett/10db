@@ -958,7 +958,6 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
           projectId: gamma.id,
           workstreamId: holder,
           requests: [request],
-          leaseExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
       });
     };

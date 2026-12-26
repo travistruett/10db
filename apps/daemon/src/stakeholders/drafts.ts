@@ -249,13 +249,7 @@ export function sweepDrafts(
   for (const draft of draftSends(ctx.tx)) {
     const card = getInboxItem(ctx.tx, draft.inboxItemId);
     if (card.state !== InboxState.Open) {
-      closeSend(
-        ctx,
-        draft.id,
-        card.state === InboxState.Answered || card.state === InboxState.Delivering
-          ? 'builder'
-          : 'cancelled',
-      );
+      closeSend(ctx, draft.id);
       continue;
     }
     // Off, or a workspace not signed in, leaves the draft as it is: held `slack_off` at its next `afterDraft`.
@@ -272,15 +266,7 @@ export function sweepDrafts(
   for (const open of openSends(ctx.tx)) {
     const card = getInboxItem(ctx.tx, open.inboxItemId);
     if (card.state === InboxState.Open) continue;
-    closeSend(
-      ctx,
-      open.id,
-      card.state === InboxState.Answered ||
-        card.state === InboxState.Delivering ||
-        card.state === InboxState.Resolved
-        ? 'builder'
-        : 'cancelled',
-    );
+    closeSend(ctx, open.id);
   }
   const after: (() => void)[] = [];
   for (const listed of listInbox(ctx.tx, { states: [InboxState.Open] })) {
