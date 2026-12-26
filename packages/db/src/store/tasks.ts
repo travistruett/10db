@@ -1558,6 +1558,8 @@ interface LatestRunFacts {
   readonly batchBranch: string | null;
   readonly batchWorktree: string | null;
   readonly batchPassId: PassId | null;
+  /** How the task's project delivers now, not when the run was made. */
+  readonly delivery: Delivery;
 }
 
 const ciRootBatches = alias(schema.batches, 'ci_root_batches');
@@ -1610,6 +1612,7 @@ const latestRunColumns = {
   batchBranch: schema.batches.branch,
   batchWorktree: schema.batches.worktreePath,
   batchPassId: schema.batches.passId,
+  delivery: schema.projects.delivery,
 };
 
 /** The reason each held run was last held with, read from its state changes in one query. */
@@ -1652,6 +1655,7 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     .select(latestRunColumns)
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
     .leftJoin(schema.batches, batchOfRun)
     .leftJoin(ciRootBatches, ciRootJoin)
     .where(eq(schema.workstreams.taskId, row.id))
@@ -1698,6 +1702,7 @@ function toTaskDto(
           taskStatus: row.status,
           parked: row.boardColumnId !== null,
           workspaceMode: row.workspaceMode,
+          delivery: latest.delivery,
           run: { ...latest, holdReason, heldTitle },
           batch:
             latest.batchState === null
@@ -2039,6 +2044,7 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId, only?: SQL) {
     })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
     .leftJoin(schema.batches, batchOfRun)
     .leftJoin(ciRootBatches, ciRootJoin)
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))

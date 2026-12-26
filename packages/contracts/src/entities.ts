@@ -1200,6 +1200,8 @@ export const BlockedReason = z.object({
   next: z.string().min(1),
   /** When it moves by itself; absent when it needs an action or the time is not known. */
   until: Timestamp.optional(),
+  /** Its failed run is one Retry can never take again, so Start runs the task in a new one. */
+  startAgain: z.literal(true).optional(),
 });
 export type BlockedReason = z.infer<typeof BlockedReason>;
 

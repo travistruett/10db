@@ -270,21 +270,21 @@ export function pullRequestClosed(batch: BatchDto | undefined): boolean {
 /** The task fields `retryWorkstream` reads before it accepts a retry. */
 export type RetryTask = Pick<
   TaskDto,
-  'status' | 'boardColumnId' | 'workstreamId' | 'workspaceMode'
+  'status' | 'boardColumnId' | 'workstreamId' | 'workspaceMode' | 'blocked'
 >;
 
 /**
  * Whether the batch lets a retry through: only an open or failed one reopens, and a run with no batch
- * has none to refuse. A run with a batch that is not loaded yet, or failed to, is not known to pass.
+ * has none to refuse, unless the daemon says the task is started again (`blocked.startAgain`). A run with a batch that is not loaded yet, or failed to, is not known to pass.
  * A retry stays in its batch, so a task set to work somewhere else than its batch does is refused
  * (`refuseMovedRetry`); it is started over instead. A batch works in a copy when it has a worktree.
  */
 function batchAllowsRetry(
-  task: Pick<TaskDto, 'workspaceMode'>,
+  task: Pick<TaskDto, 'workspaceMode' | 'blocked'>,
   workstream: WorkstreamSummaryDto,
   batch: BatchDto | undefined,
 ): boolean {
-  if (!batch) return workstream.batchId === null;
+  if (!batch) return workstream.batchId === null && task.blocked?.startAgain !== true;
   if ((batch.worktreePath !== null) !== (task.workspaceMode === WorkspaceMode.Worktree))
     return false;
   return batch.state === BatchState.Open || batch.state === BatchState.Failed;
@@ -495,7 +495,7 @@ export function taskState(
   gateCommand: string | null,
   place: number | undefined,
   batches: readonly BatchDto[] | undefined,
-  task: RetryTask & Pick<TaskDto, 'blocked'>,
+  task: RetryTask,
 ): TaskState | null {
   const state = withPassChecks(
     blockedState(
@@ -530,7 +530,7 @@ function blockedState(
   state: TaskState | null,
   workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
-  task: RetryTask & Pick<TaskDto, 'blocked'>,
+  task: RetryTask,
   batches: readonly BatchDto[] = batch ? [batch] : [],
 ): TaskState | null {
   const blocked = task.blocked;
