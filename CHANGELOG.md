@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.2](https://github.com/travistruett/10db/compare/v0.15.1...v0.15.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **desktop:** an empty evals page offers one way to find evals ([#1910](https://github.com/travistruett/10db/issues/1910)) ([80417e1](https://github.com/travistruett/10db/commit/80417e132e493b2690ac80ca0f7ec823a0d9aacf))
+* retry, verified landings and flaky tests say what is true ([#1911](https://github.com/travistruett/10db/issues/1911)) ([fe1468c](https://github.com/travistruett/10db/commit/fe1468c933364f21e163c8394c3f5876b59a4569))
+* text cut to a length never ends in half an emoji ([#1909](https://github.com/travistruett/10db/issues/1909)) ([f897a25](https://github.com/travistruett/10db/commit/f897a25bb50ee93c60ffb6bc9aaa727af01a9bac))
+
 ## [0.15.1](https://github.com/travistruett/10db/compare/v0.15.0...v0.15.1) (2026-12-26)
 
 
