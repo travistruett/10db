@@ -1,10 +1,19 @@
-import { existsSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { AgentSkillInfo, AgentSkillStatus, SKILL_VERSION_HEADER } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installedSkillDir } from '../src/agent-skill';
 import { startDaemon, type RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
+import { createSkillFixture } from './agent-skill-daemon';
 import { tempDir, type TempDir } from './fixtures';
 
 const VERSION = '0123456789ab';
@@ -78,6 +87,40 @@ describe('a started daemon and the agent skill', () => {
 
     expect((await get('/projects', { [SKILL_VERSION_HEADER]: VERSION })).status).toBe(200);
     expect((await get('/projects', { [SKILL_VERSION_HEADER]: 'bbbbbbbbbbbb' })).status).toBe(409);
+  });
+
+  it("runs no claude of 10db's or a project's to change the builder's settings", async () => {
+    const skill = createSkillFixture('skill planted');
+    try {
+      const [tools, linked] = [join(skill.dataDir, 'tools'), join(skill.home, 'linked')];
+      const plant = (dir: string): void => {
+        writeFileSync(join(dir, 'claude'), '#!/bin/sh\n: > "$0.ran"\n');
+        chmodSync(join(dir, 'claude'), 0o755);
+      };
+      mkdirSync(tools, { recursive: true });
+      plant(tools);
+      writeFileSync(join(skill.home, '.claude.json'), '{}');
+      const { api } = await skill.start({
+        agentSkill: { kind: 'installable', shippedDir: skill.shipped },
+        agentServerBridge: { node: '/n/tendb-node', script: '/n/builder-mcp.mjs' },
+        loginEnv: { PATH: `${tools}:${linked}` },
+      });
+      const { repoPath } = await skill.createProject('demo');
+      plant(repoPath);
+      symlinkSync(repoPath, linked);
+
+      await api.put('/settings/agent-skill', AgentSkillStatus, { enabled: true });
+      const states = async () =>
+        (await api.get('/settings/agent-skill', AgentSkillStatus)).servers.map((s) => s.state);
+      await expect.poll(states, { timeout: 15_000 }).not.toContain('checking');
+      expect(await states()).toEqual(['not_installed', 'not_installed']);
+      expect([tools, repoPath].map((dir) => existsSync(join(dir, 'claude.ran')))).toEqual([
+        false,
+        false,
+      ]);
+    } finally {
+      await skill.close();
+    }
   });
 
   it('on another data dir creates nothing in the home and still serves the setting', async () => {

@@ -1,7 +1,6 @@
 import {
   Answerer,
   AuthoredTaskPatch,
-  BoardStatus,
   BUILDER_MCP_VIA,
   BuilderToolInputs,
   BuilderToolName,
@@ -9,7 +8,6 @@ import {
   DecisionId,
   DecisionWrite,
   DomainError,
-  endedOnBranch,
   fromAgent,
   InboxState,
   KnowledgeListQuery,
@@ -27,7 +25,6 @@ import {
   TaskKindSource,
   TaskMove,
   TaskStatus,
-  WorkstreamState,
   type TaskDto,
 } from '@10db/contracts';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices } from '../api';
@@ -68,8 +65,7 @@ function taskSummary(task: TaskDto) {
 }
 
 /**
- * The builder source every knowledge write here carries. The server is stateless and sees no
- * client session, so the tool and the words the caller says are the builder's are all it can say.
+ * The builder source every knowledge write here carries: the tool, and the words the caller says are the builder's.
  * Who made the record is the caller, never this source.
  */
 function builderSource(quote: string | undefined): KnowledgeSource {
@@ -91,33 +87,6 @@ type BuilderTool = (args: unknown, by: Answerer) => unknown;
 export function createBuilderTools(
   services: BuilderServices,
 ): Record<BuilderToolName, BuilderTool> {
-  /** The state of an open task's latest run, read as that one row; null when it has no run. */
-  const latestRunState = (task: TaskDto): WorkstreamState | null =>
-    task.workstreamId !== null && task.status === TaskStatus.Open
-      ? services.getWorkstream(task.workstreamId).state
-      : null;
-  /**
-   * Whether the task is open, on the Board and not parked, and its latest run is set aside by the
-   * builder. A run held on its branch is not: it moves by its card, which a start refuses.
-   */
-  const isHeld = (task: TaskDto): boolean => {
-    if (
-      task.boardColumnId !== null ||
-      task.workstreamId === null ||
-      task.status !== TaskStatus.Open
-    )
-      return false;
-    const run = services.getWorkstream(task.workstreamId);
-    return run.state === WorkstreamState.Held && !endedOnBranch(run);
-  };
-  /** Whether the task is open and its latest run ended holding only its branch. */
-  const isHeldOnBranch = (task: TaskDto): boolean =>
-    task.workstreamId !== null &&
-    task.status === TaskStatus.Open &&
-    endedOnBranch(services.getWorkstream(task.workstreamId));
-  /** Whether the task is open and on the Board, and its latest run failed. */
-  const hasFailedRun = (task: TaskDto): boolean =>
-    task.boardColumnId === null && latestRunState(task) === WorkstreamState.Failed;
   return {
     [BuilderToolName.ListProjects]: (args) => {
       BuilderToolInputs.list_projects.parse(args);
@@ -244,49 +213,9 @@ export function createBuilderTools(
       const { taskId, fresh } = BuilderToolInputs.start_task.parse(args);
       // Before any read, so two quick starts of one task run their checks one after the other.
       await services.settleSizing([taskId]);
-      // The API starts any open task; an agent filing tasks must not jump one past its dependencies.
-      const task = services.getTask(taskId);
-      // A held task already started once: the Board's Start queues its run again, so this does too.
-      const held = isHeld(task);
-      if (isHeldOnBranch(task))
-        throw new DomainError(
-          'conflict',
-          `Task ${task.title} is held on its branch: answer its card in the Inbox`,
-        );
-      // Starting over is the one start a failed task gets here. Its dependencies are checked below,
-      // before anything is abandoned: local delivery starts the task with no checks of its own.
-      const startingOver = fresh === true && hasFailedRun(task);
-      if (!held && !startingOver && task.boardStatus !== BoardStatus.Ready) {
-        // A parked task is Blocked too, whatever its run: say so rather than call it not ready.
-        if (task.boardColumnId !== null && latestRunState(task) === WorkstreamState.Held) {
-          throw new DomainError(
-            'conflict',
-            `Task ${task.title} is parked and its run is held, so it can't be started until it is moved back to the Board`,
-          );
-        }
-        throw new DomainError(
-          'conflict',
-          `Task ${task.title} is ${task.boardStatus.replace('_', ' ')}, not ready, so it can't be started`,
-        );
-      }
-      if (held || startingOver) {
-        // A held or failed task is Blocked whatever it waits on, so its dependencies are checked here.
-        const waitingOn = task.dependsOn
-          .map((id) => services.getTask(id))
-          .filter(
-            (dep) =>
-              dep.status !== TaskStatus.Done &&
-              (dep.status === TaskStatus.Cancelled || dep.boardStatus !== BoardStatus.Done),
-          );
-        if (waitingOn.length > 0) {
-          throw new DomainError(
-            'conflict',
-            `Task ${task.title} waits on ${waitingOn.map((dep) => dep.title).join(', ')}, so it can't be started`,
-          );
-        }
-      }
       const started = services.startTask(taskId, fresh === undefined ? {} : { fresh }, {
         refusalAnswered: true,
+        byAgent: true,
       });
       return started.kind === 'workstream'
         ? { taskId, workstreamId: started.workstream.id }
@@ -340,7 +269,7 @@ export function createBuilderTools(
       }));
     },
     // Knowledge: the same services as the knowledge routes, parsed by the same schemas, so a
-    // refusal is the API's. The builder's MCP server and the quote are the source of every write.
+    // refusal is the API's. `via` and the quote are the source of every write.
     [BuilderToolName.SearchKnowledge]: (args) => {
       const { projectId, ...query } = BuilderToolInputs.search_knowledge.parse(args);
       return services.listKnowledge(

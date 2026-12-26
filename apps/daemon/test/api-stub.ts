@@ -86,15 +86,12 @@ export const anything: unknown = new Proxy(() => undefined, {
 
 /** The dependencies the daemon always gives the API, for a test that reaches none of them. */
 export const alwaysSupplied = Object.fromEntries(
-  ['remote', 'radar', 'taskRemoval', 'push', 'selfUpdate', 'screens', 'builderMcp'].map((name) => [
+  ['remote', 'radar', 'taskRemoval', 'push', 'selfUpdate', 'screens'].map((name) => [
     name,
     anything,
   ]),
   // The stand-in answers every call there is, which no type can say.
-) as Pick<
-  ApiDeps,
-  'remote' | 'radar' | 'taskRemoval' | 'push' | 'selfUpdate' | 'screens' | 'builderMcp'
->;
+) as Pick<ApiDeps, 'remote' | 'radar' | 'taskRemoval' | 'push' | 'selfUpdate' | 'screens'>;
 
 /** The API's sharing deps for a test that never shares: no port, no lists, no devices, no tickets. */
 export const noSharing = {

@@ -139,7 +139,6 @@ beforeEach(() => {
       services: stubServices(),
       upgradeWebSocket: upgrade,
       mcp: () => Promise.resolve(new Response('mcp')),
-      builderMcp: () => Promise.resolve(new Response('builder')),
       onUnexpectedError: () => undefined,
       listenPort: () => MAIN_PORT,
       share: {
@@ -401,15 +400,15 @@ const rows = (): Row[] => [
     body: SHORT_HEALTH,
     run: () => call(Listener.Share, '/health', { headers: shareHost }),
   },
-  ...['/builder/mcp', '/mcp'].map((path): Row => ({
-    row: `11 share: ${path} is not routed`,
+  {
+    row: '11 share: /mcp is not routed',
     status: 404,
     run: async () =>
-      call(Listener.Share, path, {
+      call(Listener.Share, '/mcp', {
         method: 'POST',
         headers: { ...shareHost, ...bearer((await pair()).token) },
       }),
-  })),
+  },
   {
     row: "12 share: a Tailscale-User-Login that isn't the host's",
     status: 403,

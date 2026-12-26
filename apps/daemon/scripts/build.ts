@@ -59,7 +59,7 @@ await build({
   external: ['playwright-core'],
 });
 // The builder's MCP bridge, which a client runs with the app's node. It needs no database: it
-// forwards calls to the running daemon, or runs the skill's commands against its API.
+// runs the skill's commands against the running daemon's API.
 await build({
   ...bundle,
   entryPoints: [resolve(root, 'src/builder-mcp.ts')],

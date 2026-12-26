@@ -520,9 +520,10 @@ const remove: Command = async ([raw, ...flags], deps) => {
   printReleased(deps, task.released);
 };
 
-const start: Command = async ([raw], deps) => {
+const start: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, usageOf('start'));
-  const started = await send(deps, 'POST', `/tasks/${id}/start`, StartedView);
+  const body = flags.includes('--fresh') ? { fresh: true } : undefined;
+  const started = await send(deps, 'POST', `/tasks/${id}/start`, StartedView, body);
   if (started === undefined) return sentUnread(deps, `start ${id}`, CHECK_CONTEXT);
   // A workstream answers for a direct start; a batch for a pull-request start, whose branch is cut after.
   const kind = started?.id.startsWith('bat_') ? 'batch' : 'workstream';

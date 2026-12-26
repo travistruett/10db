@@ -59,7 +59,6 @@ describe('what a render token may do', () => {
       '/projects/../system',
       '/events/stream',
       '/mcp',
-      '/builder/mcp',
       '/shapes/shp_1/files',
       '/health/x',
     ])

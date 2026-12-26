@@ -22,7 +22,6 @@ const EXPECTED: Record<Listener, Record<RouteClass, readonly AuthVerdict[]>> = {
   main: {
     health: [P, P, P, P, P, P, P, P],
     mcp: [P, U, U, U, U, U, P, U],
-    builder_mcp: [U, P, U, U, U, U, U, P],
     screens_claim: [U, P, P, P, U, U, U, U],
     stream: [U, U, U, U, U, P, U, U],
     ticket: [U, P, P, U, U, U, U, U],
@@ -33,7 +32,6 @@ const EXPECTED: Record<Listener, Record<RouteClass, readonly AuthVerdict[]>> = {
   share: {
     health: [P, P, P, P, P, P, P, P],
     mcp: [N, N, N, N, N, N, N, N],
-    builder_mcp: [N, N, N, N, N, N, N, N],
     screens_claim: [U, U, U, U, P, U, U, U],
     stream: [U, U, U, U, U, P, U, U],
     ticket: [U, U, U, U, P, U, U, U],
@@ -61,7 +59,6 @@ describe('routeClassOf', () => {
     ['GET', '/health', 'health'],
     ['GET', '/health/', 'health'],
     ['POST', '/mcp', 'mcp'],
-    ['POST', '/builder/mcp', 'builder_mcp'],
     ['POST', '/screens/claim', 'screens_claim'],
     ['GET', '/screens/claim', 'api'],
     ['GET', '/events/stream', 'stream'],

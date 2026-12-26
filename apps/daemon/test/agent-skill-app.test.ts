@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   copySignInCommand,
@@ -179,8 +179,8 @@ describe('10db-task project --app, bundled, against the real daemon', () => {
         teardown: noTeardown,
       },
     });
-    const guide = readFileSync(join(skill.shipped, 'SKILL.md'), 'utf8');
-    const example = /<!-- project --app example -->\s*```json\n([\s\S]*?)```/.exec(guide)?.[1];
+    // The one object `help project` gives as an example, each of its lines indented by two spaces.
+    const example = /^ {2}\{\n[\s\S]*?^ {2}\}$/m.exec((await cli(['help', 'project'])).stdout)?.[0];
     expect(Output.parse(JSON.parse(example ?? ''))).toEqual({
       ...folderOnly,
       project: { id: 'prj_…', name: 'widgets' },
