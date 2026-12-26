@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/travistruett/10db/compare/v0.15.0...v0.15.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* small bugs the slop audit turned up ([#1904](https://github.com/travistruett/10db/issues/1904)) ([7ef8396](https://github.com/travistruett/10db/commit/7ef8396ef6eff25b7bbaf595b60b7c9d462cccde))
+
 ## [0.15.0](https://github.com/travistruett/10db/compare/v0.14.0...v0.15.0) (2026-12-25)
 
 
