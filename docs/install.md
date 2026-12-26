@@ -28,10 +28,10 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
 - If macOS does not let an update replace the app, nothing changes and an Inbox card says so. Turn on 10db (or your
   terminal, for `make install-app`) in System Settings › Privacy & Security › App Management, then try again.
 - The database is backed up first, to `~/Library/Application Support/10db-backup-<stamp>/10db.sqlite`; the stamp
-  is the UTC time, such as `20261029T101500Z`. Each install keeps the newest 3 of the backups it made, plus any
-  from the last 7 days, and deletes older ones; a backup you named yourself (such as `10db-pre-<something>`)
-  is never deleted. Settings › Capacity › Cleanup lists the ones it deleted and the space they took, once 10db
-  has started again.
+  is the UTC time, such as `20261029T101500Z`. Each install keeps the newest 3 of the backups it made, plus the
+  newest one of each day (UTC) for the last 7 days, and deletes the rest; a backup you named yourself (such as
+  `10db-pre-<something>`) is never deleted. Settings › Capacity › Cleanup lists the ones it deleted and the space
+  they took, once 10db has started again.
 - The app it replaced is kept as one zip, `~/Library/Application Support/10db-previous/10db-<stamp>.zip`, with
   the same stamp. Nothing else is left in `/Applications`, so the Dock, Launchpad and Spotlight open the new
   app; the install warns about any other `10db.app.*` copy there, which the Dock icon may still open. Each

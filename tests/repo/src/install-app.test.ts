@@ -142,36 +142,38 @@ describe('install-app.sh', () => {
     expect(result.stdout).toContain(join(box.previousDir, ZIP));
   });
 
-  it('keeps the newest 3 database backups and any from the last 7 days, and never a hand-named one', () => {
-    for (const suffix of [
+  it('keeps the newest 3 database backups and the newest of each of the last 7 days, and never a hand-named one', () => {
+    const keptStamps = [
+      '20261023T180000Z', // the newest of its day
+      '20261027T000000Z',
+      '20261028T120000Z',
+      '20261029T020000Z', // the newest 3, this install's own included, share a day
+      '20261029T030000Z',
+    ];
+    const prunedStamps = [
       '20261001T000000Z',
       '20261015T000000Z',
-      '20261021T000000Z',
+      '20261022T101400Z', // the newest of its day, a minute more than 7 days old
       '20261023T000000Z',
-      '20261027T000000Z',
-      '20261028T000000Z',
-      'mine',
-    ]) {
+      '20261023T175959Z',
+      '20261028T080000Z',
+      '20261029T010000Z',
+    ];
+    for (const suffix of [...keptStamps, ...prunedStamps, 'mine', '20261028-mine']) {
       box.writeBackup(suffix);
     }
     const result = install();
     expect(result.status).toBe(0);
     expect(backups().sort()).toEqual(
-      [
-        '10db-backup-20261023T000000Z',
-        '10db-backup-20261027T000000Z',
-        '10db-backup-20261028T000000Z',
-        `10db-backup-${STAMP}`,
-        '10db-backup-mine',
-      ].sort(),
+      [...keptStamps, STAMP, 'mine', '20261028-mine']
+        .map((suffix) => `10db-backup-${suffix}`)
+        .sort(),
     );
     // What it removed is left for 10db to count: each backup's size in KiB, a tab, its path.
     const pruned = readFileSync(join(box.dataDir, 'self-update', 'pruned-backups'), 'utf8');
     const lines = pruned.trimEnd().split('\n').sort();
     expect(lines.map((line) => line.replace(/^\d+\t/, ''))).toEqual(
-      ['20261001T000000Z', '20261015T000000Z', '20261021T000000Z'].map((stamp) =>
-        join(support(), `10db-backup-${stamp}`),
-      ),
+      prunedStamps.map((stamp) => join(support(), `10db-backup-${stamp}`)),
     );
   });
 });
