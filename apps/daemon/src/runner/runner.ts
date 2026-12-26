@@ -123,6 +123,7 @@ import {
   type KeepAnswer,
   projectHarness,
   signInHarnessOf,
+  firstFew,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -8015,7 +8016,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     commitShas: readonly string[],
     outcome: { readonly sentBack: boolean; readonly reviewFollows: boolean },
   ): EvidenceId {
-    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, ...outcome, tryIt: false };
+    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, ...outcome };
     const record = insertEvidence(ctx, {
       workstreamId: row.id,
       kind: EvidenceKind.Acceptance,
@@ -9395,9 +9396,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       why = out.note;
       next = 'Once that is sorted out, Retry this run.';
     } else {
-      const shown = held.paths.slice(0, 10).join(', ');
-      const more = held.paths.length > 10 ? ` and ${String(held.paths.length - 10)} more` : '';
-      const files = `${shown}${more}`;
+      const files = firstFew(held.paths, 10);
       switch (held.reason) {
         case 'conflict':
           why = `${base} conflicts with the branch in ${files}.`;

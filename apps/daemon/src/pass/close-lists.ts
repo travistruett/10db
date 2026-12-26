@@ -13,6 +13,7 @@ import {
   type PassId,
   type TaskDto,
   type TaskId,
+  counted,
 } from '@10db/contracts';
 import {
   getPass,
@@ -53,8 +54,6 @@ export interface CloseListDeps extends Pick<PassWorkDeps, 'state' | 'git'> {
   readonly gateWhere: (pass: PassDto) => CloseGateWhere;
 }
 
-const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
-
 /** The line above the modal's footer: what lands where, and what follows. */
 async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   const db = deps.state.db;
@@ -63,7 +62,7 @@ async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   const shared = listSharedChanges(db, pass.id).filter(
     (c) => c.dropOf === null && c.droppedBy === null && c.landedSha === null && c.paths.length > 0,
   ).length;
-  const what = `Lands ${plural(signed, 'page')} and ${plural(shared, 'shared change')}`;
+  const what = `Lands ${counted(signed, 'page')} and ${counted(shared, 'shared change')}`;
   const hasOrigin = (await deps.git.remoteUrl(project.repoPath, 'origin')) !== null;
   // A pull request needs the branch's repository on GitHub, which `origin` need not be.
   const onGithub = hasOrigin && getBatch(db, pass.batchId).repo !== null;
@@ -151,7 +150,9 @@ export function closeChanges(request: PassCloseRequest, now: PassClosePreviewDto
       if (!chosen.has(change.seq))
         lines.push(`${page.title} has shared change ${String(change.seq)}`);
   if (now.foreignCommits.length > 0)
-    lines.push(`The branch holds ${plural(now.foreignCommits.length, 'commit')} 10db did not make`);
+    lines.push(
+      `The branch holds ${counted(now.foreignCommits.length, 'commit')} 10db did not make`,
+    );
   return lines.length > 0 ? lines : ['The lists changed since they were shown'];
 }
 

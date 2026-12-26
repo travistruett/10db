@@ -22,6 +22,7 @@ import {
   type TaskId,
   type WorkstreamId,
   type WorkstreamState,
+  errorText,
 } from '@10db/contracts';
 import {
   clearLease,
@@ -204,9 +205,6 @@ export function signOffRefusal(db: DbReader, passId: PassId, taskId: TaskId): st
 function othersNeeded(db: DbReader, passId: PassId, taskId: TaskId): PassHoldDto[] {
   return sharedNeeded(db, passId, taskId).openHolds.filter((h) => h.taskId !== taskId);
 }
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Opens the page's Ready item again when the Sign Off its answer closed did not land, so the page is

@@ -37,6 +37,7 @@ import {
   StepRole,
   type TaskDto,
   Verdict,
+  andList,
 } from '@10db/contracts';
 import type { AnsweredCard, DeniedPermission } from '@10db/db';
 import { HARNESS_TRAITS } from '../environment';
@@ -892,13 +893,6 @@ function renderHandoff(h: HandoffDto): string {
   ].join('\n');
 }
 
-/** "A, B and C". */
-function listed(items: readonly string[]): string {
-  const last = items.at(-1);
-  if (last === undefined) return '';
-  return items.length === 1 ? last : `${items.slice(0, -1).join(', ')} and ${last}`;
-}
-
 /**
  * The section that tells the lane who reads its questions (spec §7.1), so it writes them for a reader who has
  * not seen the code. Nothing when every question goes to the builder.
@@ -908,18 +902,18 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
   const byPeople = new Map<string, { names: string; categories: string[] }>();
   for (const route of named) {
     if (route.category === null) continue;
-    const names = listed(route.people.map((p) => p.name));
+    const names = andList(route.people.map((p) => p.name));
     const group = byPeople.get(names) ?? { names, categories: [] };
     group.categories.push(route.category);
     byPeople.set(names, group);
   }
   const goes = [...byPeople.values()]
-    .map((g) => `${listed(g.categories)} go to ${g.names}`)
+    .map((g) => `${andList(g.categories)} go to ${g.names}`)
     .join('; ');
   const topics = new Map<string, string[]>();
   for (const route of named) {
     if (route.topic === null) continue;
-    const names = listed(route.people.map((p) => p.name));
+    const names = andList(route.people.map((p) => p.name));
     topics.set(names, [...(topics.get(names) ?? []), route.topic]);
   }
   if (byPeople.size === 0 && topics.size === 0) return [];

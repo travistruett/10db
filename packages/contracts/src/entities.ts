@@ -1633,12 +1633,17 @@ export const InboxOption = z.object({
 });
 export type InboxOption = z.infer<typeof InboxOption>;
 
+/** The first `max` UTF-16 code units of `text`, never ending in the first half of a surrogate pair. */
+export function cutWhole(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /** `text` cut to at most `room` characters, ending in an ellipsis when it was cut. */
 export function clipText(text: string, room: number): string {
   if (text.length <= room) return text;
   // A cut between the two halves of an emoji would leave a lone surrogate, which no API takes.
-  const cut = text.slice(0, Math.max(0, room - 1)).replace(/[\uD800-\uDBFF]$/, '');
-  return `${cut.trimEnd()}…`;
+  return `${cutWhole(text, Math.max(0, room - 1)).trimEnd()}…`;
 }
 
 /** The longest title a lane's question card shows. */

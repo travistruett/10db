@@ -233,7 +233,6 @@ import {
   PutSharingBody,
   ConnectReviewRouterBody,
   CreateReviewLinkBody,
-  ReviewNotesSentBody,
   ReviewLinkId,
   type CreateReviewLinkAnswer,
   type ReviewLinkDto,
@@ -419,7 +418,6 @@ export interface ReviewLinkRoutes {
   startOver(id: ReviewLinkId): Promise<ReviewLinkDto>;
   revokeAll(): Promise<ReviewLinkDto[]>;
   notes(id: ReviewLinkId): ReviewNoteDto[];
-  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
 }
 
 export interface ApiDeps {
@@ -443,20 +441,20 @@ export interface ApiDeps {
   readonly tickets: CredentialDeps['tickets'] & Pick<Tickets, 'issue'>;
   /** Open stream sockets, so a revoked device or a stopped listener closes them. */
   readonly sockets: SocketRegistry;
-  /** The sharing and device-management services behind their routes; the routes answer 501 without it. */
-  readonly remote?: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
+  /** The sharing and device-management services behind their routes. */
+  readonly remote: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
   /** This Mac's connection to its review router; the routes answer 501 without it. */
   readonly reviewRouter?: ReviewRouterRoutes;
   readonly routerSetup?: RouterSetupRoutes;
   /** The review links on this Mac; the routes answer 501 without it. */
   readonly reviewLinks?: ReviewLinkRoutes;
-  /** Radar's runs and findings; the routes answer 501 without it. */
-  readonly radar?: RadarRoutes;
+  /** Radar's runs and findings. */
+  readonly radar: RadarRoutes;
   readonly services: ApiServices;
   /** What an agent is told before an action that asks first; without it no agent may call one. */
   readonly askFirst?: AskFirstDeps;
-  /** Removes tasks that haven't started; the route answers 501 without it. */
-  readonly taskRemoval?: TaskRemovalServices;
+  /** Removes tasks that haven't started. */
+  readonly taskRemoval: TaskRemovalServices;
   /** Times each request's synchronous part as a unit of the daemon's work; absent, none is. */
   readonly requestMeter?: RequestMeter;
   /** The commit the app was built from, for `/health`; null or absent for a run from source. */
@@ -476,17 +474,17 @@ export interface ApiDeps {
     readonly token: string;
     mayRead(method: string, path: string): boolean;
   } | null;
-  /** Push for paired devices; its routes answer 501 without it. */
-  readonly push?: PushRoutes;
+  /** Push for paired devices. */
+  readonly push: PushRoutes;
   /** The built served app (`dist-app/`) that `/app/` serves on the share listener; null or absent when there is none. */
   readonly appDir?: string | null;
-  /** The self-update setting; its routes answer 501 without it. */
-  readonly selfUpdate?: SelfUpdateServices;
+  /** The self-update setting. */
+  readonly selfUpdate: SelfUpdateServices;
   readonly upgradeWebSocket: UpgradeWebSocket;
   /** The MCP endpoint; it authenticates sessions itself. */
   mcp(req: Request): Promise<Response>;
-  /** Draws Shape's `see_screen` pictures in the window (§5.5); the routes answer 501 without it. */
-  readonly screens?: ScreenRoutes;
+  /** Draws Shape's `see_screen` pictures in the window (§5.5). */
+  readonly screens: ScreenRoutes;
   /** Called with every error the API answers as a 500, so the daemon can log it. */
   onUnexpectedError(error: unknown): void;
 }
@@ -695,7 +693,7 @@ export function createApp(deps: ApiDeps) {
       uiToken: deps.token,
       ...(deps.agentSkillToken !== undefined ? { agentSkillToken: deps.agentSkillToken } : {}),
       ...(deps.devUi ? { devUi: deps.devUi } : {}),
-      ...(deps.screens ? { screens: deps.screens } : {}),
+      screens: deps.screens,
       devices: deps.devices,
       tickets: deps.tickets,
     }),
@@ -716,7 +714,7 @@ export function createApp(deps: ApiDeps) {
     // A render token (Shape spec §5.5) belongs to one screen being drawn: it reads what a screen
     // shows and nothing else, so no write, no digest and no command can be reached with it.
     if (principal.kind === 'render') {
-      if (deps.screens?.mayRead(c.req.method, c.req.path) !== true)
+      if (!deps.screens.mayRead(c.req.method, c.req.path))
         return c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
       return shapeOwnedOrNone(c.req.path) ? next() : c.json(CONVERSATION_WITHHELD, 403);
     }
@@ -807,214 +805,145 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.getTask(TaskId.parse(c.req.param('taskId')))),
     )
     .get('/tasks/:taskId/radar-finding', (c) =>
-      deps.radar
-        ? c.json(deps.radar.forTask(TaskId.parse(c.req.param('taskId'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.forTask(TaskId.parse(c.req.param('taskId')))),
     )
     .post(
       '/radar/runs',
       validator('json', (value): StartResearchRunBody => StartResearchRunBody.parse(value)),
-      (c) =>
-        deps.radar
-          ? c.json(deps.radar.start(c.req.valid('json')), 201)
-          : c.json({ error: 'not_implemented' }, 501),
+      (c) => c.json(deps.radar.start(c.req.valid('json')), 201),
     )
-    .get('/radar/runs', (c) =>
-      deps.radar ? c.json({ runs: deps.radar.list() }) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/radar/runs', (c) => c.json({ runs: deps.radar.list() }))
     .get('/radar/runs/:id', (c) =>
-      deps.radar
-        ? c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id')))),
     )
     .get('/radar/findings/:id', (c) =>
-      deps.radar
-        ? c.json({ finding: deps.radar.finding(ResearchFindingId.parse(c.req.param('id'))) })
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json({ finding: deps.radar.finding(ResearchFindingId.parse(c.req.param('id'))) }),
     )
     .post(
       '/radar/findings/:id/task',
       validator('json', (value): FindingTaskBody => FindingTaskBody.parse(value)),
       async (c) =>
-        deps.radar
-          ? c.json({
-              finding: await deps.radar.task(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: await deps.radar.task(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post(
       '/radar/findings/:id/not-doing',
       validator('json', (value): FindingNotDoingBody => FindingNotDoingBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json({
-              finding: deps.radar.notDoing(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: deps.radar.notDoing(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post(
       '/radar/findings/:id/principle',
       validator('json', (value): FindingPrincipleBody => FindingPrincipleBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json({
-              finding: deps.radar.principle(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: deps.radar.principle(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post(
       '/radar/findings/:id/decision',
       validator('json', (value): FindingDecisionBody => FindingDecisionBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json({
-              finding: deps.radar.decision(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: deps.radar.decision(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post('/radar/findings/:id/discuss', async (c) => {
       // The body is optional: a press with no project names none.
       const body = FindingDiscussBody.parse(await optionalJson(c.req));
-      return deps.radar
-        ? c.json({
-            finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
-          })
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json({
+        finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
+      });
     })
     .post('/radar/runs/:id/discuss', async (c) => {
       const body = ReportDiscussBody.parse(await optionalJson(c.req));
-      return deps.radar
-        ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body));
     })
     .patch(
       '/radar/runs/:id',
       validator('json', (value): RunRenameBody => RunRenameBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json(
-              deps.radar.renameRun(
-                ResearchRunId.parse(c.req.param('id')),
-                c.req.valid('json').name,
-              ),
-            )
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json(
+          deps.radar.renameRun(ResearchRunId.parse(c.req.param('id')), c.req.valid('json').name),
+        ),
     )
     .post('/radar/runs/:id/archive', (c) =>
-      deps.radar
-        ? c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true)),
     )
     .post('/radar/runs/:id/unarchive', (c) =>
-      deps.radar
-        ? c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), false))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), false)),
     )
     .post('/radar/findings/:id/reopen', (c) =>
-      deps.radar
-        ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) }),
     )
-    .get('/radar/topics', (c) =>
-      deps.radar ? c.json(deps.radar.topics()) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/radar/topics', (c) => c.json(deps.radar.topics()))
     .get('/radar/recommendations', async (c) =>
-      deps.radar
-        ? c.json(
-            await deps.radar.recommendations(
-              RadarRecommendationsQuery.parse(c.req.query()).project,
-            ),
-          )
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(
+        await deps.radar.recommendations(RadarRecommendationsQuery.parse(c.req.query()).project),
+      ),
     )
     .post(
       '/radar/topics/draft',
       validator('json', (value): StartTopicDraftBody => StartTopicDraftBody.parse(value)),
-      (c) =>
-        deps.radar
-          ? c.json(deps.radar.draftTopic(c.req.valid('json')), 201)
-          : c.json({ error: 'not_implemented' }, 501),
+      (c) => c.json(deps.radar.draftTopic(c.req.valid('json')), 201),
     )
     .post('/radar/topics/:id/conversation', (c) =>
-      deps.radar
-        ? c.json(
-            deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id')), askedBy(c)),
-          )
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(
+        deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id')), askedBy(c)),
+      ),
     )
     .get('/radar/topics/:id', (c) =>
-      deps.radar
-        ? c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .patch(
       '/radar/topics/:id',
       validator('json', (value): ResearchTopicPatch => ResearchTopicPatch.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json(
-              deps.radar.patchTopic(ResearchTopicId.parse(c.req.param('id')), c.req.valid('json')),
-            )
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json(
+          deps.radar.patchTopic(ResearchTopicId.parse(c.req.param('id')), c.req.valid('json')),
+        ),
     )
     .post('/radar/topics/:id/save', (c) =>
-      deps.radar
-        ? c.json(deps.radar.saveTopic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.saveTopic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .post('/radar/topics/:id/pause', (c) =>
-      deps.radar
-        ? c.json(deps.radar.pauseTopic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.pauseTopic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .post('/radar/topics/:id/resume', (c) =>
-      deps.radar
-        ? c.json(deps.radar.resumeTopic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.resumeTopic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .post('/radar/topics/:id/run', (c) =>
-      deps.radar
-        ? c.json(deps.radar.runTopic(ResearchTopicId.parse(c.req.param('id'))), 201)
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.runTopic(ResearchTopicId.parse(c.req.param('id'))), 201),
     )
     .delete('/radar/topics/:id', async (c) => {
-      if (!deps.radar) return c.json({ error: 'not_implemented' }, 501);
       await deps.radar.deleteTopic(ResearchTopicId.parse(c.req.param('id')));
       return c.body(null, 204);
     })
     .get('/radar/run-target', (c) =>
-      deps.radar
-        ? c.json(deps.radar.runTarget(RunTargetQuery.parse(c.req.query())))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.runTarget(RunTargetQuery.parse(c.req.query()))),
     )
-    .get('/radar/search-status', (c) =>
-      deps.radar ? c.json(deps.radar.searchStatus()) : c.json({ error: 'not_implemented' }, 501),
-    )
-    .get('/radar/search', (c) =>
-      deps.radar
-        ? c.json(deps.radar.search(RadarSearchQuery.parse(c.req.query()).q))
-        : c.json({ error: 'not_implemented' }, 501),
-    )
-    .get('/settings/radar', (c) =>
-      deps.radar ? c.json(deps.radar.settings()) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/radar/search-status', (c) => c.json(deps.radar.searchStatus()))
+    .get('/radar/search', (c) => c.json(deps.radar.search(RadarSearchQuery.parse(c.req.query()).q)))
+    .get('/settings/radar', (c) => c.json(deps.radar.settings()))
     .put(
       '/settings/radar',
       validator('json', (value): RadarSettingsDto => RadarSettingsDto.parse(value)),
       (c) => {
-        if (!deps.radar) return c.json({ error: 'not_implemented' }, 501);
         const settings = c.req.valid('json');
         refuseYours(askedBy(c), radarSettingsYours(settings, deps.radar.settings()));
         return c.json(deps.radar.putSettings(settings));
@@ -1887,7 +1816,6 @@ export function createApp(deps: ApiDeps) {
       '/screens/claim',
       validator('json', (value): ScreenClaimInput => ScreenClaimAsk.parse(value)),
       async (c) => {
-        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         const principal = c.var.principal;
         const shared = listenerOf(c.env) === Listener.Share;
         const device = shared && principal.kind === 'device' ? principal.deviceId : null;
@@ -1945,7 +1873,6 @@ export function createApp(deps: ApiDeps) {
       '/screens/:requestId/image',
       validator('json', (value): ScreenImageInput => ScreenImageInput.parse(value)),
       (c) => {
-        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         return deps.screens.deliver(c.req.param('requestId'), c.req.valid('json'))
           ? c.body(null, 204)
           : c.json({ error: 'not_found', message: 'No screen is waiting for that picture' }, 404);
@@ -1955,7 +1882,6 @@ export function createApp(deps: ApiDeps) {
       '/screens/:requestId/refuse',
       validator('json', (value): ScreenRefusalInput => ScreenRefusalInput.parse(value)),
       (c) => {
-        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         return deps.screens.refuse(c.req.param('requestId'), c.req.valid('json').reason)
           ? c.body(null, 204)
           : c.json({ error: 'not_found', message: 'No screen is waiting for that answer' }, 404);
@@ -1963,33 +1889,22 @@ export function createApp(deps: ApiDeps) {
     )
     // Sharing this Mac and the devices paired to it. The auth matrix decides which listener and
     // credential reach them; the skill's token is refused them, as every route it doesn't call.
-    .get('/sharing', (c) =>
-      deps.remote
-        ? c.json(deps.remote.sharing.status())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/sharing', (c) => c.json(deps.remote.sharing.status()))
     .put(
       '/sharing',
       validator('json', (value) => PutSharingBody.parse(value)),
-      async (c) =>
-        deps.remote
-          ? c.json(await deps.remote.sharing.set(c.req.valid('json')))
-          : c.json({ error: 'not_implemented' }, 501),
+      async (c) => c.json(await deps.remote.sharing.set(c.req.valid('json'))),
     )
     // Runs Tailscale's cert on the Mac, so only the 10db window may, as with connect below.
     .post('/sharing/certificate', async (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.remote
-        ? c.json(await deps.remote.sharing.requestCertificate())
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json(await deps.remote.sharing.requestCertificate());
     })
     // Runs a command on the Mac, so only the 10db window may: a paired device's token passes the share listener's
     // API row, and is refused here.
     .post('/sharing/connect', async (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.remote
-        ? c.json(await deps.remote.sharing.connect())
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json(await deps.remote.sharing.connect());
     })
     // Keeps the Mac awake, a setting of the Mac itself, so only the 10db window on it may change it.
     .put(
@@ -1997,16 +1912,10 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value) => StayReachableBody.parse(value)),
       (c) => {
         if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-        return deps.remote
-          ? c.json(deps.remote.sharing.setStayReachable(c.req.valid('json')))
-          : c.json({ error: 'not_implemented' }, 501);
+        return c.json(deps.remote.sharing.setStayReachable(c.req.valid('json')));
       },
     )
-    .get('/sharing/power', async (c) =>
-      deps.remote
-        ? c.json(await deps.remote.sharing.power())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/sharing/power', async (c) => c.json(await deps.remote.sharing.power()))
     // This Mac's review router. Connecting hands a router the means to reach this Mac's previews, so the three writes
     // are the 10db window's alone: a paired device's token passes the share listener's API row, and is refused here.
     .get('/review-router', (c) =>
@@ -2114,16 +2023,6 @@ export function createApp(deps: ApiDeps) {
         ? c.json(deps.reviewLinks.notes(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
-    .post('/review-links/:id/notes/sent', async (c) => {
-      return deps.reviewLinks
-        ? c.json(
-            deps.reviewLinks.notesSent(
-              ReviewLinkId.parse(c.req.param('id')),
-              ReviewNotesSentBody.parse(await c.req.json()),
-            ),
-          )
-        : c.json({ error: 'not_implemented' }, 501);
-    })
     .get('/review-links/:id', (c) => {
       return deps.reviewLinks
         ? c.json(deps.reviewLinks.get(ReviewLinkId.parse(c.req.param('id'))))
@@ -2134,19 +2033,12 @@ export function createApp(deps: ApiDeps) {
         ? c.json(await deps.reviewLinks.revoke(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
-    .get('/devices', (c) =>
-      deps.remote ? c.json(deps.remote.devices.list()) : c.json({ error: 'not_implemented' }, 501),
-    )
-    .post('/devices/pairing-code', (c) =>
-      deps.remote
-        ? c.json(deps.remote.devices.pairingCode())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/devices', (c) => c.json(deps.remote.devices.list()))
+    .post('/devices/pairing-code', (c) => c.json(deps.remote.devices.pairingCode()))
     .post(
       '/devices/pair',
       validator('json', (value) => PairRequest.parse(value)),
       async (c) => {
-        if (!deps.remote) return c.json({ error: 'not_implemented' }, 501);
         // Serve replaces a forged header on the share listener; the main listener's value is the client's.
         const forwarded = c.req.header('X-Forwarded-For')?.split(',').at(-1)?.trim();
         const peer = listenerOf(c.env) === Listener.Share && forwarded ? forwarded : null;
@@ -2156,20 +2048,17 @@ export function createApp(deps: ApiDeps) {
     // The calling device's own routes come before `/devices/:deviceId`, which would read `me` as an id.
     .delete('/devices/me', (c) => {
       const principal = c.var.principal;
-      if (!deps.remote || principal.kind !== 'device') return c.json(deviceOnly, 409);
+      if (principal.kind !== 'device') return c.json(deviceOnly, 409);
       return deps.remote.devices.revoke(principal.deviceId)
         ? c.body(null, 204)
         : c.json({ error: 'not_found', message: 'No such device' }, 404);
     })
-    .get('/push/key', async (c) =>
-      deps.push ? c.json(await deps.push.key()) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/push/key', async (c) => c.json(await deps.push.key()))
     .put(
       '/devices/me/push',
       validator('json', (value) => PushSubscriptionInput.parse(value)),
       async (c) => {
         const principal = c.var.principal;
-        if (!deps.push) return c.json({ error: 'not_implemented' }, 501);
         if (principal.kind !== 'device') return c.json(deviceOnly, 409);
         await deps.push.subscribe(principal.deviceId, c.req.valid('json'));
         return c.body(null, 204);
@@ -2177,20 +2066,18 @@ export function createApp(deps: ApiDeps) {
     )
     .delete('/devices/me/push', (c) => {
       const principal = c.var.principal;
-      if (!deps.push) return c.json({ error: 'not_implemented' }, 501);
       if (principal.kind !== 'device') return c.json(deviceOnly, 409);
       deps.push.unsubscribe(principal.deviceId);
       return c.body(null, 204);
     })
     .delete('/devices/:deviceId', (c) => {
-      if (!deps.remote) return c.json({ error: 'not_implemented' }, 501);
       return deps.remote.devices.revoke(DeviceId.parse(c.req.param('deviceId')))
         ? c.body(null, 204)
         : c.json({ error: 'not_found', message: 'No such device' }, 404);
     })
     // A kept screenshot, for the transcript row that names it.
     .get('/shapes/:shapeId/screens/:name', (c) => {
-      const image = deps.screens?.image(ShapeId.parse(c.req.param('shapeId')), c.req.param('name'));
+      const image = deps.screens.image(ShapeId.parse(c.req.param('shapeId')), c.req.param('name'));
       if (!image) return c.json({ error: 'not_found', message: 'No such screenshot' }, 404);
       return c.body(image.bytes as Uint8Array<ArrayBuffer>, 200, {
         ...PICTURE_HEADERS,
@@ -2605,9 +2492,6 @@ export function createApp(deps: ApiDeps) {
         // Not tied to the request: a dropped connection must not end a run another page is waiting on.
         await deps.services.assessEvals(ProjectId.parse(c.req.param('projectId'))),
       ),
-    )
-    .get('/projects/:projectId/eval-suggest', (c) =>
-      c.json(deps.services.evalSuggestStatus(ProjectId.parse(c.req.param('projectId')))),
     )
     .post(
       '/projects/:projectId/evals/suggest',
@@ -3169,11 +3053,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .get('/playbook/move-report', (c) => c.json(deps.services.playbookMoveReport()))
-    .delete('/playbook/move-report', (c) => {
-      deps.services.dismissPlaybookMoveReport();
-      return c.body(null, 204);
-    })
     .get('/kinds', (c) => c.json(deps.services.listKinds()))
     .post(
       '/kinds',
@@ -3681,7 +3560,6 @@ export function createApp(deps: ApiDeps) {
     })
     .post('/tasks/:taskId/remove', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
-      if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       const input = await releaseInput(c.req);
       // Saved work is the builder's to drop, as `DELETE /tasks/:taskId/kept-work` is.
       if (input.discardSavedWork === true && !byBuilder(c))
@@ -3697,13 +3575,11 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/tasks/:taskId/close', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
-      if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       const by = answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
       return c.json(deps.taskRemoval.closeTask(taskId, await releaseInput(c.req), by));
     })
     .post('/tasks/:taskId/reopen', (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
-      if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.taskRemoval.reopenTask(taskId));
     })
     .post('/tasks/:taskId/start', async (c) => {
@@ -3922,14 +3798,12 @@ export function createApp(deps: ApiDeps) {
       c.json(CodexFeaturesDto.parse(await deps.services.codexFeatures())),
     )
     .get('/settings/self-update', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.selfUpdate.selfUpdateStatus());
     })
     .put(
       '/settings/self-update',
       validator('json', (value): SelfUpdateInput => SelfUpdateInput.parse(value)),
       (c) => {
-        if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
         return c.json(deps.selfUpdate.setSelfUpdate(c.req.valid('json').enabled));
       },
     )
@@ -3937,17 +3811,11 @@ export function createApp(deps: ApiDeps) {
       '/settings/self-update/wait',
       validator('json', (value): SelfUpdateWaitInput => SelfUpdateWaitInput.parse(value)),
       (c) => {
-        if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
         return c.json(deps.selfUpdate.setSelfUpdateWait(c.req.valid('json').minutes));
       },
     )
     .post('/settings/self-update/install-now', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.selfUpdate.installNow());
-    })
-    .post('/settings/self-update/dismiss-updated', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.selfUpdate.dismissUpdated());
     })
     .get('/settings/band-trial', (c) => c.json(deps.services.bandTrial()))
     .get('/settings/keep-awake', (c) => c.json(deps.services.keepAwake()))

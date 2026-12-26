@@ -12,6 +12,7 @@ import {
   type PassPullRequestDto,
   type PassPullRequestPreviewDto,
   type ProjectDto,
+  errorText,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -161,9 +162,6 @@ export const PASS_GATE_NOTICE = 'gate';
 const PR_OPEN_NOTICE = 'pr-open';
 /** The header notice that says the review before the pull request found something, so it waits. */
 export const PR_HELD_NOTICE = 'pr-held';
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export function createPassPullRequests(deps: PassPullRequestDeps): PassPullRequests {
   const db = deps.state.db;
@@ -330,7 +328,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       return picturesSection(repo, sha, plan, notes, more);
     } catch (error) {
       deps.logger.warn(
-        { passId, error: message(error) },
+        { passId, error: errorText(error) },
         'the pass pull request goes without its pictures',
       );
       return '';
@@ -497,7 +495,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     await deps.gh
       .prEditBody({ repo: batch.repo, url: pr.url, bodyFile }, ghCall(deps, signal))
       .catch((error: unknown) => {
-        deps.logger.warn({ passId, err: message(error) }, 'pass pull request body not updated');
+        deps.logger.warn({ passId, err: errorText(error) }, 'pass pull request body not updated');
       });
   }
 
@@ -516,7 +514,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         // body that cannot be written is logged, so the gate's own error is the one that is told.
         if (!signal.aborted)
           await rewriteBody(passId, sha, signal).catch((error: unknown) => {
-            deps.logger.warn({ passId, err: message(error) }, 'pass pull request body not updated');
+            deps.logger.warn(
+              { passId, err: errorText(error) },
+              'pass pull request body not updated',
+            );
           });
       }
     },
@@ -585,7 +586,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       await deps.gh.authStatus(ghCall(deps, AbortSignal.timeout(deps.limits.networkTimeoutMs)));
     } catch (error) {
       return refuse(
-        error instanceof GhError ? `gh can't open it: ${error.message}` : message(error),
+        error instanceof GhError ? `gh can't open it: ${error.message}` : errorText(error),
         ahead,
       );
     }
@@ -617,7 +618,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       try {
         await open(passId, { ready: false });
       } catch (error) {
-        deps.logger.warn({ passId, err: message(error) }, 'committed page not pushed');
+        deps.logger.warn({ passId, err: errorText(error) }, 'committed page not pushed');
         pushFailed(passId, error);
       }
     },
@@ -633,7 +634,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       setPassNotice(w, passId, {
         id: PR_OPEN_NOTICE,
         kind: PassNoticeKind.PrNotOpened,
-        text: `Pushing to the pull request did not finish: ${message(error)}`,
+        text: `Pushing to the pull request did not finish: ${errorText(error)}`,
         sendable: false,
         cardId: null,
         at: w.now,
@@ -692,7 +693,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
           ).catch((error: unknown) => {
             if (signal.aborted) throw error;
             deps.logger.warn(
-              { passId, sha, err: message(error) },
+              { passId, sha, err: errorText(error) },
               'pass review before the pull request failed',
             );
             return 'failed' as const;
@@ -739,7 +740,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
           });
         }
       } catch (error) {
-        deps.logger.warn({ passId: pass.id, err: message(error) }, 'pass pull request not opened');
+        deps.logger.warn(
+          { passId: pass.id, err: errorText(error) },
+          'pass pull request not opened',
+        );
         // A function, so the check after the awaits is not narrowed away by the one before them.
         const stopped = (): boolean => signal.aborted;
         if (stopped()) return;

@@ -1,3 +1,4 @@
+import { andList } from '@10db/contracts';
 import { Button, Group, Text } from '@mantine/core';
 
 // A chat's message that waits for a holder of the checkout. It runs when the holder is done; Stop drops it.
@@ -10,13 +11,8 @@ export interface FolderWaitProps {
   readonly onStop: () => void;
 }
 
-function andJoin(parts: readonly string[]): string {
-  if (parts.length < 3) return parts.join(' and ');
-  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
-}
-
 export function FolderWait({ holders, branch, onStop }: FolderWaitProps) {
-  const who = andJoin(holders);
+  const who = andList(holders);
   return (
     <Group
       role="status"

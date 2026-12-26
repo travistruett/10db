@@ -4,6 +4,7 @@ import {
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
+  errorText,
 } from '@10db/contracts';
 import {
   activeClaims,
@@ -49,9 +50,6 @@ export async function holdsSavedFiles(
   return true;
 }
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /**
  * Puts each task's saved Workbench work back in `checkout`; with `holding`, only the files its claims
  * own. A put-back that fails is logged: the work stays saved.
@@ -75,7 +73,7 @@ export async function putBackForStart(
         'saved work put back for a start',
       );
     } catch (error) {
-      ctx.logger.warn({ taskId, checkout, err: message(error) }, 'saved work not put back');
+      ctx.logger.warn({ taskId, checkout, err: errorText(error) }, 'saved work not put back');
     }
   }
 }

@@ -158,7 +158,6 @@ const accepted = (): void => {
         unasked: null,
         sentBack: false,
         reviewFollows: true,
-        tryIt: false,
       },
     }),
   );

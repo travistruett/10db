@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { BlockList, isIP } from 'node:net';
-import { DEVICE_LABEL_MAX } from '@10db/contracts';
+import { cutWhole, DEVICE_LABEL_MAX } from '@10db/contracts';
 import { z } from 'zod';
 
 export interface CliResult {
@@ -158,10 +158,7 @@ const WhoisJson = z.object({
 
 /** Cut to `DEVICE_LABEL_MAX` UTF-16 units without leaving half a surrogate pair at the end; null when empty. */
 function cutLabel(name: string): string | null {
-  let cut = name.slice(0, DEVICE_LABEL_MAX);
-  const last = cut.charCodeAt(cut.length - 1);
-  if (cut.length < name.length && last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
-  return cut.trim() || null;
+  return cutWhole(name, DEVICE_LABEL_MAX).trim() || null;
 }
 
 function usableName(value: string | undefined): string | null {

@@ -1,3 +1,4 @@
+import { errorText } from '@10db/contracts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import {
@@ -39,9 +40,6 @@ export class LinearWriteError extends Error {
     this.signedOut = signedOut;
   }
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** Linear turned the sign-in away: an OAuth refusal, or an HTTP 401 or 403 from its server. */
 const signInRefused = (error: unknown): boolean =>
@@ -95,7 +93,7 @@ export function createLinearCommentWriter(
         );
       } catch (error) {
         throw new LinearWriteError(
-          `Could not reach Linear: ${messageOf(error)}`,
+          `Could not reach Linear: ${errorText(error)}`,
           true,
           signInRefused(error),
         );
@@ -107,8 +105,8 @@ export function createLinearCommentWriter(
         });
       } catch (error) {
         // A refused sign-in is an answer before the write ran, so Linear certainly wrote nothing.
-        if (signInRefused(error)) throw new LinearWriteError(messageOf(error), true, true);
-        throw new LinearWriteError(messageOf(error), false);
+        if (signInRefused(error)) throw new LinearWriteError(errorText(error), true, true);
+        throw new LinearWriteError(errorText(error), false);
       }
       const text = (Array.isArray(result.content) ? result.content : [])
         .map((c: { type?: string; text?: string }) => (c.type === 'text' ? (c.text ?? '') : ''))

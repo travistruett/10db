@@ -18,7 +18,7 @@ import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { stubServices } from '../../test/api-stub';
+import { alwaysSupplied, stubServices } from '../../test/api-stub';
 import { ManualClock } from '../clock';
 import {
   createDeviceService,
@@ -119,6 +119,7 @@ beforeEach(() => {
   };
   makeApp = (upgrade) =>
     createApp({
+      ...alwaysSupplied,
       startedAt: new Date('2026-10-13T12:00:00.000Z'),
       allowedOrigins: ['http://localhost:1420'],
       token: UI,
@@ -184,7 +185,6 @@ const REVIEW_LINK_ROUTES = [
   ['POST', `/review-links/${REVIEW_LINK}/extend`, '/review-links/:id/extend'],
   ['POST', `/review-links/${REVIEW_LINK}/start-over`, '/review-links/:id/start-over'],
   ['GET', `/review-links/${REVIEW_LINK}/notes`, '/review-links/:id/notes'],
-  ['POST', `/review-links/${REVIEW_LINK}/notes/sent`, '/review-links/:id/notes/sent'],
   ['POST', '/review-links/revoke-all', '/review-links/revoke-all'],
 ] as const;
 /** A Create's body is a valid one, so a refusal is the guard's and not the body's. */

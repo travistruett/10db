@@ -49,6 +49,14 @@ export const ConversationState = {
 } as const;
 export type ConversationState = ValueOf<typeof ConversationState>;
 
+/** The states a turn is under way in. */
+export const IN_TURN_STATES: ReadonlySet<ConversationState> = new Set([
+  ConversationState.Starting,
+  ConversationState.Running,
+  ConversationState.WaitingCard,
+  ConversationState.Stopping,
+]);
+
 export const ConversationItemAuthor = {
   Builder: 'builder',
   Agent: 'agent',

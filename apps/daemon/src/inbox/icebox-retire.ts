@@ -8,6 +8,7 @@ import {
   type InboxItemDto,
   type ProjectDto,
   type ProjectId,
+  firstLines,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -42,9 +43,10 @@ const TITLES_SHOWN = 30;
 const counted = (n: number): string => (n === 1 ? '1 task' : `${String(n)} tasks`);
 
 function titleList(tasks: readonly UntouchedTask[]): string {
-  const shown = tasks.slice(0, TITLES_SHOWN).map((t) => `- ${t.title}`);
-  const more = tasks.length - shown.length;
-  return [...shown, ...(more > 0 ? [`- and ${String(more)} more`] : [])].join('\n');
+  return firstLines(
+    tasks.map((t) => t.title),
+    TITLES_SHOWN,
+  ).join('\n');
 }
 
 const filedBefore = (now: string): string =>

@@ -66,7 +66,6 @@ import type {
   KindPatch,
   PlaybookDto,
   PlaybookInput,
-  PlaybookMoveEntry,
   Rigor,
   PlanDocumentRevisionDto,
   PlanRecordDto,
@@ -123,7 +122,6 @@ import type {
   EvalSwitchBody,
   EvalSuggestRequest,
   EvalSuggestResult,
-  EvalSuggestStatusDto,
   EvalManifestResult,
   EvalMarkersDto,
   EvalModelsDto,
@@ -446,8 +444,6 @@ export interface SelfUpdateServices {
   setSelfUpdateWait(minutes: number | null): SelfUpdateStatusDto;
   /** Update or Install Now: the builder asks for the staged update, and the factory drains for it. */
   installNow(): SelfUpdateStatusDto;
-  /** The builder has read that 10db updated. */
-  dismissUpdated(): SelfUpdateStatusDto;
 }
 
 /** Removing a task that hasn't run. */
@@ -1408,8 +1404,6 @@ export interface ApiServices extends PlanRecordServices {
   evals(projectId: ProjectId): Promise<EvalsDto>;
   /** Assesses the project's evals with a model now, and answers the page as it stands after. */
   assessEvals(projectId: ProjectId): Promise<EvalsDto>;
-  /** Whether the New Eval wizard has a model to ask for suggestions, and why not. */
-  evalSuggestStatus(projectId: ProjectId): EvalSuggestStatusDto;
   /** One suggestion for a wizard step from a model of the project's account; records nothing. */
   evalSuggest(
     projectId: ProjectId,
@@ -1612,9 +1606,6 @@ export interface ApiServices extends PlanRecordServices {
   getPlaybook(projectId: ProjectId | null): PlaybookDto;
   /** Applies a form to one scope's playbook and answers what that scope now sees. */
   setPlaybook(projectId: ProjectId | null, input: PlaybookInput, by: Answerer): PlaybookDto;
-  /** The settings the move to the playbook could not carry over; empty once dismissed. */
-  playbookMoveReport(): PlaybookMoveEntry[];
-  dismissPlaybookMoveReport(): void;
   listKinds(): KindDto[];
   /** Throws ConflictError for a key another kind has. */
   createKind(input: KindInput, by: Answerer): KindDto;

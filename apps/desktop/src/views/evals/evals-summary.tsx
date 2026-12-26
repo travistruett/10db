@@ -1,4 +1,4 @@
-import type { EvalSuiteDto } from '@10db/contracts';
+import { counted, type EvalSuiteDto } from '@10db/contracts';
 import { Box, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { FailureKind, failureKind } from './eval-figures';
@@ -15,19 +15,16 @@ export interface EvalsStanding {
   readonly files: number;
 }
 
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** The page in one sentence: what is failing, or that nothing is. */
 function headline({ suites, gaps, files }: EvalsStanding): string {
   const failing = suites.filter((s) => suiteFilter(s) === EvalFilter.Failing).length;
-  if (failing > 0) return count(failing, 'eval is failing', 'evals are failing');
+  if (failing > 0) return counted(failing, 'eval is failing', 'evals are failing');
   if (suites.some((s) => suiteFilter(s) === EvalFilter.Passing))
     return 'Every eval that has run is passing';
   if (suites.length > 0) return 'No eval has run yet';
   if (gaps !== null && gaps > 0)
-    return count(gaps, 'model call has no eval', 'model calls have no eval');
-  return count(files, 'eval file, and no suite runs it', 'eval files, and no suite runs them');
+    return counted(gaps, 'model call has no eval', 'model calls have no eval');
+  return counted(files, 'eval file, and no suite runs it', 'eval files, and no suite runs them');
 }
 
 /** How the failing suites got there, so a new break stands out from one that has never passed. */

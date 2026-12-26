@@ -1,10 +1,11 @@
 import {
   isPickableModel,
   ModelStatus,
-  ModelTier,
   type AccountId,
   type ModelRowDto,
   type ModelSetting,
+  MODEL_TIERS,
+  type ModelTier,
 } from '@10db/contracts';
 import type { ComboboxItem, ComboboxItemGroup } from '@mantine/core';
 import { TIER_LABEL } from './model-labels';
@@ -14,13 +15,6 @@ export const NO_SETTING = 'none';
 
 /** The group a saved model the accounts do not offer is listed in. */
 export const CURRENT_SETTING_GROUP = 'Current Setting';
-
-const TIER_ORDER: readonly ModelTier[] = [
-  ModelTier.Efficient,
-  ModelTier.Balanced,
-  ModelTier.Capable,
-  ModelTier.Frontier,
-];
 
 /** The select value for a setting. Each distinct setting has its own. */
 export function settingValue(setting: ModelSetting | null): string {
@@ -87,11 +81,11 @@ export function topOfTier(tier: ModelTier | null): ModelSetting {
 }
 
 /** The tiers a Top of tier setting can name, in the order lists show them. */
-export const TOP_OF_TIERS: readonly ModelTier[] = TIER_ORDER;
+export const TOP_OF_TIERS: readonly ModelTier[] = MODEL_TIERS;
 
 const GENERAL: readonly ModelSetting[] = [
   { kind: 'automatic' },
-  ...TIER_ORDER.map((tier): ModelSetting => ({ kind: 'tier', tier })),
+  ...MODEL_TIERS.map((tier): ModelSetting => ({ kind: 'tier', tier })),
   { kind: 'top_of_tier' },
 ];
 
@@ -120,7 +114,7 @@ export const tierGroupLabel = (tier: ModelTier | null): string =>
   tier === null ? 'Unknown Tier' : `${TIER_LABEL[tier]} models`;
 
 /** The tiers in the order lists show them, the models with none last. */
-export const LIST_TIER_ORDER: readonly (ModelTier | null)[] = [...TIER_ORDER, null];
+export const LIST_TIER_ORDER: readonly (ModelTier | null)[] = [...MODEL_TIERS, null];
 
 /**
  * The models the accounts offer, one group per tier and Unknown tier last, each entry made by `entry`.

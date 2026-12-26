@@ -88,7 +88,7 @@
   builder marks a real answer Good or Bad)
   and "Suggest a Check" (a check type and a one-line rule; never the bar). Each is one read of the project's
   account with no tool (`POST /projects/:id/evals/suggest`). Where the daemon says it has no model to ask
-  (`GET /projects/:id/eval-suggest`: no account), the buttons are
+  (a suggestion refused as `unavailable`: no account), the buttons are
   not drawn and one dim line says why; the wizard works the same by hand. Models come from `useModels` on the
   project's account with each one's score and price where known, plus a free-text id.
 - Run (`live-run-modal.tsx`, `LiveRunControls`): beside a suite's live command in the drawer ("Run") and in a covered

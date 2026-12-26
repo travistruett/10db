@@ -1,3 +1,4 @@
+import { errorText } from '@10db/contracts';
 import { Box } from '@mantine/core';
 import { useIsFetching, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Outlet, useRouterState } from '@tanstack/react-router';
@@ -22,10 +23,6 @@ function failsTheScreen(error: unknown): boolean {
   return error.status === 401 || error.status >= 500;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 type Verdict = FrameMessage | 'wait';
 
 /** Whether the screen has drawn, has failed, or is not there yet. */
@@ -36,7 +33,7 @@ function judge(queryClient: QueryClient, label: string): Verdict {
     return {
       source: 'tendb-screen',
       kind: 'refused',
-      reason: `${label} failed to load: ${messageOf(failed.state.error)}`,
+      reason: `${label} failed to load: ${errorText(failed.state.error)}`,
     };
   const text = document.body.textContent;
   // The boundary marks its own notice; text that merely quotes it (a task's title) is data to draw.

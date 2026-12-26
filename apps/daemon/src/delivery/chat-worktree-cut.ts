@@ -1,3 +1,4 @@
+import { errorText } from '@10db/contracts';
 import type { ProjectDto } from '@10db/contracts';
 import type { ChatRow } from '@10db/db';
 import { existsAsEntry, lockedOwner, WORKTREE_LOCK_PREFIX } from '../git';
@@ -12,9 +13,6 @@ export class ChatWorktreeError extends Error {
 /** The lock reason on a session's worktree: the marker the startup sweep looks for. */
 export const chatWorktreeLockReason = (chat: Pick<ChatRow, 'id'>): string =>
   `${WORKTREE_LOCK_PREFIX}${chat.id}`;
-
-const wordsOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Cuts a session's worktree at the path and on the branch its row already names. A move cuts a new branch at the
@@ -53,7 +51,7 @@ export async function cutChatWorktree(
     if (madeWorktree || ours !== undefined)
       await ctx.git.removeWorktree(main, path).catch((error: unknown) => {
         ctx.logger.warn(
-          { chatId: chat.id, path, err: wordsOf(error) },
+          { chatId: chat.id, path, err: errorText(error) },
           'could not undo a session worktree',
         );
       });
@@ -83,7 +81,7 @@ export async function cutChatWorktree(
         });
       } catch (error) {
         // addWorktree leaves nothing behind when it throws.
-        throw new ChatWorktreeError(wordsOf(error));
+        throw new ChatWorktreeError(errorText(error));
       }
       madeWorktree = true;
       if (!reopened) madeAt = cutAt;
@@ -104,7 +102,7 @@ export async function cutChatWorktree(
     });
     if ('failed' in prepared)
       throw new ChatWorktreeError(
-        `Copying the project's installed folders failed: ${wordsOf(prepared.error)}`,
+        `Copying the project's installed folders failed: ${errorText(prepared.error)}`,
       );
     switch (prepared.installed.kind) {
       case 'aborted':
@@ -122,6 +120,6 @@ export async function cutChatWorktree(
     return { baseHead };
   } catch (error) {
     await undo();
-    throw error instanceof ChatWorktreeError ? error : new ChatWorktreeError(wordsOf(error));
+    throw error instanceof ChatWorktreeError ? error : new ChatWorktreeError(errorText(error));
   }
 }

@@ -5366,7 +5366,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         availableCommit: progress?.availableCommit ?? null,
         readyCommit: progress?.readyCommit ?? null,
         installRequested: progress?.installRequested ?? false,
-        updatedTo: progress?.updatedTo ?? null,
         notInstalling: progress?.notInstalling ?? null,
         waitMinutes: selfUpdateWaitMinutes(state.db),
         waitingSince: progress?.waitingSince?.toISOString() ?? null,
@@ -5381,10 +5380,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     installNow: () => {
       selfUpdate?.installNow();
-      return selfUpdateServices.selfUpdateStatus();
-    },
-    dismissUpdated: () => {
-      selfUpdate?.dismissUpdated();
       return selfUpdateServices.selfUpdateStatus();
     },
     setSelfUpdate: (enabled) => {

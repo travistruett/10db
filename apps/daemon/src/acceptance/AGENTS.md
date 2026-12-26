@@ -30,7 +30,7 @@
   (the acceptance row records what stayed open, and the landed sweep files it as a fix task). Nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`) or a coordinating agent answers a kind the builder delegated to it
-  (`inbox/delegation.ts`; `acceptance` for an ordinary card, `try_it` for a Try it card). `acceptedCriteria` counts
+  (`inbox/delegation.ts`; kind `acceptance`). `acceptedCriteria` counts
   only answers `isBuildersAnswer` accepts: the builder's own, or an agent's stored with `onBehalfOf: builder`.
 - A criterion only the builder can prove (a device, the host, a sign-in, a live run: `proofNeedsHands` in `hands.ts`, a closed
   pattern table) is never sent back, since no round could prove it, and no card is raised for it at
@@ -50,8 +50,7 @@
     for earlier runs; `openResults` also reads nothing from a row stored before `reviewFollows` was recorded.
     A row that sent the run back is read: a landed run whose last read was a send-back had no later pass write one.
   - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
-    run already has a stored Try it card (fold key `try-it:<run>`). Stored Try it cards stay answerable
-    (`applyAcceptanceAnswer`, delegation kind `try_it`), but none is raised.
+    run already has a stored Try it card (fold key `try-it:<run>`).
   - Each open result is placed first (`place.ts`, `CriterionClass`): the read stores `class` (and the lane's
     `drafted` line, from `Checklist: <criterion> :: <how>` via `checklistTextOf`), else the closed tables place it
     (deferred, process = Void, hands = Builder, outside-repository = Outside), else the judge's `repo` question

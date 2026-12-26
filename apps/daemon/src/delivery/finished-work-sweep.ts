@@ -8,6 +8,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type BatchId,
+  errorText,
 } from '@10db/contracts';
 import {
   activeClaims,
@@ -37,9 +38,6 @@ import { FINISHED, retireWorktree } from './worktree-cleanup';
 const SWEEP_EVERY_MS = 6 * 60 * 60_000;
 
 const CLOSED_REASON = 'its tasks were closed';
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Whether nothing can run this attempt again: it holds no claim, and its task is closed, or it failed
@@ -106,7 +104,7 @@ function abandonDropped(
         ctx.inbox.resolve(card.id, `"${batch.title}" was given up: ${CLOSED_REASON}`);
       ctx.logger.info({ batchId: batch.id }, 'dropped batch abandoned');
     } catch (error) {
-      ctx.logger.warn({ batchId: batch.id, err: messageOf(error) }, 'dropped batch not abandoned');
+      ctx.logger.warn({ batchId: batch.id, err: errorText(error) }, 'dropped batch not abandoned');
     }
   }
   return abandoned;
@@ -138,14 +136,14 @@ function retryRemovals(
             else await retireWorktree(ctx, batch.id);
           } catch (error) {
             ctx.logger.warn(
-              { batchId: batch.id, path: batch.worktreePath, err: messageOf(error) },
+              { batchId: batch.id, path: batch.worktreePath, err: errorText(error) },
               'batch worktree not removed',
             );
           }
         });
       });
     } catch (error) {
-      ctx.logger.warn({ batchId: batch.id, err: messageOf(error) }, 'batch worktree not removed');
+      ctx.logger.warn({ batchId: batch.id, err: errorText(error) }, 'batch worktree not removed');
     }
   }
   return queued;

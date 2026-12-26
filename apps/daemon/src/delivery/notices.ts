@@ -10,6 +10,9 @@ import {
   type BatchDto,
   type FailingCheckDto,
   type Notice,
+  andList,
+  firstFew,
+  firstLines,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { worktreeMergeCommand, worktreeRestoreCommand } from '../git';
@@ -294,10 +297,8 @@ export const keptRunNotices = {
     const branch = batch.branch ?? 'the batch branch';
     const parts: string[] = [];
     if (kept.paths.length > 0) {
-      const shown = kept.paths.slice(0, CANCELLED_PATHS_SHOWN);
-      const more = kept.paths.length - shown.length;
       parts.push(
-        `${String(kept.paths.length)} uncommitted file${kept.paths.length === 1 ? '' : 's'} in ${kept.where}:\n${shown.map((p) => `- ${p}`).join('\n')}${more > 0 ? `\n- and ${String(more)} more` : ''}`,
+        `${String(kept.paths.length)} uncommitted file${kept.paths.length === 1 ? '' : 's'} in ${kept.where}:\n${firstLines(kept.paths, CANCELLED_PATHS_SHOWN).join('\n')}`,
       );
     }
     if (kept.commits > 0)
@@ -393,12 +394,10 @@ export const seedNotices = {
    * them, which are what fails; none known says a build or a test run will.
    */
   scriptsSkipped: (names: readonly string[], scripts: readonly string[] = []): Notice => {
-    const shown = names.slice(0, UNBUILT_SHOWN);
-    const rest = names.length - shown.length;
-    const named = rest > 0 ? `${shown.join(', ')} and ${String(rest)} more` : shown.join(', ');
+    const named = firstFew(names, UNBUILT_SHOWN);
     const one = names.length === 1;
     // pnpm rebuild with no names rebuilds every package, so a long list needn't be typed out.
-    const rebuild = rest > 0 ? 'pnpm rebuild' : `pnpm rebuild ${named}`;
+    const rebuild = names.length > UNBUILT_SHOWN ? 'pnpm rebuild' : `pnpm rebuild ${named}`;
     const failing = scripts.slice(0, SCRIPTS_SHOWN).map((s) => `pnpm run ${s}`);
     const it = one ? 'it' : 'them';
     const anyRun = `build or test run that uses ${it}`;
@@ -480,8 +479,7 @@ const LINE_PATHS = 3;
 
 /** The first `limit` of `paths`, and how many more there are. */
 export function shortPaths(paths: readonly string[], limit: number = LINE_PATHS): string {
-  const more = paths.length - limit;
-  return `${paths.slice(0, limit).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
+  return firstFew(paths, limit);
 }
 
 /** What delivery shows on a worktree batch's tasks when its branch can't take its base before a gate. */
@@ -895,8 +893,7 @@ const namedJobs = (matched: readonly BaseMatchedJob[]): string => {
   const names = matched.map((m) => m.job);
   const shown =
     names.length > 3 ? [...names.slice(0, 2), `${String(names.length - 2)} more jobs`] : names;
-  const last = shown.at(-1) ?? '';
-  return shown.length < 2 ? last : `${shown.slice(0, -1).join(', ')} and ${last}`;
+  return andList(shown);
 };
 
 /** What is stored of a pull request head that waits on a base that is not green. */

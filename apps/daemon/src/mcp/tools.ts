@@ -67,6 +67,7 @@ import {
   type WorkstreamId,
   keptRoute,
   pageAreaRoutes,
+  firstFew,
 } from '@10db/contracts';
 import {
   addPrerequisite,
@@ -471,10 +472,8 @@ function handedInstruction(
 ): string | null {
   if (handed.paths.length === 0) return null;
   const title = getTask(db, getWorkstream(db, handed.from).taskId).title;
-  const listed = handed.paths.slice(0, HANDED_LISTED).join(', ');
-  const more = handed.paths.length - HANDED_LISTED;
-  const rest = more > 0 ? ` and ${String(more)} more` : '';
-  return `Task "${title}" held this claim before you and left uncommitted edits in it: ${listed}${rest}. They are still that task's: leave them as they are and don't commit them; 10db doesn't count them as your changes. A file among them that is your own, or that your change must edit, is yours to commit.`;
+  const listed = firstFew(handed.paths, HANDED_LISTED);
+  return `Task "${title}" held this claim before you and left uncommitted edits in it: ${listed}. They are still that task's: leave them as they are and don't commit them; 10db doesn't count them as your changes. A file among them that is your own, or that your change must edit, is yours to commit.`;
 }
 
 /**

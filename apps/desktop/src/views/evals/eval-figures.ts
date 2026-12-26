@@ -1,4 +1,9 @@
-import type { EvalGateDto, EvalModelResultDto, EvalSuiteDto } from '@10db/contracts';
+import {
+  andList,
+  type EvalGateDto,
+  type EvalModelResultDto,
+  type EvalSuiteDto,
+} from '@10db/contracts';
 
 /** How many runs a suite's trend holds when it is full. */
 const TREND_RUNS = 8;
@@ -171,11 +176,6 @@ function byModel(models: readonly EvalModelResultDto[]): ModelVerdict[] {
   }));
 }
 
-const joinNames = (names: readonly string[]): string =>
-  names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
-
 /** What a failing model missed: a count of gates, or only that the report marks it failed. */
 const missesText = (m: ModelVerdict): string =>
   m.missed === 0 ? 'fails' : `misses ${String(m.missed)} of ${String(m.total)}`;
@@ -213,7 +213,7 @@ export function runVerdict(models: readonly EvalModelResultDto[]): {
   } else {
     if (passing.length > 0)
       sentences.push(
-        `${joinNames(passing.map((m) => m.name))} ${passing.length === 1 ? 'passes' : 'pass'} every gate.`,
+        `${andList(passing.map((m) => m.name))} ${passing.length === 1 ? 'passes' : 'pass'} every gate.`,
       );
     for (const m of failing) sentences.push(`${m.name} ${missesText(m)}.`);
   }
@@ -228,6 +228,6 @@ export function runVerdict(models: readonly EvalModelResultDto[]): {
     cheapest =
       unpriced.length === 0
         ? `Cheapest that passes: ${best.name} at ${costText(best.cost)} a run.`
-        : `${best.name} at ${costText(best.cost)} a run; ${joinNames(unpriced)} cost unknown.`;
+        : `${best.name} at ${costText(best.cost)} a run; ${andList(unpriced)} cost unknown.`;
   return { verdict: sentences.join(' '), cheapest };
 }

@@ -1,4 +1,4 @@
-import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
+import { TaskStatus, type TaskDto, type TaskId, firstFew } from '@10db/contracts';
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTasks } from '../../daemon/queries';
@@ -28,9 +28,10 @@ export function useWaitingOn(task: Pick<TaskDto, 'id' | 'projectId'>): WaitingTa
 
 /** The first three titles, then "and N more". */
 function namesOf(waiting: readonly WaitingTask[]): string {
-  const shown = waiting.slice(0, 3).map((t) => t.title);
-  const rest = waiting.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${String(rest)} more` : shown.join(', ');
+  return firstFew(
+    waiting.map((t) => t.title),
+    3,
+  );
 }
 
 export interface ReleaseDependentsModalProps {

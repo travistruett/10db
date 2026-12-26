@@ -1,3 +1,4 @@
+import { firstFew } from '@10db/contracts';
 import type { BatchDto, BatchId, Notice, ProjectDto, WorkstreamId } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -324,11 +325,7 @@ function generatorOutput(
 /** The files a note names before it counts the rest. */
 const NAMED_PATHS = 10;
 
-function named(paths: readonly string[]): string {
-  const shown = paths.slice(0, NAMED_PATHS).join(', ');
-  const more = paths.length - NAMED_PATHS;
-  return more > 0 ? `${shown} and ${String(more)} more` : shown;
-}
+const named = (paths: readonly string[]): string => firstFew(paths, NAMED_PATHS);
 
 /** An error's first line, short enough for a note in parentheses. */
 function why(error: unknown): string {

@@ -72,17 +72,6 @@ export const MODELS_ACTIONS = {
     yours: 'a change that ends your approval of plans for a rigor that has it',
     body: { kind: 'json', schema: PlaybookInput },
   },
-  'GET /playbook/move-report': {
-    name: 'models.get-playbook-leftovers',
-    says: 'List the old model settings the playbook could not take over',
-    who: Who.Agent,
-  },
-  'DELETE /playbook/move-report': {
-    name: 'models.dismiss-playbook-leftovers',
-    says: 'Dismiss the list of old model settings the playbook could not take over',
-    did: 'dismissed the old model settings the playbook could not take over',
-    who: Who.Agent,
-  },
   'GET /benchmarks/status': {
     name: 'models.get-benchmark-status',
     says: 'See when model benchmarks were last fetched',

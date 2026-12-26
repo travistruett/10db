@@ -13,6 +13,7 @@ import {
   type TaskId,
   type WorkstreamId,
   Urgency,
+  errorText,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -144,9 +145,6 @@ export type MoveToCopyDeps = TakeOutDeps & {
   /** Starts the task, placed in a separate copy, as the Board's Start does. */
   readonly startInCopy: (taskId: TaskId) => void;
 };
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * The card's answer. Move takes the task out of its pass, places it in a separate copy and starts

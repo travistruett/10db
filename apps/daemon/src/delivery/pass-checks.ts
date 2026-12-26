@@ -1,4 +1,4 @@
-import { PassNoticeKind, PassState, type PassId } from '@10db/contracts';
+import { PassNoticeKind, PassState, type PassId, errorText } from '@10db/contracts';
 import { clearPassNotice, findPass, setPassNotice } from '@10db/db';
 import type { DeliveryContext } from './context';
 import { reviewPassTip, type PassReviewDeps } from './pass-review';
@@ -47,9 +47,6 @@ export interface PassChecks {
   stopAll(): Promise<void>;
 }
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** The header notices that say the gate or the one review could not run. */
 const GATE_NOTICE = 'gate';
 const REVIEW_NOTICE = 'review';
@@ -87,14 +84,14 @@ export function createPassChecks(deps: PassChecksDeps): PassChecks {
       input.gate && gate
         ? gate({ passId: input.passId, sha: input.sha, signal }).catch((error: unknown) => {
             deps.logger.warn(
-              { passId: input.passId, sha: input.sha, err: message(error) },
+              { passId: input.passId, sha: input.sha, err: errorText(error) },
               'pass gate not run',
             );
             if (!signal.aborted)
               tell(input.passId, {
                 id: GATE_NOTICE,
                 kind: PassNoticeKind.GateFailed,
-                text: `The gate on ${input.sha.slice(0, 7)} could not run: ${message(error)}`,
+                text: `The gate on ${input.sha.slice(0, 7)} could not run: ${errorText(error)}`,
               });
           })
         : null,
@@ -109,21 +106,21 @@ export function createPassChecks(deps: PassChecksDeps): PassChecks {
               // The review is recorded; only the body's line about it is lost.
               await deps.reviewed(input.passId, input.sha, signal).catch((error: unknown) => {
                 deps.logger.warn(
-                  { passId: input.passId, sha: input.sha, err: message(error) },
+                  { passId: input.passId, sha: input.sha, err: errorText(error) },
                   'pass pull request body not updated',
                 );
               });
             },
             (error: unknown) => {
               deps.logger.warn(
-                { passId: input.passId, sha: input.sha, err: message(error) },
+                { passId: input.passId, sha: input.sha, err: errorText(error) },
                 'pass pull request not reviewed',
               );
               if (!signal.aborted)
                 tell(input.passId, {
                   id: REVIEW_NOTICE,
                   kind: PassNoticeKind.ReviewFailed,
-                  text: `The review of ${input.sha.slice(0, 7)} could not run: ${message(error)}. The next Open Pull Request asks again.`,
+                  text: `The review of ${input.sha.slice(0, 7)} could not run: ${errorText(error)}. The next Open Pull Request asks again.`,
                 });
             },
           )

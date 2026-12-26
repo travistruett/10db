@@ -4,6 +4,7 @@ import {
   type EvalCoverageSideDto,
   type EvalCoverageSnapshot,
   type HazardDef,
+  firstFew,
 } from '@10db/contracts';
 import { classifyPath } from '../guard';
 import type { ParsedRun } from './run-summary';
@@ -111,12 +112,10 @@ const shownPath = (path: string): string =>
 export function coverageLines(detail: EvalCoverageDetail): string[] {
   const named = new Map(detail.suites.map((s) => [s.key, s]));
   return (detail.matched ?? []).map((m) => {
-    const files = m.paths.slice(0, LINE_FILES).map(shownPath).join(', ');
-    const more =
-      m.paths.length > LINE_FILES ? ` and ${String(m.paths.length - LINE_FILES)} more` : '';
+    const files = firstFew(m.paths.map(shownPath), LINE_FILES);
     const suite = named.get(m.key);
     const command = suite?.liveCommand ?? null;
-    return `Changes ${files}${more}; ${suite?.label ?? m.key} hasn't run on this; last before: ${m.lastBefore ?? 'no result'}.${command === null ? '' : ` Run: ${command}`}`;
+    return `Changes ${files}; ${suite?.label ?? m.key} hasn't run on this; last before: ${m.lastBefore ?? 'no result'}.${command === null ? '' : ` Run: ${command}`}`;
   });
 }
 

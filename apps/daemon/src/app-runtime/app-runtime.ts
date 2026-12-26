@@ -31,6 +31,7 @@ import {
   AppStartChoice,
   type RunningApp,
   appPortOf,
+  errorText,
 } from '@10db/contracts';
 import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
 import type { Listener } from '../folders';
@@ -371,8 +372,6 @@ const unplaced = (problem: string, output = '', copyProblem = false): Unplaced =
   copyProblem,
 });
 
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 const NO_APP = "The project's copies serve no app";
 const REMOVING = 'The copy is being removed, so it has no app to run';
 const LEFT_BEFORE_UP = 'Stopped before the app was up';
@@ -645,7 +644,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       // The run's temp dir goes only once nothing it started is left running.
       if (ledger?.pending() !== true) await release?.();
     } catch (error) {
-      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'a copy app was not ended');
+      delivery.logger.warn(
+        { copyId: entry.copyId, err: errorText(error) },
+        'a copy app was not ended',
+      );
     }
   }
 
@@ -920,7 +922,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     } catch (error) {
       await endApp(entry);
       entry.state = EntryState.Stopped;
-      return { up: false, why: AppStartWhy.Error, problem: words(error), tail: '' };
+      return { up: false, why: AppStartWhy.Error, problem: errorText(error), tail: '' };
     }
   }
 
@@ -956,7 +958,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       await retireCut(cutDeps, made.journal, { tearDown: false, signal: stopping.signal }).catch(
         (error: unknown) => {
           delivery.logger.warn(
-            { copyId: made.journal.copyId, err: words(error) },
+            { copyId: made.journal.copyId, err: errorText(error) },
             'a copy that could not be cut was not removed',
           );
         },
@@ -1224,7 +1226,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         writeAppCost(w, entry.projectId, cost);
       });
     } catch (error) {
-      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'an app cost was not kept');
+      delivery.logger.warn(
+        { copyId: entry.copyId, err: errorText(error) },
+        'an app cost was not kept',
+      );
     }
   }
 
@@ -1384,7 +1389,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         );
       });
     } catch (error) {
-      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'a stop was not noted');
+      delivery.logger.warn({ copyId: entry.copyId, err: errorText(error) }, 'a stop was not noted');
     }
   }
 
@@ -1395,7 +1400,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       meterTimer = null;
       sample()
         .catch((error: unknown) => {
-          delivery.logger.warn({ err: words(error) }, 'the copy apps were not measured');
+          delivery.logger.warn({ err: errorText(error) }, 'the copy apps were not measured');
         })
         .finally(() => {
           if (
@@ -1609,7 +1614,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     try {
       placed = await place(target, signal, options.onPhase);
     } catch (error) {
-      return fail(words(error), null, '', true);
+      return fail(errorText(error), null, '', true);
     }
     if ('problem' in placed) return fail(placed.problem, null, placed.output, placed.copyProblem);
     const { entry } = placed;

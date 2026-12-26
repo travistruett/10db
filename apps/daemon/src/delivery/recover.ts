@@ -7,6 +7,7 @@ import {
   UNFINISHED_BATCH_STATES,
   type BatchDto,
   type BatchId,
+  errorText,
 } from '@10db/contracts';
 import {
   deleteAppSetting,
@@ -96,9 +97,6 @@ function withKnownBody(outcome: ShipFailure, body: string): ShipFailure {
   return { ...outcome, card: { ...outcome.card, body } };
 }
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /**
  * Batch delivery spec §5 and §6 and worktree mode spec §7 at startup, after workstream recovery and
  * before the scheduler: a CUTTING row's worktree is removed and the row cut again as it is, its
@@ -149,7 +147,7 @@ export async function recoverBatches(deps: {
     } catch (error) {
       if (error instanceof WorktreeNotOursError)
         return removeIfEmptyDirectory(root, path) ? null : path;
-      deps.logger.warn({ batchId: batch.id, path, err: message(error) }, 'cut worktree kept');
+      deps.logger.warn({ batchId: batch.id, path, err: errorText(error) }, 'cut worktree kept');
     }
     return null;
   }
@@ -180,7 +178,7 @@ export async function recoverBatches(deps: {
       if (!(await deps.git.isAncestor(repo, tip, base))) return false;
       return await deps.git.deleteBranchIfAt(repo, branch, tip);
     } catch (error) {
-      deps.logger.warn({ batchId: batch.id, err: message(error) }, 'cut left in git not cleared');
+      deps.logger.warn({ batchId: batch.id, err: errorText(error) }, 'cut left in git not cleared');
       return false;
     }
   }
@@ -328,7 +326,7 @@ export async function recoverBatches(deps: {
       else continue;
     } catch (error) {
       deps.logger.warn(
-        { batchId: batch.id, path: batch.worktreePath, err: message(error) },
+        { batchId: batch.id, path: batch.worktreePath, err: errorText(error) },
         'batch worktree not removed',
       );
       continue;
@@ -341,7 +339,7 @@ export async function recoverBatches(deps: {
       if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
         await finishCopyRetirement(deps.worktrees.ctx, batch.id, new AbortController().signal);
     } catch (error) {
-      deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
+      deps.logger.warn({ batchId: batch.id, err: errorText(error) }, 'copy not retired');
     }
   }
 
@@ -363,7 +361,7 @@ export async function recoverBatches(deps: {
             : null;
         copiesToRetire.push({ batch, landing });
       } catch (error) {
-        deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
+        deps.logger.warn({ batchId: batch.id, err: errorText(error) }, 'copy not retired');
       }
     }
     // A pull-request copy lands nothing: its retirement is its teardown and its worktree's. One
@@ -374,7 +372,7 @@ export async function recoverBatches(deps: {
         copiesToRetire.push({ batch, landing: null });
     }
   } catch (error) {
-    deps.logger.warn({ err: message(error) }, 'copies not listed for retirement');
+    deps.logger.warn({ err: errorText(error) }, 'copies not listed for retirement');
   }
 
   // 6. The sweep, after every removal above, so it only finds what no batch names.

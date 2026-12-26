@@ -1,3 +1,4 @@
+import { counted } from '@10db/contracts';
 import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconLayoutSidebarRight, IconMessages } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
@@ -49,9 +50,6 @@ export interface StripSecondOpinion {
   readonly onOpen: () => void;
   readonly pending: boolean;
 }
-
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /**
  * The thin line under a session's composer: where the session works on the left, then the agent running it,
@@ -111,7 +109,7 @@ export function SessionStrip({
             aria-label={
               totals === null
                 ? 'Changes'
-                : `Changes: ${plural(totals.files, 'file', 'files')}, ${String(totals.added)} added, ${String(totals.removed)} removed`
+                : `Changes: ${counted(totals.files, 'file', 'files')}, ${String(totals.added)} added, ${String(totals.removed)} removed`
             }
             onClick={changes.onToggle}
           >

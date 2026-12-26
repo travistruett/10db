@@ -4,6 +4,7 @@ import {
   type InboxAnswer,
   type InboxItemDto,
   type ProjectId,
+  errorText,
 } from '@10db/contracts';
 import { getBatch, getBatchRow, getProject, passOfBatch, patchBatch } from '@10db/db';
 import { z } from 'zod';
@@ -51,9 +52,6 @@ const Offer = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /**
  * Acts on the answer to a worktree or checkout card before the inbox records it:
  *
@@ -99,7 +97,7 @@ export function createWorktreeCardAnswers(
       try {
         await remove();
       } catch (error) {
-        ctx.logger.warn({ projectId, path, err: message(error) }, 'worktree not removed');
+        ctx.logger.warn({ projectId, path, err: errorText(error) }, 'worktree not removed');
         raise(ctx.inbox, projectId, worktreeCards.removeFailed(offer, path, error));
       }
     });
@@ -146,7 +144,7 @@ export function createWorktreeCardAnswers(
             if (pass !== undefined) await finishPassRetirement(ctx, pass.id);
           } catch (error) {
             ctx.logger.warn(
-              { batchId: offer.batchId, err: message(error) },
+              { batchId: offer.batchId, err: errorText(error) },
               'worktree not removed',
             );
             raise(ctx.inbox, batch.projectId, worktreeCards.removeFailed(offer, path, error));
@@ -195,7 +193,7 @@ export function createWorktreeCardAnswers(
             await removeMergedHandMade(ctx, project, signal);
           } catch (error) {
             ctx.logger.warn(
-              { projectId: project.id, err: message(error) },
+              { projectId: project.id, err: errorText(error) },
               'worktrees not removed',
             );
             post(ctx.inbox, project.id, handMadeNotices.removeFailed(error));
@@ -220,12 +218,12 @@ export function createWorktreeCardAnswers(
             );
           } catch (error) {
             ctx.logger.warn(
-              { batchId: batch.id, err: message(error) },
+              { batchId: batch.id, err: errorText(error) },
               'folder files not saved and cleared',
             );
             postFolderCleared(ctx, project, batch, {
               kind: 'refused',
-              why: `it failed: ${message(error)}`,
+              why: `it failed: ${errorText(error)}`,
             });
           }
         });

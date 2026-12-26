@@ -23,11 +23,11 @@ import {
   type QueueWait,
   type TaskDto,
   type WorkstreamSummaryDto,
+  andList,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { clockTime, elapsedWords } from '../../shell/relative';
-import { joinNames } from '../inbox/route-line';
 import { canClose, canRetry } from '../factory/workstream-state';
 import { FAILURE_LABELS } from './batch-labels';
 import { ciLine, ciStoppedFor, passUnshipped, type CiLink } from './ci-line';
@@ -609,7 +609,7 @@ function stateOf(
       // A question out with someone else needs nothing from the builder: a line and a dot, no yellow border.
       if (workstream.waitingOn)
         return {
-          line: `Waiting on ${joinNames(workstream.waitingOn.names)} in Slack · ${elapsedWords(workstream.waitingOn.since)}`,
+          line: `Waiting on ${andList(workstream.waitingOn.names)} in Slack · ${elapsedWords(workstream.waitingOn.since)}`,
           color: 'yellow',
         };
       // A run held on a red base branch moves by itself when the base does; it asks nothing of the builder.

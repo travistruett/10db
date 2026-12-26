@@ -184,8 +184,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
   (`settleRetriedLeftOutCard`); a card holding a revert stays (`keptRevertOf`).
 - A review card (`Acceptance` or `Watchpoint`) goes to Resolved once its run's batch is `SHIPPED` for 24 hours and
-  its pull request merged or never existed; a card held on an unmerged pull request stays, as does a stored
-  acceptance card with `detail.tryIt` (`resolveShippedReviewCards`). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
+  its pull request merged or never existed; a card held on an unmerged pull request stays
+  (`resolveShippedReviewCards`). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
   (`resolveFinishedFailedCards`). The migrations, failed-migrate and Migrate Command cards close when the command
   exits cleanly (`resolveMigrationCards`); migrations the builder applied without the command are not seen. The
   events and ages: `docs/architecture/module-notes/inbox.md`.
@@ -262,8 +262,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - **Words of a card** (`card-words.ts` holds the limits and cuts; the ten commonest cards were worded first, the rest
   follow the same rules):
   1. A title is up to 70 characters: a question when one of the answers is yes to it, else a plain statement. It never
-     holds a task's or batch's title (the card's source line and its row name the work: `useCardWork` in the desktop
-     reads `detail.taskIds`, `detail.batchId`, or the run's task), a branch, a hash, a tool name with JSON, or a path
+     holds a task's or batch's title (the card's source line and its row name the work), a branch, a hash, a tool name with JSON, or a path
      past its last two parts (`lastParts`); the body keeps the whole path.
   2. `brief.happened` is one sentence of at most 140 characters (`fitSentence`) on every card that asks. It adds to the
      title and never repeats it, holds no unbounded text (a title, an error, a long path), and never ends in "…":

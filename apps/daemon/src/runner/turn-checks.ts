@@ -13,6 +13,7 @@ import {
   TaskMessageAuthor,
   WorkstreamState,
   type ProjectDto,
+  errorText,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -84,9 +85,6 @@ export interface TurnChecksDeps {
   /** The longest a check runs; the gate's timeout when that is shorter. */
   readonly timeoutMs: number;
 }
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** How a check that did not pass or fail could not run, in the builder's words. */
 function unrunText(result: GateResult): string {
@@ -175,9 +173,9 @@ function createTurnChecks(
     live.done = check(passId, turns, abort.signal)
       .catch((error: unknown) => {
         // A run that threw (a spawn error, a write refused) says so and lets the next one start.
-        deps.logger.warn({ passId, err: message(error) }, 'turn check not run');
+        deps.logger.warn({ passId, err: errorText(error) }, 'turn check not run');
         if (!abort.signal.aborted)
-          tell(passId, `The changed-files check after a turn could not run: ${message(error)}`);
+          tell(passId, `The changed-files check after a turn could not run: ${errorText(error)}`);
       })
       .finally(() => {
         if (runs.get(passId) === live) runs.delete(passId);
@@ -248,7 +246,7 @@ function createTurnChecks(
               recorded.pid = pid;
             })
             .catch((error: unknown) => {
-              deps.logger.warn({ passId, err: message(error) }, 'turn check pid not recorded');
+              deps.logger.warn({ passId, err: errorText(error) }, 'turn check pid not recorded');
             });
         },
       });

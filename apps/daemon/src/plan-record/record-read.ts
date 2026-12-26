@@ -204,7 +204,6 @@ function reviewRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): Pla
     const kept =
       (query.state === undefined || row.state === query.state) &&
       (query.kind === undefined || row.kind === query.kind) &&
-      (query.document === undefined || row.document === query.document) &&
       searched(query.q, [
         row.key,
         row.text,

@@ -12,6 +12,7 @@ import {
   type ProjectDto,
   type ProjectId,
   type CardBrief,
+  errorText,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -315,8 +316,6 @@ export async function migrateAfterLanding(
   candidate: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const errText = (error: unknown): string =>
-    error instanceof Error ? error.message : String(error);
   let migrations: readonly string[];
   // The project as it is now: a Migrate Command set while the landing ran counts.
   const project = getProject(ctx.state.db, landedProject.id);
@@ -325,7 +324,7 @@ export async function migrateAfterLanding(
     const globs = project.hazards.filter((h) => h.name === 'migrations').flatMap((h) => h.globs);
     migrations = files.filter((f) => globs.some((g) => areaMatches(f, g)));
   } catch (error) {
-    ctx.logger.warn({ batchId: batch.id, err: errText(error) }, 'landed migrations not read');
+    ctx.logger.warn({ batchId: batch.id, err: errorText(error) }, 'landed migrations not read');
     return;
   }
   if (migrations.length === 0) return;
@@ -347,7 +346,7 @@ export async function migrateAfterLanding(
       ctx.inbox,
       now,
       command,
-      `it could not run: ${errText(error)}`,
+      `it could not run: ${errorText(error)}`,
       'none written',
     );
     return;

@@ -1,8 +1,10 @@
-import type {
-  CopyProfile,
-  OnboardingFact,
-  ProjectFileActions,
-  StartVariant,
+import {
+  andList,
+  counted,
+  type CopyProfile,
+  type OnboardingFact,
+  type ProjectFileActions,
+  type StartVariant,
 } from '@10db/contracts';
 import { CONVENTIONAL_NAMES } from '../folders';
 import { maskedProse } from '../pictures';
@@ -41,17 +43,10 @@ const FRAMEWORK_NAMES: Readonly<Record<string, string>> = {
 };
 
 const code = (text: string): string => `\`${text}\``;
-const list = (items: readonly string[]): string =>
-  items.length <= 1
-    ? (items[0] ?? '')
-    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`;
 const fact = (line: string, paths: readonly string[] = []): OnboardingFact => ({
   line: line.slice(0, 300),
   paths: [...paths],
 });
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** Each action a source names, as an action of the file. */
 function actionsOf(commands: {
   readonly app: string | null;
@@ -217,7 +212,7 @@ function factLines(
   },
 ): OnboardingFact[] {
   const lines: OnboardingFact[] = [];
-  const pages = facts.pages.count > 0 ? `, ${plural(facts.pages.count, 'page', 'pages')}` : '';
+  const pages = facts.pages.count > 0 ? `, ${counted(facts.pages.count, 'page', 'pages')}` : '';
   for (const web of facts.web) {
     const where = web.dir === '' ? 'the repository root' : code(web.dir);
     const name = FRAMEWORK_NAMES[web.framework] ?? web.framework;
@@ -231,8 +226,8 @@ function factLines(
     const ports = [...new Set(compose.services.flatMap((s) => s.ports))];
     lines.push(
       fact(
-        `Compose stack in ${code(compose.file)}, ${plural(compose.services.length, 'service', 'services')}${
-          ports.length > 0 ? `, publishing ${list(ports.map(String))}` : ''
+        `Compose stack in ${code(compose.file)}, ${counted(compose.services.length, 'service', 'services')}${
+          ports.length > 0 ? `, publishing ${andList(ports.map(String))}` : ''
         }`,
         [compose.file],
       ),
@@ -241,10 +236,11 @@ function factLines(
   const targets = ['up', 'dev-up', 'dev-login', 'copy-teardown'].filter((t) =>
     facts.makeTargets.includes(t),
   );
-  if (targets.length > 0) lines.push(fact(`Makefile has ${list(targets.map(code))}`, ['Makefile']));
+  if (targets.length > 0)
+    lines.push(fact(`Makefile has ${andList(targets.map(code))}`, ['Makefile']));
   else if (facts.makeTargets.length > 0)
     lines.push(
-      fact(`Makefile has ${plural(facts.makeTargets.length, 'target', 'targets')}, none a start`, [
+      fact(`Makefile has ${counted(facts.makeTargets.length, 'target', 'targets')}, none a start`, [
         'Makefile',
       ]),
     );
@@ -258,7 +254,7 @@ function factLines(
     );
   if (facts.devcontainer !== null && facts.devcontainer.forwardPorts.length > 0)
     lines.push(
-      fact(`The dev container forwards ${list(facts.devcontainer.forwardPorts.map(String))}`, [
+      fact(`The dev container forwards ${andList(facts.devcontainer.forwardPorts.map(String))}`, [
         '.devcontainer/devcontainer.json',
       ]),
     );
@@ -272,7 +268,7 @@ function factLines(
     const start = draft.variant.command.replace(` ${draft.variant.variable}=1`, '');
     lines.push(
       fact(
-        `Plain ${code(start)} leaves out ${list(draft.variant.adds)}; ${code(draft.variant.command)} starts them`,
+        `Plain ${code(start)} leaves out ${andList(draft.variant.adds)}; ${code(draft.variant.command)} starts them`,
         ['Makefile'],
       ),
     );
@@ -281,7 +277,7 @@ function factLines(
   if (shared.length > 0)
     lines.push(
       fact(
-        `Copies share volumes ${list(shared.slice(0, 6).map(code))}: compose keeps them outside any copy`,
+        `Copies share volumes ${andList(shared.slice(0, 6).map(code))}: compose keeps them outside any copy`,
         facts.compose.filter((c) => c.sharedVolumes.length > 0).map((c) => c.file),
       ),
     );
@@ -300,7 +296,7 @@ function factLines(
       ),
     );
   else if (draft.fromFile) {
-    const named = list([
+    const named = andList([
       ...(draft.actions.app === undefined ? [] : ['the app']),
       ...(draft.actions.signIn === undefined ? [] : ['sign-in']),
       ...(draft.actions.teardown === undefined ? [] : ['teardown']),

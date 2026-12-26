@@ -7,6 +7,7 @@ import {
   type BatchDto,
   type BatchId,
   Urgency,
+  errorText,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -31,9 +32,6 @@ import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 
 /** What `ensureWorktreeWhole` found: a worktree kept, one made again, or a refusal with its card. */
 export type Wholeness = 'whole' | 'replaced' | 'refused';
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Spec §5 Retry: keep a whole worktree (there, pinned, with an index, on the batch branch), else
@@ -74,7 +72,7 @@ async function makeWhole(
     } catch (error) {
       if (error instanceof GitTrustError) return 'refused';
       // Not a worktree git can read: replaced below, only if git lists it as 10db's.
-      ctx.logger.warn({ batchId: batch.id, path, err: message(error) }, 'worktree unreadable');
+      ctx.logger.warn({ batchId: batch.id, path, err: errorText(error) }, 'worktree unreadable');
     }
     if (gitDir !== null) {
       try {
@@ -94,7 +92,7 @@ async function makeWhole(
       } catch (error) {
         if (error instanceof GitTrustError) return 'refused';
         // A worktree whose branch or changes git can't read may hold work: never removed unseen.
-        return inTheWay(`git can't read it (${message(error)})`);
+        return inTheWay(`git can't read it (${errorText(error)})`);
       }
     }
   }
@@ -115,7 +113,10 @@ async function makeWhole(
   });
   const dropUninstalled = async (): Promise<void> => {
     await ctx.git.removeWorktree(main, path).catch((removal: unknown) => {
-      ctx.logger.warn({ batchId: batch.id, path, err: message(removal) }, 'worktree left unseeded');
+      ctx.logger.warn(
+        { batchId: batch.id, path, err: errorText(removal) },
+        'worktree left unseeded',
+      );
     });
   };
   const prepared = await seedAndInstall(ctx, {

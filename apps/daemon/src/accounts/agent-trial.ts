@@ -1,4 +1,4 @@
-import { harnessesOf } from '@10db/contracts';
+import { harnessesOf, errorText } from '@10db/contracts';
 import { getAccountRow, listAccounts, type DbReader } from '@10db/db';
 import { HARNESS_TRAITS, type AgentTool, type AgentTrial, type Launcher } from '../environment';
 import { checkAccount, type AgentAdapter } from '../sessions';
@@ -13,9 +13,6 @@ export interface AgentTrialDeps {
   /** An adapter on the copy at `path`, built as sessions build theirs; stopped after the check. */
   readonly adapterFor: (tool: AgentTool, path: string) => AgentAdapter;
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * The account check 10db makes before a session, run on a candidate copy before new sessions use it: on
@@ -58,7 +55,7 @@ export function createAgentTrial(deps: AgentTrialDeps): AgentTrial {
         return {
           ok: false,
           unreachable: true,
-          reason: `it could not read account "${account.label}": ${messageOf(error)}`,
+          reason: `it could not read account "${account.label}": ${errorText(error)}`,
         };
       } finally {
         release();

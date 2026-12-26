@@ -78,7 +78,6 @@ export function usePlanRecordPage(
           query: {
             ...(filters.state === undefined ? {} : { state: filters.state }),
             ...(filters.kind === undefined ? {} : { kind: filters.kind }),
-            ...(filters.document === undefined ? {} : { document: filters.document }),
             ...(filters.q === undefined || filters.q.trim() === '' ? {} : { q: filters.q }),
             page: String(filters.page),
             pageSize: String(filters.pageSize),

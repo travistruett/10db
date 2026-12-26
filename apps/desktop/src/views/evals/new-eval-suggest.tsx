@@ -2,7 +2,7 @@ import type { EvalSuggestRequest, EvalSuggestResult, ProjectId } from '@10db/con
 import { Button } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useEvalSuggest, useEvalSuggestStatus } from '../../daemon/eval-suggest-queries';
+import { useEvalSuggest } from '../../daemon/eval-suggest-queries';
 
 /** The part of a suggestion the wizard reads: what the model proposed, by what was asked. */
 export type SuggestedAnswer = Extract<EvalSuggestResult, { ok: true }>['answer'];
@@ -15,9 +15,9 @@ export type SuggestAsk = (
 ) => Promise<SuggestedAnswer | null>;
 
 export interface Suggestions {
-  /** False until the daemon says there is a model to ask, and for good once it says there is none. */
+  /** False for good once the daemon says there is no model to ask. */
   readonly available: boolean;
-  /** Why there are no suggestions, as one dim line; null when there are, or while it is not yet known. */
+  /** Why there are no suggestions, as one dim line; null while there are. */
   readonly unavailableNote: string | null;
   readonly busy: boolean;
   /** Why the last question gave nothing; null after a good answer. */
@@ -27,7 +27,6 @@ export interface Suggestions {
 
 /** The wizard's suggest buttons: whether a model can be asked, and one question to it at a time. */
 export function useSuggestions(projectId: ProjectId, where: readonly string[]): Suggestions {
-  const status = useEvalSuggestStatus(projectId);
   const mutation = useEvalSuggest(projectId);
   const [gone, setGone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -43,11 +42,9 @@ export function useSuggestions(projectId: ProjectId, where: readonly string[]): 
     }
     return null;
   };
-  const reason = status.data?.available === false ? status.data.reason : null;
-  const note = gone ?? reason;
   return {
-    available: status.data?.available === true && gone === null,
-    unavailableNote: note,
+    available: gone === null,
+    unavailableNote: gone,
     busy: mutation.isPending,
     problem,
     ask,

@@ -9,6 +9,7 @@ import {
   type InboxOption,
   visibleLine,
   WorkstreamId,
+  andList,
 } from '@10db/contracts';
 import { activeClaims, getWorkstreamRow, releaseClaim, type Json } from '@10db/db';
 import { laneBranchOf } from '../delivery';
@@ -61,9 +62,7 @@ export function claimWords(
     }
   };
   const words = claims.map(one);
-  return words.length <= 1
-    ? (words[0] ?? 'nothing')
-    : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
+  return words.length === 0 ? 'nothing' : andList(words);
 }
 
 /** The letter a deadlock card gives the task at `index`. */

@@ -21,13 +21,11 @@ export function canBatchTransition(from: BatchState, to: BatchState): boolean {
   return BATCH_TRANSITIONS[from].includes(to);
 }
 
+/** Batch states whose work runs, and ends by itself. */
+export const RUNNING_BATCH_STATES: readonly BatchState[] = [B.Cutting, B.Open, B.Shipping];
+
 /** A project has at most one batch in these states; the database's partial unique index lists the same four. */
-export const UNFINISHED_BATCH_STATES: readonly BatchState[] = [
-  B.Cutting,
-  B.Open,
-  B.Shipping,
-  B.Failed,
-];
+export const UNFINISHED_BATCH_STATES: readonly BatchState[] = [...RUNNING_BATCH_STATES, B.Failed];
 
 /** A batch in one of these states never runs anything again. */
 export const FINISHED_BATCH_STATES: readonly BatchState[] = [B.Shipped, B.Closed, B.Abandoned];

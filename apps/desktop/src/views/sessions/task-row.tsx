@@ -6,6 +6,7 @@ import {
   type ProjectId,
   type TaskEditPrevious,
   type TaskId,
+  andList,
 } from '@10db/contracts';
 import { Box, Button, Group, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
@@ -52,9 +53,7 @@ const OFFER_WORDS: Readonly<Record<TaskOfferAction, string>> = {
 /** "the title", "the title and the criteria", "the title, the why and the criteria". */
 export function fieldsInWords(previous: TaskEditPrevious): string {
   const words = (Object.keys(previous) as (keyof TaskEditPrevious)[]).map((k) => FIELD_WORDS[k]);
-  const last = words.pop();
-  if (last === undefined) return 'the task';
-  return words.length === 0 ? last : `${words.join(', ')} and ${last}`;
+  return words.length === 0 ? 'the task' : andList(words);
 }
 
 /** A task still sits where it can be taken back until its first run. */

@@ -1,7 +1,7 @@
+import { STEP_LABEL } from '@10db/contracts';
 import type { StepRole } from '@10db/contracts';
 import { Badge, Group, Progress, Stack, Text, Tooltip, type MantineColor } from '@mantine/core';
 import { BAR_ORDER, BarPart, type BarCounts } from './factory-summary';
-import { STEP_LABEL } from '../board/step-names';
 
 const BAR_LABELS: Readonly<Record<BarPart, string>> = {
   [BarPart.Merged]: 'Merged today',

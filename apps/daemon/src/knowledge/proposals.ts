@@ -26,6 +26,7 @@ import {
   type ProposalDto,
   type ProposalId,
   type SourceId,
+  targetAt,
 } from '@10db/contracts';
 import {
   BUILDER_HANDLE,
@@ -64,24 +65,6 @@ const VERDICT_FOR_SCOPE: Readonly<Record<KnowledgeScope, PrincipleVerdict>> = {
 
 /** The withdrawal reason of a rejected principle when the builder wrote no note. */
 const REJECTED_IN_INBOX = 'Rejected in the Inbox';
-
-/** The target a draft asks for, in the proposing project. */
-function draftTarget(
-  projectId: ProjectId,
-  draft: Pick<PrincipleDraft, 'scope' | 'area'>,
-): KnowledgeTarget {
-  switch (draft.scope) {
-    case KnowledgeScope.You:
-      return { scope: KnowledgeScope.You };
-    case KnowledgeScope.Project:
-      return { scope: KnowledgeScope.Project, projectId };
-    case KnowledgeScope.Area:
-      // PrincipleDraft refuses an area scope without an area; the fallback only satisfies the type.
-      return draft.area === undefined
-        ? { scope: KnowledgeScope.Project, projectId }
-        : { scope: KnowledgeScope.Area, projectId, area: draft.area };
-  }
-}
 
 /** A principle proposal card's options (spec §9 "with a choice of scope"); the area one only when it names one. */
 function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOption[] {
@@ -143,7 +126,7 @@ export function proposePrinciple(
 ): { principle: PrincipleDto; proposalId: ProposalId; card: InboxItemDto } {
   const { parts } = input.draft;
   const principle = insertPrinciple(ctx, {
-    target: draftTarget(input.projectId, input.draft),
+    target: targetAt(input.draft, input.projectId),
     ...(parts.length === 0 ? {} : { tags: { ...NO_TAGS, parts } }),
     statement: input.draft.statement,
     kind: input.draft.kind,

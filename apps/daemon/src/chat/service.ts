@@ -93,7 +93,7 @@ import {
   planOfChat,
   planWaitingOfChat,
 } from '@10db/db';
-import { keepBuilderMessage, type ExploreEngine, type PastedFile } from '../conversation';
+import { BUSY, keepBuilderMessage, type ExploreEngine, type PastedFile } from '../conversation';
 import type { StateStore } from '../events';
 import { chatWorktreePinKey } from '../git';
 import { withdrawCard } from '../inbox';
@@ -180,13 +180,6 @@ function droppedFilesOf(
 
 /** Matches a panel search returns at a time. */
 const CHAT_SEARCH_PAGE = 30;
-
-const BUSY: ReadonlySet<ConversationState> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
 
 /** The title a chat's first message gives it: its first line cut at a word, or the default for a picture alone. */
 export function firstMessageTitle(text: string): string {

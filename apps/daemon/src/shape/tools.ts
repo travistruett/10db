@@ -7,6 +7,7 @@ import {
   type SeeScreenInput,
   type SessionId,
   type ShapeId,
+  counted,
 } from '@10db/contracts';
 import { ensurePlanOfChat, findRecords, planOfChat, similarTasks } from '@10db/db';
 import type { StateStore } from '../events';
@@ -66,10 +67,9 @@ class RefusedFirstRoundError extends Error {
 
 const refusal = (errors: readonly string[]): InvalidError =>
   new InvalidError(
-    `${plural(errors.length, errors.length === 1 ? 'error' : 'errors')}; nothing was changed. Fix them all and call propose_plan again:\n${errors.map((e) => `- ${e}`).join('\n')}`,
+    `${counted(errors.length, 'error')}; nothing was changed. Fix them all and call propose_plan again:\n${errors.map((e) => `- ${e}`).join('\n')}`,
   );
 
-const plural = (n: number, noun: string): string => `${String(n)} ${noun}`;
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 const SIMILAR_LIMIT = 10;
@@ -78,18 +78,13 @@ const RECORDS_LIMIT = 10;
 /** The draft's size in the words the transcript's dimmed line uses: "1 goal, 3 tasks". */
 function describeDraft(draft: PlanDraft): string {
   const parts = [
-    draft.goals.length > 0
-      ? plural(draft.goals.length, draft.goals.length === 1 ? 'goal' : 'goals')
-      : '',
-    draft.looseTasks.length > 0
-      ? plural(draft.looseTasks.length, draft.looseTasks.length === 1 ? 'task' : 'tasks')
-      : '',
-    draft.records.length > 0
-      ? plural(draft.records.length, draft.records.length === 1 ? 'record' : 'records')
-      : '',
+    draft.goals.length > 0 ? counted(draft.goals.length, 'goal') : '',
+    draft.looseTasks.length > 0 ? counted(draft.looseTasks.length, 'task') : '',
+    draft.records.length > 0 ? counted(draft.records.length, 'record') : '',
     draft.additions.length + draft.changes.length + draft.removals.length > 0
-      ? plural(
+      ? counted(
           draft.additions.length + draft.changes.length + draft.removals.length,
+          'change to what was converted',
           'change to what was converted',
         )
       : '',
@@ -152,7 +147,7 @@ export function createShapeToolHandlers(
           tokens: t.tokens,
         }),
       );
-      lineIfPlan(`similar_tasks · ${plural(tasks.length, tasks.length === 1 ? 'task' : 'tasks')}`);
+      lineIfPlan(`similar_tasks · ${counted(tasks.length, 'task')}`);
       return Promise.resolve({ tasks });
     },
     find_records: (input) => {
@@ -210,7 +205,7 @@ export function createShapeToolHandlers(
             shapeId,
             result.ok
               ? `propose_plan · ${describeDraft(input.draft)} · passed`
-              : `propose_plan · refused · ${plural(result.errors.length, result.errors.length === 1 ? 'error' : 'errors')}`,
+              : `propose_plan · refused · ${counted(result.errors.length, 'error')}`,
           );
           return { result, shapeId };
         });

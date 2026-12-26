@@ -17,6 +17,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { z } from 'zod';
 import { agentAnswerOf } from './agent-answers';
 import { postNotice } from './notice';
 
@@ -28,8 +29,6 @@ const HOUR_MS = 60 * 60 * 1000;
 export const DELEGATION_CANT_UNDO: Record<DelegableCard, string> = {
   [DelegableCard.Acceptance]:
     'Acceptance: Looks Done accepts a criterion without proof; Not Needed drops it from the task.',
-  [DelegableCard.TryIt]:
-    'Try It: Works closes the check you were asked to try, untried; Skip stops asking.',
   [DelegableCard.ReadPermission]:
     'Read Access: Allow for Project opens the folder to every later session of the project.',
   [DelegableCard.Plan]: 'Plans: Approve starts the build on a plan you asked to see first.',
@@ -39,12 +38,20 @@ export const DELEGATION_CANT_UNDO: Record<DelegableCard, string> = {
     "Allow a Command Once: the command or edit runs, and what it changes isn't put back. A call at a limit stays yours.",
 };
 
+/** A stored delegation may name `try_it`, which is no kind of card: the rest of it holds. */
+const StoredDelegation = InboxDelegation.extend({
+  kinds: z
+    .array(z.string())
+    .transform((kinds) => kinds.filter((kind) => kind !== 'try_it'))
+    .pipe(InboxDelegation.shape.kinds),
+});
+
 /**
  * The delegation in force at `now`: null when none is stored, the stored value doesn't parse, or its window has
  * ended. Every reader goes through this, so a window past its end is never read as on.
  */
 export function readDelegation(db: DbReader, now: string): InboxDelegation | null {
-  const parsed = InboxDelegation.safeParse(getAppSetting(db, INBOX_DELEGATION_SETTING));
+  const parsed = StoredDelegation.safeParse(getAppSetting(db, INBOX_DELEGATION_SETTING));
   if (!parsed.success) return null;
   const { until } = parsed.data;
   if (until !== null && Date.parse(until) <= Date.parse(now)) return null;

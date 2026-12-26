@@ -1,4 +1,5 @@
 import { NONE_ANSWERED_BY_AGENTS, type DaemonEvent } from '@10db/contracts';
+import type { ApiDeps } from '../src/api/app';
 import type { ApiServices } from '../src/api/services';
 
 /** What the services that answer give unless a test says otherwise; every other one throws. */
@@ -76,6 +77,21 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
   // The proxy answers every member of the interface, so the type holds for any service a route calls.
   return services as ApiServices;
 }
+
+/** A dependency that is always there: every call on it answers itself, so a handler runs on past it. */
+export const anything: unknown = new Proxy(() => undefined, {
+  get: (_target, key) => (key === 'then' ? undefined : anything),
+  apply: () => anything,
+});
+
+/** The dependencies the daemon always gives the API, for a test that reaches none of them. */
+export const alwaysSupplied = Object.fromEntries(
+  ['remote', 'radar', 'taskRemoval', 'push', 'selfUpdate', 'screens'].map((name) => [
+    name,
+    anything,
+  ]),
+  // The stand-in answers every call there is, which no type can say.
+) as Pick<ApiDeps, 'remote' | 'radar' | 'taskRemoval' | 'push' | 'selfUpdate' | 'screens'>;
 
 /** The API's sharing deps for a test that never shares: no port, no lists, no devices, no tickets. */
 export const noSharing = {

@@ -1,28 +1,23 @@
-import { PlaybookMoveEntry } from '@10db/contracts';
 import {
   deleteKind,
-  getAppSetting,
   getProject,
   insertKind,
   listKinds,
   moveKind,
   patchKind,
-  setAppSetting,
   setPlaybook,
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import type { StateStore } from '../events';
 import { playbookView } from '../routing';
-import { PLAYBOOK_MOVE_REPORT_KEY, playbookInputs } from '../team';
+import { playbookInputs } from '../team';
 import { keepingApprovals } from './kept-approvals';
 
-/** The playbook, the kinds and the move's report as the HTTP API reads and writes them. */
+/** The playbook, and the kinds as the HTTP API reads and writes them. */
 export type PlaybookApiServices = Pick<
   ApiServices,
   | 'getPlaybook'
   | 'setPlaybook'
-  | 'playbookMoveReport'
-  | 'dismissPlaybookMoveReport'
   | 'listKinds'
   | 'createKind'
   | 'patchKind'
@@ -44,14 +39,6 @@ export function createPlaybookServices(state: StateStore): PlaybookApiServices {
         });
         return playbookView(playbookInputs(ctx.tx, projectId).playbook);
       }),
-    playbookMoveReport: () =>
-      // Parsed on the way out of the settings table; a start before the move left none.
-      PlaybookMoveEntry.array().parse(getAppSetting(state.db, PLAYBOOK_MOVE_REPORT_KEY) ?? []),
-    dismissPlaybookMoveReport() {
-      state.write((ctx) => {
-        setAppSetting(ctx, PLAYBOOK_MOVE_REPORT_KEY, []);
-      });
-    },
     listKinds: () => listKinds(state.db),
     createKind: (input, by) =>
       state.write((ctx) => keepingApprovals(ctx, null, by, () => insertKind(ctx, input))),

@@ -1,4 +1,4 @@
-import { JudgeDecision, JudgeOutcome, type DecisionStatsDto } from '@10db/contracts';
+import { JudgeDecision, JudgeOutcome, type DecisionStatsDto, median } from '@10db/contracts';
 import { and, asc, gte, inArray } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader } from './store';
@@ -24,15 +24,6 @@ const ANSWERED: readonly JudgeOutcome[] = [
   JudgeOutcome.Shadow,
   JudgeOutcome.Overridden,
 ];
-
-function median(values: readonly number[]): number | null {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const high = sorted[mid];
-  if (high === undefined) return null;
-  const low = sorted[mid - 1];
-  return sorted.length % 2 === 1 || low === undefined ? high : (low + high) / 2;
-}
 
 /** Each model's answered calls logged at or after `since`, by model. */
 export function judgeCallModelStats(db: DbReader, since: string): JudgeCallModelStat[] {

@@ -1,4 +1,4 @@
-import { AreaRole, DEFAULT_HAZARDS, type ProposedArea } from '@10db/contracts';
+import { AreaRole, clipText, DEFAULT_HAZARDS, type ProposedArea } from '@10db/contracts';
 import { modelJson } from '../judge';
 import { z } from 'zod';
 import { AreaCandidateKind, roledOf, type AreaCandidate } from './area-candidates';
@@ -69,12 +69,7 @@ export function oneLine(text: string, max = MAX_REASON): string {
     .replace(/[\p{Cf}\p{Cs}]+/gu, '')
     .replace(/[\s\p{Cc}]+/gu, ' ')
     .trim();
-  if (line.length <= max) return line;
-  // Cut on a code point boundary: slicing UTF-16 code units could leave half an astral character.
-  const cut = line.slice(0, max - 1);
-  const last = cut.charCodeAt(cut.length - 1);
-  const whole = last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-  return `${whole.trimEnd()}…`;
+  return clipText(line, max);
 }
 
 const union = (candidates: readonly AreaCandidate[]) => [

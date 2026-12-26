@@ -6,6 +6,7 @@ import {
   type KindDto,
   type KnowledgeTags,
   type ProjectId,
+  orList,
 } from '@10db/contracts';
 import { Badge, Group, Stack, Text } from '@mantine/core';
 import { useKinds } from '../../daemon/kind-queries';
@@ -30,12 +31,6 @@ export const STAGE_LABELS: Readonly<Record<WorkStage, string>> = {
 /** A kind's label; one that was deleted since reads as its key. */
 export const kindLabel = (key: string, kinds: readonly KindDto[]): string =>
   kinds.find((k) => k.key === key)?.label ?? key;
-
-/** "a", "a or b", "a, b or c". */
-export function orList(words: readonly string[]): string {
-  const last = words.at(-1) ?? '';
-  return words.length < 2 ? last : `${words.slice(0, -1).join(', ')} or ${last}`;
-}
 
 /** "when planning or reviewing", "outside tasks", "when planning or outside tasks"; the last stage is outside them. */
 export function stagesText(stages: readonly WorkStage[]): string {

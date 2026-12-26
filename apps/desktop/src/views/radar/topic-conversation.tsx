@@ -3,6 +3,7 @@ import {
   type ChatDto,
   type ConversationItemDto,
   type Effort,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { Alert, Box, Group, Text } from '@mantine/core';
 import { useRef, useState } from 'react';
@@ -79,13 +80,6 @@ export function DockedModel({
   );
 }
 
-const WORKING_STATES: ReadonlySet<string> = new Set([
-  'starting',
-  'running',
-  'waiting_card',
-  'stopping',
-]);
-
 /**
  * A chat docked beside a Radar page, drawn without the session's own bar. New Topic's is a Plan-style chat in
  * the draft's first project: the agent suggests, the builder agrees, and an agreed field is written into the
@@ -114,7 +108,7 @@ export function TopicConversation({
   const asks = pendingAsks(open);
   const [sendError, setSendError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
-  const working = WORKING_STATES.has(conversation.state);
+  const working = IN_TURN_STATES.has(conversation.state);
   const caps = conversation.capabilities;
   const post = async (d: Draft): Promise<void> => {
     await send.mutateAsync({

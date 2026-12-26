@@ -1816,9 +1816,6 @@ export function createServices(deps: {
       return hazardAssessmentDto(db, projectId);
     },
     evals: (projectId) => readEvalsPage(projectId),
-    evalSuggestStatus(projectId) {
-      return deps.evalSuggester.status(projectId);
-    },
     evalSuggest: (projectId, request, signal) =>
       deps.evalSuggester.suggest(projectId, request, signal),
     async assessEvals(projectId) {

@@ -3,7 +3,7 @@ import { IconSearch } from '@tabler/icons-react';
 import type { RecordNarrowing } from './record-paging';
 
 // The filters the Record's tables hold in their headers: a search in the first column, and a choice
-// (a state, a kind, a document) in the column it narrows. The daemon applies both.
+// (a state, a kind) in the column it narrows. The daemon applies both.
 
 /** The empty choice every filter starts on. */
 export const ANY = '';
@@ -79,7 +79,7 @@ export const searchFilter = (
 
 /** The fields of a column narrowed by a choice: `field` of the narrowing, one of `options`. */
 export const choiceFilter = (
-  field: 'state' | 'kind' | 'document',
+  field: 'state' | 'kind',
   label: string,
   options: readonly { readonly value: string; readonly label: string }[],
   narrowing: RecordNarrowing,

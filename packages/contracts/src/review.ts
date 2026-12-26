@@ -540,11 +540,6 @@ export const ReviewNoteDto = z.strictObject({
 });
 export type ReviewNoteDto = z.infer<typeof ReviewNoteDto>;
 
-export const ReviewNotesSentBody = z.strictObject({
-  noteIds: z.array(ReviewNoteId).min(1).max(REVIEW_MAIL_MAX),
-});
-export type ReviewNotesSentBody = z.infer<typeof ReviewNotesSentBody>;
-
 /** `InboxItemDto.detail` of a Feedback card. */
 export const FeedbackCardDetail = z.strictObject({
   linkId: ReviewLinkId,

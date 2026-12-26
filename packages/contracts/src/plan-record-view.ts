@@ -117,12 +117,11 @@ const RecordState = z.enum([
 
 /**
  * The query string of `GET /shapes/:shapeId/record/:list`. `state` narrows every list but tasks;
- * `kind` narrows evidence by entry kind and reviews by finding kind; `document` narrows reviews.
+ * `kind` narrows evidence by entry kind and reviews by finding kind.
  */
 export const PlanRecordQuery = z.strictObject({
   state: RecordState.optional(),
   kind: z.enum([...Object.values(PlanEntryKind), ...Object.values(ShapeFindingKind)]).optional(),
-  document: z.string().min(1).max(200).optional(),
   q: z.string().trim().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce

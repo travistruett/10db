@@ -4,8 +4,9 @@ import {
   type ModelProfileDto,
   type Provider,
   type ShapeModelOption,
+  MODEL_TIERS,
 } from '@10db/contracts';
-import { modelsByPrice, TIERS, tierLevel } from './pools';
+import { modelsByPrice, tierLevel } from './pools';
 
 /**
  * The profiles an account offers: those of a model it lists, at an effort it lists (every effort when it lists
@@ -41,7 +42,7 @@ export function offeredModels(profiles: readonly ModelProfileDto[]): ShapeModelO
   const tiers = new Map(choosable.map((p) => [p.model, p.tier]));
   const level = (model: string): number => {
     const tier = tiers.get(model) ?? null;
-    return tier === null ? TIERS.length : tierLevel(tier);
+    return tier === null ? MODEL_TIERS.length : tierLevel(tier);
   };
   return modelsByPrice(choosable)
     .sort((a, b) => level(a) - level(b))

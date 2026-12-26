@@ -36,7 +36,6 @@ import {
   Urgency,
   WatchpointChoice,
   type AcceptanceCriterionResult,
-  type AcceptanceDetail,
   type DelegationHours,
   type InboxItemDto,
   type InboxOption,
@@ -144,7 +143,7 @@ const readCard = (
   // The broker's body is the path asked about; cards with the same title and body fold into one.
 ) => askCard(ws, 'permission', `Allow ${toolName}?`, summary, { toolName, summary, ...extra });
 
-function acceptanceCard(ws: ReturnType<typeof seedWorkstream>, tryIt: boolean): InboxItemDto {
+function acceptanceCard(ws: ReturnType<typeof seedWorkstream>): InboxItemDto {
   const criteria: AcceptanceCriterionResult[] = [
     {
       criterion: 'it works',
@@ -153,41 +152,16 @@ function acceptanceCard(ws: ReturnType<typeof seedWorkstream>, tryIt: boolean): 
       standing: 'product_call',
     },
   ];
-  if (!tryIt) {
-    const card = state.write((ctx) =>
-      raiseProductCallCard(ctx, {
-        workstreamId: ws.workstream.id,
-        projectId: ws.project.id,
-        taskTitle: ws.task.title,
-        calls: criteria,
-      }),
-    );
-    if (card === null) throw new Error('no card was raised');
-    return card;
-  }
-  // A Try it card is raised by the landed sweep; a stored one stays answerable.
-  const detail: AcceptanceDetail = {
-    criteria,
-    unasked: null,
-    sentBack: false,
-    reviewFollows: false,
-    tryIt: true,
-  };
-  return state.write((ctx) =>
-    insertInboxItem(ctx, {
+  const card = state.write((ctx) =>
+    raiseProductCallCard(ctx, {
+      workstreamId: ws.workstream.id,
       projectId: ws.project.id,
-      kind: InboxKind.Acceptance,
-      title: 'Try it',
-      body: 'Did it work?',
-      options: [{ label: AcceptanceChoice.Accept, description: 'It works' }],
-      recommendation: null,
-      category: 'product',
-      urgency: 'normal',
-      detail,
-      foldKey: null,
-      targets: [{ workstreamId: ws.workstream.id, sessionId: null }],
+      taskTitle: ws.task.title,
+      calls: criteria,
     }),
   );
+  if (card === null) throw new Error('no card was raised');
+  return card;
 }
 
 function delegate(
@@ -202,12 +176,12 @@ describe('which cards a delegation covers', () => {
   it('covers its kinds in its project or every project, until its window ends', () => {
     const ws = seedWorkstream(base);
     const other = seedWorkstream(base);
-    const card = acceptanceCard(ws, false);
+    const card = acceptanceCard(ws);
     const read = () => readDelegation(state.db, now.toISOString());
     delegate([DelegableCard.Acceptance], ws.project);
     const { Accept } = AcceptanceChoice;
     expect(delegationCovers(read(), card, Accept)).toBe(true);
-    expect(delegationCovers(read(), acceptanceCard(other, false), Accept)).toBe(false);
+    expect(delegationCovers(read(), acceptanceCard(other), Accept)).toBe(false);
     expect(
       delegationCovers(
         read(),
@@ -216,7 +190,7 @@ describe('which cards a delegation covers', () => {
       ),
     ).toBe(false);
     delegate([DelegableCard.Acceptance], null, 1);
-    expect(delegationCovers(read(), acceptanceCard(other, false), Accept)).toBe(true);
+    expect(delegationCovers(read(), acceptanceCard(other), Accept)).toBe(true);
     now = new Date(now.getTime() + 60 * 60 * 1000);
     expect(read()).toBe(null);
     state.write((ctx) => setDelegation(ctx, null));
@@ -252,13 +226,12 @@ const flag = (
   detail: Record<string, Json>,
   answers: Readonly<Record<string, Outcome>>,
 ): CardRow => ({ kind: InboxKind.Flag, detail, answers });
-const acceptance = (tryIt: boolean): Record<string, Json> => ({
+const acceptance: Record<string, Json> = {
   criteria: [],
   unasked: null,
   sentBack: false,
   reviewFollows: false,
-  tryIt,
-});
+};
 
 /** Every card kind and Flag detail an agent can be asked to answer, with every choice it offers. */
 const CARDS: Readonly<Record<string, CardRow>> = {
@@ -353,19 +326,10 @@ const CARDS: Readonly<Record<string, CardRow>> = {
   },
   acceptance: {
     kind: InboxKind.Acceptance,
-    detail: acceptance(false),
+    detail: acceptance,
     answers: {
       [AcceptanceChoice.Accept]: DelegableCard.Acceptance,
       [AcceptanceChoice.Drop]: DelegableCard.Acceptance,
-      [AcceptanceChoice.SendBack]: May,
-    },
-  },
-  'try it': {
-    kind: InboxKind.Acceptance,
-    detail: acceptance(true),
-    answers: {
-      [AcceptanceChoice.Accept]: DelegableCard.TryIt,
-      [AcceptanceChoice.Drop]: DelegableCard.TryIt,
       [AcceptanceChoice.SendBack]: May,
     },
   },
@@ -681,7 +645,7 @@ describe('the table of what an agent may answer', () => {
   it('counts by the same rule what agents answered for the builder in the last 30 days', () => {
     const ws = seedWorkstream(base);
     const answered = (choice: string, answerer: Answerer) => {
-      const card = acceptanceCard(ws, false);
+      const card = acceptanceCard(ws);
       inbox.answer(card.id, { choice, note: 'because' }, answerer);
     };
     delegate([DelegableCard.Acceptance, DelegableCard.ReadPermission]);
@@ -730,7 +694,7 @@ describe('the table of what an agent may answer', () => {
 describe('an agent answering for the builder', () => {
   it('is refused every builder-only answer while nothing is delegated, and may still deny', () => {
     const ws = seedWorkstream(base);
-    const card = acceptanceCard(ws, false);
+    const card = acceptanceCard(ws);
     expect(() => inbox.answer(card.id, { choice: AcceptanceChoice.Drop }, Answerer.Agent)).toThrow(
       /Only the builder.*Settings › Lane Permissions/,
     );
@@ -749,7 +713,7 @@ describe('an agent answering for the builder', () => {
     const ws = seedWorkstream(base);
     const other = seedWorkstream(base);
     delegate([DelegableCard.Acceptance], ws.project);
-    const card = acceptanceCard(ws, false);
+    const card = acceptanceCard(ws);
     inbox.answer(card.id, { choice: AcceptanceChoice.Accept }, Answerer.Agent);
     expect(getInboxItem(state.db, card.id).answer).toMatchObject({
       answerer: Answerer.Agent,
@@ -763,7 +727,7 @@ describe('an agent answering for the builder', () => {
     expect(() =>
       inbox.answer(read.id, { choice: PermissionChoice.AllowProject }, Answerer.Agent),
     ).toThrow(/Only the builder/);
-    const elsewhere = acceptanceCard(other, false);
+    const elsewhere = acceptanceCard(other);
     expect(() =>
       inbox.answer(elsewhere.id, { choice: AcceptanceChoice.Accept }, Answerer.Agent),
     ).toThrow(/Only the builder/);
@@ -858,7 +822,7 @@ describe('an agent answering for the builder', () => {
     const ws = seedWorkstream(base);
     delegate([DelegableCard.Acceptance], null, 1);
     now = new Date(now.getTime() + 60 * 60 * 1000 + 1);
-    const card = acceptanceCard(ws, false);
+    const card = acceptanceCard(ws);
     expect(() =>
       inbox.answer(card.id, { choice: AcceptanceChoice.Accept }, Answerer.Agent),
     ).toThrow(/Only the builder/);

@@ -1,4 +1,4 @@
-import { hazardScope, HazardScope, type ProjectDto } from '@10db/contracts';
+import { hazardScope, HazardScope, type ProjectDto, counted } from '@10db/contracts';
 import { Menu, Stack, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
@@ -16,14 +16,11 @@ import { RaisedPanel } from '../../shell/raised-panel';
 
 type Hazard = ProjectDto['hazards'][number];
 
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** "70 commands · 22 paths": what a hazard covers, in brief; its drawer lists them. */
 function coverage(hazard: Hazard): string {
   return [
-    count(hazard.commands.length, 'command', 'commands'),
-    count(hazard.globs.length, 'path', 'paths'),
+    counted(hazard.commands.length, 'command', 'commands'),
+    counted(hazard.globs.length, 'path', 'paths'),
   ].join(' · ');
 }
 

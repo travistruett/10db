@@ -1,10 +1,9 @@
-import { Effort, ModelTier, StepRole, type ModelProfileDto } from '@10db/contracts';
+import { Effort, ModelTier, StepRole, type ModelProfileDto, MODEL_TIERS } from '@10db/contracts';
 import {
   atEffort,
   automatic,
   effortLevel,
   modelsByPrice,
-  TIERS,
   tierLevel,
   topModel,
   topSpan,
@@ -58,7 +57,7 @@ export function strongerDefault(
   const span = topSpan(tier);
   const top = topModel(offered.filter((p) => p.tier !== null && span.includes(p.tier)))[0]?.model;
   if (top !== undefined && top !== from.model) return atEffort(top, from.effort, offered);
-  for (const above of TIERS.slice(tierLevel(tier) + span.length)) {
+  for (const above of MODEL_TIERS.slice(tierLevel(tier) + span.length)) {
     const cheapest = modelsByPrice(offered.filter((p) => p.tier === above))[0];
     if (cheapest !== undefined) return atEffort(cheapest, from.effort, offered);
   }

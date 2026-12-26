@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { CommitSha } from '@10db/contracts';
+import { CommitSha, errorText } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
@@ -112,9 +112,6 @@ interface StageRun {
   readonly kill: () => void;
   readonly ended: Promise<StageResult>;
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 function readStatus(path: string): ScriptStatus | null {
   try {
@@ -237,7 +234,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         const failure = failedKeeping({
           ok: false,
           step: 'stage',
-          message: `Could not run the install script: ${messageOf(error)}`,
+          message: `Could not run the install script: ${errorText(error)}`,
         });
         tidy(failure.kept === true);
         resolve(failure);
@@ -351,7 +348,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         const failure: Extract<StageResult, { ok: false }> = {
           ok: false,
           step: 'stage',
-          message: `Could not make a place for the build in ${options.workDir}: ${messageOf(error)}`,
+          message: `Could not make a place for the build in ${options.workDir}: ${errorText(error)}`,
         };
         return Promise.resolve(
           kept !== null && stagedCommit() === kept ? { ...failure, kept: true } : failure,
@@ -388,7 +385,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         return Promise.resolve({
           ok: false,
           step: 'start-install',
-          message: `Could not make a place for the install's log in ${options.workDir}: ${messageOf(error)}`,
+          message: `Could not make a place for the install's log in ${options.workDir}: ${errorText(error)}`,
         });
       }
       let logOpen = true;
@@ -403,7 +400,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
           resolve({
             ok: false,
             step: 'start-install',
-            message: `Could not start ${script}: ${messageOf(error)}`,
+            message: `Could not start ${script}: ${errorText(error)}`,
           });
         };
         let child: ReturnType<typeof spawn>;

@@ -2,6 +2,11 @@ import type { WorkstreamId } from './ids';
 
 export type DomainErrorCode = 'not_found' | 'conflict' | 'invalid' | 'upstream' | 'forbidden';
 
+/** An error's message, or a thrown value that is no Error as text. */
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** An error the API maps to an HTTP status; its message is safe to show the builder. */
 export class DomainError extends Error {
   override readonly name: string = 'DomainError';

@@ -1,21 +1,13 @@
-import type {
-  EvalModelDto,
-  EvalModelResultDto,
-  EvalModelsDto,
-  EvalModelSuiteDto,
-  StoredEvalManifest,
+import {
+  median,
+  type EvalModelDto,
+  type EvalModelResultDto,
+  type EvalModelsDto,
+  type EvalModelSuiteDto,
+  type StoredEvalManifest,
 } from '@10db/contracts';
 import type { FoundEvals } from './read-results';
 import { runCost } from './run-summary';
-
-function median(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[mid] ?? null)
-    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
 
 /**
  * Every model the project's results graded, each with its newest result per suite: the read a model swap
