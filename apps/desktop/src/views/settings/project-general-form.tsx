@@ -204,6 +204,7 @@ export function ProjectGeneralForm({
             min={2}
             max={20}
             allowDecimal={false}
+            clampBehavior="none"
             value={values.flakeQuarantineAfter}
             error={errors.flakeQuarantineAfter}
             onChange={(v) => {

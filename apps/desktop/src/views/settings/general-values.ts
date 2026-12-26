@@ -275,7 +275,8 @@ export function checkGeneral(
     errors.generatedPaths = REGENERATE_NEEDS_PATHS;
   const flakes = values.flakeQuarantineAfter;
   if (flakes !== '' && (!Number.isInteger(flakes) || flakes < 2 || flakes > 20))
-    errors.flakeQuarantineAfter = 'Enter a whole number from 2 to 20, or leave it empty for off';
+    errors.flakeQuarantineAfter =
+      'Enter a whole number from 2 to 20, or leave it empty to turn it off';
   if (values.maxLanes === '') errors.maxLanes = 'Enter the lane cap';
   if (
     values.autoStartPerDay === '' ||
