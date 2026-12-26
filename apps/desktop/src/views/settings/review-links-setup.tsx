@@ -44,7 +44,7 @@ const TITLE = 'Set Up Review Links';
 const SIGN_UP = 'https://dash.cloudflare.com/sign-up';
 const FIND_A_NAME = 'https://dash.cloudflare.com/?to=/:account/registrar/register';
 
-/** What this Mac's own Connect takes: the router's address and its setup key. */
+/** What Connect takes from the window or a paired device: the router's address and its setup key. */
 function useConnectByHand() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -471,6 +471,7 @@ function ByHand({
   readonly onBack: (() => void) | null;
   readonly onDone: () => void;
 }) {
+  const host = useRemoteHost();
   const connect = useConnectByHand();
   const [address, setAddress] = useState('');
   const [setupKey, setSetupKey] = useState('');
@@ -513,7 +514,7 @@ function ByHand({
             connect.mutate({ address: address.trim(), setupKey }, { onSuccess: onDone });
           }}
         >
-          Connect This Mac
+          {`Connect ${host?.name ?? 'This Mac'}`}
         </Button>
       </ModalActions>
     </Stack>

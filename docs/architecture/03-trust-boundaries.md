@@ -1116,6 +1116,8 @@ app. `GET /review-router` reads status only.
 
 **A lost, unlocked phone** can connect this Mac to a router of the thief's, once none is connected or after disconnecting
 the builder's. That router then sees the previews of links made after, and can sign requests to the apps those links name.
+Connect also sends requests to the address it is given (`https`, or `http` on this Mac's loopback) and runs the pinned
+`cloudflared`, in its sandbox, on a tunnel that router names.
 It is less than the phone's token already allows, a session with Full access (§4.16), but revoking the phone doesn't undo
 it (`decisions/2026-12-26-a-paired-device-connects-review-links-and-keeps-the-mac-awake.md`).
 

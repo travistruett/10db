@@ -165,7 +165,7 @@ and loads none of the project's settings or hooks into it.
   works until you revoke the device, which closes its connections at once. A laptop keeps its token in the login
   Keychain; a phone keeps it in the browser's storage for the 10db page.
 - **Treat a paired phone as a key to 10db, and revoke it if you lose it** (Settings › Devices). Revoking doesn't undo
-  what it did, so look for three more things: a device you don't know in Devices, a link you didn't make in
+  what it did, and a session with Full access could have run anything on your Mac. In 10db, look for three things: a device you don't know in Devices, a link you didn't make in
   Settings › Remote Access, and, under Review Links there, a link service that isn't yours. Remove, revoke or
   disconnect what you find.
 - **Phone notifications** carry only a card's kind and a short headline, never its body, options or paths,

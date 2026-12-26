@@ -396,7 +396,7 @@ test("the phone changes the Mac's own settings, and is told where to sign in to 
   await expect(setup.getByRole('button', { name: 'Connect Cloudflare' })).toHaveCount(0);
   await setup.getByRole('textbox', { name: 'Address' }).fill('ftp://router.example');
   await setup.getByLabel('Setup Key').fill('setup-key');
-  await setup.getByRole('button', { name: 'Connect This Mac' }).click();
+  await setup.getByRole('button', { name: 'Connect mac' }).click();
   await expect(setup.getByText(/router's https address/)).toBeVisible();
   await setup.getByRole('button', { name: 'Close' }).click();
   await expect(setup).toBeHidden();

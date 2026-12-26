@@ -56,7 +56,7 @@ function stateOf(link: ReviewLinkDto): { readonly tone: ConnectionTone; readonly
     case ReviewLinkState.Failed:
       return { tone: ConnectionTone.NeedsYou, line: `Failed: ${link.failure ?? 'it stopped'}` };
     case ReviewLinkState.Ended:
-      return { tone: ConnectionTone.Off, line: 'Ended on this Mac; the router will be told' };
+      return { tone: ConnectionTone.Off, line: 'Ended; the router will be told' };
   }
 }
 

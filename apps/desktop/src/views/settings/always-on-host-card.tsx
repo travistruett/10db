@@ -10,7 +10,7 @@ import { useAccounts } from '../../daemon/account-queries';
 import { useAdmission } from '../../daemon/admission-queries';
 import { useGithubStatus } from '../../daemon/github-queries';
 import { usePowerFacts } from '../../daemon/sharing-queries';
-import { useRemoteHost } from '../../hosts/remote-host';
+import { useMacName, useRemoteHost } from '../../hosts/remote-host';
 import { AccountStatus, accountStatus } from './accounts/account-status';
 import { useOpenAtLogin, useOpenAtLoginOffered } from './host-power-cards';
 import { SettingsSectionKey } from './sections';
@@ -91,7 +91,11 @@ const unread = (title: string, reading: boolean, fix?: HostRow['fix']): HostRow 
 const GITHUB = 'GitHub signed in';
 
 /** An unreachable GitHub is unread, never signed out (`GithubState`). */
-function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>): HostRow {
+function githubRowOf(
+  status: GithubStatusDto,
+  mac: string,
+  fix: NonNullable<HostRow['fix']>,
+): HostRow {
   switch (status.state) {
     case GithubState.SignedIn:
       return {
@@ -103,14 +107,14 @@ function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>):
       return {
         title: GITHUB,
         check: Check.Fail,
-        line: 'Pull requests and CI checks need gh signed in on this Mac.',
+        line: `Pull requests and CI checks need gh signed in on ${mac}.`,
         fix,
       };
     case GithubState.NotInstalled:
       return {
         title: GITHUB,
         check: Check.Fail,
-        line: "gh isn't installed on this Mac; pull requests and CI checks need it.",
+        line: `gh isn't installed on ${mac}; pull requests and CI checks need it.`,
         fix,
       };
     case GithubState.Unreachable:
@@ -120,6 +124,7 @@ function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>):
 
 function useHostRows(status: SharingStatusDto): HostRow[] {
   const host = useRemoteHost();
+  const mac = useMacName();
   const loginOffered = useOpenAtLoginOffered();
   const login = useOpenAtLogin();
   const power = usePowerFacts();
@@ -135,7 +140,7 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
       ? {
           title: 'Shared on your tailnet',
           check: Check.Pass,
-          line: status.url ?? 'Ready: your devices can reach this Mac.',
+          line: status.url ?? `Ready: your devices can reach ${mac}.`,
         }
       : {
           title: 'Shared on your tailnet',
@@ -165,7 +170,7 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
         : { title: 'Open at Login', check: Check.Fail, line: 'Turn on Open at Login below.' };
 
   const reachable: HostRow = status.stayReachable
-    ? { title: 'Stay Reachable', check: Check.Pass, line: 'This Mac stays awake while shared.' }
+    ? { title: 'Stay Reachable', check: Check.Pass, line: 'Stays awake while shared.' }
     : { title: 'Stay Reachable', check: Check.Fail, line: 'Turn on Stay Reachable below.' };
 
   const restart = power.data?.restartsAfterPowerFailure;
@@ -176,7 +181,7 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
         ? {
             title: 'Restarts after a power failure',
             check: Check.Unread,
-            line: "10db couldn't read this Mac's restart setting.",
+            line: `10db couldn't read ${mac}'s restart setting.`,
           }
         : restart === false
           ? {
@@ -189,14 +194,14 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
               check: Check.Pass,
               line:
                 restart === true
-                  ? 'This Mac starts again when the power comes back.'
-                  : 'This Mac has no such setting. A laptop has none.',
+                  ? 'Starts again when the power comes back.'
+                  : 'Nothing to set. A laptop has no such setting.',
             };
 
   const githubRow: HostRow =
     github.data === undefined
       ? unread('GitHub signed in', github.isPending, integrations)
-      : githubRowOf(github.data, integrations);
+      : githubRowOf(github.data, mac, integrations);
 
   const ready = accounts.data?.filter((a) => accountStatus(a) === AccountStatus.Ready).length;
   const account: HostRow =
@@ -231,14 +236,15 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
 }
 
 function FileVaultLine() {
+  const mac = useMacName();
   const power = usePowerFacts();
   const on = power.data?.fileVault;
   if (on === undefined || on === null) return null;
   return (
     <Text size="xs" c="dimmed" px="md" py="sm">
       {on
-        ? 'FileVault is on: after a restart this Mac waits at the login screen until someone signs in. That is your choice; see After a Restart or a Power Cut.'
-        : 'FileVault is off: this Mac can sign in by itself after a restart, if automatic login is on.'}
+        ? `FileVault is on: after a restart ${mac} waits at the login screen until someone signs in. That is your choice; see After a Restart or a Power Cut.`
+        : `FileVault is off: ${mac} can sign in by itself after a restart, if automatic login is on.`}
     </Text>
   );
 }

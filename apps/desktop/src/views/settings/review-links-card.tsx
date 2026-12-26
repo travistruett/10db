@@ -7,7 +7,7 @@ import { readJson } from '../../daemon/client';
 import { useDaemon } from '../../daemon/provider';
 import { reviewRouterKeys, useReviewRouter } from '../../daemon/review-link-queries';
 import { isRunning, useRouterSetup } from '../../daemon/router-setup-queries';
-import { useRemoteHost } from '../../hosts/remote-host';
+import { useMacName, useRemoteHost } from '../../hosts/remote-host';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { ReviewLinksSetup } from './review-links-setup';
@@ -90,6 +90,7 @@ function routerHost(address: string | null): string {
 
 function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
   const host = useRemoteHost();
+  const mac = useMacName();
   const test = useRoadTest();
   const disconnect = useDisconnect();
   const navigate = useNavigate();
@@ -102,11 +103,11 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
       <SettingsCard title={TITLE} description={WHAT}>
         <SettingRow
           label={works ? 'Ready to share' : 'Links may not open'}
-          description={
+          description={`${
             works
-              ? `Open a page in the UI Workbench and choose Share for Review. Links go through ${routerHost(status.address)}.`
+              ? 'Open a page in the UI Workbench and choose Share for Review.'
               : 'Open Details to see what is wrong and test it again.'
-          }
+          } Links go through ${routerHost(status.address)}.`}
           below={
             <Anchor
               size="xs"
@@ -143,7 +144,11 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           </SettingRow>
         ) : null}
         {details ? (
-          <SettingRow label="This Mac" description="The name the link service knows this Mac by.">
+          <SettingRow
+            label={host?.name ?? 'This Mac'}
+            searchTerms={['This Mac']}
+            description={`The name the link service knows ${mac} by.`}
+          >
             <Text size="sm" ff="monospace">
               {status.install}
             </Text>
@@ -152,9 +157,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
         {details ? (
           <SettingRow
             label="Tunnel"
-            description={
-              status.refusal ?? 'The private connection that links use to reach this Mac.'
-            }
+            description={status.refusal ?? `The private connection that links use to reach ${mac}.`}
           >
             <ConnectionStatus
               tone={tunnelTone(status.tunnel)}
@@ -165,7 +168,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
         {details ? (
           <SettingRow
             label="Test"
-            description="Checks that a link can reach this Mac."
+            description={`Checks that a link can reach ${mac}.`}
             below={
               test.isPending ? (
                 <Text size="xs" c="dimmed">
@@ -222,7 +225,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           });
         }}
       >
-        {`Your link service deletes ${host === null ? "this Mac's" : `${host.name}'s`} tunnel, and 10db removes its secrets from the Keychain. Review links stop working until you connect again.`}
+        {`Your link service deletes ${mac}'s tunnel, and 10db removes its secrets from the Keychain. Review links stop working until you connect again.`}
       </ConfirmModal>
     </>
   );

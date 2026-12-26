@@ -18,6 +18,11 @@ export function useRemoteHost(): HostRef | null {
   return useDaemon().connection.host ?? null;
 }
 
+/** What a sentence calls the Mac whose settings are shown: its name, or "this Mac" in its own window. */
+export function useMacName(): string {
+  return useRemoteHost()?.name ?? 'this Mac';
+}
+
 /**
  * Whether the window shows another Mac. A control that opens a folder panel, a terminal, a page on a loopback
  * address or a browser here reaches this Mac, not the one whose daemon it drives, so it says so and offers the

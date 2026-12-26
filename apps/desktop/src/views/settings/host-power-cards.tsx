@@ -3,7 +3,7 @@ import { Button, Code, CopyButton, Group, Stack, Switch, Text } from '@mantine/c
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { openAtLoginAvailable, readOpenAtLogin, setOpenAtLogin } from '../../desktop/open-at-login';
 import { usePowerFacts, useSetStayReachable } from '../../daemon/sharing-queries';
-import { useHostIsRemote, useRemoteHost } from '../../hosts/remote-host';
+import { useHostIsRemote, useMacName, useRemoteHost } from '../../hosts/remote-host';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const OPEN_AT_LOGIN_KEY = ['open-at-login'] as const;
@@ -61,7 +61,8 @@ function OpenAtLoginRow() {
 }
 
 function StayReachableRow({ status }: { readonly status: SharingStatusDto }) {
-  const host = useRemoteHost();
+  const remote = useHostIsRemote();
+  const mac = useMacName();
   const set = useSetStayReachable();
   return (
     <SettingRow
@@ -69,7 +70,7 @@ function StayReachableRow({ status }: { readonly status: SharingStatusDto }) {
       description={
         set.isError
           ? set.error.message
-          : `While sharing is on, keeps ${host === null ? 'this Mac' : host.name} awake so your devices can reach it, even with no task running.`
+          : `While sharing is on, keeps ${mac} awake so your devices can reach it, even with no task running.${remote && status.stayReachable ? " Once off, it can sleep, and this device can't wake it." : ''}`
       }
       help="Off until you turn it on, so a laptop that shares for the phone doesn't stay awake on battery. It holds the Mac awake whatever Settings › Keep-Awake says, and only while sharing is on."
     >
@@ -90,8 +91,12 @@ function StayReachableRow({ status }: { readonly status: SharingStatusDto }) {
 /** Open at Login and Stay Reachable, settable before Share. */
 export function StayOnCard({ status }: { readonly status: SharingStatusDto }) {
   const openAtLogin = useOpenAtLoginOffered();
+  const host = useRemoteHost();
   return (
-    <SettingsCard title="Keep This Mac Reachable">
+    <SettingsCard
+      title={host === null ? 'Keep This Mac Reachable' : `Keep ${host.name} Reachable`}
+      searchTerms={['Keep This Mac Reachable']}
+    >
       {openAtLogin ? <OpenAtLoginRow /> : null}
       <StayReachableRow status={status} />
     </SettingsCard>
@@ -110,6 +115,7 @@ const UNREADABLE = "10db couldn't read this.";
 
 function RestartRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
   const host = useRemoteHost();
+  const mac = useMacName();
   const on = facts?.restartsAfterPowerFailure;
   return (
     <SettingRow
@@ -118,12 +124,12 @@ function RestartRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
         on === undefined
           ? 'Reading…'
           : facts?.restartUnreadable === true
-            ? "10db couldn't read this Mac's restart setting."
+            ? `10db couldn't read ${mac}'s restart setting.`
             : on === null
-              ? 'This Mac has no such setting. A laptop has none.'
+              ? 'Nothing to set. A laptop has no such setting.'
               : on
-                ? 'This Mac starts again by itself when the power comes back.'
-                : 'After a power cut this Mac stays off until someone presses its power button.'
+                ? 'Starts again by itself when the power comes back.'
+                : `After a power cut ${mac} stays off until someone presses its power button.`
       }
       below={
         on === false ? (
@@ -151,6 +157,7 @@ function RestartRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
 }
 
 function FileVaultRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
+  const mac = useMacName();
   const on = facts?.fileVault;
   return (
     <SettingRow
@@ -161,8 +168,8 @@ function FileVaultRow({ facts }: { readonly facts: PowerFactsDto | undefined }) 
           : on === null
             ? UNREADABLE
             : on
-              ? 'After a restart, 10db stays down until someone signs in to this Mac.'
-              : "After a restart, this Mac can sign in by itself if automatic login is on. Its disk isn't encrypted."
+              ? `After a restart, 10db stays down until someone signs in to ${mac}.`
+              : `After a restart, ${mac} can sign in by itself if automatic login is on. Its disk isn't encrypted.`
       }
     >
       <Fact>{on === undefined || on === null ? '' : on ? 'On' : 'Off'}</Fact>

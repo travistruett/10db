@@ -31,7 +31,7 @@ import {
 } from '../devices';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
-import { createScreenBroker, renderMayRead } from '../screens';
+import { createScreenBroker, devUiMayRead, renderMayRead } from '../screens';
 import { createSharingService, startShareListener } from '../sharing';
 import { createApp } from './app';
 import { Listener, type ListenerAllowlists } from '../listeners';
@@ -125,7 +125,7 @@ beforeEach(() => {
       allowedOrigins: ['http://localhost:1420'],
       token: UI,
       agentSkillToken: AGENT_SKILL,
-      devUi: { token: DEV_UI, mayRead: () => false },
+      devUi: { token: DEV_UI, mayRead: devUiMayRead },
       screens: {
         claim: (signal, ask) => {
           claims += 1;
@@ -261,7 +261,7 @@ const rows = (): Row[] => [
   {
     row: '1 main: the dev-UI token is known, so its read limit answers',
     status: 403,
-    run: () => call(Listener.Main, '/projects', { headers: { ...mainHost, ...bearer(DEV_UI) } }),
+    run: () => call(Listener.Main, '/system', { headers: { ...mainHost, ...bearer(DEV_UI) } }),
   },
   {
     row: '2 main: a device token',

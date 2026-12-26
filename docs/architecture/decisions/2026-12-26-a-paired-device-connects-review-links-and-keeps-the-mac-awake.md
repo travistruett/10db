@@ -29,12 +29,15 @@ run any command on the Mac, pair another device, and make review links. It can n
 - connect the Mac to a router of their own, when none is connected or after disconnecting the builder's. Links made after
   that go through it, so it sees those previews and can send notes for them. It gets no 10db token and no way to the Mac
   but the door (`03-trust-boundaries.md` §4.15);
+- have the daemon ask an address of their choosing whether it is a router (`https` anywhere, or `http` on this Mac), and,
+  if it answers as one, fetch the pinned `cloudflared` and run it in its sandbox on a tunnel of theirs;
 - disconnect the builder's router, which ends every review link. Connecting again takes the Mac, or the setup key;
 - keep the Mac awake while sharing is on, or let it sleep, when no device reaches it.
 
 **Revoking the phone doesn't undo any of it.** A router it connected, a link it made and a device it paired all stay.
 The card names the
-router without opening Details, and Revoke's confirm and `docs/security.md` say to look at the three. A Connect still
+router without opening Details, and Revoke's confirm and `docs/security.md` say to look at the three. What it
+ran in a session with Full access is not on any list, as before. A Connect still
 running when its device is revoked finishes, as a link being made does; it isn't checked again before it is saved.
 
 ## Why
