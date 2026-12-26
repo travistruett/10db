@@ -1,6 +1,8 @@
-# Stored columns nothing reads are dropped
+# Stored columns nothing reads are dropped, so the protocol is bumped to 27
 
 - **Date:** 2026-12-25
+- **Amends:** decision 36 (a claim's lease kept for diagnostics) and
+  `decisions/2026-12-05-a-kind-no-longer-chooses-whether-it-fails-at-the-review-limit.md` (`kinds.fails_at_limit` kept)
 
 ## Decision
 
@@ -11,7 +13,8 @@
   `stakeholder_sends.closed_reason` and `workstreams.auto_rerun`. Each was never written, or written and never read.
 - A claim has no lease. It is held until a write releases it; the run's own lease owner and fence are unchanged, and
   the scheduler's heartbeat renews only those.
-- `ReviewLinkDto.following`, always `false`, is removed with its column.
+- `ReviewLinkDto.following`, always `false`, is removed with its column, so `PROTOCOL_VERSION` goes from 26 to 27.
+- The table `gate_failure_runs` stays: the check for a base that is already failing writes and reads it.
 - A column that reaches an answer an agent reads stays: `stakeholder_sends.auto_answers`, `reply_via` and
   `answered_by` are on `StakeholderSendDto`.
 - The migration that builds review triage adds the columns it needs.
