@@ -145,6 +145,14 @@
   margin: 4px 0 12px;
 }
 
+/* In the phone's bar the select stands at the end, after the title. */
+.tileHost[data-place='bar'] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  margin: 0;
+}
+
 /* The button is styled from its wrapper: the tooltip and combobox around it replace its own class. */
 .tileHost > button {
   display: grid;

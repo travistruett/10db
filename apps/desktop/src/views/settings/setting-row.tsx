@@ -131,7 +131,10 @@ export function SettingRow({
       control.setAttribute('aria-describedby', [...ids, descriptionId].join(' '));
   });
   const text = (
-    <Box flex={1} miw={SETTING_TEXT_MIN_WIDTH}>
+    <Box
+      className={classes['text']}
+      __vars={{ '--setting-text-min-width': `${String(SETTING_TEXT_MIN_WIDTH)}px` }}
+    >
       <Group gap={4} wrap="nowrap">
         <Text size="sm" fw={500}>
           {label}
@@ -154,14 +157,14 @@ export function SettingRow({
     </Box>
   );
   return (
-    <Box px="md" py="sm" ref={row}>
+    <Box px="md" py="sm" ref={row} className={classes['frame']}>
       {stacked ? (
         <Stack gap="xs">
           {text}
           {children}
         </Stack>
       ) : (
-        <Group justify="space-between" wrap="nowrap" gap="xl">
+        <Box className={classes['row']}>
           {text}
           {/* Every row in a card has the same width, so a column that gives way in a narrow window still lines up. */}
           <Box
@@ -173,7 +176,7 @@ export function SettingRow({
           >
             {children}
           </Box>
-        </Group>
+        </Box>
       )}
       {below === undefined ? null : <Box mt="xs">{below}</Box>}
     </Box>

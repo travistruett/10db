@@ -1,7 +1,8 @@
 import { AreaRole, type ProjectDto } from '@10db/contracts';
 import { Group, Menu, Stack, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useRef, useState } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { AreaDrawer } from './area-drawer';
@@ -163,7 +164,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
         }
       />
       <RaisedPanel>
-        <DataTable<Area>
+        <RecordTable<Area>
           aria-label="Areas"
           records={project.areas}
           columns={columns}

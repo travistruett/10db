@@ -3,7 +3,8 @@ import type { TaskId } from '@10db/contracts';
 import { ActionIcon, Button, Group, Menu, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconDots, IconSearch } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
-import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
+import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState, type ReactNode } from 'react';
 import { useRemoveTask } from '../../daemon/queries';
 import { withColumnHeader } from '../../shell/column-header';
@@ -328,7 +329,7 @@ export function PageList({
           )}
         </SectionHead>
         <RaisedPanel>
-          <DataTable<PassStartPageDto>
+          <RecordTable<PassStartPageDto>
             aria-label="Pages"
             records={shown}
             columns={columns}
@@ -363,7 +364,7 @@ export function PageList({
         <Stack gap="xs" role="group" aria-label="Open UI Tasks">
           <SectionHead title="Open UI Tasks" count={tasks.length} />
           <RaisedPanel>
-            <DataTable<JoinableTask>
+            <RecordTable<JoinableTask>
               aria-label="Open UI Tasks"
               records={[...tasks]}
               idAccessor="taskId"

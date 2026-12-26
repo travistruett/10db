@@ -1,6 +1,7 @@
 import { Box, Group, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { HelpHint } from './help-hint';
+import classes from './section-heading.module.css';
 
 /** The space between a heading's text and its action, wider than Mantine's largest gap. */
 const HEADING_GUTTER = 48;
@@ -8,7 +9,7 @@ const HEADING_GUTTER = 48;
 /**
  * The one layout for a title with a dimmed line under it and an action at the right: the text takes the
  * room and wraps, the action keeps its full width and is centered on the text, and a fixed gutter sits
- * between them.
+ * between them. Too narrow for both, the action goes under the text.
  */
 export function HeadingRow({
   heading,
@@ -20,17 +21,22 @@ export function HeadingRow({
   readonly action?: ReactNode;
 }) {
   return (
-    <Group justify="space-between" align="center" wrap="nowrap" gap={HEADING_GUTTER}>
-      <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
-        {heading}
-        {line === undefined ? null : (
-          <Text size="xs" c="dimmed">
-            {line}
-          </Text>
-        )}
-      </Stack>
-      {action === undefined ? null : <Box style={{ flexShrink: 0 }}>{action}</Box>}
-    </Group>
+    <Box className={classes['frame']}>
+      <Box
+        className={classes['row']}
+        __vars={{ '--heading-gutter': `${String(HEADING_GUTTER)}px` }}
+      >
+        <Stack gap={2} className={classes['text']}>
+          {heading}
+          {line === undefined ? null : (
+            <Text size="xs" c="dimmed">
+              {line}
+            </Text>
+          )}
+        </Stack>
+        {action === undefined ? null : <Box className={classes['action']}>{action}</Box>}
+      </Box>
+    </Box>
   );
 }
 

@@ -1,0 +1,30 @@
+.frame {
+  container-type: inline-size;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.space {
+  flex: 1;
+}
+
+/* The title is said whole, and what happened to it goes under it with the row's buttons. */
+@container (max-width: 520px) {
+  .row {
+    position: relative;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .title {
+    flex: 1 1 calc(100% - 24px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

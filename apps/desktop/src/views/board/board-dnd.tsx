@@ -4,7 +4,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
@@ -24,6 +25,7 @@ import { Box, Text, VisuallyHidden } from '@mantine/core';
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACH_KEY_ATTRIBUTE } from '../../attach';
+import { useFrameSlots } from '../../shell/frame-slots';
 import styles from './board-dnd.module.css';
 import { columnKeyId, type LayoutColumn } from './board-layout';
 import { dragRefusal, dropTarget, type DropTarget } from './drop-rules';
@@ -51,6 +53,7 @@ function SortableCard({
 }) {
   // dnd-kit's sortable handle is a bag of refs and listeners the compiler cannot analyze.
   'use no memo';
+  const { listFirst } = useFrameSlots();
   const sortable = useSortable({ id: task.id, disabled: refusal !== null });
   const reasonId = `drag-reason-${task.id}`;
   const summaryId = `card-summary-${task.id}`;
@@ -84,6 +87,10 @@ function SortableCard({
         aria-describedby={refusal ? `${summaryId} ${reasonId}` : summaryId}
         {...(refusal ? { title: refusal } : {})}
         onClick={onOpen}
+        // A finger resting on the card picks it up, so the browser's own long-press menu stays out of the way.
+        onContextMenu={(e) => {
+          if (listFirst) e.preventDefault();
+        }}
         // Enter opens the details; Space, the sensor's start key, picks the card up. Only a key pressed
         // on the card itself counts, and not while the card is in flight: there Enter drops it, and the
         // sensor's listener runs after this one.
@@ -191,7 +198,9 @@ export function BoardDnd({
     }, 0);
   };
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    // A finger that moves at once scrolls the board; one that rests on a card picks it up.
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       // Enter is left to open the card's details, but it still ends a drag that is under way.

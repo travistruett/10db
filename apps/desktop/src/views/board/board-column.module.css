@@ -1,0 +1,18 @@
+/* Its width where the board is as narrow as its columns go: the longest word in a card never widens it. */
+.column {
+  flex: 1 1 0;
+  width: var(--column-min-width);
+  min-width: var(--column-min-width);
+  max-width: var(--column-max-width);
+}
+
+/* A board one column wide shows a whole column at a time, with the next one's edge beside it (`.board` in
+   board-scroll.module.css is the container). */
+@container (max-width: 520px) {
+  .column {
+    flex: none;
+    width: 86cqw;
+    max-width: none;
+    scroll-snap-align: center;
+  }
+}

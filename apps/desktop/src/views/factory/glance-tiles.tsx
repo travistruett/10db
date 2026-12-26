@@ -3,6 +3,7 @@ import { StatTile } from '../../shell/stat-tile';
 import { BarPart } from './factory-summary';
 import { BarSwatch } from './stacked-bar';
 import { StatusDot } from '../../shell/status-dot';
+import classes from './glance-tiles.module.css';
 
 export interface GlanceFigures {
   /** What the Inbox's badge counts, in the shown projects. */
@@ -20,16 +21,17 @@ export interface GlanceFigures {
 const plural = (n: number, one: string, many = `${one}s`): string => (n === 1 ? one : many);
 
 /** Factory's five figures at a glance: what needs the builder, what runs, what waits to merge, what merged, what stopped. */
-export function GlanceTiles({
-  figures: f,
-  cols = 5,
-}: {
-  readonly figures: GlanceFigures;
-  /** How many tiles sit in a row: five in the window, two on the phone. */
-  readonly cols?: number;
-}) {
+export function GlanceTiles({ figures: f }: { readonly figures: GlanceFigures }) {
   return (
-    <SimpleGrid component="section" aria-label="At a glance" cols={cols} spacing={12}>
+    // By the row's own width, not the window's: as many tiles across as keep their labels whole.
+    <SimpleGrid
+      component="section"
+      aria-label="At a glance"
+      type="container"
+      cols={{ base: 2, '480px': 3, '760px': 5 }}
+      spacing={12}
+      className={classes['tiles']}
+    >
       <StatTile
         n={f.needsYou}
         mark={<StatusDot color="yellow" />}

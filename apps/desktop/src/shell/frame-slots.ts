@@ -16,6 +16,11 @@ export interface FrameSlots {
   readonly panelShown: boolean;
   /** Whether the panel is a sheet standing over the content now, so the content is not in view. */
   readonly panelOverContent: boolean;
+  /**
+   * Whether the frame shows a section's list as a page of its own (the phone), so a view with nothing in its
+   * address picks nothing for the builder and leaves the list on screen.
+   */
+  readonly listFirst: boolean;
   /** Shows the panel: unfolds the column, or opens the sheet; does nothing when it is already shown or there is none. */
   readonly showPanel: () => void;
   /** Closes whatever sheet is open over the content, such as the panel's; does nothing when none is. */
@@ -35,6 +40,7 @@ export function useFrameSlots(): FrameSlots {
       drawerHost: null,
       panelShown: false,
       panelOverContent: false,
+      listFirst: false,
       showPanel: () => undefined,
       closeSheet: () => undefined,
       registerPanel: () => () => undefined,

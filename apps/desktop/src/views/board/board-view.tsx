@@ -94,6 +94,7 @@ import { ProjectTaskDrawer } from './project-task-drawer';
 import { useBoardActions } from './use-board-actions';
 import { useLinkedTask } from './use-linked-task';
 import { boardRun } from './pass-page';
+import toolbar from './board-toolbar.module.css';
 
 /** The goal filter's option for no filter; a goal's ID never has this form. */
 const ALL_GOALS = 'all';
@@ -739,13 +740,13 @@ export function BoardView() {
               ) : (
                 <span />
               )}
-              <Group gap="xs" wrap="nowrap">
+              <Group gap="xs" wrap="nowrap" className={toolbar['controls']}>
                 <BoardSearchField value={search} onChange={setSearch} />
                 {goalList.length === 0 ? null : (
                   <Select
                     aria-label="Goal"
                     // 220 px where there is room, narrower in a narrow window so it never pushes the split button out.
-                    w="clamp(96px, 20vw, 220px)"
+                    className={toolbar['goal']}
                     allowDeselect={false}
                     data={[
                       { value: ALL_GOALS, label: 'All Goals' },

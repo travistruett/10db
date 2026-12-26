@@ -1,3 +1,27 @@
+/* The intro lays itself out by its own width, not the window's. */
+.intro {
+  container-type: inline-size;
+}
+
+.lead {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.byline {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+
+.actions {
+  flex: none;
+  margin-left: auto;
+}
+
 /* The toolbar of a page with tabs: one hairline under the whole row, which the active tab's underline sits on,
    so the page's controls at the right read as part of the same band. */
 .tabbed {
@@ -22,4 +46,47 @@
 .guide {
   flex: none;
   white-space: nowrap;
+}
+
+@container (max-width: 600px) {
+  .lead {
+    flex-wrap: wrap;
+  }
+
+  .byline {
+    display: block;
+    -webkit-line-clamp: none;
+  }
+
+  .head {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  /* With controls beside them the words keep to a readable width, and drop above the controls where that is not left. */
+  .head > .lead {
+    flex-basis: 220px;
+  }
+
+  .actions,
+  .tabbedActions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .tabbed {
+    flex-wrap: wrap-reverse;
+    gap: 8px;
+  }
+
+  .tabbed > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .tabList {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 }

@@ -9,6 +9,7 @@ import {
 import { Button, Group, Table, Text, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import { useReadLinearConvention } from '../../daemon/sign-in-queries';
+import { StackingTable } from '../../shell/record-table';
 import { SettingsCard } from './setting-row';
 
 const NO_CHANGE = 'No change';
@@ -132,44 +133,46 @@ export function ProjectLinearConvention({
         </Group>
       }
     >
-      <Table aria-label="Issue Status" verticalSpacing="sm" horizontalSpacing="md">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Moment</Table.Th>
-            <Table.Th>Status</Table.Th>
-            <Table.Th>Label</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {ROWS.map(({ transition, label, usual }) => (
-            <Table.Tr key={transition}>
-              <Table.Td w={1} style={{ whiteSpace: 'nowrap' }}>
-                <Text size="sm">{label}</Text>
-              </Table.Td>
-              {(['state', 'label'] as const).map((part) => (
-                <Table.Td key={part}>
-                  <TextInput
-                    size="sm"
-                    aria-label={`${label} ${part === 'state' ? 'Status' : 'Label'}`}
-                    placeholder={
-                      part === 'label'
-                        ? 'None'
-                        : // A label alone leaves the status where it is.
-                          (shown[transition]?.label ?? null) === null
-                          ? usual
-                          : NO_CHANGE
-                    }
-                    value={shown[transition]?.[part] ?? ''}
-                    onChange={(event) => {
-                      onEdit(withCell(shown, transition, part, event.currentTarget.value));
-                    }}
-                  />
-                </Table.Td>
-              ))}
+      <StackingTable minWidth={420}>
+        <Table aria-label="Issue Status" verticalSpacing="sm" horizontalSpacing="md">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Moment</Table.Th>
+              <Table.Th>Status</Table.Th>
+              <Table.Th>Label</Table.Th>
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {ROWS.map(({ transition, label, usual }) => (
+              <Table.Tr key={transition}>
+                <Table.Td data-lead w={1} style={{ whiteSpace: 'nowrap' }}>
+                  <Text size="sm">{label}</Text>
+                </Table.Td>
+                {(['state', 'label'] as const).map((part) => (
+                  <Table.Td key={part} data-label={part === 'state' ? 'Status' : 'Label'}>
+                    <TextInput
+                      size="sm"
+                      aria-label={`${label} ${part === 'state' ? 'Status' : 'Label'}`}
+                      placeholder={
+                        part === 'label'
+                          ? 'None'
+                          : // A label alone leaves the status where it is.
+                            (shown[transition]?.label ?? null) === null
+                            ? usual
+                            : NO_CHANGE
+                      }
+                      value={shown[transition]?.[part] ?? ''}
+                      onChange={(event) => {
+                        onEdit(withCell(shown, transition, part, event.currentTarget.value));
+                      }}
+                    />
+                  </Table.Td>
+                ))}
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </StackingTable>
     </SettingsCard>
   );
 }

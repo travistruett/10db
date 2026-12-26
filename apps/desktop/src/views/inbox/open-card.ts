@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { fetchRowOf } from '../../daemon/inbox-queries';
 import { useDaemon } from '../../daemon/provider';
 import { inboxRowOf, sentRow } from './inbox-row-item';
-import { InboxTab, rememberSelected } from './inbox-search';
+import { InboxTab, ON_CARD, rememberSelected } from './inbox-search';
 
 /** The longest search the daemon takes. */
 const SEARCH_CHARS = 200;
@@ -23,13 +23,13 @@ export function useOpenCard(): (card: {
     const open = await fetchRowOf(client, { state: InboxListState.Open }, cardId);
     if (open !== null) {
       rememberSelected(InboxTab.Decisions, inboxRowOf(open).key);
-      await navigate({ to: '/inbox', search: {} });
+      await navigate({ to: '/inbox', search: {}, state: ON_CARD });
       return;
     }
     const sent = await fetchRowOf(client, { state: InboxListState.Waiting }, cardId);
     if (sent !== null) {
       rememberSelected(InboxTab.Decisions, sentRow(sent).key);
-      await navigate({ to: '/inbox', search: {} });
+      await navigate({ to: '/inbox', search: {}, state: ON_CARD });
       return;
     }
     const resolved = await fetchRowOf(client, { state: InboxListState.Resolved }, cardId);
@@ -41,6 +41,7 @@ export function useOpenCard(): (card: {
     await navigate({
       to: '/inbox',
       search: { state: InboxTab.Resolved, q: title.trim().slice(0, SEARCH_CHARS) },
+      state: ON_CARD,
     });
   };
 }

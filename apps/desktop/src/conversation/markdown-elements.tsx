@@ -1,4 +1,4 @@
-import { Anchor, Code, List, Table, Text, Title } from '@mantine/core';
+import { Anchor, Box, Code, List, Table, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { Components, ExtraProps } from 'streamdown';
 import { openWebLink } from '../desktop/tauri';
@@ -182,9 +182,12 @@ export const MARKDOWN_ELEMENTS: Components = {
     ),
   img: ({ alt }) => <NotShown>{`Image not shown: ${alt ?? ''}`}</NotShown>,
   table: ({ children }) => (
-    <Table fz="sm" withRowBorders my={6}>
-      {children}
-    </Table>
+    // A table wider than the text scrolls on its own, so it never pushes the conversation sideways.
+    <Box my={6} style={{ overflowX: 'auto' }}>
+      <Table fz="sm" withRowBorders>
+        {children}
+      </Table>
+    </Box>
   ),
   thead: ({ children }) => <Table.Thead>{children}</Table.Thead>,
   tbody: ({ children }) => <Table.Tbody>{children}</Table.Tbody>,

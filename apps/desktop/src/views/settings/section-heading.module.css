@@ -1,0 +1,37 @@
+/* By the heading's own width, not the window's: a card is as narrow in a split window as on the phone. */
+.frame {
+  container-type: inline-size;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--heading-gutter);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.action {
+  flex-shrink: 0;
+}
+
+@container (max-width: 520px) {
+  .row {
+    flex-wrap: wrap;
+    gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  }
+
+  /* A short action still fits beside the words; a form does not and takes the next row. */
+  .text {
+    flex-basis: 200px;
+  }
+
+  .action {
+    flex-shrink: 1;
+    max-width: 100%;
+  }
+}

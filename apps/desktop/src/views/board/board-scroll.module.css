@@ -47,6 +47,13 @@
   scroll-padding-inline-end: calc(var(--board-covered) + 36px);
 }
 
+/* A swipe on a board one column wide comes to rest on a column. */
+@container (max-width: 520px) {
+  .viewport {
+    scroll-snap-type: x mandatory;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .clear {
     transition: none;

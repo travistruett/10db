@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { useAllowed } from '../../conversation/row-state';
 import { usePatchChat } from '../../daemon/chat-queries';
 import { useNamedReach, usePatchTask, useRemoveTask, useTasks } from '../../daemon/queries';
+import classes from './task-row.module.css';
 
 // Sessions UI spec §7.3, "Task rows": a chat's builder tools as one-line rows, with Open on Board and Undo.
 // A row is not expandable. Undo removes an unstarted task, puts back an edit's old values, or restores the
@@ -201,14 +202,14 @@ export function TaskRow({
   };
 
   return (
-    <Box>
-      <Group gap={8} wrap="nowrap" mih={28}>
+    <Box className={classes['frame']}>
+      <Group gap={8} wrap="nowrap" mih={28} className={classes['row']}>
         {line.dot ? <Dot /> : null}
         <Text
           size="sm"
-          lineClamp={1}
+          className={classes['title']}
+          title={line.title}
           td={undone && result.kind === 'task' ? 'line-through' : undefined}
-          style={{ minWidth: 0, flex: '0 1 auto' }}
         >
           {line.title}
         </Text>
@@ -217,7 +218,7 @@ export function TaskRow({
             {line.meta}
           </Text>
         )}
-        <Box style={{ flex: 1 }} />
+        <Box className={classes['space']} />
         {undone ? (
           <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
             {line.undone}

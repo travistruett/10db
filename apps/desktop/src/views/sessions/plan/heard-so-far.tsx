@@ -1,5 +1,6 @@
 import { List, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useRef } from 'react';
+import { useFrameSlots } from '../../../shell/frame-slots';
 
 /**
  * Before the first row the panel has only the files brought in and what has been heard so far; with neither it
@@ -16,6 +17,8 @@ export function HeardSoFar({
   readonly files?: readonly string[];
   readonly onFiles?: (files: File[]) => Promise<void> | void;
 }) {
+  // Nothing can be dropped on a phone; the box is a button there as here.
+  const { listFirst } = useFrameSlots();
   const picker = useRef<HTMLInputElement>(null);
   return (
     <Stack gap="sm">
@@ -56,7 +59,9 @@ export function HeardSoFar({
             }}
           >
             <Text size="sm" c="dimmed">
-              Drop a document, mock-up or screenshot here
+              {listFirst
+                ? 'Add a document, mock-up or screenshot'
+                : 'Drop a document, mock-up or screenshot here'}
             </Text>
           </UnstyledButton>
           <input

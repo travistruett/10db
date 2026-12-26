@@ -1,0 +1,57 @@
+.frame {
+  container-type: inline-size;
+}
+
+.row {
+  cursor: pointer;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.facts {
+  flex: none;
+  max-width: 65%;
+}
+
+/* The state gives way before the links and the time do. */
+.facts > :first-child {
+  min-width: 0;
+}
+
+.when {
+  flex: none;
+  width: var(--activity-width);
+  text-align: right;
+}
+
+/* The title on its own line, and what is known of the task under it. */
+@container (max-width: 560px) {
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 var(--mantine-spacing-sm);
+    padding-block: 8px;
+  }
+
+  .title {
+    white-space: normal;
+  }
+
+  .facts {
+    grid-column: 2;
+    flex-wrap: wrap;
+    gap: 0 var(--mantine-spacing-sm);
+    max-width: none;
+  }
+
+  .when {
+    width: auto;
+    text-align: left;
+  }
+}

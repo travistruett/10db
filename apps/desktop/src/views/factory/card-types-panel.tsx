@@ -3,6 +3,7 @@ import { Alert, Badge, Stack, Table, Text, Title } from '@mantine/core';
 import { useCardTypes } from '../../daemon/card-types-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { StackingTable } from '../../shell/record-table';
 
 /** The table's scroll width, kept by its placeholder. */
 const TABLE_MIN_WIDTH = 720;
@@ -19,15 +20,15 @@ function TypeRow({ card }: { readonly card: CardTypeDto }) {
   const { last7Days: week, last30Days: month } = card;
   return (
     <Table.Tr {...(card.noisy ? { bg: 'var(--mantine-color-orange-light)' } : {})}>
-      <Table.Td>{card.type}</Table.Td>
-      <Table.Td>{week.raised}</Table.Td>
-      <Table.Td>{week.acted}</Table.Td>
-      <Table.Td>{week.dismissed}</Table.Td>
-      <Table.Td>{week.withdrawn}</Table.Td>
-      <Table.Td>{month.raised}</Table.Td>
-      <Table.Td>{month.acted}</Table.Td>
-      <Table.Td>{month.dismissed}</Table.Td>
-      <Table.Td>{month.withdrawn}</Table.Td>
+      <Table.Td data-lead="">{card.type}</Table.Td>
+      <Table.Td data-label={COLUMNS[1]}>{week.raised}</Table.Td>
+      <Table.Td data-label={COLUMNS[2]}>{week.acted}</Table.Td>
+      <Table.Td data-label={COLUMNS[3]}>{week.dismissed}</Table.Td>
+      <Table.Td data-label={COLUMNS[4]}>{week.withdrawn}</Table.Td>
+      <Table.Td data-label={COLUMNS[5]}>{month.raised}</Table.Td>
+      <Table.Td data-label={COLUMNS[6]}>{month.acted}</Table.Td>
+      <Table.Td data-label={COLUMNS[7]}>{month.dismissed}</Table.Td>
+      <Table.Td data-label={COLUMNS[8]}>{month.withdrawn}</Table.Td>
       <Table.Td>
         {card.noisy ? (
           <Badge color="orange" variant="light">
@@ -74,7 +75,7 @@ export function CardTypesPanel({ projectId }: { readonly projectId: ProjectId })
           </Text>
         ) : (
           <RaisedPanel>
-            <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+            <StackingTable minWidth={TABLE_MIN_WIDTH}>
               <Table aria-label="Inbox Card Types">
                 <Table.Thead>
                   <Table.Tr>
@@ -89,7 +90,7 @@ export function CardTypesPanel({ projectId }: { readonly projectId: ProjectId })
                   ))}
                 </Table.Tbody>
               </Table>
-            </Table.ScrollContainer>
+            </StackingTable>
           </RaisedPanel>
         )
       ) : null}

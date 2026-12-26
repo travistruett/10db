@@ -43,13 +43,14 @@ whose fetches and pushes reach that bare repository through `fake-ssh.mjs` (`GIT
 calls carry; a `url.insteadOf` rewrite would also change the origin URL the daemon pins). Its checks fail while the pull request's branch is where it was opened and pass after a push,
 and it refuses a rerun so the daemon starts its fix in the same watch round instead of waiting a second watch interval.
 
-`inbox-phone.spec.ts` is a phone, in eight serial stages (its own project `e2e-inbox-phone`; what a stage leaves for the
+`inbox-phone.spec.ts` is a phone, in nine serial stages (its own project `e2e-inbox-phone`; what a stage leaves for the
 next lives in module-level variables, the browsers and stand-ins staying open between stages): it turns sharing on through a fake Tailscale CLI (`fake-tailscale.mjs`, reached by
 `TENDB_TAILSCALE_CLI`, its serve mapping kept in `test-results/`), puts an HTTPS stand-in for `tailscale serve`
 (`tls-standin.ts`: self-signed, forwards to the share listener with the Host and Origin the daemon allows, upgrades
 included) in front of it, makes a code in Settings › Devices, and in a separate Chromium (`--host-resolver-rules`
 maps `mac.e2e.ts.net`, `ignoreHTTPSErrors`) at 412 x 915 pairs on `/app/pair#code=`, answers a card from the phone's
-Inbox, and checks the Mac's dialog closed and the card is gone. It then ends with a second window, another Mac's
+Inbox, and checks the Mac's dialog closed and the card is gone. From the phone it then picks a project, chats in it, plans
+there, accepts the plan onto the Board and files a task. It ends with a second window, another Mac's
 app: its own Chromium (`--host-resolver-rules=MAP mac.e2e.ts.net:4319 127.0.0.1:<port>`) on a second stand-in
 that sends `Origin: tauri://localhost` (`windowOrigin`), with the shell's host list and token held in the spec's
 process (`fakeTauriShell` in `tauri-window.ts`). It adds the Mac as its host by name and code in Settings › Host, checks every request

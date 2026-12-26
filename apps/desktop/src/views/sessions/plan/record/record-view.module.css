@@ -1,0 +1,16 @@
+.page {
+  container-type: inline-size;
+}
+
+/* Too narrow for every tab on one line: they scroll in one, not stack in several. */
+@container (max-width: 760px) {
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tabs > * {
+    flex: none;
+  }
+}

@@ -31,6 +31,7 @@ import { StakeholderTimers } from './stakeholder-timers';
 import { RaisedPanel } from '../../../shell/raised-panel';
 import { SettingsPageHeader } from '../settings-page';
 import { ModalActions } from '../../../shell/modal-actions';
+import { StackingTable } from '../../../shell/record-table';
 
 /** The table's column titles, which its placeholder draws too while the people load. */
 const PEOPLE_COLUMNS = {
@@ -213,7 +214,7 @@ export function PeopleSection() {
           ) : null}
           {people.isSuccess ? (
             <RaisedPanel>
-              <Table.ScrollContainer minWidth={PEOPLE_MIN_WIDTH}>
+              <StackingTable minWidth={PEOPLE_MIN_WIDTH}>
                 <Table verticalSpacing="sm" horizontalSpacing="md">
                   <Table.Thead>
                     <Table.Tr>
@@ -226,7 +227,7 @@ export function PeopleSection() {
                   <Table.Tbody>
                     {rows.map((person) => (
                       <Table.Tr key={person.id}>
-                        <Table.Td>
+                        <Table.Td data-lead="">
                           <Group gap="sm" wrap="nowrap">
                             <Initials person={person} />
                             <Stack gap={4} align="flex-start">
@@ -239,8 +240,13 @@ export function PeopleSection() {
                             </Stack>
                           </Group>
                         </Table.Td>
-                        <Table.Td style={{ whiteSpace: 'nowrap' }}>{howSent(person)}</Table.Td>
-                        <Table.Td>
+                        <Table.Td
+                          data-label={PEOPLE_COLUMNS.howSent.title}
+                          style={{ whiteSpace: 'nowrap' }}
+                        >
+                          {howSent(person)}
+                        </Table.Td>
+                        <Table.Td data-label={PEOPLE_COLUMNS.answers.title}>
                           <PersonAnswers person={person} />
                         </Table.Td>
                         <Table.Td>
@@ -278,7 +284,7 @@ export function PeopleSection() {
                     ))}
                   </Table.Tbody>
                 </Table>
-              </Table.ScrollContainer>
+              </StackingTable>
             </RaisedPanel>
           ) : null}
           {onlyYou ? (

@@ -253,34 +253,36 @@ function SummaryLine({ summary }: { readonly summary: Summary }) {
               aria-hidden
               style={{ flex: 'none' }}
             />
-            <Text
-              size="sm"
-              fw={500}
-              c="var(--mantine-color-yellow-light-color)"
-              style={{ flex: 'none' }}
-            >
-              {summary.rows.length === 1
-                ? '1 connection needs you'
-                : `${String(summary.rows.length)} connections need you`}
-            </Text>
-            <Group gap="xs">
-              {summary.rows.map((row) => (
-                <Button
-                  key={row.id}
-                  size="compact-sm"
-                  variant="default"
-                  renderRoot={(props) => (
-                    <Link
-                      {...props}
-                      to="/settings/$section"
-                      params={{ section: row.link.section }}
-                      search={row.link.focus === null ? {} : { focus: row.link.focus }}
-                    />
-                  )}
-                >
-                  {row.name}
-                </Button>
-              ))}
+            <Group gap="xs" flex={1} miw={0}>
+              <Text
+                size="sm"
+                fw={500}
+                c="var(--mantine-color-yellow-light-color)"
+                style={{ flex: 'none' }}
+              >
+                {summary.rows.length === 1
+                  ? '1 connection needs you'
+                  : `${String(summary.rows.length)} connections need you`}
+              </Text>
+              <Group gap="xs">
+                {summary.rows.map((row) => (
+                  <Button
+                    key={row.id}
+                    size="compact-sm"
+                    variant="default"
+                    renderRoot={(props) => (
+                      <Link
+                        {...props}
+                        to="/settings/$section"
+                        params={{ section: row.link.section }}
+                        search={row.link.focus === null ? {} : { focus: row.link.focus }}
+                      />
+                    )}
+                  >
+                    {row.name}
+                  </Button>
+                ))}
+              </Group>
             </Group>
           </Group>
         </Paper>

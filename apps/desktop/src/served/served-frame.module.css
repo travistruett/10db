@@ -1,4 +1,4 @@
-/* The phone's frame: one bar, the content, and the three places. The views draw into it through the same slots
+/* The phone's frame: one bar, one page, and the places. The views draw into it through the same slots
    as the window's frame (shell/frame-slots.ts). */
 .root {
   --shell-bar-height: 44px;
@@ -15,10 +15,32 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: var(--shell-bar-height);
-  padding: 0 12px;
+  padding: 0 8px 0 16px;
   min-width: 0;
+}
+
+/* Back stands closer to the edge than a title does, so its arrow lines up with the content's inset. */
+.root[data-page] .bar {
+  padding-left: 6px;
+  gap: 4px;
+}
+
+/* On a list the panel's head is the bar. The connection's pill still needs a place, so this one takes room only
+   while it shows one. */
+.bar[data-list] {
+  height: auto;
+  justify-content: center;
+  padding: 0;
+}
+
+.bar[data-list] > :not([role='status']) {
+  display: none;
+}
+
+.bar[data-list]:has(> [role='status']) {
+  padding: 6px 16px;
 }
 
 /* The view's title-row parts are the bar's own flex items, as in the window. */
@@ -26,20 +48,58 @@
   display: contents;
 }
 
+/* The project control names the project and switches it, so the badge that only names it steps aside. */
+.bar:has(> [data-place='bar']) > .titleHost > [data-title-meta] {
+  /* The title row sets a badge's own display inline. */
+  display: none !important;
+}
+
+.bar > [data-place='bar'] {
+  order: 1;
+}
+
 .bar [data-title-actions] {
   order: 2;
 }
 
-.content {
+.bar [data-update] {
+  order: 3;
+}
+
+.stage {
   position: relative;
-  isolation: isolate;
   flex: 1;
   min-height: 0;
+}
+
+.content {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--mantine-color-body);
   border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* A row's page comes in from the side its Back leads away from. */
+@media (prefers-reduced-motion: no-preference) {
+  .content[data-page] {
+    animation: page-in 160ms ease-out;
+  }
+}
+
+@keyframes page-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* A page has no places below it, so it keeps clear of the phone's own bar itself. */
+.content[data-page] {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .main {
@@ -60,36 +120,66 @@
   overflow: hidden;
 }
 
-/* The panel (a list of cards) stands over the content, the whole width, while it is shown. */
-.panel {
+/* A section's list is a page of its own over the content, which stays mounted under it. */
+.panel,
+.more {
   position: absolute;
-  inset: calc(var(--shell-bar-height) + env(safe-area-inset-top)) 0
-    calc(
-      var(--nav-height) + env(safe-area-inset-bottom) + var(--push-banner-space, 0px) +
-        var(--cant-reach-space, 0px)
-    );
+  inset: 0;
   z-index: 20;
-  display: none;
   flex-direction: column;
   min-height: 0;
   background: var(--mantine-color-default);
-  --shell-panel-tone: color-mix(
-    in srgb,
-    var(--mantine-color-default) 50%,
-    var(--mantine-color-body)
-  );
+  --shell-panel-tone: var(--mantine-color-body);
   --shell-bar-start: 16px;
-  --shell-panel-head-rule: none;
+}
+
+.panel {
+  display: none;
+}
+
+/* Rows a finger can pick: the panels' own lists read these. */
+.panel {
+  --panel-group-height: 40px;
+  --panel-row-height: 48px;
+  --panel-name-wrap: normal;
+}
+
+/* The list is a page of its own, with no page beside it for a row to be the current one of. */
+.panel > :last-child {
+  --panel-row-selected: transparent;
+}
+
+.panel a[aria-current='page'] {
+  --nl-bg: transparent;
+  --nl-color: inherit;
+}
+
+/* A tap leaves its row hovered, which would still show on coming back to the list. */
+@media (hover: none) {
+  .panel > :last-child {
+    --panel-row-hover: transparent;
+  }
+}
+
+/* Under 16 px a phone's browser may zoom the page in on a focused field. */
+.panel input {
+  height: 42px;
+  font-size: 16px;
 }
 
 .panel[data-shown] {
   display: flex;
 }
 
+.more {
+  background: var(--mantine-color-body);
+  overflow-y: auto;
+}
+
 .nav {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: calc(var(--nav-height) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   border-top: 1px solid var(--mantine-color-default-border);
@@ -104,9 +194,15 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  font-size: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
   color: var(--mantine-color-dimmed);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .place[data-active] {
@@ -124,9 +220,16 @@
   left: 14px;
 }
 
-/* The Inbox's offer of notifications sits in the flow just above the nav, so the content and a card's answer bar end
-   above it; the list sheet's foot moves up by its height (`--push-banner-space`, set while it shows). */
+/* The Inbox's offer of notifications and the can't-reach help sit in the flow just above the places, so the content and
+   a list end above them. */
 .bottomBanner {
   flex: none;
-  margin: 0 8px 8px;
+  margin: 8px;
+}
+
+/* A tap leaves its button hovered, so a tip meant for a pointer would stay over the page, naming keys a phone has not. */
+@media (hover: none) {
+  :global(.mantine-Tooltip-tooltip) {
+    display: none !important;
+  }
 }

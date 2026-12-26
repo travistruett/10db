@@ -10,6 +10,7 @@ import {
 } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import classes from './board-column.module.css';
 
 /** An open column flexes between these widths, so the board fills the window and a card has room. */
 export const COLUMN_MIN_WIDTH = 216;
@@ -125,12 +126,12 @@ export function BoardColumn({
   return (
     <Paper
       radius="md"
+      className={classes['column']}
+      __vars={{
+        '--column-min-width': `${String(COLUMN_MIN_WIDTH)}px`,
+        '--column-max-width': `${String(COLUMN_MAX_WIDTH)}px`,
+      }}
       style={{
-        flex: '1 1 0',
-        // Its width where the board is as narrow as its columns go: the longest word in a card never widens it.
-        width: COLUMN_MIN_WIDTH,
-        minWidth: COLUMN_MIN_WIDTH,
-        maxWidth: COLUMN_MAX_WIDTH,
         border,
         overflow: 'hidden',
         ...outline,

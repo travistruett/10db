@@ -1,5 +1,10 @@
 import { createDaemonClient } from '../daemon/client';
-import { resolveConnection, type ConnectionResolver } from '../daemon/connection';
+import {
+  resolveConnection,
+  type ConnectionResolver,
+  type DaemonConnection,
+} from '../daemon/connection';
+import { pinRemoteHost } from '../hosts/remote-host';
 import { forgetDevice, isForgetting, readDevice } from './device-session';
 
 /** How long the connect's `/events/head` lookup may take: with the health check's 5 s it fits the 8 s attempt. */
@@ -28,6 +33,16 @@ const watchedFetch: typeof fetch = async (input, init) => {
 };
 
 /**
+ * The phone always shows another machine, as a window on a host does: a folder panel, a terminal or a loopback page
+ * is the Mac's, so the views offer the host's own way.
+ */
+function onHost(connection: DaemonConnection, name: string): DaemonConnection {
+  const host = { name, url: connection.url };
+  pinRemoteHost(host);
+  return { ...connection, host };
+}
+
+/**
  * The page's own origin with the stored device token. `/events/head` asks the daemon once whether the token still
  * stands, because `/health` answers a revoked token with the public form and would leave the page connecting for
  * good. A page run by Vite (`pnpm dev`) with no pairing falls back to the dev connection the window's browser
@@ -36,10 +51,13 @@ const watchedFetch: typeof fetch = async (input, init) => {
 export const resolveServedConnection: ConnectionResolver = async () => {
   const device = readDevice();
   if (device === null) {
-    if (import.meta.env.DEV) return resolveConnection();
+    if (import.meta.env.DEV) return onHost(await resolveConnection(), 'your Mac');
     throw new NotPairedError();
   }
-  const connection = { url: window.location.origin, token: device.token, fetch: watchedFetch };
+  const connection = onHost(
+    { url: window.location.origin, token: device.token, fetch: watchedFetch },
+    device.host,
+  );
   // Bounded, so a lookup on a connection that hangs is given up rather than left in flight: each try leaving one
   // behind would fill the browser's few connections to the Mac until TCP gave up on them.
   await createDaemonClient(connection).events.head.$get(undefined, {

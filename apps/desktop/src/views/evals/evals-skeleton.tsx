@@ -1,5 +1,5 @@
 import { Group, Skeleton, Stack } from '@mantine/core';
-import { DataTable } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useLoadingDelayElapsed } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { EVAL_COLUMN_WIDTHS } from './evals-table';
@@ -35,7 +35,7 @@ export function EvalsSkeleton() {
     <Stack gap="md" role="status" aria-label="Loading the evals">
       <SummaryPlaceholder />
       <RaisedPanel>
-        <DataTable<number>
+        <RecordTable<number>
           aria-label="Loading the evals table"
           records={[...ROWS]}
           idAccessor={(i) => String(i)}

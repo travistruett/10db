@@ -13,6 +13,7 @@ import { useRigorFigures } from '../../daemon/rigor-figures-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { PeriodControl } from './period-control';
+import { StackingTable } from '../../shell/record-table';
 
 /** The table's scroll width, kept by its placeholder. */
 const TABLE_MIN_WIDTH = 900;
@@ -45,16 +46,16 @@ function share(value: number | null): string {
 function FigureRow({ row }: { readonly row: RigorFiguresRowDto }) {
   return (
     <Table.Tr>
-      <Table.Td>{rowLabel(row.rigor)}</Table.Td>
-      <Table.Td>{row.tasksDone}</Table.Td>
-      <Table.Td>{figure(row.stepsPerTask)}</Table.Td>
-      <Table.Td>{figure(row.sessionsPerTask)}</Table.Td>
-      <Table.Td>{figure(row.pullRequestsPerTask)}</Table.Td>
-      <Table.Td>{figure(row.stepsPerGoal)}</Table.Td>
-      <Table.Td>{figure(row.sessionsPerGoal)}</Table.Td>
-      <Table.Td>{figure(row.pullRequestsPerGoal)}</Table.Td>
-      <Table.Td>{figure(row.sentBackPerTask)}</Table.Td>
-      <Table.Td>{share(row.shippedWithFindings)}</Table.Td>
+      <Table.Td data-lead="">{rowLabel(row.rigor)}</Table.Td>
+      <Table.Td data-label={COLUMNS[1]}>{row.tasksDone}</Table.Td>
+      <Table.Td data-label={COLUMNS[2]}>{figure(row.stepsPerTask)}</Table.Td>
+      <Table.Td data-label={COLUMNS[3]}>{figure(row.sessionsPerTask)}</Table.Td>
+      <Table.Td data-label={COLUMNS[4]}>{figure(row.pullRequestsPerTask)}</Table.Td>
+      <Table.Td data-label={COLUMNS[5]}>{figure(row.stepsPerGoal)}</Table.Td>
+      <Table.Td data-label={COLUMNS[6]}>{figure(row.sessionsPerGoal)}</Table.Td>
+      <Table.Td data-label={COLUMNS[7]}>{figure(row.pullRequestsPerGoal)}</Table.Td>
+      <Table.Td data-label={COLUMNS[8]}>{figure(row.sentBackPerTask)}</Table.Td>
+      <Table.Td data-label={COLUMNS[9]}>{share(row.shippedWithFindings)}</Table.Td>
     </Table.Tr>
   );
 }
@@ -99,7 +100,7 @@ export function RigorPanel({ projectId }: { readonly projectId: ProjectId | null
       {figures.isSuccess ? (
         <>
           <RaisedPanel>
-            <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+            <StackingTable minWidth={TABLE_MIN_WIDTH}>
               <Table aria-label="Work per task by rigor">
                 <Table.Thead>
                   <Table.Tr>
@@ -114,7 +115,7 @@ export function RigorPanel({ projectId }: { readonly projectId: ProjectId | null
                   ))}
                 </Table.Tbody>
               </Table>
-            </Table.ScrollContainer>
+            </StackingTable>
           </RaisedPanel>
           {override === null ? null : (
             <Text size="sm" c="dimmed">

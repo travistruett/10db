@@ -164,10 +164,10 @@ function RowLine({
       <Box style={{ display: 'inline-flex', justifySelf: 'center' }}>
         {color ? <StatusDot color={color} /> : null}
       </Box>
-      <Text id={titleId} fw={600} size="sm" truncate>
+      <Text id={titleId} fw={600} size="sm" truncate className={classes['goalTitle']}>
         {title}
       </Text>
-      <Box>{bar}</Box>
+      <Box className={classes['goalBar']}>{bar}</Box>
       <Text
         size="sm"
         c={waitsOnYou ? 'yellow' : 'dimmed'}

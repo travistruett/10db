@@ -72,7 +72,8 @@ export function GuideLink({
  * utilities, then its one primary action) at the right. With `PageTabs` the actions move down beside the tabs, on
  * the toolbar under the byline. A view that lays its own row out passes it as `toolbar`. A part that is absent takes no space, and with every part
  * absent nothing is drawn. The byline is cut to one line, so a text byline carries its whole text as a tooltip;
- * the guide link is never cut.
+ * the guide link is never cut. A narrow page (the phone) has no tooltip: there the byline is whole and the controls
+ * take a row of their own.
  */
 export function PageIntro({
   description,
@@ -95,13 +96,12 @@ export function PageIntro({
   if (!hasByline && tabs === undefined && actions === undefined && toolbar === undefined)
     return null;
   const byline = hasByline ? (
-    <Group gap={8} wrap="nowrap" align="baseline" style={{ flex: '1 1 auto', minWidth: 0 }}>
+    <Group gap={8} wrap="nowrap" align="baseline" className={classes['lead']}>
       {description === undefined ? null : (
         <Text
           fz={13}
           c="dimmed"
-          lineClamp={1}
-          style={{ flex: '0 1 auto', minWidth: 0 }}
+          className={classes['byline']}
           {...(typeof description === 'string' ? { title: description } : {})}
         >
           {description}
@@ -111,15 +111,21 @@ export function PageIntro({
     </Group>
   ) : null;
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={classes['intro']}>
       {tabs === undefined ? (
         // With no tabs the controls end the byline's row, so a page with one action spends no row on it.
         // A view that passes only a toolbar gets no empty row above it.
         byline === null && actions === undefined ? null : (
-          <Group justify="space-between" align="center" wrap="nowrap" gap="xl">
+          <Group
+            justify="space-between"
+            align="center"
+            wrap="nowrap"
+            gap="xl"
+            className={classes['head']}
+          >
             {byline}
             {actions === undefined ? null : (
-              <Group gap="xs" wrap="nowrap" style={{ flex: 'none', marginLeft: 'auto' }}>
+              <Group gap="xs" wrap="nowrap" className={classes['actions']}>
                 {actions}
               </Group>
             )}

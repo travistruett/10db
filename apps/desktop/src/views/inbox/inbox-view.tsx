@@ -68,7 +68,8 @@ export function InboxView() {
       <InboxTaskDrawer
         taskId={search.task}
         onClose={() => {
-          void navigate({ search: withoutTask(search), replace: true });
+          // The card under the drawer stays the page shown.
+          void navigate({ search: withoutTask(search), replace: true, state: true });
         }}
       />
     );

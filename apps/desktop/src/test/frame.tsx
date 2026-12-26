@@ -24,6 +24,7 @@ export function FrameSlots({
         drawerHost,
         panelShown,
         panelOverContent: false,
+        listFirst: false,
         showPanel: () => undefined,
         closeSheet: () => undefined,
         registerPanel: () => () => undefined,

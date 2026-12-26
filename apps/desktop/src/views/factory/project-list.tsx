@@ -13,7 +13,6 @@ import {
   Badge,
   Box,
   Collapse,
-  Group,
   HoverCard,
   Stack,
   Text,
@@ -289,16 +288,17 @@ function ProjectItem({
   return (
     <Accordion.Item value={project.id} ref={card}>
       <Accordion.Control aria-label={`${project.name} ${line}`}>
-        <Group ref={header} gap={12} wrap="nowrap">
-          <ProjectTile name={project.name} projectId={project.id} size={18} />
-          <Text
-            fw={600}
-            c="bright"
-            truncate
+        <Box
+          ref={header}
+          className={classes['projectHead']}
+          __vars={{
             // The tile and two gaps sit before the name.
-            w={column === null ? 220 : Math.max(0, column.left - 42)}
-            style={{ flex: 'none' }}
-          >
+            '--project-name-width': `${String(column === null ? 220 : Math.max(0, column.left - 42))}px`,
+            '--project-bar-width': `${String(column?.width ?? 240)}px`,
+          }}
+        >
+          <ProjectTile name={project.name} projectId={project.id} size={18} />
+          <Text fw={600} c="bright" truncate className={classes['projectName']}>
             {project.name}
           </Text>
           {/* The card repeats the control's accessible name, so it adds no popup roles to the bar. */}
@@ -311,13 +311,9 @@ function ProjectItem({
           >
             <HoverCard.Target>
               <Box
-                py={6}
                 // The bar gives way before the badges do on a narrow card.
-                style={{
-                  flex: column === null ? '0 1 240px' : `0 1 ${String(column.width)}px`,
-                  minWidth: 60,
-                  opacity: idle ? 0.45 : undefined,
-                }}
+                className={classes['projectBar']}
+                style={{ opacity: idle ? 0.45 : undefined }}
               >
                 <StackedBar counts={counts} />
               </Box>
@@ -328,17 +324,17 @@ function ProjectItem({
             </HoverCard.Dropdown>
           </HoverCard>
           {/* Only what needs the builder has words beside the bar; the hover card says the rest. */}
-          <Group gap={6} wrap="nowrap" ml={10} style={{ flex: '1 0 auto' }}>
+          <span className={classes['projectAsks']}>
             {entry.asks > 0 ? (
               <Badge size="xs" variant="light" color="yellow" tt="none" style={{ flex: 'none' }}>
                 {`${String(entry.asks)} ${entry.asks === 1 ? 'needs' : 'need'} you`}
               </Badge>
             ) : null}
-          </Group>
-          <Text size="xs" c="dimmed" w={64} ta="right" style={{ flex: 'none' }}>
+          </span>
+          <Text size="xs" c="dimmed" className={classes['projectWhen']}>
             {latest === '' ? '' : shortAgo(latest, props.now)}
           </Text>
-        </Group>
+        </Box>
       </Accordion.Control>
       <Accordion.Panel
         // Capture runs before a click reaches a link inside, so the project is chosen first.
@@ -413,7 +409,12 @@ export function ProjectList(props: ProjectListProps) {
     .filter((e) => entries.length === 1 || startsOpen(verdictOf(e)) || goalAsks(e) || failures(e))
     .map((e) => e.project.id);
   return (
-    <Stack component="section" aria-labelledby="factory-projects" gap={12}>
+    <Stack
+      component="section"
+      aria-labelledby="factory-projects"
+      gap={12}
+      className={classes['projects']}
+    >
       <Title id="factory-projects" order={2} fz={14} fw={600} c="bright">
         Projects
       </Title>

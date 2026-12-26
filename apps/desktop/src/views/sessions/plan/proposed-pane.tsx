@@ -38,6 +38,7 @@ import type { RowAction, RowHandlers } from './proposal-row';
 import { FOLDED_AT_FIRST, ProposedList } from './proposed-list';
 import { groupProposals, roundChanges, type SectionKey } from './proposed-groups';
 import { rowReview } from './review-lines';
+import { useFrameSlots } from '../../../shell/frame-slots';
 import { PLAN_PANEL_NAME } from './plan-words';
 import { SummaryLine } from './summary-line';
 import {
@@ -70,6 +71,8 @@ export interface ProposedPaneProps {
 
 /** The panel's text starts this far from its edges, as the conversation's does from the divider. */
 const PANEL_INSET_PX = 40;
+/** The phone's page has no room to spare at its edges, past what a section's chevron hangs in. */
+const PHONE_INSET_PX = 22;
 /** A row's own inset, inside which its hover tone is drawn. */
 const ROW_INSET_PX = 12;
 /**
@@ -88,10 +91,13 @@ export function ProposedPane({
   onWhy,
   onAskForChanges,
   onFiles,
-  titled = true,
+  titled: named = true,
 }: ProposedPaneProps) {
+  // The phone names the page in the switch above it, so a title here would say it twice.
+  const { listFirst } = useFrameSlots();
+  const titled = named && !listFirst;
   // On the Plan page the page's padding does most of the inset; beside the conversation the panel keeps its own.
-  const inset = titled ? PANEL_INSET_PX : PAGE_INSET_PX;
+  const inset = listFirst ? PHONE_INSET_PX : titled ? PANEL_INSET_PX : PAGE_INSET_PX;
   const now = useNow();
   const listRef = useRef<HTMLDivElement>(null);
   const [converting, setConverting] = useState(false);
@@ -372,7 +378,11 @@ export function ProposedPane({
         }}
         viewportRef={listRef}
       >
-        <Box px={inset - ROW_INSET_PX} pt={titled ? 20 : 8} pb={24}>
+        <Box
+          px={listFirst && !hasProposals ? inset : inset - ROW_INSET_PX}
+          pt={titled ? 20 : 8}
+          pb={24}
+        >
           {error !== null ? (
             <Alert color="red" title="Couldn't load the proposals">
               {error}

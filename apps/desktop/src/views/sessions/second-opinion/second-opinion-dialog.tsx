@@ -10,9 +10,9 @@ import {
 import {
   Button,
   Checkbox,
-  Group,
-  Select,
   SegmentedControl,
+  Select,
+  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -29,6 +29,7 @@ import {
   usePatchSecondOpinion,
 } from '../../../daemon/second-opinion-queries';
 import { FormModal } from '../../../shell/form-modal';
+import { useFrameSlots } from '../../../shell/frame-slots';
 import { INCLUDE_LABEL, LENS_LABEL } from './second-opinion-words';
 
 /** How long a pause in typing waits before the brief is saved. */
@@ -53,6 +54,7 @@ export function SecondOpinionDialog({
   has,
   onClose,
 }: SecondOpinionDialogProps) {
+  const { listFirst } = useFrameSlots();
   const patch = usePatchSecondOpinion();
   const ask = useAskSecondOpinion();
   const cancel = useCancelSecondOpinion();
@@ -218,7 +220,7 @@ export function SecondOpinionDialog({
           <Text size="sm" fw={600}>
             Who
           </Text>
-          <Group gap="sm" grow wrap="nowrap" align="flex-start">
+          <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="sm" verticalSpacing="xs">
             <Select
               aria-label="Account"
               placeholder="Account"
@@ -253,7 +255,7 @@ export function SecondOpinionDialog({
                 void save({ effort: efforts.find((e) => e === value) ?? null });
               }}
             />
-          </Group>
+          </SimpleGrid>
           {runnable.length === 1 ? (
             <Text size="xs" c="dimmed">
               Only one account is connected. Another provider gives a more independent view.
@@ -267,6 +269,7 @@ export function SecondOpinionDialog({
           </Text>
           <SegmentedControl
             fullWidth
+            size={listFirst ? 'xs' : 'sm'}
             value={current.lens}
             data={Object.values(SecondOpinionLens).map((lens) => ({
               value: lens,

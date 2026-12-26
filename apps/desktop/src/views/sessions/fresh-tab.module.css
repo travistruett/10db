@@ -1,0 +1,33 @@
+/* The phone's new session: the composer at the foot, what it starts from above it, scrolling on its own. */
+.phone {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--shell-content-padding-block, 0px))
+    calc(-1 * var(--shell-content-padding-inline, 0px));
+}
+
+.start {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 16px 16px;
+}
+
+.foot {
+  flex: none;
+}
+
+.foot > :not(:has([data-composer-frame])) {
+  margin-inline: 12px;
+}
+
+.plan {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: 8px;
+}

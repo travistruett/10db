@@ -1,7 +1,7 @@
 import type { EvalModelDto, EvalModelSuiteDto, ProjectId } from '@10db/contracts';
 import { Group, Select, Stack, Text } from '@mantine/core';
 import { IconCpu } from '@tabler/icons-react';
-import { DataTable } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useEvalModels } from '../../daemon/evals-queries';
 import { EmptyState } from '../../shell/empty-state';
@@ -57,7 +57,7 @@ function ModelTable({
   const paged = models.length > TABLE_PAGE_SIZES[0];
   return (
     <RaisedPanel>
-      <DataTable<EvalModelDto>
+      <RecordTable<EvalModelDto>
         aria-label="Models"
         records={paged ? models.slice(from, from + paging.pageSize) : [...models]}
         {...(paged ? pagerProps({ ...paging, page, total: models.length }, TABLE_PAGE_SIZES) : {})}
@@ -153,7 +153,7 @@ function CompareTable({ a, b }: { readonly a: EvalModelDto; readonly b: EvalMode
         {share === null ? '' : `, at ${shareText(share)} cost over the suites both ran`}.
       </Text>
       <RaisedPanel>
-        <DataTable<CompareRow>
+        <RecordTable<CompareRow>
           aria-label="Compare models"
           records={rows}
           idAccessor="key"

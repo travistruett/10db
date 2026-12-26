@@ -8,7 +8,12 @@ import { CardLinkButton } from './card-actions';
 export function useViewTask(): (taskId: TaskId) => void {
   const navigate = useNavigate({ from: '/inbox' });
   return (taskId) => {
-    void navigate({ to: '/inbox', search: (prev) => ({ ...prev, task: taskId }) });
+    void navigate({
+      to: '/inbox',
+      search: (prev) => ({ ...prev, task: taskId }),
+      // The drawer opens over the card, which stays the page the phone shows.
+      state: true,
+    });
   };
 }
 

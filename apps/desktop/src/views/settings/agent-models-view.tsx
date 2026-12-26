@@ -117,7 +117,7 @@ export function AgentModelsView({ account }: { readonly account: AccountDto }) {
         />
         {/* The chart's own controls sit on its top edge, apart from the page's controls in the toolbar. */}
         <RaisedPanel padded>
-          <Group justify="space-between" align="center" wrap="nowrap" gap="md" mb="md">
+          <Group justify="space-between" align="center" gap="xs" mb="md">
             <Select
               aria-label="Rigor for the rings"
               size="xs"
@@ -148,9 +148,12 @@ export function AgentModelsView({ account }: { readonly account: AccountDto }) {
           </Group>
           <RightsizingChart
             result={result}
-            costLabel={`Cost per task (USD, log scale). ${note}`}
+            costLabel="Cost per task (USD, log scale)"
             height={300}
           />
+          <Text size="xs" c="dimmed" ta="center">
+            {note}
+          </Text>
         </RaisedPanel>
       </Stack>
       <Stack gap="sm">

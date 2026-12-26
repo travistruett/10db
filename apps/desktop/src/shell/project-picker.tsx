@@ -158,7 +158,12 @@ export function ProjectPickerBody({
                       {p.name}
                     </Text>
                     {paths ? (
-                      <Text size="xs" c="dimmed" ff="monospace" truncate>
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        ff="monospace"
+                        style={{ overflowWrap: 'anywhere' }}
+                      >
                         {tildePath(p.repoPath)}
                       </Text>
                     ) : null}

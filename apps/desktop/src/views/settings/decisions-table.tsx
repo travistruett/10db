@@ -8,7 +8,8 @@ import {
   type ShadowAgreementDto,
 } from '@10db/contracts';
 import { Badge, Group, Table, Text, UnstyledButton } from '@mantine/core';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { DECISION_GROUP_LABEL, DECISIONS, groupedDecisions } from './decision-catalogue';
 import {
   decisionStatus,
@@ -161,7 +162,7 @@ export function DecisionsTable({
   ];
   return (
     <RaisedPanel>
-      <DataTable<Row>
+      <RecordTable<Row>
         aria-label="Decisions"
         records={records}
         columns={columns}

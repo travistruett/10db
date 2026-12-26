@@ -43,6 +43,7 @@ import { SessionsSection } from './sessions-section';
 import { SelfUpdateSection } from './self-update-section';
 import { TrustSection } from './trust-section';
 import { McpServersSection } from './mcp-servers-section';
+import { ThisDevice } from '../../served/this-device';
 import { ProjectMcpServersSection } from './project-mcp-servers-section';
 
 function NoProject() {
@@ -66,6 +67,8 @@ export function SectionBody({
     </>
   );
   switch (sectionKey) {
+    case SettingsSectionKey.ThisDevice:
+      return <ThisDevice />;
     case SettingsSectionKey.General:
       return <GeneralPage project={project} />;
     case SettingsSectionKey.PagesAndPictures:

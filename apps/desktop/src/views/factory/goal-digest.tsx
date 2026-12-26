@@ -103,7 +103,7 @@ export function GoalBar({
   const shown = SEGMENTS.filter((s) => counts[s.key] > 0);
   const line = shown.map((s) => `${String(counts[s.key])} ${s.label}`).join(' · ');
   return (
-    <Group gap="sm" wrap="nowrap">
+    <Group gap="sm" style={{ rowGap: 6 }}>
       <Progress.Root w={200} size="sm" style={{ flex: 'none' }}>
         {counts.total === 0
           ? null
@@ -116,7 +116,9 @@ export function GoalBar({
               />
             ))}
       </Progress.Root>
-      <Text size="sm">{counts.total === 0 ? 'No tasks yet' : line}</Text>
+      <Text size="sm" style={{ flex: '1 1 240px' }}>
+        {counts.total === 0 ? 'No tasks yet' : line}
+      </Text>
     </Group>
   );
 }

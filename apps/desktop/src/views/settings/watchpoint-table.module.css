@@ -1,3 +1,8 @@
+/* By the table's own width, not the window's. */
+.frame {
+  container-type: inline-size;
+}
+
 .panel {
   --fader-ground: var(--mantine-color-body);
 }
@@ -103,5 +108,64 @@
 @media (prefers-reduced-motion: reduce) {
   .row {
     animation: none;
+  }
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gets {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Too narrow for three columns: the name takes the row's whole width and its fader and count go under it. */
+@container (max-width: 560px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+    padding-inline: var(--mantine-spacing-md);
+  }
+
+  .row > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .name {
+    flex-wrap: wrap;
+    gap: 4px var(--mantine-spacing-xs);
+  }
+
+  .label,
+  .gets {
+    white-space: normal;
+  }
+
+  .bandHead {
+    flex-wrap: wrap;
+    gap: 2px var(--mantine-spacing-md);
+    padding-inline: var(--mantine-spacing-md);
+  }
+
+  .gets {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .noise {
+    justify-self: end;
   }
 }
