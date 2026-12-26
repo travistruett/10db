@@ -1,10 +1,10 @@
-import { isEqualOrUnder } from '../sandbox';
-
 /**
  * What a lane's browser may reach: only loopback servers the session itself started. Pure rules; the
  * readings they judge come from `port-owner.ts`, and `lane-proxy.ts` enforces the verdicts on every
  * connection the browser makes.
  */
+
+import { isEqualOrUnder } from '../sandbox';
 
 /** A browser's request target, read before any reading: a loopback port, or why not. */
 export type LaneTarget =

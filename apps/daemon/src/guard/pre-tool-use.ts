@@ -355,8 +355,13 @@ function holdsEndlessFile(real: string): boolean {
  */
 function isEndlessFile(path: string, cwd: string): boolean {
   if (holdsEndlessFile(posix.normalize(path))) return true;
-  const { paths, complete } = realPathReadings(joinedAsWritten(resolve(cwd), path));
-  return !complete || paths.some(holdsEndlessFile);
+  try {
+    const { paths, complete } = realPathReadings(joinedAsWritten(resolve(cwd), path));
+    return !complete || paths.some(holdsEndlessFile);
+  } catch {
+    // A relative `cwd` can't be resolved once the daemon's own directory is gone.
+    return true;
+  }
 }
 
 /**
