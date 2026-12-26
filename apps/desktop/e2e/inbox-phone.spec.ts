@@ -382,10 +382,10 @@ test("the phone changes the Mac's own settings, and is told where to sign in to 
       ).stayReachable;
   const stay = mobilePage.getByRole('switch', { name: 'Stay Reachable' });
   await expect(stay).not.toBeChecked();
-  await stay.click();
+  await stay.locator('xpath=..').click();
   await expect(stay).toBeChecked();
   await expect.poll(staysReachable).toBe(true);
-  await stay.click();
+  await stay.locator('xpath=..').click();
   await expect.poll(staysReachable).toBe(false);
 
   // The sign-in can't finish here, so the setup offers the address and key alone, and the daemon takes them: nothing
