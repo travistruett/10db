@@ -275,7 +275,8 @@ export type RetryTask = Pick<
 
 /**
  * Whether the batch lets a retry through: only an open or failed one reopens, and a run with no batch
- * has none to refuse, unless the daemon says the task is started again (`blocked.startAgain`). A run with a batch that is not loaded yet, or failed to, is not known to pass.
+ * has none to refuse, unless the daemon says the task is started again (`blocked.startAgain`). A run
+ * with a batch that is not loaded yet, or failed to, is not known to pass.
  * A retry stays in its batch, so a task set to work somewhere else than its batch does is refused
  * (`refuseMovedRetry`); it is started over instead. A batch works in a copy when it has a worktree.
  */
