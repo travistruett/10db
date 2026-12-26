@@ -9,6 +9,7 @@ import {
   CiStopped,
   type RequiredCheckJobDto,
   type WorkstreamSummaryDto,
+  RUNNING_BATCH_STATES,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 
@@ -36,13 +37,6 @@ function githubUrl(url: string | null): string | null {
     return null;
   }
 }
-
-/** The batch states in which a CI fix is still being made. */
-const FIX_RUNNING: ReadonlySet<BatchState> = new Set([
-  BatchState.Cutting,
-  BatchState.Open,
-  BatchState.Shipping,
-]);
 
 /**
  * The batches with each CI fix batch titled by its fix task, as the line names it (CI-decides spec
@@ -219,9 +213,9 @@ export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]
           candidate.projectId === root.projectId &&
           // The repair gets the root's URL only when it ships.
           (candidate.prUrl === root.prUrl ||
-            (candidate.prUrl === null && FIX_RUNNING.has(candidate.state))),
+            (candidate.prUrl === null && RUNNING_BATCH_STATES.includes(candidate.state))),
       );
-      const running = fixes.find((b) => FIX_RUNNING.has(b.state));
+      const running = fixes.find((b) => RUNNING_BATCH_STATES.includes(b.state));
       const submitted = fixes.filter((b) => b.state === BatchState.Shipped);
       let tail = '';
       if (running) tail = ` · fixing in "${running.title}"`;
@@ -281,7 +275,7 @@ export function ciWords(batch: BatchDto | undefined, batches: readonly BatchDto[
   if (line.color === 'orange') return { text: 'Checks were cancelled', color: 'orange' };
   if (line.color !== 'red') return { text: 'Checks running', color: 'gray' };
   const fixes = batches.filter((b) => b.ciFixOf === root.id && b.projectId === root.projectId);
-  if (fixes.some((b) => FIX_RUNNING.has(b.state)))
+  if (fixes.some((b) => RUNNING_BATCH_STATES.includes(b.state)))
     return { text: 'Fixing failed checks', color: 'blue', fixing: true };
   // A pushed fix is judged by the checks it started: until they report, there is nothing to act on.
   const pushed = fixes.some((b) => b.state === BatchState.Shipped && b.prUrl === root.prUrl);

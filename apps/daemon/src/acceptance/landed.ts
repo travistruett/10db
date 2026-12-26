@@ -251,7 +251,6 @@ function readAtLanding(
       unasked: prior.unasked,
       sentBack: prior.sentBack,
       reviewFollows: prior.reviewFollows,
-      tryIt: false,
       atLanding: true,
     },
   });

@@ -1,7 +1,10 @@
 import {
+  AgentServerState,
   AgentSkillLinkState,
   AgentSkillNotInstallable,
   AgentSkillTool,
+  BUILDER_MCP_SERVER,
+  type AgentServer,
   type AgentSkillStatus,
 } from '@10db/contracts';
 import { Alert, Box, Group, Stack, Switch, Text } from '@mantine/core';
@@ -13,9 +16,8 @@ import { SettingRow, SettingsCard } from './setting-row';
 import { StateBadge } from './table-cells';
 
 const LABEL = 'Agents in any repo can use 10db';
-const DESCRIPTION = 'Links the 10db-task skill into Claude Code and Codex.';
-const HELP =
-  '10db keeps its 10db-task skill in ~/.10db/skills and links it for Claude Code and Codex, so an agent in any repo can file and read tasks.';
+const DESCRIPTION = "Adds 10db's tools and its 10db-task skill to Claude Code and Codex.";
+const HELP = `10db adds its MCP server, ${BUILDER_MCP_SERVER}, to Claude Code's and Codex's own settings and links its 10db-task skill, kept in ~/.10db/skills. Turning this off takes both out. It leaves anything of yours alone.`;
 
 type Link = AgentSkillStatus['links'][number];
 
@@ -85,6 +87,39 @@ function installBadge(status: AgentSkillStatus): {
     : { label: 'Out of Date', color: 'yellow' };
 }
 
+/** What 10db did about its MCP server in one tool, as a badge. */
+function serverBadge(state: AgentServerState): { readonly label: string; readonly color: string } {
+  switch (state) {
+    case AgentServerState.Checking:
+      return { label: 'Checking', color: 'gray' };
+    case AgentServerState.Added:
+      return { label: 'Added', color: 'teal' };
+    case AgentServerState.NotAdded:
+      return { label: 'Not Added', color: 'gray' };
+    case AgentServerState.LeftAsIs:
+      return { label: 'Left As Is', color: 'gray' };
+    case AgentServerState.NotInstalled:
+      return { label: 'Not Installed', color: 'gray' };
+    case AgentServerState.Failed:
+      return { label: 'Failed', color: 'red' };
+  }
+}
+
+/** Why a tool has no server of 10db's, when it isn't plain from the badge. */
+function serverNote({ state, reason }: AgentServer): string | null {
+  switch (state) {
+    case AgentServerState.LeftAsIs:
+      return `An entry named ${BUILDER_MCP_SERVER} is already there, with settings that aren't 10db's; left as it is.`;
+    case AgentServerState.Failed:
+      return `${reason ?? 'It could not be changed'}. 10db tries again the next time it opens.`;
+    case AgentServerState.Checking:
+    case AgentServerState.Added:
+    case AgentServerState.NotAdded:
+    case AgentServerState.NotInstalled:
+      return null;
+  }
+}
+
 /** What an agent can ask of 10db once the skill is linked, in the words a builder would type. */
 const USES: readonly { readonly icon: typeof IconListCheck; readonly text: string }[] = [
   { icon: IconListCheck, text: 'File, edit and start tasks: "put this on the 10db board"' },
@@ -128,7 +163,7 @@ function StatusRow({
   );
 }
 
-/** Settings › Agent Skill: the 10db-task skill's switch, what it lets an agent do in its help, and where it is linked. */
+/** Settings › Agent Skill: the switch, what it lets an agent do in its help, where the skill is linked and which tools have 10db's server. */
 export function AgentSkillSection() {
   const query = useAgentSkill();
   const set = useSetAgentSkill();
@@ -193,6 +228,18 @@ export function AgentSkillSection() {
               {status.error}
             </Text>
           ) : null}
+        </SettingsCard>
+      ) : null}
+      {status && status.servers.length > 0 ? (
+        <SettingsCard title="Tools">
+          {status.servers.map((server) => (
+            <StatusRow
+              key={server.tool}
+              name={TOOL_NAME[server.tool]}
+              badge={<StateBadge {...serverBadge(server.state)} />}
+              note={serverNote(server)}
+            />
+          ))}
         </SettingsCard>
       ) : null}
     </Stack>

@@ -189,21 +189,14 @@ export function useDiscussFinding(id: ResearchFindingId) {
   });
 }
 
-/** Discuss Report: the report's discussion chat, in the project named (else the run's first); it starts no turn. */
+/** Discuss Report: the report's discussion chat, in the run's first project; it starts no turn. */
 export function useDiscussReport(id: ResearchRunId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
     meta: { quiet: true },
-    mutationFn: async (projectId: ProjectId | null) =>
-      readJson(
-        // The route reads an optional body itself, as the finding's does; see `useDiscussFinding`.
-        await client.radar.runs[':id'].discuss.$post(
-          { param: { id } },
-          { init: { body: JSON.stringify(projectId === null ? {} : { projectId }) } },
-        ),
-        ReportDiscussDto,
-      ),
+    mutationFn: async () =>
+      readJson(await client.radar.runs[':id'].discuss.$post({ param: { id } }), ReportDiscussDto),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });

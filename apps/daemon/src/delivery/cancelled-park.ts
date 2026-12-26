@@ -6,6 +6,7 @@ import {
   type BatchDto,
   type BatchId,
   type TaskId,
+  errorText,
 } from '@10db/contracts';
 import {
   activeClaims,
@@ -47,9 +48,6 @@ interface Claim {
   readonly kind: ClaimKind;
   readonly name: string;
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * The tasks a batch keeps its cancelled runs' work for and nothing else uses the copy of: an open
@@ -226,7 +224,7 @@ async function clear(ctx: DeliveryContext, batchId: BatchId, saved: Saved): Prom
     if (done.left.length > 0)
       ctx.logger.info({ batchId, paths: done.left }, 'files changed since they were saved stay');
   } catch (error) {
-    ctx.logger.warn({ batchId, err: messageOf(error) }, 'saved files not cleared from the copy');
+    ctx.logger.warn({ batchId, err: errorText(error) }, 'saved files not cleared from the copy');
   }
 }
 
@@ -316,7 +314,7 @@ export async function parkCancelledBatches(
         'cancelled batch parked: its work saved, its copy given up',
       );
     } catch (error) {
-      ctx.logger.warn({ batchId: batch.id, err: messageOf(error) }, 'cancelled batch not parked');
+      ctx.logger.warn({ batchId: batch.id, err: errorText(error) }, 'cancelled batch not parked');
     }
   }
   return parked;

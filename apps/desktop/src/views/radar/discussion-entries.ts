@@ -1,8 +1,8 @@
 import {
-  ConversationState,
   type ChatDto,
   type ConversationDto,
   type ConversationItemDto,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { toolDoing, type ConversationEntry } from '../../conversation';
 import { itemEntries } from '../../conversation/item-entries';
@@ -15,14 +15,6 @@ import {
   useConversationLive,
 } from '../../daemon/conversation-queries';
 import { visibleText } from './discussion-setup';
-
-/** The states a turn is under way in. */
-export const WORKING: ReadonlySet<string> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
 
 /** A discussion as it is drawn: its entries with the setup hidden, and what its turn is doing. */
 export interface DiscussionEntries {
@@ -68,7 +60,7 @@ export function useDiscussionEntries(
   const unfiled = new Map(
     [...live].filter(([id, item]) => !stored.has(id) && (!words || item.kind === 'agent_message')),
   );
-  const working = WORKING.has(conversation.state);
+  const working = IN_TURN_STATES.has(conversation.state);
   const caps = conversation.capabilities;
   const entries = itemEntries(shown, unfiled, {
     sendNow: () => undefined,

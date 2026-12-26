@@ -2,10 +2,10 @@ import {
   ConversationState,
   type ChatDto,
   type ChatToolResult,
-  type AccountId,
   type ChatId,
   type Effort,
   type ProjectId,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { ActionIcon, Anchor, Box, Button, Group, Splitter, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
@@ -42,7 +42,7 @@ import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
 import { DockedWorkChoice } from './docked-work-choice';
 import { RadarModelChip } from './radar-model-chip';
-import { useDiscussionEntries, WORKING } from './discussion-entries';
+import { useDiscussionEntries } from './discussion-entries';
 import { withSetup, type DiscussionAbout } from './discussion-setup';
 import classes from './discussion.module.css';
 
@@ -228,9 +228,9 @@ export function DiscussionAsk({
   readonly about: DiscussionAbout;
   readonly chat: ChatDto | null;
   /** The project the chat will start in, whose default account's models the box offers before the chat exists. */
-  readonly scope: { readonly projectId: ProjectId | null; readonly accountId: AccountId | null };
+  readonly scope: { readonly projectId: ProjectId | null };
   /** Makes (or goes back to) the discussion's chat and answers its id. */
-  readonly start: (project: ProjectId | null) => Promise<ChatId>;
+  readonly start: () => Promise<ChatId>;
   /** Nobody is using the box: while it holds nothing it is one line. */
   readonly quiet?: boolean;
   /** Questions to ask with one press, over the empty box. */
@@ -263,7 +263,7 @@ export function DiscussionAsk({
     readonly effort: Effort | null;
   } | null>(null);
   const patch = usePatchChat();
-  const working = conversation !== null && WORKING.has(conversation.state);
+  const working = conversation !== null && IN_TURN_STATES.has(conversation.state);
   const noun = about.kind;
   const asked = chat !== null && items.some((item) => item.kind === 'message');
   // A hidden thread leaves the box as it was before the first question, and a task's thread is in a tab of its own.
@@ -280,7 +280,7 @@ export function DiscussionAsk({
     try {
       setHidden(false);
       onAsk?.();
-      const target = chat ?? (await readChat(await start(null)));
+      const target = chat ?? (await readChat(await start()));
       // The pick stays until it has been applied, so a refused patch is tried again with the next send.
       if (pick !== null) {
         await patch.mutateAsync({ chatId: target.id, model: pick.model, effort: pick.effort });
@@ -403,7 +403,7 @@ export function DiscussionAsk({
                 modelControl: (
                   <RadarModelChip
                     projectId={scope.projectId}
-                    accountId={scope.accountId}
+                    accountId={null}
                     model={pick?.model ?? null}
                     effort={pick?.effort ?? null}
                     onPick={(model, effort) => {

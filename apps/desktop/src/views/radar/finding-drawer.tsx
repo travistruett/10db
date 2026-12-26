@@ -33,9 +33,9 @@ function FindingAsk({
     <DiscussionAsk
       about={{ kind: 'finding', id: finding.id }}
       chat={chat}
-      scope={{ projectId: suggested?.id ?? run.projectIds[0] ?? null, accountId: null }}
-      start={async (project) => {
-        const { finding: discussed } = await discuss.mutateAsync(project ?? suggested?.id ?? null);
+      scope={{ projectId: suggested?.id ?? run.projectIds[0] ?? null }}
+      start={async () => {
+        const { finding: discussed } = await discuss.mutateAsync(suggested?.id ?? null);
         if (discussed.chatId === null) throw new Error('The discussion could not be started.');
         return discussed.chatId;
       }}

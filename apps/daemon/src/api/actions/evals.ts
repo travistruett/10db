@@ -55,11 +55,6 @@ export const EVALS_ACTIONS = {
     says: "Get the eval suites a task's change touched, with results before and after",
     who: Who.Agent,
   },
-  'GET /projects/:projectId/eval-suggest': {
-    name: 'evals.get-suggest-status',
-    says: 'See whether 10db can suggest an eval, and why not',
-    who: Who.Agent,
-  },
   'POST /projects/:projectId/evals/suggest': {
     name: 'evals.suggest',
     says: 'Have a model suggest one part of a new eval, saving nothing',

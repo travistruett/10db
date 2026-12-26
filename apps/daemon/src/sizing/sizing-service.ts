@@ -105,7 +105,7 @@ export interface SizingDeps {
 export interface SizingService {
   /**
    * Resolves when the sizing in flight for these tasks has ended, or after `timeoutMs` on the injected
-   * clock, whichever is first. Never rejects. A start from the Board, the API or the builder's MCP
+   * clock, whichever is first. Never rejects. A start from the Board, the API or a chat
    * awaits this before it reads anything.
    */
   settled(taskIds: readonly TaskId[], timeoutMs?: number): Promise<void>;

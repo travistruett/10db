@@ -68,8 +68,6 @@ export const SelfUpdateStatusDto = z.object({
    * `enabled` off, nothing installs while this is false.
    */
   installRequested: z.boolean(),
-  /** The running build, when an install put it there and the builder has not dismissed that. */
-  updatedTo: CommitSha.nullable(),
   /**
    * Why `availableCommit` is not going to install: null while it waits, drains or installs, and with
    * none available. Install Now tries a `failed` one again and does nothing for `rolled-back`; for

@@ -1,5 +1,6 @@
 import { SPECS, usageOf, type CommandName } from './command-specs';
 import { COMMAND_NAMES, isCommandName, unknownCommand } from './commands';
+import { NOTES } from './notes/index';
 import type { SkillVersionRead } from './skill-version';
 
 // What the CLI says about itself. It reads nothing but the skill's own VERSION, so it answers with no app,
@@ -58,7 +59,7 @@ function indexText(version: SkillVersionRead): string {
       return `${name.padEnd(width)}  ${effect.padEnd('conditional'.length)}  ${summary}`;
     }),
     '',
-    `${RUN} help <command> (or <command> ${HELP_FLAG}): signature and options`,
+    `${RUN} help <command> (or <command> ${HELP_FLAG}): signature, options, fields and examples`,
     `${RUN} help ${JSON_FLAG}: the same list as JSON`,
     `${RUN} ${VERSION_FLAG}: the skill version`,
   ].join('\n');
@@ -67,6 +68,7 @@ function indexText(version: SkillVersionRead): string {
 function commandText(name: CommandName): string {
   const entry = entryOf(name);
   const width = Math.max(0, ...entry.options.map((option) => option.name.length));
+  const notes = NOTES[name];
   return [
     `usage: ${RUN} ${entry.usage}`,
     `effect: ${entry.effect}${entry.writesWhen === null ? '' : `; writes when ${entry.writesWhen}`}`,
@@ -75,6 +77,7 @@ function commandText(name: CommandName): string {
     ...(entry.options.length > 0
       ? ['', ...entry.options.map((o) => `  ${o.name.padEnd(width)}  ${o.meaning}`)]
       : []),
+    ...(notes === undefined ? [] : ['', ...notes]),
   ].join('\n');
 }
 

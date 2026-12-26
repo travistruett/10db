@@ -4,6 +4,7 @@ import {
   type ConversationDto,
   type ConversationStatus,
   type ToolCallView,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { Box, Group, Text } from '@mantine/core';
 import { IconPlayerPause } from '@tabler/icons-react';
@@ -38,14 +39,6 @@ export interface WorkingLineProps {
   /** The key that stops the turn on this screen, named at the line's end while the turn runs. */
   readonly stopKey?: string;
 }
-
-/** A turn is under way in these states, so the line's clock keeps counting through them. */
-const IN_TURN: ReadonlySet<ConversationState> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
 
 const TICK_MS = 1_000;
 
@@ -224,7 +217,7 @@ export function WorkingLine({
   stopKey,
 }: WorkingLineProps) {
   const elapsedMs = useTurnElapsed(
-    IN_TURN.has(conversation.state),
+    IN_TURN_STATES.has(conversation.state),
     startedAt ?? conversation.turnStartedAt ?? undefined,
   );
   const line = lineOf(conversation, streaming, tool, elapsedMs, starting, agentLabel);

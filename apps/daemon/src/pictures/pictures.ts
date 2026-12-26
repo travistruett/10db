@@ -79,6 +79,7 @@ import {
   type TaskPreviewOpenDto,
   pageAreaRoutes,
   pageRouteLoads,
+  errorText,
 } from '@10db/contracts';
 import { valueOrWhenAborted } from '../abort-race';
 import { HARNESS_TRAITS } from '../environment';
@@ -656,9 +657,6 @@ async function untilDropped(work: Promise<unknown>): Promise<void> {
  * its pages are shot in its own copy, which stands until the close ends.
  */
 const HOLDING: readonly PassState[] = [PassState.Abandoning];
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** The recorder of a run that is not the project's: a dev login not saved yet. */
 const noRecord: CommandRecorder = () => undefined;

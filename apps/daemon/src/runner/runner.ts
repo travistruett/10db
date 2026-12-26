@@ -8015,7 +8015,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     commitShas: readonly string[],
     outcome: { readonly sentBack: boolean; readonly reviewFollows: boolean },
   ): EvidenceId {
-    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, ...outcome, tryIt: false };
+    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, ...outcome };
     const record = insertEvidence(ctx, {
       workstreamId: row.id,
       kind: EvidenceKind.Acceptance,

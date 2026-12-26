@@ -98,7 +98,7 @@ function CardAsk({
       <DiscussionAsk
         about={{ kind: 'card', id: item.id }}
         chat={chat}
-        scope={{ projectId: item.projectId, accountId: null }}
+        scope={{ projectId: item.projectId }}
         start={async () => (await discuss.mutateAsync()).id}
         onAsk={onAsk}
         quiet={!inUse}

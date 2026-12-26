@@ -1,6 +1,5 @@
 import {
   AcceptanceChoice,
-  AcceptanceDetail,
   ACCOUNT_CARD_DETAIL,
   AccountCardChoice,
   CardType,
@@ -386,11 +385,10 @@ function delegableOf(item: InboxItemDto, choice: string): DelegableCard | null {
         : null;
     case InboxKind.Watchpoint:
       return choice === WatchpointChoice.LooksRight ? DelegableCard.Checks : null;
-    case InboxKind.Acceptance: {
-      if (choice !== AcceptanceChoice.Accept && choice !== AcceptanceChoice.Drop) return null;
-      const detail = AcceptanceDetail.safeParse(item.detail);
-      return detail.success && detail.data.tryIt ? DelegableCard.TryIt : DelegableCard.Acceptance;
-    }
+    case InboxKind.Acceptance:
+      return choice === AcceptanceChoice.Accept || choice === AcceptanceChoice.Drop
+        ? DelegableCard.Acceptance
+        : null;
     case InboxKind.Permission:
       if (isPlainRead(item)) return DelegableCard.ReadPermission;
       return choice === PermissionChoice.AllowOnce && isPlainCall(item)

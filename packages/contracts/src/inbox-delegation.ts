@@ -4,7 +4,6 @@ import { ProjectId } from './ids';
 /**
  * The card kinds the builder may let a coordinating agent answer for them. Each is otherwise the builder's alone:
  * - `acceptance`: Accept takes a criterion as met without proof, Drop takes it off the task.
- * - `try_it`: Accept closes the check the builder was asked to try, untried.
  * - `read_permission`: a plain Read, Grep, Glob or LS card; Allow for project opens the folder to every later
  *   session of the project. A judged card or one for the checkout's secret is never delegated.
  * - `plan`: Approve starts Build on a plan the builder asked to see.
@@ -15,7 +14,6 @@ import { ProjectId } from './ids';
  */
 export const DelegableCard = {
   Acceptance: 'acceptance',
-  TryIt: 'try_it',
   ReadPermission: 'read_permission',
   Plan: 'plan',
   Checks: 'checks',
@@ -56,7 +54,6 @@ export const ANSWERED_BY_AGENTS_DAYS = 30;
 /** `answeredByAgents` where no agent answered a card. */
 export const NONE_ANSWERED_BY_AGENTS: Record<DelegableCard, number> = {
   [DelegableCard.Acceptance]: 0,
-  [DelegableCard.TryIt]: 0,
   [DelegableCard.ReadPermission]: 0,
   [DelegableCard.Plan]: 0,
   [DelegableCard.Checks]: 0,

@@ -1,10 +1,10 @@
 import {
   ACTIVE_STATES,
-  BatchState,
   ConflictError,
   ReviewLinkState,
   type ProjectId,
   counted,
+  RUNNING_BATCH_STATES,
 } from '@10db/contracts';
 import {
   chatsWithLiveSession,
@@ -20,16 +20,10 @@ import {
 import { projectSlack } from '../stakeholders';
 
 /**
- * A failed batch does not hold an archive back: in an archived project it is never finished on its
- * own, not even when its branch is checked out again (`listBatchesFailedOffBranch`).
+ * What is still running in the project, as phrases for the refusal; empty when it is idle. A failed
+ * batch does not hold an archive back: in an archived project it is never finished on its own, not
+ * even when its branch is checked out again (`listBatchesFailedOffBranch`).
  */
-const RUNNING_BATCH_STATES: readonly BatchState[] = [
-  BatchState.Cutting,
-  BatchState.Open,
-  BatchState.Shipping,
-];
-
-/** What is still running in the project, as phrases for the refusal; empty when it is idle. */
 function runningInProject(db: DbReader, projectId: ProjectId): string[] {
   const running: string[] = [];
   const workstreams = listWorkstreams(db, { projectId, states: ACTIVE_STATES }).length;

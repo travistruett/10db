@@ -33,6 +33,7 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
   type TaskId,
+  RUNNING_BATCH_STATES,
 } from '@10db/contracts';
 import {
   getLocalCopy,
@@ -276,13 +277,6 @@ interface ResolveWanted {
   /** The batch's own worktree that holds the branch and stays, for the session to be given it. */
   readonly kept: KeptWorktree | null;
 }
-
-/** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
-const RUNNING_BATCH: readonly BatchState[] = [
-  BatchState.Cutting,
-  BatchState.Open,
-  BatchState.Shipping,
-];
 
 /** True when GitHub says the open pull request conflicts with its base. */
 const conflicting = (status: PullRequestStatus): boolean =>
@@ -3528,7 +3522,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function fixStillRuns(fix: BatchDto): boolean {
     return readConflictResolve(db, fix.id) !== null
       ? resolveStanding(db, fix) === ResolveStanding.Running
-      : RUNNING_BATCH.includes(fix.state);
+      : RUNNING_BATCH_STATES.includes(fix.state);
   }
 
   /**

@@ -5,7 +5,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 `codex app-server` (`sessions/codex-*.ts`).
 
 - `src/env.ts` is the only module that parses or validates environment variables; `src/main.ts`
-  hands it `process.env`. Every variable is in `.env.example` with a comment. Errors name variables
+  hands it `process.env`. Every variable is in `.env.example` with a comment,
+  except `TENDB_LIVE_EVAL_COMPOSE`, `TENDB_LIVE_OPENROUTER_KEY`, `TENDB_LIVE_RELEASE_CLAUDE` and
+  `TENDB_LIVE_RELEASE_CODEX`, which are not there. Errors name variables
   and problems, never values. `main.ts` exits 4 with one line on `EnvError`, `WorktreeRootError` or `RestoreRefused`,
   and the desktop supervisor stops instead of restarting into the same refusal. A restore refusal gives
   the absolute path to the offline guide that `scripts/build.ts` copies beside `daemon.mjs`.

@@ -10,6 +10,7 @@ import {
   type InboxItemDto,
   type TaskId,
   type ToolCallView,
+  counted,
 } from '@10db/contracts';
 import { createElement } from 'react';
 import { formatElapsed } from './elapsed';
@@ -47,8 +48,6 @@ export interface ItemEntryOptions {
    */
   readonly own?: (item: ConversationItemDto) => ConversationEntry | null | undefined;
 }
-
-const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 /** What a permission card asked about: the call when it has one, else its title without the question mark. */
 function askedOf(card: InboxItemDto): string {
@@ -184,7 +183,7 @@ export function itemEntry(
       return {
         kind: 'notice',
         id,
-        text: `Made a plan · ${plural(item.steps.length, 'step', 'steps')}`,
+        text: `Made a plan · ${counted(item.steps.length, 'step', 'steps')}`,
         tone: 'info',
       };
     case 'turn_marker':

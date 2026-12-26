@@ -2,7 +2,6 @@ import {
   evalGapPath,
   type EvalSuggestRequest,
   type EvalSuggestResult,
-  type EvalSuggestStatusDto,
   type ProjectId,
 } from '@10db/contracts';
 import { getProject, listOpenTasks, type DbReader } from '@10db/db';
@@ -40,8 +39,6 @@ const MAX_LINES = 200;
 const MAX_LINE_CHARS = 200;
 
 export interface EvalSuggester {
-  /** Whether the project has a model to ask, so the wizard can hide its buttons and say why. */
-  status(projectId: ProjectId): EvalSuggestStatusDto;
   /** Asks the project's model one question; never throws for a model that is absent or slow. */
   suggest(
     projectId: ProjectId,
@@ -54,8 +51,8 @@ export interface EvalSuggesterDeps {
   readonly db: DbReader;
   readonly git: Pick<Git, 'survey' | 'surveyTexts' | 'history' | 'grepAt'>;
   readonly evals: Pick<EvalsService, 'read'>;
-  /** The model question the areas use: it gets text and no tool. Null when there is no model. */
-  readonly asker: AreaNamer | null;
+  /** The model question the areas use: it gets text and no tool. */
+  readonly asker: AreaNamer;
   readonly logger: Logger;
 }
 
@@ -106,12 +103,6 @@ interface Question {
  * about read at HEAD. The answer is parsed and shown for the builder to accept; nothing is recorded.
  */
 export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
-  const status = (): EvalSuggestStatusDto => {
-    return deps.asker === null
-      ? { available: false, reason: NONE_YET }
-      : { available: true, reason: null };
-  };
-
   /** What the project says it is missing; null when nothing in it points at an eval, so no model is asked. */
   async function proposalsQuestion(
     projectId: ProjectId,
@@ -175,16 +166,13 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
   }
 
   return {
-    status,
     async suggest(projectId, request, signal) {
-      const asker = deps.asker;
-      if (asker === null) return refuse(NONE_YET, true);
       const project = getProject(deps.db, projectId);
       try {
         const question = await questionOf(projectId, project.repoPath, request, signal);
         if (question === null) return { ok: true, answer: { kind: 'evals', evals: [] } };
         const { reply, failure } = await askKeepingError(
-          asker,
+          deps.asker,
           question.prompt,
           question.ms,
           signal,

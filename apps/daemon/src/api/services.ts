@@ -66,7 +66,6 @@ import type {
   KindPatch,
   PlaybookDto,
   PlaybookInput,
-  PlaybookMoveEntry,
   Rigor,
   PlanDocumentRevisionDto,
   PlanRecordDto,
@@ -123,7 +122,6 @@ import type {
   EvalSwitchBody,
   EvalSuggestRequest,
   EvalSuggestResult,
-  EvalSuggestStatusDto,
   EvalManifestResult,
   EvalMarkersDto,
   EvalModelsDto,
@@ -390,6 +388,8 @@ interface StartedBy {
   readonly pulled?: boolean;
   /** The caller gets a refusal of the start in its own answer, so a refusal needs no Inbox card. */
   readonly refusalAnswered?: boolean;
+  /** An agent asked for it, which may start only a task that is Ready, held, or failed and started over. */
+  readonly byAgent?: boolean;
 }
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */
@@ -444,8 +444,6 @@ export interface SelfUpdateServices {
   setSelfUpdateWait(minutes: number | null): SelfUpdateStatusDto;
   /** Update or Install Now: the builder asks for the staged update, and the factory drains for it. */
   installNow(): SelfUpdateStatusDto;
-  /** The builder has read that 10db updated. */
-  dismissUpdated(): SelfUpdateStatusDto;
 }
 
 /** Removing a task that hasn't run. */
@@ -487,8 +485,6 @@ export interface TaskRemovalServices {
 export interface TaskLookupServices {
   /** Throws NotFoundError for an unknown task. */
   getTask(taskId: TaskId): TaskDto;
-  /** One run by id, without listing the rest. Throws NotFoundError for an unknown run. */
-  getWorkstream(id: WorkstreamId): WorkstreamDto;
 }
 
 /** An agent that calls the API. */
@@ -575,7 +571,7 @@ export interface ApiServices extends PlanRecordServices {
   createTask(projectId: ProjectId, input: NewTaskInput, by: Answerer): TaskDto | Promise<TaskDto>;
   /**
    * Resolves when the sizing in flight for these tasks has ended, or after a short wait, whichever is
-   * first; never rejects. A start from the Board, the API or the builder's MCP awaits it before it reads
+   * first; never rejects. A start from the Board, the API or a chat awaits it before it reads
    * anything, so the rules and the judge have sized the task it starts.
    */
   settleSizing(taskIds: readonly TaskId[]): Promise<void>;
@@ -1408,8 +1404,6 @@ export interface ApiServices extends PlanRecordServices {
   evals(projectId: ProjectId): Promise<EvalsDto>;
   /** Assesses the project's evals with a model now, and answers the page as it stands after. */
   assessEvals(projectId: ProjectId): Promise<EvalsDto>;
-  /** Whether the New Eval wizard has a model to ask for suggestions, and why not. */
-  evalSuggestStatus(projectId: ProjectId): EvalSuggestStatusDto;
   /** One suggestion for a wizard step from a model of the project's account; records nothing. */
   evalSuggest(
     projectId: ProjectId,
@@ -1612,9 +1606,6 @@ export interface ApiServices extends PlanRecordServices {
   getPlaybook(projectId: ProjectId | null): PlaybookDto;
   /** Applies a form to one scope's playbook and answers what that scope now sees. */
   setPlaybook(projectId: ProjectId | null, input: PlaybookInput, by: Answerer): PlaybookDto;
-  /** The settings the move to the playbook could not carry over; empty once dismissed. */
-  playbookMoveReport(): PlaybookMoveEntry[];
-  dismissPlaybookMoveReport(): void;
   listKinds(): KindDto[];
   /** Throws ConflictError for a key another kind has. */
   createKind(input: KindInput, by: Answerer): KindDto;

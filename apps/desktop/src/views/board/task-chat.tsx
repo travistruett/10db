@@ -137,7 +137,7 @@ export function TaskAsk({
       <DiscussionAsk
         about={{ kind: 'task', id: task.id }}
         chat={chat}
-        scope={{ projectId: task.projectId, accountId: null }}
+        scope={{ projectId: task.projectId }}
         start={async () => (await discuss.mutateAsync()).id}
         quiet={!inUse}
         suggestions={suggest ? questions : []}

@@ -1,6 +1,8 @@
 // Sending files one after another through a surface's adapter. One file at a time keeps the order they
 // were dropped in and leaves the daemon one copy to hash, so a large file never starves the rest.
 
+import { errorText } from '@10db/contracts';
+
 /** Where a file stands on its way to the surface that takes it. */
 export const AttachPhase = {
   Queued: 'queued',
@@ -27,9 +29,6 @@ export type AttachStep<T> =
   | { readonly phase: typeof AttachPhase.Sending; readonly progress: number }
   | { readonly phase: typeof AttachPhase.Done; readonly result: T }
   | { readonly phase: typeof AttachPhase.Refused; readonly reason: string };
-
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Sends each file in turn, telling `onStep` as it goes. A refused file is named with its reason and the rest
@@ -64,7 +63,7 @@ export async function runAttach<T>(
       onStep(index, { phase: AttachPhase.Done, result });
     } catch (error) {
       if (stopped()) return;
-      onStep(index, { phase: AttachPhase.Refused, reason: reasonOf(error) });
+      onStep(index, { phase: AttachPhase.Refused, reason: errorText(error) });
     }
   }
 }

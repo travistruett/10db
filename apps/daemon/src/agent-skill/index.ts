@@ -9,9 +9,11 @@ import {
   readSkillVersion,
   uninstallAgentSkill,
 } from './install';
+import type { McpRegistration } from './mcp-registration';
 
 export { installedSkillDir } from './install';
 export { openSkillMailbox, type SkillMailbox } from './mailbox';
+export { appBridge, createMcpRegistration, type BridgeCommand } from './mcp-registration';
 
 export const AGENT_SKILL_SETTING = 'agent_skill_enabled';
 
@@ -46,6 +48,10 @@ export interface AgentSkill {
   setEnabled(enabled: boolean): AgentSkillStatus;
   /** Installs when enabled and installable. A failure is logged and kept for `status`, never thrown. */
   atStart(): void;
+  /** Settles 10db's MCP server in each agent tool, in the background; called once the daemon serves. */
+  onceServing(): void;
+  /** Waits a short while for a change to an agent tool's settings that is under way. */
+  stop(): Promise<void>;
   /** The version the app ships; null when it ships none. */
   shippedVersion(): string | null;
 }
@@ -56,9 +62,13 @@ export function createAgentSkill(deps: {
   readonly state: StateStore;
   readonly placement: AgentSkillPlacement;
   readonly home: string;
+  /** Null where the app's bridge or its agent CLIs are missing: from source, in a test, on fake sessions. */
+  readonly servers: McpRegistration | null;
   readonly logger: Logger;
 }): AgentSkill {
   const { placement, home } = deps;
+  // Under the skill's own placement rule: a throwaway daemon must not write into the builder's tools either.
+  const servers = placement.kind === 'installable' ? deps.servers : null;
   let lastError: string | null = null;
 
   const enabled = (): boolean => {
@@ -98,6 +108,7 @@ export function createAgentSkill(deps: {
       version: shippedVersion(),
       installedVersion: found.installedVersion,
       links: found.links,
+      servers: servers?.servers() ?? [],
       error: lastError,
     };
   };
@@ -115,9 +126,16 @@ export function createAgentSkill(deps: {
         });
       });
       apply();
+      servers?.apply(next);
       return status();
     },
     atStart: apply,
+    onceServing() {
+      servers?.apply(enabled());
+    },
+    async stop() {
+      await servers?.stop();
+    },
     shippedVersion,
   };
 }

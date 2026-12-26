@@ -1,5 +1,5 @@
 import { reserveGitNaming } from './folder-wait';
-import { type BatchId, FINISHED_BATCH_STATES } from '@10db/contracts';
+import { type BatchId, FINISHED_BATCH_STATES, errorText } from '@10db/contracts';
 import { getBatch, getBatchRow, getProject, patchBatch } from '@10db/db';
 import type { StateStore } from '../events';
 import { FolderWaitCancelledError, type FolderHold } from '../folder-hold';
@@ -32,9 +32,6 @@ export type CheckoutReturn =
    * while it waited. The place is kept.
    */
   | 'busy';
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * After a shared batch ships, closes or is abandoned: switches the builder's checkout back to where
@@ -115,7 +112,7 @@ export async function returnCheckout(
     }
   } catch (error) {
     // A git refusal raised its own trust card, which says why; this one says the checkout stays.
-    deps.logger.warn({ ...log, err: message(error) }, 'checkout not switched back');
+    deps.logger.warn({ ...log, err: errorText(error) }, 'checkout not switched back');
     return leave(checkoutCards.failed(batch, project, place, error));
   } finally {
     deps.folderHold.releaseGit(token);

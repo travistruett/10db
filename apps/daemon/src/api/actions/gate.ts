@@ -3,10 +3,9 @@ import { ACTIONS } from './table';
 
 /**
  * The endpoints that are not actions, by whether an agent's token may call one. Each holds its own calls: a
- * builder tool to the actions it stands for, a session's tool to that session's own token.
+ * session's tool to that session's own token.
  */
 const ENDPOINTS: Readonly<Record<string, boolean>> = {
-  'ALL /builder/mcp': true,
   'ALL /mcp': false,
 };
 

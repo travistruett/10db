@@ -20,7 +20,7 @@ const startedAt = new Date('2026-10-13T12:00:00.000Z');
 
 import type { Tickets } from '../devices';
 import type { CredentialDeps } from './credential';
-import { noSharing, stubServices } from '../../test/api-stub';
+import { alwaysSupplied, noSharing, stubServices } from '../../test/api-stub';
 
 // A helper that never upgrades: it answers 426 so a test can tell the route was reached.
 const noUpgrade = defineWebSocketHelper(() => new Response(null, { status: 426 }));
@@ -32,6 +32,7 @@ function app(
   tickets: CredentialDeps['tickets'] & Pick<Tickets, 'issue'> = noSharing.tickets,
 ) {
   return createApp({
+    ...alwaysSupplied,
     ...noSharing,
     tickets,
     skillVersion,
@@ -43,7 +44,6 @@ function app(
     services,
     upgradeWebSocket: noUpgrade,
     mcp: () => Promise.resolve(new Response('mcp')),
-    builderMcp: () => Promise.resolve(new Response('builder')),
   });
 }
 const auth = { headers: { Authorization: `Bearer ${TOKEN}` } };
@@ -273,6 +273,7 @@ describe('API', () => {
     const DEV_TOKEN = 'dev-ui-token-for-tests';
     const devApp = (devUiToken: string | null) =>
       createApp({
+        ...alwaysSupplied,
         ...noSharing,
         startedAt,
         allowedOrigins: ['http://localhost:1420'],
@@ -304,19 +305,6 @@ describe('API', () => {
       (await app().request('/projects', { headers: { Authorization: 'Bearer wrong' } })).status,
     ).toBe(401);
     expect((await app().request('/projects', auth)).status).toBe(200);
-  });
-
-  it("serves /builder/mcp to the UI token and the agents', and to no session", async () => {
-    const post = (headers: Record<string, string>) =>
-      app().request('/builder/mcp', { method: 'POST', headers });
-    expect((await post({})).status).toBe(401);
-    // A managed session's token is neither.
-    expect((await post({ Authorization: 'Bearer lane-session-token' })).status).toBe(401);
-    for (const headers of [auth.headers, { Authorization: `Bearer ${SKILL_TOKEN}` }]) {
-      const ok = await post(headers);
-      expect(ok.status).toBe(200);
-      expect(await ok.text()).toBe('builder');
-    }
   });
 
   it('opens the event stream by a ticket only, never by the token', async () => {

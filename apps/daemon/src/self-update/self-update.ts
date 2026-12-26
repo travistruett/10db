@@ -11,6 +11,7 @@ import {
   Urgency,
   StatusKind,
   UPDATE_WAIT_STATUS_KEY,
+  errorText,
 } from '@10db/contracts';
 import { deleteAppSetting, getAppSetting, setAppSetting } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -81,8 +82,6 @@ export const SELF_UPDATE_REFUSED_KEY = 'self_update.refused_over';
  * update while main's head is still that commit, until the builder touches the switch.
  */
 export const SELF_UPDATE_ROLLED_BACK_KEY = 'self_update.rolled_back_from';
-/** The commit an install took the app to, which the app says until the builder dismisses it. */
-const SELF_UPDATE_UPDATED_TO_KEY = 'self_update.updated_to';
 
 /** The GitHub repository (`owner/name`) the builds come from: the one the app was built for. */
 export interface UpdateTarget {
@@ -296,8 +295,6 @@ export interface SelfUpdate {
    * update that failed again. Does nothing when no update is available.
    */
   installNow(): void;
-  /** The builder has read that 10db updated. */
-  dismissUpdated(): void;
   status(): SelfUpdateProgress;
 }
 
@@ -308,8 +305,6 @@ export interface SelfUpdateProgress {
   readonly readyCommit: string | null;
   /** The builder asked for the update, and it has neither installed nor failed. */
   readonly installRequested: boolean;
-  /** The running build, when an install put it there and the builder has not dismissed that. */
-  readonly updatedTo: string | null;
   /** When the build was staged and began to wait for an idle moment; null with no staged build. */
   readonly waitingSince: Date | null;
   readonly draining: boolean;
@@ -392,7 +387,7 @@ const CUT_OFF = /\bEOF$/i;
 function unreachableMessage(cause: unknown): string {
   const again = '10db tries again every minute.';
   // gh with nothing on stderr leaves "failed (exit 1):"; drop the dangling colon and full stop.
-  const detail = messageOf(cause)
+  const detail = errorText(cause)
     .trim()
     .replace(/[\s:.]+$/, '');
   if (cause instanceof GhError) {
@@ -428,8 +423,6 @@ const short = (commit: string): string => commit.slice(0, 12);
 /** Why a failed-update card closes: the Resolved tab shows this beside it. */
 const installedReason = (commit: string): string =>
   `Resolved because a later update installed: 10db ${short(commit)} is installed.`;
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** What a failure is about: the head of main it was found for, and the build chosen for it. */
 interface Attempt {
@@ -1260,7 +1253,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       result = await deps.apply(build);
     } catch (error) {
       if (isStopped()) return TickResult.Working;
-      return notStarted(runningCommit, attempt, 'start-install', messageOf(error));
+      return notStarted(runningCommit, attempt, 'start-install', errorText(error));
     }
     if (isStopped()) return TickResult.Working;
     if (!result.ok) return notStarted(runningCommit, attempt, result.step, result.message);
@@ -1450,7 +1443,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         // The merges of the next window come in one install, counted from this one.
         state.write((ctx) => {
           setAppSetting(ctx, SELF_UPDATE_INSTALLED_AT_KEY, deps.clock.now().getTime());
-          setAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY, marker.commit);
           // Failures in a row end with an install that took.
           deleteAppSetting(ctx, SELF_UPDATE_FAILURES_KEY);
         });
@@ -1514,20 +1506,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         if (!stopped) logger.error({ err: error }, 'the self-update check failed');
       });
     },
-    dismissUpdated() {
-      state.write((ctx) => {
-        deleteAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY);
-      });
-    },
     status: () => ({
       availableCommit: available,
       readyCommit: available === null ? null : (staged?.commit ?? null),
       installRequested: requested,
-      updatedTo:
-        deps.runningCommit !== null &&
-        getAppSetting(state.db, SELF_UPDATE_UPDATED_TO_KEY) === deps.runningCommit
-          ? deps.runningCommit
-          : null,
       waitingSince,
       draining: drainingSince !== null,
       drainingSince,

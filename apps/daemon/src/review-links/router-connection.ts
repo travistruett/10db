@@ -14,6 +14,7 @@ import {
   type ReviewRoadTestDto,
   type ReviewRouterStatusDto,
   type RouterCheckAnswer,
+  errorText,
 } from '@10db/contracts';
 import { listUnendedReviewLinks } from '@10db/db';
 import { pause, type Clock, type Timer } from '../clock';
@@ -74,8 +75,6 @@ const SECRET_ACCOUNTS = [
   REVIEW_TUNNEL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
 ] as const;
-
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** The policy the Worker's token lacks, in the words of Cloudflare's token page; null when none. */
 function missingPolicyOf(token: RouterCheckAnswer['token']): string | null {
@@ -152,7 +151,7 @@ export function createRouterConnection(deps: {
       try {
         deps.keychain.remove(account);
       } catch (error) {
-        failures.push(words(error));
+        failures.push(errorText(error));
       }
     }
     return failures;
@@ -184,11 +183,11 @@ export function createRouterConnection(deps: {
       try {
         await client.deleteInstall(address, made.install, made.controlToken);
       } catch (undo) {
-        left = `The install ${made.install} and its tunnel ${made.tunnel.hostname} are still at the router (${words(undo)}); the setup guide says how to delete them by hand.`;
+        left = `The install ${made.install} and its tunnel ${made.tunnel.hostname} are still at the router (${errorText(undo)}); the setup guide says how to delete them by hand.`;
       }
       const failures = removeSecrets(written);
       const message = [
-        `Connect stopped: ${words(error)}`,
+        `Connect stopped: ${errorText(error)}`,
         ...(left === null ? [] : [left]),
         ...failures.map((failure) => `A Keychain item stayed: ${failure}`),
       ].join(' ');
@@ -255,13 +254,13 @@ export function createRouterConnection(deps: {
       try {
         await deps.tunnel.prepare();
       } catch (error) {
-        throw new UpstreamError(`10db couldn't get cloudflared ready: ${words(error)}`);
+        throw new UpstreamError(`10db couldn't get cloudflared ready: ${errorText(error)}`);
       }
       const made = await makeInstall(body, options);
       await finish(body.address, made);
       log.info({ install: made.install }, 'this Mac is connected to its review router');
     } catch (error) {
-      problem = words(error);
+      problem = errorText(error);
       throw error;
     }
     return status();
@@ -419,7 +418,7 @@ export function createRouterConnection(deps: {
         log.warn({ install: current.install }, 'review router disconnect found another install');
         return status();
       }
-      left = `The router couldn't be told (${words(error)}), so the tunnel ${current.tunnelHostname} is still in its Cloudflare account; the setup guide says how to delete it by hand.`;
+      left = `The router couldn't be told (${errorText(error)}), so the tunnel ${current.tunnelHostname} is still in its Cloudflare account; the setup guide says how to delete it by hand.`;
     }
     const failures = removeSecrets(SECRET_ACCOUNTS);
     settings.clear();

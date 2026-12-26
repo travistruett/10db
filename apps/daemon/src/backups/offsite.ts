@@ -6,6 +6,7 @@ import {
   DomainError,
   OffsiteCopyResult,
   type OffsiteBackupStatus,
+  errorText,
 } from '@10db/contracts';
 import {
   readAppSetting,
@@ -88,9 +89,6 @@ const realpathOrSelf = (path: string): string => {
 /** True when `a` is `b` or lies inside it. */
 const within = (a: string, b: string): boolean =>
   a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export function createOffsiteBackup(deps: {
   readonly state: StateStore;
@@ -176,7 +174,7 @@ export function createOffsiteBackup(deps: {
       writeFileSync(probe, '');
       rmSync(probe, { force: true });
     } catch (error) {
-      throw new OffsiteFolderRefused(`10db can't write in ${chosen}: ${messageOf(error)}`);
+      throw new OffsiteFolderRefused(`10db can't write in ${chosen}: ${errorText(error)}`);
     }
   };
 
@@ -230,7 +228,7 @@ export function createOffsiteBackup(deps: {
       record({ at: at.toISOString(), ok: true, message: note, database });
     } catch (error) {
       deps.logger.warn({ err: error, folder: chosen }, 'the off-Mac backup copy failed');
-      record({ at: at.toISOString(), ok: false, message: messageOf(error), database });
+      record({ at: at.toISOString(), ok: false, message: errorText(error), database });
     } finally {
       rmSync(scrubbed, { force: true });
     }

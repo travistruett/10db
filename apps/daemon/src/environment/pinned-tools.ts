@@ -1,4 +1,4 @@
-import { AgentCopyState, type AgentCopy } from '@10db/contracts';
+import { AgentCopyState, type AgentCopy, errorText } from '@10db/contracts';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { outboundFetch } from '../outbound';
@@ -185,9 +185,6 @@ export interface RunningAgentTools extends AgentTools {
   stop(): void;
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /**
  * Fetches and verifies the copy of each agent CLI in the background, and keeps asking upstream for its
  * newest release. A later release of the pin's major is fetched, checked against the registry's
@@ -256,7 +253,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       settle(tool, { state: AgentCopyState.Ready, path, version, problem: null });
     } catch (error) {
       const refusal =
-        error instanceof PinnedToolError ? error : new PinnedToolError(release, messageOf(error));
+        error instanceof PinnedToolError ? error : new PinnedToolError(release, errorText(error));
       settle(tool, {
         state: AgentCopyState.Refused,
         path: null,

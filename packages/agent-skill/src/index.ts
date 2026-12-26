@@ -1,6 +1,7 @@
 export { runCommand, type CommandDeps } from './commands';
 export { clientFromMcp, sentFrom } from './agent-client';
-export { connectionFrom, httpApi, httpExchange, jsonApi } from './connection';
+export { connectionFrom, httpApi, httpExchange, jsonApi, type Connection } from './connection';
+export { AppUnreachableError } from './errors';
 export {
   callSkillTool,
   isSkillTool,

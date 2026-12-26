@@ -10,6 +10,7 @@ import {
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { apiClient } from '../../test/api-client';
+import { alwaysSupplied, anything } from '../../test/api-stub';
 import { Listener } from '../listeners';
 import { ACTIONS } from './actions';
 import { createApp, type ApiDeps } from './app';
@@ -125,7 +126,6 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /slack/workspaces/:teamId': 'the path names the workspace',
   'POST /inbox/:id/take-back': 'the path names the card',
   'POST /inbox/:id/keep-waiting': 'the path names the card',
-  'DELETE /playbook/move-report': 'dismisses the one report',
   'DELETE /kinds/:kindId': 'the path names the kind',
   'DELETE /benchmarks/key': 'removes the one key',
   'POST /benchmarks/sync': 'syncs everything',
@@ -138,19 +138,12 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /activity/:seq/ask-next-time': 'the path names the row',
   'POST /system/agents/:tool/fetch-again': 'the path names the agent',
   'POST /settings/self-update/install-now': 'installs the update already fetched',
-  'POST /settings/self-update/dismiss-updated': 'dismisses the one notice',
   'POST /events/ticket': 'mints a ticket',
 };
 
 const UI = 'ui-token-for-tests';
 const MAIN_PORT = 4317;
 const SHARE_HOST = 'mac.tail1234.ts.net:4319';
-
-/** A dependency that is always there: every call on it answers itself, so a handler runs on past it. */
-const anything: unknown = new Proxy(() => undefined, {
-  get: (_target, key) => (key === 'then' ? undefined : anything),
-  apply: () => anything,
-});
 
 /** The app alone, with every optional service present, so no route answers 501 before its body. */
 const app = createApp({
@@ -171,18 +164,9 @@ const app = createApp({
   },
   // The stand-in answers every call there is, which no type can say.
   services: anything as ApiDeps['services'],
+  ...alwaysSupplied,
   ...(Object.fromEntries(
-    [
-      'remote',
-      'reviewRouter',
-      'routerSetup',
-      'reviewLinks',
-      'radar',
-      'taskRemoval',
-      'push',
-      'selfUpdate',
-      'screens',
-    ].map((name) => [name, anything]),
+    ['reviewRouter', 'routerSetup', 'reviewLinks'].map((name) => [name, anything]),
   ) as Partial<ApiDeps>),
   upgradeWebSocket: defineWebSocketHelper(() => new Response(null, { status: 426 })) as never,
   mcp: () => Promise.resolve(new Response()),
@@ -294,7 +278,6 @@ const MALFORMED = ['[null]', '{not json'];
 /** Routes the test daemon can't serve: pairing is the share listener's, and it has no review road. */
 const ON_APP_ALONE: Readonly<Record<string, Listener>> = {
   'POST /devices/pair': Listener.Share,
-  'POST /review-links/:id/notes/sent': Listener.Main,
 };
 
 describe('the body of every route that changes something', () => {

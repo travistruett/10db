@@ -101,7 +101,6 @@ function landRun(
     unasked: null,
     sentBack,
     reviewFollows: false,
-    tryIt: false,
   };
   base.write((ctx) =>
     insertEvidence(ctx, {

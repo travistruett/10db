@@ -7,14 +7,10 @@ import { SECRET_CHARACTERS } from './accounts';
  */
 export const AaModelDto = z.object({
   slug: z.string().min(1),
-  name: z.string(),
-  creator: z.string(),
-  releaseDate: z.string().nullable(),
   indexVersion: z.string().nullable(),
   /** AA's evaluation indexes by their API name, e.g. `artificial_analysis_intelligence_index`. */
   evaluations: z.record(z.string(), z.number().nullable()),
   costPerTaskUsd: z.number().nullable(),
-  pricing: z.record(z.string(), z.number().nullable()),
   /** AA's `performance_v3` means by their API name, e.g. `mean_output_tokens_per_second`. */
   performance: z.record(z.string(), z.number().nullable()),
   fetchedAt: z.iso.datetime(),

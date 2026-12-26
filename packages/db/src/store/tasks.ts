@@ -61,6 +61,7 @@ import {
   type TaskKind,
   type TaskLanding,
   type TaskFiledBy,
+  RUNNING_BATCH_STATES,
 } from '@10db/contracts';
 import {
   and,
@@ -2665,11 +2666,7 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
     .all();
   if (!runs.every((run) => isTerminal(run.state))) return null;
   if (runs.every((run) => run.state === WorkstreamState.Cancelled)) return null;
-  const onItsWay: readonly (string | null)[] = [
-    BatchState.Cutting,
-    BatchState.Open,
-    BatchState.Shipping,
-  ];
+  const onItsWay: readonly (string | null)[] = RUNNING_BATCH_STATES;
   const prSettled: readonly (string | null)[] = [PullRequestState.Merged, PullRequestState.Closed];
   const pending = runs.some(
     (run) =>

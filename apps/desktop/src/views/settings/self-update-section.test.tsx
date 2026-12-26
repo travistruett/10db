@@ -11,7 +11,6 @@ it('shows automatic install off until the builder turns it on', async () => {
     availableCommit: null,
     readyCommit: null,
     installRequested: false,
-    updatedTo: null,
     notInstalling: null,
     waitMinutes: 15,
     waitingSince: null,

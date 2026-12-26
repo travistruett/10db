@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AreaName } from './entities';
+import { AreaName, cutWhole } from './entities';
 import { DecisionId, PrincipleId, ProjectId } from './ids';
 import {
   DecisionDto,
@@ -135,12 +135,7 @@ export const KNOWLEDGE_SEARCH_MAX_LENGTH = 200;
  * limit; clamp what the input reports as well.
  */
 export function clampKnowledgeSearch(text: string): string {
-  if (text.length <= KNOWLEDGE_SEARCH_MAX_LENGTH) return text;
-  let end = KNOWLEDGE_SEARCH_MAX_LENGTH;
-  const last = text.charCodeAt(end - 1);
-  // A high surrogate at the cut has lost its low half.
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return text.slice(0, end);
+  return cutWhole(text, KNOWLEDGE_SEARCH_MAX_LENGTH);
 }
 
 /** A query parameter that may repeat: one value or several, read as a list without duplicates. */

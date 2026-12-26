@@ -1004,9 +1004,12 @@ describe('review links', () => {
     ]);
     expect(getItem(restarted.db, message.id).body).toMatchObject(opts);
     expect(card().title).toContain('left 1 note on');
-    expect(on.links.notesSent(made.link.id, { noteIds: [one] }).openNotes).toBe(1);
+    expect(on.links.get(made.link.id).openNotes).toBe(1);
     expect(on.links.notes(made.link.id).map((note) => note.closed)).toEqual([false, true, true]);
-    expect(on.links.notesSent(made.link.id, { noteIds: [two] }).feedbackCardId).toBeNull();
+    await thread(restarted).postTaskMessage(taskId, input, Answerer.Builder, {
+      reviewNoteIds: [two],
+    });
+    expect(on.links.get(made.link.id).feedbackCardId).toBeNull();
     expect(getInboxItem(w.h.store.db, first.id).state).toBe(InboxState.Resolved);
 
     // A later Send opens a new card; Make Task files one Icebox task holding the note inside a fence its

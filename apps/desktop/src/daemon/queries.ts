@@ -3,6 +3,7 @@ import {
   fromTaskRow,
   BatchDto,
   BandTrialView,
+  AgentServerState,
   AgentSkillStatus,
   BoardColumnDto,
   CleanupReport,
@@ -477,11 +478,18 @@ export function useOffsiteBackup() {
   });
 }
 
+const AGENT_SERVERS_POLL_MS = 2_000;
+
 export function useAgentSkill() {
   const { client } = useDaemon();
   return useQuery({
     queryKey: queryKeys.agentSkill,
     queryFn: async () => readJson(await client.settings['agent-skill'].$get(), AgentSkillStatus),
+    // 10db settles its server in each agent tool in the background, and says nothing when it is done.
+    refetchInterval: (query) =>
+      query.state.data?.servers.some((server) => server.state === AgentServerState.Checking)
+        ? AGENT_SERVERS_POLL_MS
+        : false,
   });
 }
 

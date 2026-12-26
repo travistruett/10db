@@ -1,4 +1,4 @@
-import type { ConversationState } from '@10db/contracts';
+import { type ConversationState, IN_TURN_STATES } from '@10db/contracts';
 
 /**
  * What one tab shows (sessions UI spec §5.3): the first that holds.
@@ -23,18 +23,11 @@ export interface TabStateInput {
   readonly seenAt: string | null;
 }
 
-const WORKING: ReadonlySet<ConversationState> = new Set([
-  'starting',
-  'running',
-  'stopping',
-  'waiting_card',
-]);
-
 export function tabState({ state, openCards, lastReplyAt, seenAt }: TabStateInput): TabState {
   if (openCards > 0) return TabState.NeedsYou;
   if (state === 'ended_error') return TabState.Error;
   if (state === 'paused_account') return TabState.Paused;
-  if (WORKING.has(state)) return TabState.Working;
+  if (IN_TURN_STATES.has(state)) return TabState.Working;
   if (state === 'taken_over') return TabState.InTerminal;
   if (lastReplyAt !== null && (seenAt === null || lastReplyAt > seenAt)) return TabState.NewReply;
   return TabState.Idle;

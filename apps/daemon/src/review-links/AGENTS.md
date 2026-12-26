@@ -104,15 +104,13 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   `applyFeedbackAnswer` for `InboxService`'s `onFeedbackAnswerInWrite`). It is found by `detail.linkId` among open
   Feedback cards; a first note opens it (`inbox.opened`), later ones rewrite its title and `detail.notes` in place.
   Its title and body hold counts, the reviewer's name and the page label, never a note's words: `/inbox` is read by screens
-  and by the builder bridge's `list_inbox`, so words live only on `GET /review-links/:id/notes` (builder-only) and
+  and by an agent's `inbox` command, so words live only on `GET /review-links/:id/notes` (builder-only) and
   inside `reviewNotesFence` on a Send or Make Task. Make Task files one task parked in the Icebox (made if missing) with the page task's areas
   the project still has, the notes in a fence kept under `TASK_MESSAGE_MAX_CHARS` (the newest that fit, then a line
   saying how many more are on the card), and its id in `detail.taskFiled`; only the builder answers the card
   (`InboxAnswerRefused` otherwise). Dismiss and Make Task close every open note and leave the answer to say who
   decided. Either with no note left is a `ConflictError`. `feedbackForMessage` counts or resolves the
   card as the builder sends, and raises or recounts it if the runner refuses an undelivered message.
-  For earlier clients, `notesSent`
-  (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
   Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
   `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds a Ready snapshot, an Ended link, two notes and the card
   for the e2e.

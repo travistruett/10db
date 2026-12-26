@@ -90,8 +90,8 @@ function ReportAsk({ run, chat }: { readonly run: ResearchRunDto; readonly chat:
       <DiscussionAsk
         about={{ kind: 'report', id: run.id }}
         chat={chat}
-        scope={{ projectId: run.projectIds[0] ?? null, accountId: null }}
-        start={async (project) => (await discuss.mutateAsync(project)).chatId}
+        scope={{ projectId: run.projectIds[0] ?? null }}
+        start={async () => (await discuss.mutateAsync()).chatId}
       />
     </Box>
   );

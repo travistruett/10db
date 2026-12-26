@@ -22,6 +22,7 @@ import {
   type ProjectId,
   type TaskDto,
   type TaskId,
+  errorText,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -167,9 +168,6 @@ export const gateFailedKey = (passId: PassId): string => `pass-gate:${passId}`;
  * on, and the notice stays for the builder to finish it on GitHub.
  */
 const PR_READY_NOTICE = 'close-pr-ready';
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** The pages a failed gate's log names: each page whose landed file the log mentions. */
 async function namedInLog(

@@ -1,4 +1,4 @@
-import { ScreenRefusalInput, ScreenRenderRequest } from '@10db/contracts';
+import { cutWhole, ScreenRefusalInput, ScreenRenderRequest } from '@10db/contracts';
 import { useEffect } from 'react';
 import { readJson, type DaemonClient } from '../daemon/client';
 import { useDaemon } from '../daemon/provider';
@@ -21,10 +21,7 @@ const REASON_MAX = ScreenRefusalInput.shape.reason.maxLength ?? 300;
 /** A reason the daemon will take: the window does not cut its reasons, a daemon error can run long. */
 function fitReason(reason: string): string {
   if (reason.length <= REASON_MAX) return reason;
-  let cut = reason.slice(0, REASON_MAX - 1);
-  // Not half of a surrogate pair.
-  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
-  return `${cut}…`;
+  return `${cutWhole(reason, REASON_MAX - 1)}…`;
 }
 /** How long to wait before asking again after the daemon could not be asked twice running. */
 const RETRY_MS = 3_000;

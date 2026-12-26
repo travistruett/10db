@@ -10,6 +10,7 @@ import {
   type PassDto,
   type PassId,
   type TaskId,
+  errorText,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -65,9 +66,6 @@ const carriedOf = (plan: PassCloseRequest): TaskId[] =>
 
 /** The header notice of a merged close whose follow-on pull request did not open. */
 const FOLLOW_ON_NOTICE = 'follow-on';
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Step 6 of a merged close. With unfinished pages nothing is pushed: what was signed off after the

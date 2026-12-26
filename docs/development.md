@@ -24,8 +24,8 @@ checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
 - `pnpm --filter @10db/desktop dev:shell`: open the Tauri window ("10db Dev", its own app identifier, data in `.dev/data`) against that daemon. It runs beside the installed app. Run `pnpm --filter @10db/desktop sidecar` once first. When `pnpm dev` put the UI on another port than 1420, run the `dev:shell` command it printed: it opens the window on that port, under an identifier of its own, so it runs beside another checkout's window.
 - `pnpm dev:window`: the daemon, the UI and that window in one command, on its own data (`.dev/window-data`).
 - `pnpm dev:factory`: the UI with hot reload over your installed 10db; see [Hot-reload the UI over your real 10db](#hot-reload-the-ui-over-your-real-10db).
-- 10db's tools in Claude Code, Codex or another MCP client (list, create, edit and start tasks; read the
-  Inbox): one command adds them, with no token to copy. See [the MCP guide](builder-mcp.md).
+- 10db's tools in Claude Code, Codex or another MCP client: the installed app adds them to the first two by
+  itself; a run from source never does. See [the MCP guide](builder-mcp.md).
 - Factory and preview: the installed app runs 10db's tasks on this repo; `pnpm dev` with `dev:shell` or the UI URL it prints only previews the checkout and never runs tasks. While a task holds the checkout, don't hand-edit it; use a worktree in `../10db-worktrees.noindex/`.
 - `make live-acceptance`: the manual §1.3 run on a Max subscription.
 - `make gate`: every check; prints one summary line with each step's seconds (`GATE PASS format 4s · lint 31s · … (210s)`). Its e2e step needs the WebKit browser that `make setup` installs. It picks free ports for its daemon and UI, so gates in separate worktrees can run at once, beside `pnpm dev`; a port another process takes before the servers bind it fails the run at startup.
