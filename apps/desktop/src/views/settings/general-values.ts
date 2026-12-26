@@ -51,6 +51,8 @@ export interface GeneralValues {
   readonly generatedPaths: readonly string[];
   /** Rebuilds the generated paths after a merge; '' means none, which paths can't be saved without. */
   readonly regenerateCommand: string;
+  /** '' means off: no flaky test file is set aside. */
+  readonly flakeQuarantineAfter: number | '';
   readonly maxLanes: number | '';
   /** Whether a free lane starts the top Ready task by itself. */
   readonly autoStart: boolean;
@@ -163,6 +165,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     precheckCommand: project.precheckCommand ?? '',
     generatedPaths: project.generatedPaths,
     regenerateCommand: project.regenerateCommand ?? '',
+    flakeQuarantineAfter: project.flakeQuarantineAfter ?? '',
     maxLanes: project.maxLanes,
     autoStart: project.autoStart,
     autoStartPerDay: project.autoStartPerDay,
@@ -270,6 +273,10 @@ export function checkGeneral(
     errors.regenerateCommand = GENERATED_PATHS_NEED_COMMAND;
   else if (checkedGenerated.names.length === 0 && regenerateCommand !== '')
     errors.generatedPaths = REGENERATE_NEEDS_PATHS;
+  const flakes = values.flakeQuarantineAfter;
+  if (flakes !== '' && (!Number.isInteger(flakes) || flakes < 2 || flakes > 20))
+    errors.flakeQuarantineAfter =
+      'Enter a whole number from 2 to 20, or leave it empty to turn it off';
   if (values.maxLanes === '') errors.maxLanes = 'Enter the lane cap';
   if (
     values.autoStartPerDay === '' ||
@@ -355,6 +362,8 @@ export function checkGeneral(
     patch.generatedPaths = checkedGenerated.names;
     patch.regenerateCommand = regenerate;
   }
+  const quarantine = values.flakeQuarantineAfter === '' ? null : values.flakeQuarantineAfter;
+  if (quarantine !== project.flakeQuarantineAfter) patch.flakeQuarantineAfter = quarantine;
   if (values.maxLanes !== '' && values.maxLanes !== project.maxLanes)
     patch.maxLanes = values.maxLanes;
   if (values.autoStart !== project.autoStart) patch.autoStart = values.autoStart;
