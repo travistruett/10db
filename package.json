@@ -1,7 +1,7 @@
 {
   "name": "10db",
   "private": true,
-  "version": "0.15.1",
+  "version": "0.15.2",
   "type": "module",
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.30.1",
