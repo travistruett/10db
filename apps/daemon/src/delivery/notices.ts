@@ -1,4 +1,5 @@
 import {
+  clipText,
   BatchId,
   CardDecider,
   DecisionRule,
@@ -1299,8 +1300,7 @@ export const updateNotices = {
 const GH_WORDS_MAX = 4000;
 
 function ghWords(error: unknown): string {
-  const words = detailOf(error);
-  return words.length <= GH_WORDS_MAX ? words : `${words.slice(0, GH_WORDS_MAX - 1)}…`;
+  return clipText(detailOf(error), GH_WORDS_MAX);
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   AccountKind,
   FindingLens,
   FindingSize,
@@ -24,7 +25,7 @@ const QUESTION_MAX_CHARS = 300;
 const QUESTION_MAX_LINES = 3;
 
 function cut(text: string): string {
-  return text.length > NAME_MAX ? `${text.slice(0, NAME_MAX - 1).trimEnd()}…` : text;
+  return text.length > NAME_MAX ? `${cutWhole(text, NAME_MAX - 1).trimEnd()}…` : text;
 }
 
 /**

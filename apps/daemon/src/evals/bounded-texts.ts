@@ -1,3 +1,4 @@
+import { clipText } from '@10db/contracts';
 import { OVER_BUDGET_REFUSAL, type Git, type SurveyTexts } from '../git';
 import type { AssessFile } from './assess-prompt';
 
@@ -29,8 +30,7 @@ export function assessFilesOf(
   texts: SurveyTexts['texts'],
   limits: { readonly maxLines: number; readonly maxLineChars: number },
 ): AssessFile[] {
-  const cut = (line: string): string =>
-    line.length > limits.maxLineChars ? `${line.slice(0, limits.maxLineChars - 1)}…` : line;
+  const cut = (line: string): string => clipText(line, limits.maxLineChars);
   return paths.flatMap((path): AssessFile[] => {
     const text = texts.get(path);
     if (text === undefined) return [];

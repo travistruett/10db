@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   Answerer,
   agentAnswererOf,
   agentWordsOf,
@@ -341,7 +342,7 @@ export function denialsForLane<D extends DeniedPermission>(
 const MAX_DENIAL_CHARS = 400;
 
 const clip = (text: string): string =>
-  text.length > MAX_DENIAL_CHARS ? `${text.slice(0, MAX_DENIAL_CHARS)}…` : text;
+  text.length > MAX_DENIAL_CHARS ? `${cutWhole(text, MAX_DENIAL_CHARS)}…` : text;
 
 /** A denial's note, clipped under its mark when an agent wrote it. */
 function denialNote(note: string | null): string {

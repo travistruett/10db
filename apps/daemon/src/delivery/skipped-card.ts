@@ -1,5 +1,6 @@
 import { skippedBrief, skippedTitle } from './skipped-words';
 import {
+  cutWhole,
   Approval,
   CARD_NO_PUSH,
   CARD_RESOLUTION,
@@ -812,7 +813,7 @@ function insertFollowUp(
     );
   const quoted =
     sourceTask.title.length > SOURCE_TITLE_MAX
-      ? `${sourceTask.title.slice(0, SOURCE_TITLE_MAX)}…`
+      ? `${cutWhole(sourceTask.title, SOURCE_TITLE_MAX)}…`
       : sourceTask.title;
   const task = insertTask(ctx, row.projectId, {
     title: `Run what "${quoted}" skipped`,

@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import type { ProjectId } from '@10db/contracts';
 import type { StateStore } from '../events';
 import type { InboxService } from './service';
@@ -7,7 +8,7 @@ const MAX_SAW_CHARS = 1200;
 
 const flat = (text: string, max: number): string => {
   const one = text.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max)}…` : one;
+  return one.length > max ? `${cutWhole(one, max)}…` : one;
 };
 
 /**

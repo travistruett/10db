@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import { CodeHighlight } from '@mantine/code-highlight';
 import { ActionIcon, Box, CopyButton, Group, Text } from '@mantine/core';
 import { IconCheck, IconCopy } from '@tabler/icons-react';
@@ -46,7 +47,7 @@ export function CodeBlock({
           {name === ''
             ? 'code'
             : name.length > LABEL_MAX_CHARS
-              ? `${name.slice(0, LABEL_MAX_CHARS - 1)}…`
+              ? `${cutWhole(name, LABEL_MAX_CHARS - 1)}…`
               : name}
         </Text>
         <CopyButton value={code}>

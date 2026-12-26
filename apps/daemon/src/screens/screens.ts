@@ -12,6 +12,7 @@ import {
   type ScreenImageInput,
   type ScreenMessageBody,
   type SeeScreenInput,
+  clipText,
 } from '@10db/contracts';
 import { chatOfShape, getShape, getTask, insertShapeMessage, listShapeMessages } from '@10db/db';
 import type { StateStore } from '../events';
@@ -63,8 +64,7 @@ const EXTENSION: Readonly<Record<ScreenMediaType, 'png' | 'jpg'>> = {
 };
 
 const REASON_MAX = 300;
-const cut = (text: string): string =>
-  text.length <= REASON_MAX ? text : `${text.slice(0, REASON_MAX - 1)}…`;
+const cut = (text: string): string => clipText(text, REASON_MAX);
 
 export function createScreens(deps: ScreenDeps): ScreenService {
   const screensDir = (shapeId: ShapeId): string => join(deps.filesDir, shapeId, 'screens');

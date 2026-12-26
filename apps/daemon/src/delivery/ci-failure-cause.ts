@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import { createHash } from 'node:crypto';
 import { stripAnsi } from './ci-fix-text';
 
@@ -62,7 +63,7 @@ const REASON_CHARS = 200;
 export function ciFailureReason(logs: readonly string[]): string | null {
   const first = read(logs).wrong[0]?.replace(/^##\[error\]/, '');
   if (first === undefined) return null;
-  return first.length > REASON_CHARS ? `${first.slice(0, REASON_CHARS)}…` : first;
+  return first.length > REASON_CHARS ? `${cutWhole(first, REASON_CHARS)}…` : first;
 }
 
 /**
