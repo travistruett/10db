@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Why 10db</title>
+    <meta
+      name="description"
+      content="I've been building products for 17 years. This is what I wrote down about product and engineering, before and after coding agents, and how each piece became part of 10db."
+    />
+    <link rel="canonical" href="https://10db.app/why" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#fbf3db" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://10db.app/why" />
+    <meta property="og:site_name" content="10db" />
+    <meta property="og:title" content="Why 10db" />
+    <meta
+      property="og:description"
+      content="What I've learned about product and engineering in 17 years, before and after coding agents, and how it became 10db."
+    />
+    <meta property="og:image" content="https://10db.app/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap"
+    />
+    <link rel="stylesheet" href="/site.css" />
+    <style>
+      :root {
+        --d-bg0: #103c48;
+        --d-bg2: #2d5b69;
+        --d-fg0: #adbcbc;
+        --d-fg1: #cad8d9;
+        --d-red: #fa5750;
+        --d-green: #75b938;
+        --d-cyan: #41c7b9;
+        --serif: 'Instrument Serif', Georgia, serif;
+        --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      nav.top .on {
+        color: var(--fg1);
+      }
+      p {
+        text-wrap: pretty;
+      }
+      h1,
+      h2 {
+        color: var(--fg1);
+        font-weight: 600;
+        text-wrap: balance;
+        margin: 0;
+      }
+      .eyebrow {
+        color: var(--cyan);
+        font-weight: 500;
+        font-size: 15px;
+        margin-bottom: 18px;
+      }
+
+      /* The story: the portrait beside the text. */
+      .story {
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+        gap: 72px;
+        align-items: start;
+        padding-block: 64px 96px;
+      }
+      .portrait {
+        position: sticky;
+        top: 32px;
+        margin: 0;
+      }
+      .portrait img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .portrait figcaption {
+        margin-top: 14px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--dim);
+        border-top: 1px solid var(--bg2);
+        padding-top: 12px;
+      }
+      .portrait figcaption b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .prose p {
+        font-size: 19px;
+        line-height: 1.65;
+        margin: 0 0 22px;
+        max-width: 620px;
+      }
+
+      /* What I wrote down, as two halves of one brain: product is serif on dotted paper, engineering is mono on the
+         app's own dark. In each point the struck line is how I was working and the line after it is what I believe. */
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: auto repeat(3, auto);
+      }
+      .half {
+        --line: var(--bg2);
+        --accent: var(--cyan);
+        --badge: color-mix(in srgb, var(--cyan) 14%, var(--bg0));
+        --badge-ink: var(--fg1);
+        --outer: max(28px, 100% - 592px);
+        display: grid;
+        grid-row: 1 / -1;
+        grid-template-rows: subgrid;
+        min-width: 0;
+      }
+      .product {
+        border-block: 1px solid var(--bg2);
+      }
+      .engineering {
+        --line: var(--d-bg2);
+        --accent: var(--d-cyan);
+        --badge: color-mix(in srgb, var(--d-cyan) 18%, var(--d-bg0));
+        --badge-ink: var(--d-fg1);
+        color: var(--d-fg0);
+        background: var(--d-bg0);
+      }
+      /* Each cell starts its own pattern half a step in and stops it half a step short, so no dot or line ever lands
+         on a border. */
+      .product > * {
+        background:
+          linear-gradient(var(--bg0), var(--bg0)) 0 100% / 100% 11px no-repeat,
+          radial-gradient(color-mix(in srgb, var(--bg2) 55%, var(--bg0)) 1px, transparent 1.2px)
+            100% 0 / 22px 22px;
+      }
+      .engineering > * {
+        background:
+          linear-gradient(90deg, rgba(65, 199, 185, 0.05) 1px, transparent 1px) 16px 0 / 32px 32px,
+          linear-gradient(var(--d-bg0), var(--d-bg0)) 0 100% / 100% 16px no-repeat,
+          linear-gradient(rgba(65, 199, 185, 0.05) 1px, transparent 1px) 0 16px / 32px 32px;
+      }
+      .name,
+      .point {
+        padding-inline: var(--outer) 56px;
+      }
+      .engineering > * {
+        padding-inline: 56px var(--outer);
+      }
+      .name {
+        display: grid;
+        align-content: center;
+        padding-block: 60px;
+      }
+      /* Trimmed to cap height and baseline, so each name centers on its letters and not on its line box. */
+      .name h2 {
+        text-box: trim-both cap alphabetic;
+      }
+      .product h2 {
+        font-family: var(--serif);
+        font-style: italic;
+        font-weight: 400;
+        font-size: clamp(72px, 7vw, 84px);
+        line-height: 1;
+        letter-spacing: -0.015em;
+      }
+      .engineering h2 {
+        color: var(--d-fg1);
+        font-family: var(--mono);
+        font-weight: 500;
+        font-size: clamp(44px, 5.1vw, 58px);
+        line-height: 1;
+        letter-spacing: -0.045em;
+      }
+      /* Drawn, not typed: Geist Mono has no ❯, and a fallback font's sits low. 0.71em is Geist Mono's cap height. */
+      .engineering h2 svg {
+        height: 0.71em;
+        margin-right: 0.34em;
+        fill: var(--d-cyan);
+      }
+      .point {
+        padding-block: 40px 44px;
+        border-top: 1px solid var(--line);
+      }
+      .point p,
+      .point h3 {
+        max-width: 480px;
+      }
+      .point p {
+        margin: 0;
+        font-size: 17px;
+        line-height: 1.6;
+      }
+      .point h3 {
+        margin: 2px 0 14px;
+        color: var(--fg1);
+        font-family: var(--serif);
+        font-size: 38px;
+        font-weight: 400;
+        line-height: 1.08;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+      }
+      .point .was {
+        font-size: 16px;
+      }
+      .product .was s {
+        text-decoration: line-through 1.5px color-mix(in srgb, var(--red) 60%, transparent);
+      }
+      .engineering .point p {
+        font-family: var(--mono);
+        font-size: 14.5px;
+        line-height: 1.7;
+      }
+      .engineering .was s {
+        text-decoration: line-through 1.5px color-mix(in srgb, var(--d-red) 65%, transparent);
+      }
+      .engineering .was::before {
+        content: '- ';
+        color: var(--d-red);
+      }
+      .engineering h3 {
+        margin: 6px 0 16px;
+        color: var(--d-fg1);
+        font-family: var(--mono);
+        font-size: 23px;
+        font-weight: 500;
+        line-height: 1.3;
+        letter-spacing: -0.035em;
+      }
+      .engineering h3::before {
+        content: '+ ';
+        color: var(--d-green);
+      }
+      .feature {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 20px;
+        padding: 6px 12px 6px 9px;
+        border-radius: 8px;
+        background: var(--badge);
+        color: var(--badge-ink);
+        font-size: 14.5px;
+        font-weight: 500;
+        line-height: 20px;
+      }
+      .feature svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .end {
+        padding-block: 80px;
+      }
+      .end p {
+        margin: 0 auto;
+      }
+
+      @media (max-width: 900px) {
+        .story {
+          grid-template-columns: 1fr;
+          gap: 36px;
+        }
+        .portrait {
+          position: static;
+          max-width: 320px;
+        }
+        .split {
+          grid-template-columns: 1fr;
+        }
+        .half {
+          grid-row: auto;
+          grid-template-rows: none;
+        }
+        .product {
+          border-bottom: 0;
+        }
+        .name,
+        .point,
+        .engineering > * {
+          padding-inline: 28px;
+        }
+      }
+      @media (max-width: 640px) {
+        .wrap {
+          padding-left: max(18px, env(safe-area-inset-left, 0px));
+          padding-right: max(18px, env(safe-area-inset-right, 0px));
+        }
+        nav.top .opt {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="10db home"
+          ><svg viewBox="-42 -760 2054 790" aria-hidden="true">
+            <path
+              fill="var(--fg1)"
+              d="M344 0L192 0L192-467L38-467L38-578L99-578Q165-578 194-606.50Q223-635 223-710L223-710L344-710L344 0ZM760 16L760 16Q666 16 598-29Q530-74 493.50-157Q457-240 457-354L457-354Q457-469 494-552.50Q531-636 598.50-681Q666-726 760-726L760-726Q853-726 920.50-681Q988-636 1025-552.50Q1062-469 1062-354L1062-354Q1062-240 1025.50-157Q989-74 921-29Q853 16 760 16ZM760-112L760-112Q830-112 867.50-173Q905-234 905-354L905-354Q905-474 867.50-536Q830-598 760-598L760-598Q689-598 651.50-536Q614-474 614-354L614-354Q614-234 651.50-173Q689-112 760-112Z"
+            />
+            <path
+              fill="var(--cyan)"
+              d="M1305.94 9.36L1305.94 9.36Q1252.12 9.36 1213.12-17.16Q1174.12-43.68 1153.06-92.04Q1132-140.40 1132-206.70L1132-206.70Q1132-273 1153.06-321.36Q1174.12-369.72 1213.12-396.24Q1252.12-422.76 1305.94-422.76L1305.94-422.76Q1351.18-422.76 1387.06-400.53Q1422.94-378.30 1438.54-340.86L1438.54-340.86L1438.54-553.80L1490.02-553.80L1490.02 0L1444.78 0L1442.44-77.22Q1425.28-36.66 1388.23-13.65Q1351.18 9.36 1305.94 9.36ZM1314.52-39.78L1314.52-39.78Q1373.02-39.78 1405.78-85.41Q1438.54-131.04 1438.54-206.70L1438.54-206.70Q1438.54-281.58 1405.78-327.60Q1373.02-373.62 1314.52-373.62L1314.52-373.62Q1256.02-373.62 1220.92-328.77Q1185.82-283.92 1185.82-206.70L1185.82-206.70Q1185.82-130.26 1220.92-85.02Q1256.02-39.78 1314.52-39.78ZM1755.22 9.36L1755.22 9.36Q1708.42 9.36 1673.32-14.43Q1638.22-38.22 1621.06-76.44L1621.06-76.44L1618.72 0L1573.48 0L1573.48-553.80L1624.96-553.80L1624.96-340.86Q1640.56-374.40 1674.88-398.58Q1709.20-422.76 1755.22-422.76L1755.22-422.76Q1809.04-422.76 1848.82-396.24Q1888.60-369.72 1910.05-321.36Q1931.50-273 1931.50-206.70L1931.50-206.70Q1931.50-140.40 1910.05-92.04Q1888.60-43.68 1848.82-17.16Q1809.04 9.36 1755.22 9.36ZM1752.88-39.78L1752.88-39.78Q1809.82-39.78 1843.36-85.02Q1876.90-130.26 1876.90-206.70L1876.90-206.70Q1876.90-283.92 1843.75-328.77Q1810.60-373.62 1753.66-373.62L1753.66-373.62Q1694.38-373.62 1659.67-327.99Q1624.96-282.36 1624.96-206.70L1624.96-206.70Q1624.96-131.04 1659.28-85.41Q1693.60-39.78 1752.88-39.78Z"
+            /></svg
+        ></a>
+        <nav class="top">
+          <a class="on" href="/why">Why</a>
+          <a class="opt" href="/guide">Field Guide</a>
+          <a class="opt" href="/#install">Install</a>
+          <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <div class="wrap story">
+        <figure class="portrait">
+          <img
+            src="/travis.webp"
+            alt="A hedcut drawing of Travis Truett"
+            width="920"
+            height="1004"
+          />
+          <figcaption>
+            <b>Travis Truett</b><br />Product @ Coinbase<br />Builder @ 10db, Orgtools<br />Co-Founder,
+            ex-CEO @ Ambition
+          </figcaption>
+        </figure>
+        <div class="prose">
+          <h1 class="eyebrow">Why 10db</h1>
+          <p>
+            I've been building products for 17 years. I've been a founder, CEO, product manager, and
+            engineer. I've taken great care, and pride, in the product and underlying code I've been
+            responsible for.
+          </p>
+          <p>
+            Building was relaxing, it was flow state. Everything moved at a speed I was comfortable
+            with.
+          </p>
+          <p>
+            Then late 2025 happened. I started to feel increasingly overwhelmed and spread thin,
+            trying to keep up with 1, then 2, then 4, then 8 Claude Code sessions. I was having less
+            and less fun.
+          </p>
+          <p>
+            By mid-2026 I was a zombie. I was just staring at a screen, addicted to the velocity,
+            but rapid feedback slowly turned into rapid Approve, Approve, Approve. Sometimes I'd go
+            to bed with no real idea what I'd built that day, or if it was any good. I certainly
+            didn't care about it.
+          </p>
+          <p>
+            So I took a week to think, then another week to write down what I'd learned, pre and
+            post LLM, what I care about, and what I (still) believe to be important. Then I started
+            building it into 10db. Then I started using it to work on other projects. Then I started
+            to have fun again.
+          </p>
+        </div>
+      </div>
+
+      <section class="split" aria-label="What I wrote down">
+        <div class="half product">
+          <div class="name">
+            <h2>Product</h2>
+          </div>
+          <div class="point">
+            <p class="was"><s>Every question comes to me.</s></p>
+            <h3>Know whose call it is.</h3>
+            <p>
+              Some calls are mine, some belong to design or the business, and most don't need
+              anyone. A small model handles the routine ones. The rest go to the right person in
+              Slack, or to me.
+            </p>
+            <div class="feature">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                />
+                <path d="M4 13h3l3 3h4l3 -3h3" /></svg
+              >Inbox
+            </div>
+          </div>
+          <div class="point">
+            <p class="was"><s>“Looks done.”</s></p>
+            <h3>Judge it by using it.</h3>
+            <p>
+              Agents get a screen to 80% fast. For the last 20%, I click what's wrong in the running
+              app, and the agent gets the component, the file and the line. Or I send a link and
+              someone else marks it up.
+            </p>
+            <div class="feature">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12l3 0" />
+                <path d="M12 3l0 3" />
+                <path d="M7.8 7.8l-2.2 -2.2" />
+                <path d="M16.2 7.8l2.2 -2.2" />
+                <path d="M7.8 16.2l-2.2 2.2" />
+                <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
+              >UI Workbench
+            </div>
+          </div>
+          <div class="point">
+            <p class="was"><s>Explain it again next session.</s></p>
+            <h3>Decide once, and write down why.</h3>
+            <p>
+              Every session starts with no memory of the last one. So decisions and principles are
+              saved, and each session gets the ones that apply to its work. 10db's own repo has more
+              than 700.
+            </p>
+            <div class="feature">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
+                <path
+                  d="M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3"
+                />
+                <path d="M9.7 17l4.6 0" /></svg
+              >Knowledge
+            </div>
+          </div>
+        </div>
+        <div class="half engineering">
+          <div class="name">
+            <h2>
+              <svg viewBox="0 0 39 71" aria-hidden="true">
+                <path d="M0 0h15l24 35.5l-24 35.5h-15l24 -35.5z" /></svg
+              >Engineering
+            </h2>
+          </div>
+          <div class="point">
+            <p class="was"><s>read every diff</s></p>
+            <h3>see the changes that matter</h3>
+            <p>
+              Migrations, indexes, API changes, permissions. I name what I want to judge myself, and
+              10db shows me just that change, with the agent's reason and the reviewer's check. On
+              Hold, the pull request waits for me.
+            </p>
+            <div class="feature">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+                <path
+                  d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"
+                /></svg
+              >Watchpoints
+            </div>
+          </div>
+          <div class="point">
+            <p class="was"><s>tests pass</s></p>
+            <h3>prove it works</h3>
+            <p>
+              Each task says up front how it will be proven. Changes you can see get checked in a
+              real browser, and evals cover the parts that call a model.
+            </p>
+            <div class="feature">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 3l6 0" />
+                <path d="M10 9l4 0" />
+                <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
+              >Evals
+            </div>
+          </div>
+          <div class="point">
+            <p class="was"><s>887 lines of markdown, on the honor system</s></p>
+            <h3>match the process to the risk</h3>
+            <p>
+              A copy fix just gets built. A migration gets a plan, a stronger model and two reviews.
+              10db runs the steps itself, so nothing depends on an agent remembering.
+            </p>
+            <div class="feature">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 21h18" />
+                <path d="M5 21v-12l5 4v-4l5 4h4" />
+                <path
+                  d="M19 21v-8l-1.436 -9.574a.5 .5 0 0 0 -.495 -.426h-1.145a.5 .5 0 0 0 -.494 .418l-1.43 8.582"
+                />
+                <path d="M9 17h1" />
+                <path d="M14 17h1" /></svg
+              >Factory
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="wrap prose end">
+        <p>
+          Who knows what the future holds and if there's any reason to use a custom control plane
+          (or agent, or harness) in the years to come. In the meantime, I'll be using 10db and
+          welcome anybody else to use it, and add to it, alongside me.
+        </p>
+      </div>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>Open source, Apache-2.0</span>
+        <nav>
+          <a href="https://github.com/travistruett/10db">GitHub</a>
+          <a href="https://travistruett.com">Made by Travis Truett</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
