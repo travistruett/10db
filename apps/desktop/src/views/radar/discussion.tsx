@@ -2,7 +2,6 @@ import {
   ConversationState,
   type ChatDto,
   type ChatToolResult,
-  type AccountId,
   type ChatId,
   type Effort,
   type ProjectId,
@@ -228,9 +227,9 @@ export function DiscussionAsk({
   readonly about: DiscussionAbout;
   readonly chat: ChatDto | null;
   /** The project the chat will start in, whose default account's models the box offers before the chat exists. */
-  readonly scope: { readonly projectId: ProjectId | null; readonly accountId: AccountId | null };
+  readonly scope: { readonly projectId: ProjectId | null };
   /** Makes (or goes back to) the discussion's chat and answers its id. */
-  readonly start: (project: ProjectId | null) => Promise<ChatId>;
+  readonly start: () => Promise<ChatId>;
   /** Nobody is using the box: while it holds nothing it is one line. */
   readonly quiet?: boolean;
   /** Questions to ask with one press, over the empty box. */
@@ -280,7 +279,7 @@ export function DiscussionAsk({
     try {
       setHidden(false);
       onAsk?.();
-      const target = chat ?? (await readChat(await start(null)));
+      const target = chat ?? (await readChat(await start()));
       // The pick stays until it has been applied, so a refused patch is tried again with the next send.
       if (pick !== null) {
         await patch.mutateAsync({ chatId: target.id, model: pick.model, effort: pick.effort });
@@ -403,7 +402,7 @@ export function DiscussionAsk({
                 modelControl: (
                   <RadarModelChip
                     projectId={scope.projectId}
-                    accountId={scope.accountId}
+                    accountId={null}
                     model={pick?.model ?? null}
                     effort={pick?.effort ?? null}
                     onPick={(model, effort) => {
