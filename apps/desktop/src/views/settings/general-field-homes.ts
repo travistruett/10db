@@ -18,6 +18,10 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   precheckCommand: { label: PROJECT_SETTING_LABELS.precheckCommand, section: General },
   generatedPaths: { label: PROJECT_SETTING_LABELS.generatedPaths, section: General },
   regenerateCommand: { label: PROJECT_SETTING_LABELS.regenerateCommand, section: General },
+  flakeQuarantineAfter: {
+    label: PROJECT_SETTING_LABELS.flakeQuarantineAfter,
+    section: General,
+  },
   maxLanes: { label: PROJECT_SETTING_LABELS.maxLanes, section: General },
   autoStart: { label: PROJECT_SETTING_LABELS.autoStart, section: General },
   autoStartPerDay: { label: PROJECT_SETTING_LABELS.autoStartPerDay, section: General },
