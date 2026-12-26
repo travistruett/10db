@@ -112,6 +112,9 @@ Small, focused fixes are the most likely to land. Open an issue before you start
 [CONTRIBUTING.md](CONTRIBUTING.md#set-up) has the setup, [Develop 10db](docs/development.md) runs the app from a checkout,
 and [AGENTS.md](AGENTS.md) holds the working rules, the same ones for people and agents.
 
+Anyone can open a pull request. [@travistruett](https://github.com/travistruett) reviews them and decides what gets
+merged.
+
 ## License
 
 [Apache-2.0](LICENSE). Model benchmark data comes from [Artificial Analysis](https://artificialanalysis.ai), is
