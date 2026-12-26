@@ -55,7 +55,6 @@ import {
   TaskMessageId,
   TaskMessageKind,
   type TaskLanding,
-  type QueueWait,
   type WorkstreamId,
   WorkstreamSummaryDto,
   type FigmaSignInsDto,
@@ -280,7 +279,6 @@ import {
   type AgentTools,
 } from '../environment';
 import type { EventBus, LiveFrames, StateStore } from '../events';
-import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { adoptGoal } from '../goals';
 import { areaOverlaps, classifyPath } from '../guard';
@@ -711,7 +709,6 @@ export function createServices(deps: {
   const db = deps.state.db;
   const { projectApp } = deps;
   const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
-  const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
   const setupActionOf = (passId: PassId): string | null => deps.passApps.setupAction(passId);
   const effectiveWatchpointsOf = (projectId: ProjectId): ProjectWatchpointsDto => {
     getProject(db, projectId);
@@ -1364,8 +1361,7 @@ export function createServices(deps: {
     retryPassCopy: (passId, answer) => {
       deps.retryPassCopy(passId, answer);
     },
-    livePasses: () =>
-      listLivePasses(db).map((pass) => passView(db, pass.id, waitOf, setupActionOf)),
+    livePasses: () => listLivePasses(db).map((pass) => passView(db, pass.id, setupActionOf)),
     passStart: (projectId) =>
       passStartPreview(
         {
@@ -1384,7 +1380,7 @@ export function createServices(deps: {
     async addPassPages(passId, input, by) {
       await deps.joinPass(passId, input, by);
       deps.scheduler.requestTick();
-      return passView(db, passId, waitOf, setupActionOf);
+      return passView(db, passId, setupActionOf);
     },
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
     openChecks: (taskId) => openChecksOf(db, getTask(db, taskId).id),
@@ -1411,15 +1407,8 @@ export function createServices(deps: {
     turnActivity: (turnId) => turnLog(db, turnId),
     passCopyLog: async (passId) => {
       const { state } = getPass(db, passId).copy;
-      const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
-      if (!running) return { tail: '' };
-      // While the setup agent works its steps are shown, and 10db's own check of its commands adds its newest
-      // output line as one more; with no setup task open, what the copy's command printed.
-      const printed = await deps.passApps.copyLog(passId);
-      const steps = setupSessionSteps(db, passId);
-      if (steps === '') return { tail: printed };
-      const newest = printed.trim().split('\n').at(-1) ?? '';
-      return { tail: newest === '' ? steps : `${steps}\n${newest}` };
+      if (state !== PassCopyState.Starting) return { tail: '' };
+      return { tail: await deps.passApps.copyLog(passId) };
     },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);

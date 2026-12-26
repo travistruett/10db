@@ -3,13 +3,12 @@ import {
   ConversationItemKind,
   ConversationOwnerKind,
   ToolCallKind,
-  type PassId,
   type TaskId,
 } from '@10db/contracts';
-import { conversationOf, lastItems, openCopySetupTasks, type DbReader } from '@10db/db';
+import { conversationOf, lastItems, type DbReader } from '@10db/db';
+import { unwrapShell } from '../guard';
 import { maskedProse } from '../pictures';
 import { toolCallTarget } from '../sessions';
-import { unwrapShell } from './session-calls';
 
 /** How many of the setup session's last steps are shown. */
 const SHOWN_STEPS = 20;
@@ -57,21 +56,11 @@ export function stepLines(items: readonly StepItem[]): string[] {
 }
 
 /**
- * What a setup session (a pass copy's, or an onboarding repair's) has been doing, one line a step, masked
+ * What a setup session has been doing, one line a step, masked
  * (`stepLines`). Read from the task's own transcript; empty when it has done nothing yet.
  */
 export function sessionSteps(db: DbReader, taskId: TaskId): string[] {
   const conversation = conversationOf(db, { kind: ConversationOwnerKind.Task, id: taskId });
   if (conversation === null) return [];
   return stepLines(lastItems(db, conversation.id, READ_ITEMS));
-}
-
-/**
- * What the pass's copy-setup agent has been doing, one line a step, masked (`stepLines`). Read from the
- * open setup task's own transcript, so it is that pass's session alone; empty when none is running or it
- * has done nothing yet.
- */
-export function setupSessionSteps(db: DbReader, passId: PassId): string {
-  const [taskId] = openCopySetupTasks(db, passId);
-  return taskId === undefined ? '' : sessionSteps(db, taskId).join('\n');
 }

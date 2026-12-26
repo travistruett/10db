@@ -1,6 +1,7 @@
 # Work the builder watches in the UI Workbench takes one lane over the machine cap per pass
 
 - **Date:** 2026-12-02
+- **Amended by:** `decisions/2026-12-25-the-copy-setup-agent-is-removed.md`, for the copy setup task
 - **Amends:** `decisions/2026-11-14-one-admission-gate-holds-lanes-on-load-disk-and-a-machine-cap.md`
 
 ## Decision

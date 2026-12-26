@@ -8,7 +8,7 @@
   else the preview command as it is with `PORT` set, else no app. A compose service that builds or mounts the web
   package (`compose-web.ts`) answers `stack` before any served try. Healthy is the first page route answering below
   500 within 3 minutes and, with a dev login, a signed-in load that stays on it (`signedInLoad`); a 500 or a sign-in
-  landing, an `appStartCommand` or a failing copy app command is `stack`, except one that ran out of time, which fails the pass at App for Try Again (a slow command is not a wrong one). `copyLog(passId)` is the cut's note (`copyNote`: optional files left out), then the masked tail of the running command's log (`GET /passes/:passId/copy-log`, only while the copy is starting or being set up). A sign-in landing's words carry why the
+  landing, an `appStartCommand` or a failing copy app command is `stack`, except one that ran out of time, which fails the pass at App for Try Again (a slow command is not a wrong one). `copyLog(passId)` is the cut's note (`copyNote`: optional files left out), then the masked tail of the running command's log (`GET /passes/:passId/copy-log`, only while the copy is starting). A sign-in landing's words carry why the
   dev login didn't sign in (it printed an address on another origin, it failed, or the page was sent away), so the
   setup it sends the pass to starts from the cause. Its processes are in a ledger (`ledgerPath(passId)`, while
   healthy: what a QA step's browser trusts); an exit
@@ -24,7 +24,7 @@
   `setupAction(passId)` names the action running now, and `PassChanged` is emitted when it begins and ends.
   Its failure answers `setupAction: true` with `stack` false. A failing copy app command the file names, or a
   sign-in landing when the file names `signIn`, is also `stack` false: the pass fails at App with the output,
-  since a setup session may not change the file.
+  and no Work It Out repair is started for it.
 - The hold (`startPreview`, `decisions/2026-11-11-10db-runs-the-preview-while-a-pass-is-open.md`): the project's
   `previewCommand` in Your folder at the project's app address, run only while a hold keeps it, for pictures taken
   outside a pass (`hold(projectId, say)`: up to 5 minutes past the last ask; it waits at most 60 s for the app and

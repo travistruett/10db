@@ -157,7 +157,7 @@ describe('the view of a pass', () => {
       leavePass(ctx, home);
     });
 
-    const view = PassViewDto.parse(passView(store.db, pass.id, () => undefined));
+    const view = PassViewDto.parse(passView(store.db, pass.id));
 
     expect(view.pass.id).toBe(pass.id);
     // The page taken out of the pass is not one of its pages; its turn is still one of the pass's.

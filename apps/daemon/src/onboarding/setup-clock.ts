@@ -1,6 +1,6 @@
 /**
- * The time a copy setup has used of its budget: only while its lane runs. A wait in the queue, for a free
- * lane or for a claim another lane holds after a handoff, is not the setup's own time and is not charged.
+ * The time a setup session has used of its budget: only while its lane runs. A wait in the queue, for a free
+ * lane or for a claim another lane holds after a handoff, is not the session's own time and is not charged.
  */
 export interface SetupClock {
   readonly usedMs: number;

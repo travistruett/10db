@@ -311,6 +311,7 @@ import {
   resumeRestoredBatch,
   moveRetiredLandings,
   createPassCopyRuns,
+  createCopySetupDrop,
   resumeReadyPasses,
   openPass,
   retryPassCopy,
@@ -377,7 +378,6 @@ import {
   settleClosedAssumptions,
   startPendingChangeTasks,
 } from '../assumptions';
-import { createCopySetup } from '../copy-setup';
 import { watchProjectFiles } from '../project-file';
 import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
@@ -576,7 +576,6 @@ import {
   createBrowserLaunches,
   createPlaywrightCamera,
   createGuestPageCheck,
-  createSignedInLoad,
   createSignInReporter,
   createSignInRepairStarter,
   markNotNow,
@@ -3779,8 +3778,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             );
           }
   };
-  // A pass's copy: cut and installed, then its app, then the saved work put back; a stack project's app is
-  // first worked out by the copy setup, a session of the project's own account.
+  // A pass's copy: cut and installed, then its app, then the saved work put back. A project whose app isn't
+  // worked out waits on Work It Out.
   // The pictures browser the app's sign-in check loads pages with is made further on; each call waits for it.
   const cameraReady = Promise.withResolvers<PageCamera>();
   const passAppCamera: Pick<PageCamera, 'signIn' | 'shoot'> = {
@@ -3830,12 +3829,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     runtime: copyAppRuntime,
     signIn: passAppSignIn,
   });
-  // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
-  const passAppSignedInLoad = createSignedInLoad({
-    signIn: passAppSignIn,
-    camera: passAppCamera,
-    project: (projectId) => getProject(state.db, projectId),
-  });
   // Each pass's own app, in its copy, on a port 10db picks: under the gate's sandbox, its processes in a ledger.
   const passApps = createPassApps({
     gate: gateRunner,
@@ -3853,26 +3846,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   restartPassApp = (passId) => {
     void passApps.restart(passId);
   };
-  const copySetup = createCopySetup({
+  const copySetupDrop = createCopySetupDrop({
     state,
     git,
     runner: {
       cancel: (id) => runner.cancel(id),
     },
     teardown: delivery.copyTeardown,
-    signIn: passAppSignIn,
-    signedInLoad: passAppSignedInLoad,
-    daemonPort: () => listenPort ?? opts.port,
-    onWorkQueued: () => {
-      delivery.onWorkQueued();
-    },
-    copyLog: (passId, log) => {
-      passApps.setupLog(passId, log);
-    },
-    clock,
-    logger: logger.child({ component: 'copy-setup' }),
-    waitsAtHold,
-    ledgers: processLedgers,
+    logger: logger.child({ component: 'drop-copy-setup' }),
   });
   // What a pass's copy reads of the project's onboarding run, which is built further on.
   const passOnboarding: PassOnboarding = {
@@ -3886,7 +3867,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   const passCopyDeps: PassCopyDeps = {
     apps: passApps,
-    setup: copySetup,
+    setup: copySetupDrop,
     onboarding: passOnboarding,
     askAgain: (passId) => {
       pictures?.askAgain(passId);
@@ -5702,7 +5683,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       pictures: picturesNow,
       serveWorktree: (input) =>
         worktreePreviews.serve({ ...input, avoid: listenPort === null ? [] : [listenPort] }),
-      copySetup,
       onboardingTools: (workstreamId) => onboardingTools({ db, onboarding }, workstreamId),
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),

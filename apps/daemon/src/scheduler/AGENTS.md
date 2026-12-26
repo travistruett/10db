@@ -17,10 +17,10 @@
   `retain` never forgets it: the runner records it (`gateSlot`, `gateTurn`) and ends it (`endGate`), and a wait
   that begins and ends between two flushes emits nothing.
 
-- The line is `queueOrder` with Run Next first, then the work the builder watches: a pass's pages, its copy's
-  setup task (`QueuedTask.setsUpPass`) and an onboarding repair (`QueuedTask.repairsProject`), so a freed lane
+- The line is `queueOrder` with Run Next first, then the work the builder watches: a pass's pages and an
+  onboarding repair (`QueuedTask.repairsProject`), so a freed lane
   goes to them before the background queue. That work also takes a lane over the daemon-wide cap
-  (`roomForLane`: a copy setup, a repair, or a pass's first running lane), and a copy setup or repair is left
+  (`roomForLane`: a repair, or a pass's first running lane), and a repair is left
   out of its project's `maxLanes`, so the builder never waits on background runs; the account's and the pass's
   caps still hold (`decisions/2026-12-02-work-the-builder-watches-takes-a-lane-over-the-machine-cap.md`,
   `decisions/2026-12-11-an-onboarding-repair-takes-a-lane-over-the-machine-cap.md`).
@@ -77,7 +77,7 @@
   (`decisions/2026-12-02-an-idle-run-with-no-claims-leaves-no-files-in-the-folder.md`).
 - The park sweep remembers why each park last kept its claims (`ParkSweep.held`); a waiter's claim wait line then reads
   "whose work can't leave Your folder: <why>" and is not endless, since the sweep retries every 5 minutes.
-- A run in the project's own folder (no batch worktree, no pass, not a pass's setup task) asks for `FOLDER_CLAIM`
+- A run in the project's own folder (no batch worktree, no pass) asks for `FOLDER_CLAIM`
   first in `claimAskOf`, so one task's work is in the folder at a time and a second waits "in Your Folder"; it is a
   claim, so the wait, takeover, recovery and park paths carry it (`decisions/2026-12-02-one-task-at-a-time-works-in-the-shared-folder.md`).
   The run a held gate waits on takes no turn behind a gate-held holder (`joinsHeldFolder`;

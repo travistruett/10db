@@ -28,8 +28,6 @@ export interface QueuedTask {
   readonly title: string;
   readonly areas: string[];
   readonly passId: PassId | null;
-  /** The pass whose copy this task's session sets up (`tasks.copy_setup_pass_id`); null for any other task. */
-  readonly setsUpPass: PassId | null;
   /** The project whose onboarding this task's session repairs (`tasks.onboarding_project_id`); null for any other task. */
   readonly repairsProject: ProjectId | null;
   readonly boardColumnId: string | null;
@@ -100,7 +98,6 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
         title: schema.tasks.title,
         areas: schema.tasks.areas,
         passId: schema.tasks.passId,
-        setsUpPass: schema.tasks.copySetupPassId,
         repairsProject: schema.tasks.onboardingProjectId,
         boardColumnId: schema.tasks.boardColumnId,
         keptClaims: schema.tasks.keptClaims,

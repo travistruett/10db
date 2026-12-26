@@ -162,7 +162,7 @@ export interface PassApps {
 }
 
 /** Where a pass's copy command output is read from: its running log's path, or what it printed once it returned. */
-export type CopyLogSource = { readonly path: string } | { readonly tail: string };
+type CopyLogSource = { readonly path: string } | { readonly tail: string };
 
 /** What the daemon holds: the pass copy's view of the apps, and the shutdown's way to end all of them. */
 export interface RunningPassApps extends PassApps {
@@ -176,11 +176,6 @@ export interface RunningPassApps extends PassApps {
    * kept. A restart opens a new one.
    */
   ledgerPath(passId: PassId): string | null;
-  /**
-   * Where the pass's setup check of the handed commands writes its output (null: none now), so `copyLog`
-   * shows it while 10db checks them. A path is read as the command prints; a tail is the masked output.
-   */
-  setupLog(passId: PassId, log: CopyLogSource | null): void;
   /** The name of the 10db.json setup action running in the pass's copy now; null while none runs. */
   setupAction(passId: PassId): string | null;
   /**
@@ -299,7 +294,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const pick = deps.freePort ?? anyFreePort;
   const log = deps.logger;
   const entries = new Map<PassId, Entry>();
-  /** What copy-setup's own check of the handed commands is printing, by pass. */
+  /** What the 10db.json setup action prints, or printed when it failed, by pass. */
   const setupLogs = new Map<PassId, CopyLogSource>();
   /** What the cut said of each pass's copy, masked; kept apart because a command's output replaces `setupLogs`. */
   const copyNotes = new Map<PassId, string>();
@@ -792,7 +787,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     }
     if (isStopped(signal)) return STOPPED;
     setupLogs.set(passId, { tail: maskedTail(ran.output) });
-    // The repository's own file is wrong, not the handed commands: a setup agent would not fix it.
+    // The repository's own file is wrong, which no setup session may change.
     return {
       up: false,
       stack: false,
@@ -935,7 +930,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         if (ended) return STOPPED;
         return {
           up: false,
-          // A command that only ran out of time is slow, not wrong: a setup agent would rewrite it for
+          // A command that only ran out of time is slow, not wrong: a Work It Out repair would rewrite it for
           // nothing, so the pass fails here and Try Again runs it again.
           stack: ran.timedOut !== true && !fileApp,
           problem: ran.problem,
@@ -1173,7 +1168,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     });
   }
 
-  /** The masked last lines the pass's command or setup check has printed; empty when there are none. */
+  /** The masked last lines the pass's command or setup action has printed; empty when there are none. */
   function printedFor(passId: PassId): Promise<string> {
     const entry = entries.get(passId);
     if (entry?.logPath != null) return maskedLogTail(entry.logPath);
@@ -1218,10 +1213,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     copyNote(passId, note) {
       if (note === null) copyNotes.delete(passId);
       else copyNotes.set(passId, maskedTail(note));
-    },
-    setupLog(passId, log) {
-      if (log === null) setupLogs.delete(passId);
-      else setupLogs.set(passId, log);
     },
     setupAction: (passId) => setupsRunning.get(passId) ?? null,
     announceUpdate() {

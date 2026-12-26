@@ -741,8 +741,8 @@ export const tasks = sqliteTable(
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
     /**
-     * The pass whose copy this task sets up an app for (spec §5.3): a task 10db makes and runs itself, in
-     * that pass's copy, never listed on the Board. Null for every other task.
+     * The pass whose copy an earlier release ran this task's setup session in; no task is given one any more.
+     * Such a task is never listed on the Board. Null for every other task.
      */
     copySetupPassId: text('copy_setup_pass_id')
       .$type<PassId>()
