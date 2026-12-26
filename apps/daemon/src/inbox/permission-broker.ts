@@ -1,5 +1,6 @@
 import { inputLines } from './call-rows';
 import {
+  cutWhole,
   agentAnswererOf,
   isFromAgent,
   type RecordedAnswer,
@@ -328,7 +329,7 @@ const refusalNote = (note: string): string =>
 
 /** What a chat is told when the builder says no: it invites another way, and carries their note. */
 function chatDenialMessage(toolName: string, summary: string, given: Refusal): string {
-  const call = summary.length > 300 ? `${summary.slice(0, 300)}…` : summary;
+  const call = summary.length > 300 ? `${cutWhole(summary, 300)}…` : summary;
   const parts = [
     `${agentAnswererOf(given) ?? 'The builder'} said no to this ${toolName} call: ${call}`,
   ];
@@ -343,7 +344,7 @@ function chatDenialMessage(toolName: string, summary: string, given: Refusal): s
  * (a `yes` loop denied, then a `while :` loop).
  */
 export function denialMessage(toolName: string, summary: string, given: Refusal): string {
-  const call = summary.length > 300 ? `${summary.slice(0, 300)}…` : summary;
+  const call = summary.length > 300 ? `${cutWhole(summary, 300)}…` : summary;
   const parts = [
     `${agentAnswererOf(given) ?? 'The builder'} denied this ${toolName} call: ${call}`,
     'The denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not retry it or a variant of it; work without it, or ask the builder with ask_human what they would allow.',
@@ -1002,7 +1003,7 @@ export function createPermissionBroker(
       // What the agent says the command is for stays one line, led by the agent's name, with its hidden
       // characters shown: a paragraph of its own, or a bidi or format character, could pass for 10db's words.
       const said = (stringField(req.input, 'description') ?? '').replace(/\s+/g, ' ').trim();
-      const why = visibleLine(said.length > SAID_MAX ? `${said.slice(0, SAID_MAX)}…` : said);
+      const why = visibleLine(said.length > SAID_MAX ? `${cutWhole(said, SAID_MAX)}…` : said);
       const reason = closedReason(why);
       const consequence = OUTSIDE_CARD_WARNING[sandbox.unsandboxed.agent];
       return {

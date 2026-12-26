@@ -13,6 +13,7 @@ import {
   type TaskId,
   type WorkstreamId,
   FINISHED_BATCH_STATES,
+  clipText,
 } from '@10db/contracts';
 import type { DependencyWait, PrerequisiteEnd } from '@10db/db';
 import type { Clock } from '../clock';
@@ -219,7 +220,7 @@ function sameClaim(a: QueueWaitClaim | undefined, b: QueueWaitClaim | undefined)
 }
 
 function fit(line: string): string {
-  return line.length <= QUEUE_WAIT_LINE_MAX ? line : `${line.slice(0, QUEUE_WAIT_LINE_MAX - 1)}…`;
+  return clipText(line, QUEUE_WAIT_LINE_MAX);
 }
 
 /** The most copy holders a wait line names before it counts the rest. */

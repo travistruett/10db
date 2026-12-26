@@ -1,4 +1,4 @@
-import { TASK_MESSAGE_MAX_CHARS, type AreaDef, type TaskId } from '@10db/contracts';
+import { clipText, TASK_MESSAGE_MAX_CHARS, type AreaDef, type TaskId } from '@10db/contracts';
 import { classifyPath } from '../guard';
 
 // Workbench spec §8.1, plan §3.1a: where a failed changed-files check goes. Its output is free text,
@@ -107,7 +107,7 @@ export function checkNoticeLine(paths: readonly string[]): string {
     paths.length === 0
       ? `${CHECK_FAILED} after the last turn, outside the files it changed`
       : `${CHECK_FAILED} in ${paths.map((path) => `\`${path}\``).join(', ')}`;
-  return line.length <= LINE_MAX ? line : `${line.slice(0, LINE_MAX - 1)}…`;
+  return clipText(line, LINE_MAX);
 }
 
 /**

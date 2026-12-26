@@ -1,4 +1,11 @@
-import { AreaRole, globsOverlap, pageLabel, titleCase, type AreaDef } from '@10db/contracts';
+import {
+  AreaRole,
+  cutWhole,
+  globsOverlap,
+  pageLabel,
+  titleCase,
+  type AreaDef,
+} from '@10db/contracts';
 
 // Workbench setup: the name the builder reads a page by, made from the words of its slug and told
 // apart from another page or area of the same name by where the page lives. The area name stays the
@@ -32,7 +39,7 @@ const key = (text: string): string =>
 /** `base` cut with an ellipsis so that it and `suffix` fit a label. */
 function fit(base: string, suffix: string): string {
   const room = LABEL_MAX - suffix.length;
-  return `${base.length <= room ? base : `${base.slice(0, Math.max(1, room - 1))}…`}${suffix}`;
+  return `${base.length <= room ? base : `${cutWhole(base, Math.max(1, room - 1))}…`}${suffix}`;
 }
 
 /**
