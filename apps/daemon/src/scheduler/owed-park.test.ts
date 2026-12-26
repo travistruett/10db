@@ -58,7 +58,6 @@ function holder(
       projectId: project.id,
       workstreamId: id,
       requests: [FOLDER_CLAIM, { kind: ClaimKind.Area, name: 'api' }],
-      leaseExpiresAt: '2999-01-01T00:00:00.000Z',
     });
     if (!held.ok) throw new Error('the claims were refused');
     const path =

@@ -1,4 +1,5 @@
 import {
+  clipText,
   AccountPauseReason,
   signInHarnessOf,
   type AccountId,
@@ -71,7 +72,7 @@ interface Entry {
 const LINE_MAX = 160;
 const oneLine = (text: string): string => {
   const line = (text.split('\n')[0] ?? '').trim();
-  return line.length > LINE_MAX ? `${line.slice(0, LINE_MAX - 1)}…` : line;
+  return clipText(line, LINE_MAX);
 };
 
 /**

@@ -618,7 +618,6 @@ export function insertWorkstream(
     runNextAt: null,
     notice: null,
     selfStarted: opts.selfStarted ?? false,
-    autoRerun: false,
     // A project that has tuned nothing runs a band, drawn at random under the trial's weights; its
     // sessions' windows decide whether they can, and mark the row `percent` when one can't. A pass
     // task is no part of the trial, so it keeps the control band.

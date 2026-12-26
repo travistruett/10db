@@ -1,4 +1,4 @@
-import { fenceFor } from '@10db/contracts';
+import { fenceFor, clipText } from '@10db/contracts';
 import { inSteps, type ShipCheckName } from './cards';
 import { oneLine, TITLE_MAX } from './ci-fix-text';
 import { failureKey, gateTailLines, type GateStepFailure } from './gate-failures';
@@ -20,7 +20,7 @@ export function gateFixTitle(
   batchTitle: string,
 ): string {
   const title = oneLine(`${GATE_FIX_TITLE_PREFIX}${check}: ${failedWords(steps)} · ${batchTitle}`);
-  return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+  return clipText(title, TITLE_MAX);
 }
 
 export function gateFixCriterion(check: ShipCheckName): string {

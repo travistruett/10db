@@ -27,6 +27,8 @@ const ScopedFigures = NightReportProject.pick({
   groups: true,
   verifiedLandings: true,
   unverifiedLandings: true,
+  targetNotMetLandings: true,
+  targetUnreadLandings: true,
   lead: true,
   loopFiledRuns: true,
   loopFiledRunsWithoutRoot: true,

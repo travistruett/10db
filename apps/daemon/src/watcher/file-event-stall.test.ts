@@ -75,7 +75,6 @@ beforeEach(() => {
       projectId: project.id,
       workstreamId: workstream.id,
       requests: claimRequestsForTask(task, project),
-      leaseExpiresAt: '2999-01-01T00:00:00.000Z',
     });
     transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Starting, fence: null });
     transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Running, fence: null });

@@ -238,7 +238,7 @@ describe('resumePassWork', () => {
       w.opened.pass.id,
       { pages: [], taskIds: [w.settings.id], firstMessage: null },
       Answerer.Builder,
-      { leaseMs: 60_000, putBack: () => Promise.reject(new Error('the daemon died')) },
+      { putBack: () => Promise.reject(new Error('the daemon died')) },
     );
     expect(read(w, 'src/settings/page.tsx')).toBe('settings\n');
     // Taken out again, the take-out fails at its first step and leaves the page in the pass.

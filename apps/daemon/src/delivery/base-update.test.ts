@@ -147,7 +147,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     const { batch: opening } = await openPassInCopy(
       h.ctx,
       { projectId: h.project.id, name: 'Polish pages', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }) },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }) },
     );
     const batch = getBatch(h.store.db, opening.id);
     const own = await commitOnBatch(batch, 'src/settings/alpha.txt');

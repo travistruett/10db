@@ -404,7 +404,6 @@ export async function grantSharedHold(
       projectId: pass.projectId,
       workstreamId: input.workstreamId,
       requests: [{ kind: ClaimKind.Area, name: input.area }],
-      leaseExpiresAt: row.leaseExpiresAt ?? ctx.now,
       copyHazards: copyHazardNames(getProject(ctx.tx, pass.projectId)),
       ...(areaScope ? { areaScope } : {}),
     });

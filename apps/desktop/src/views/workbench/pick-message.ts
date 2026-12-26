@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   PAGE_PICKS_MAX,
   TASK_MESSAGE_MAX_CHARS,
   TASK_MESSAGE_PICTURES_MAX,
@@ -25,7 +26,7 @@ export function pickTitle(pick: PagePick): string {
   if (pick.elements.length > 1) return `${String(pick.elements.length)} elements`;
   const first = pick.elements[0];
   if (first === undefined) return 'Element';
-  const text = first.text.length > 28 ? `${first.text.slice(0, 28)}…` : first.text;
+  const text = first.text.length > 28 ? `${cutWhole(first.text, 28)}…` : first.text;
   return text === '' ? first.tag : `${first.tag} “${text}”`;
 }
 

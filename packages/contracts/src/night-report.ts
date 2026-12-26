@@ -41,8 +41,12 @@ export type NightReportRunGroup = z.infer<typeof NightReportRunGroup>;
 export const NightReportRoot = z.object({
   taskId: TaskId,
   title: z.string(),
-  /** `verified`: a landing whose own check was green. `unverified`: it landed but that check was not green. */
-  landing: z.enum(['verified', 'unverified', 'none']),
+  /**
+   * `verified`: a landing whose own check was green. `unverified`: it landed but that check was not green.
+   * `target_not_met` and `target_unread`: it landed green, but a target 10db times at landing was not met, or
+   * has no reading.
+   */
+  landing: z.enum(['verified', 'target_unread', 'target_not_met', 'unverified', 'none']),
   landedAt: z.string().nullable(),
   /** Hours from the first run queued to the first verified landing. */
   leadHours: z.number().nullable(),
@@ -85,6 +89,10 @@ export const NightReportProject = z.object({
   verifiedLandings: z.number().int().nonnegative(),
   /** Root outcomes that landed in the window without a green check on the landed change. */
   unverifiedLandings: z.number().int().nonnegative(),
+  /** Root outcomes that landed green but did not meet a target 10db timed at landing. */
+  targetNotMetLandings: z.number().int().nonnegative().default(0),
+  /** Root outcomes that landed green with a target 10db timed at landing still unread. */
+  targetUnreadLandings: z.number().int().nonnegative().default(0),
   /** Hours from first queued to landed over the verified landings. */
   lead: Spread,
   /** Runs the loop filed (follow-ups, CI fixes, flaky-test fixes) that were counted as cost. */

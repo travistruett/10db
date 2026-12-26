@@ -1,6 +1,7 @@
 import {
   BatchState,
   CiStopped,
+  Delivery,
   ExternalKind,
   FixBatchKind,
   GoalStatus,
@@ -17,6 +18,7 @@ import { insertBatch, patchBatch, recordPullRequestStatus, transitionBatch } fro
 import { goalDigest } from './goal-digest';
 import { insertGoal } from './goals';
 import { insertLocalCopy } from './local-copies';
+import { patchProject } from './projects';
 import type { Store } from './store';
 import {
   getTask,
@@ -355,5 +357,23 @@ describe('listTasks', () => {
           { taskId: leftOut.id, title: 'Left out', hold: 'failed' },
         ]);
     }
+  });
+
+  it('says to start again a failed run with no batch once its project ships pull requests', () => {
+    const project = seedProject(store);
+    const task = seedTask(store, project.id, 'Ran before pull requests');
+    const run = store.write((ctx) => insertWorkstream(ctx, task.id, { first })).value.id;
+    for (const state of [S.Starting, S.Running, S.Failed])
+      store.write((ctx) => transitionWorkstream(ctx, run, { to: state, fence: null }));
+    expect(getTask(store.db, task.id).blocked?.startAgain).toBeUndefined();
+
+    store.write((ctx) => patchProject(ctx, project.id, { delivery: Delivery.PullRequest }));
+
+    const expected = {
+      next: 'Start it from the Board to run it in a new batch, or Close Task',
+      startAgain: true,
+    };
+    expect(getTask(store.db, task.id).blocked).toMatchObject(expected);
+    expect(listTasks(store.db, project.id)[0]?.blocked).toMatchObject(expected);
   });
 });

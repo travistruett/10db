@@ -8,6 +8,7 @@ import {
   type TaskDto,
   type TaskId,
   type TaskLanding,
+  clipText,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -40,10 +41,8 @@ import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 const MAX_QUOTED = 10;
 const MAX_QUOTE_CHARS = 1_000;
 
-const quote = (text: string): string => {
-  const whole = text.trim();
-  return whole.length > MAX_QUOTE_CHARS ? `${whole.slice(0, MAX_QUOTE_CHARS)}…` : whole;
-};
+// The ellipsis comes on top of the quote's own length.
+const quote = (text: string): string => clipText(text.trim(), MAX_QUOTE_CHARS + 1);
 
 /** What a try to start a resolve step came to. */
 export type ResolveStart =
@@ -154,7 +153,7 @@ export async function startConflictResolve(input: {
     );
     const landing: TaskLanding | undefined = tasks[0]?.landing;
     const named = `Resolve the conflict with ${now.baseBranch}: ${oneLine(now.title)}`;
-    const title = named.length > TITLE_MAX ? `${named.slice(0, TITLE_MAX - 1).trimEnd()}…` : named;
+    const title = clipText(named, TITLE_MAX);
     const task = insertTask(w, now.projectId, {
       title,
       description: description({ root: now, paths, tasks, theirs }),

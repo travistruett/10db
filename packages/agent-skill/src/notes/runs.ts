@@ -163,7 +163,7 @@ export const RUNS_NOTES = {
     '',
     '- `delivery`',
     '- `groups`: runs by harness (`claude`, `codex`, `claude+codex` or `none`). `checkFailurePercent` is also 0 when no check ran.',
-    "- `verifiedLandings` and `unverifiedLandings`: root outcomes. A verified landing is about checks on the landed change: required checks or an auto-merge for a pull request, 10db's own checks for direct delivery. It does not show that the change works in production or that every criterion of a Linear issue was reviewed, and nothing is polled from GitHub for this read.",
+    "- `verifiedLandings`, `unverifiedLandings`, `targetNotMetLandings` and `targetUnreadLandings`: root outcomes. A verified landing is about checks on the landed change: required checks or an auto-merge for a pull request, 10db's own checks for direct delivery; the last two landed green but a target 10db times at landing was not met, or has no reading. It does not show that the change works in production or that every criterion of a Linear issue was reviewed, and nothing is polled from GitHub for this read.",
     '- `lead`',
     "- `roots`: `taskId`, `landing`, `landedAt`, `runs`, `followUpRuns`, `sessions`, `handoffs`, `checkMinutes`, plan and token use; read a title with `task <taskId>`. `planSharePercent` counts only the Claude sessions the plan meter measured, so it is 0 for a session on an API key or Bedrock account or one the plan couldn't measure, and Codex sessions add nothing to it (their use is `codexTokens`); never report a 0 or low figure there as little use.",
     '- `loopFiledRuns`: follow-up cost.',

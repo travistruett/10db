@@ -9,6 +9,7 @@ import {
   type PlanSearchKind,
   type ShapeId,
   type WorkstreamId,
+  clipText,
 } from '@10db/contracts';
 import {
   findDocument,
@@ -63,8 +64,7 @@ function planOf(db: DbReader, workstreamId: WorkstreamId): ShapeId {
   return link.shapeId;
 }
 
-const snippet = (text: string): string =>
-  text.length > SNIPPET ? `${text.slice(0, SNIPPET - 1)}…` : text;
+const snippet = (text: string): string => clipText(text, SNIPPET);
 
 /** The string values of an entry's stored body, in order, so a search never matches a field name. */
 function bodyText(body: unknown): string {

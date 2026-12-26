@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cutWhole } from './entities';
 import { REVIEW_ROLES, StepRole, Verdict } from './states';
 import { FOLLOW_UPS_HEADING, StepFinding, type StepResult, type WorkstreamStep } from './steps';
 
@@ -53,7 +54,7 @@ function locationOf(text: string): string | null {
 function findingOf(lines: readonly string[]): Finding {
   const headline = (lines[0] ?? '').trim();
   const text =
-    headline.length > HEADLINE_CHARS ? `${headline.slice(0, HEADLINE_CHARS - 1)}…` : headline;
+    headline.length > HEADLINE_CHARS ? `${cutWhole(headline, HEADLINE_CHARS - 1)}…` : headline;
   return { severity: severityOf(headline), location: locationOf(lines.join('\n')), text };
 }
 

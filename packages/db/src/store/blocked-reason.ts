@@ -2,6 +2,7 @@ import {
   BatchFailure,
   BatchState,
   CiStopped,
+  Delivery,
   endedOnBranch,
   PullRequestState,
   TaskStatus,
@@ -20,6 +21,7 @@ export interface BlockedInput {
   /** Set while the task is parked in a column of the builder's own. */
   readonly parked: boolean;
   readonly workspaceMode: WorkspaceMode;
+  readonly delivery: Delivery;
   readonly run: {
     readonly state: WorkstreamState;
     readonly nextAction: NextAction;
@@ -183,9 +185,23 @@ function waitingReason(run: Run, batch: Batch | null): BlockedReason {
   }
 }
 
+/**
+ * A failed run with no batch in a project that now delivers by pull request: the daemon refuses every
+ * Retry of it (`retryWorkstream`), as pull-request work launches only in a batch.
+ */
+function ranBeforePullRequests({ run, batch, delivery }: BlockedInput): boolean {
+  return (
+    run.state === WorkstreamState.Failed && batch === null && delivery === Delivery.PullRequest
+  );
+}
+
 /** What moves a failed run, naming only an action the daemon accepts for it. */
 function afterFailure(input: BlockedInput): string {
   const { batch } = input;
+  if (ranBeforePullRequests(input))
+    return input.parked
+      ? 'Move it to Backlog or Ready to start it again, or Close Task'
+      : 'Start it from the Board to run it in a new batch, or Close Task';
   if (input.parked) return 'Move it to Backlog or Ready to retry it, or Close Task';
   const reopens =
     batch === null || batch.state === BatchState.Open || batch.state === BatchState.Failed;
@@ -208,8 +224,7 @@ function afterFailure(input: BlockedInput): string {
     : 'Retry it from its card, or Close Task';
 }
 
-/** Why a task that derives as Blocked is there, and what moves it. */
-export function blockedReason(input: BlockedInput): BlockedReason {
+function reasonOf(input: BlockedInput): BlockedReason {
   const { run, batch } = input;
   if (batch !== null) {
     const pullRequest = pullRequestReason(input, batch);
@@ -262,4 +277,10 @@ export function blockedReason(input: BlockedInput): BlockedReason {
       // No task in one of these derives as Blocked.
       return { why: 'Its run is stopped', next: 'Open the task to see what it waits on' };
   }
+}
+
+/** Why a task that derives as Blocked is there, and what moves it. */
+export function blockedReason(input: BlockedInput): BlockedReason {
+  const reason = reasonOf(input);
+  return ranBeforePullRequests(input) ? { ...reason, startAgain: true } : reason;
 }

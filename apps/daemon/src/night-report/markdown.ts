@@ -29,6 +29,12 @@ function projectSection(p: NightReportProject): string[] {
       (p.unverifiedLandings > 0
         ? `, and ${String(p.unverifiedLandings)} landed without a green check on the landed change`
         : '') +
+      (p.targetNotMetLandings > 0
+        ? `, and ${String(p.targetNotMetLandings)} landed but did not meet a target 10db timed at landing`
+        : '') +
+      (p.targetUnreadLandings > 0
+        ? `, and ${String(p.targetUnreadLandings)} landed with a target 10db could not read at landing`
+        : '') +
       ` (${p.delivery === 'pull_request' ? 'pull-request delivery' : 'local delivery'}).`,
     `- Hours from first queued to landed: median ${orDash(p.lead.median)}, p90 ${orDash(p.lead.p90)}.`,
     `- Loop-filed runs counted as cost: ${String(p.loopFiledRuns)}` +

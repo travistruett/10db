@@ -44,7 +44,7 @@ function join(
   input: { pages?: string[]; taskIds?: TaskDto['id'][]; firstMessage?: string | null },
   putBack: PutBackKeptWork = nothingKept,
 ) {
-  const deps: PassOpenDeps = { leaseMs: 60_000, putBack };
+  const deps: PassOpenDeps = { putBack };
   return joinPass(
     w.h.ctx,
     w.opened.pass.id,

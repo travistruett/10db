@@ -3876,7 +3876,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
   const passOpenDeps: PassOpenWithCopyDeps = {
-    leaseMs: DEFAULTS.leaseMs,
     putBack: (input) => putBackKeptWork(passWork, input),
     copies: passCopies,
   };

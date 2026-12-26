@@ -819,7 +819,6 @@ describe('review links', () => {
     ).preview;
     expect(on.links.get(month.link.id).hasLaterTurns).toBe(false);
     expect(await on.links.newLink(hour.link.id)).toMatchObject({
-      following: false,
       hasLaterTurns: true,
     });
     const renewed = on.links.url(hour.link.id).url;

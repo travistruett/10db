@@ -156,7 +156,6 @@ describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
         projectId: engine.project.id,
         workstreamId: id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       });
       if (!acquired.ok) throw new Error('claim conflict');
       const item = insertInboxItem(ctx, {
@@ -265,7 +264,6 @@ describe('a run waiting on the builder in Your folder', () => {
         projectId: engine.project.id,
         workstreamId: id,
         requests: [FOLDER_CLAIM, { kind: 'area', name: 'api' }],
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!held.ok) throw new Error('the claims were refused');
       for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)

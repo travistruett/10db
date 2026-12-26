@@ -1,4 +1,5 @@
 import {
+  clipText,
   TITLE_MAX,
   type EvalLiveModels,
   type EvalSuiteDto,
@@ -15,7 +16,7 @@ const clip = (text: string): string => {
     .replaceAll(/\p{Cc}/gu, ' ')
     .replaceAll(/\s+/gu, ' ')
     .trim();
-  return line.length > NAME_MAX ? `${line.slice(0, NAME_MAX - 1)}…` : line;
+  return clipText(line, NAME_MAX);
 };
 
 /**

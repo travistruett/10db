@@ -203,7 +203,10 @@ function callSitesText(counts: readonly EvalCallSiteCountDto[]): string {
     .join(' · ');
 }
 
-/** A project with no eval file and no result: write one, or have 10db look for the ones it already has. */
+/**
+ * A project with no eval file and no result: write one, or have 10db suggest some. It offers no Assess: 10db
+ * looks for eval files by itself, and with none found an assessment has nothing to add to what Suggest Evals reads.
+ */
 function NoEvals({
   evals,
   assessment,
@@ -219,18 +222,19 @@ function NoEvals({
 }) {
   if (assessment.busy)
     return (
-      <EmptyState icon={IconFlask} title="Assessing your evals…">
-        Looking for evals this project already has.
+      <EmptyState icon={IconFlask} title="Looking for evals…">
+        Reading this project for the ones it already has.
       </EmptyState>
     );
-  const said = assessment.failure ?? (assessment.unavailable ? evals.assessment.reason : null);
   return (
     <EmptyState
       icon={IconFlask}
       title="No evals yet"
       action={{ label: 'New Eval', icon: IconPlus, emphasis: 'filled', onClick: onNewEval }}
       extra={
-        <Group gap="xs">
+        assessment.unavailable ? (
+          <AssessAction assessment={assessment} project={project} size="sm" />
+        ) : (
           <Button
             size="sm"
             variant="default"
@@ -239,12 +243,11 @@ function NoEvals({
           >
             Suggest Evals
           </Button>
-          <AssessAction assessment={assessment} project={project} size="sm" />
-        </Group>
+        )
       }
     >
-      {said ??
-        'An eval checks what a model in your project answers, so a change can’t quietly make it worse. Write one, or Assess to find the ones this project already has.'}
+      {(assessment.unavailable ? evals.assessment.reason : null) ??
+        'An eval checks what a model in your project answers, so a change can’t quietly make it worse. Write one, or let 10db suggest some from your code, past fixes and open bugs.'}
     </EmptyState>
   );
 }
@@ -266,6 +269,11 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
     setNewEval(null);
     setSuggesting(true);
   };
+  const rows =
+    evals.data === undefined
+      ? null
+      : evalRows(evals.data.suites, evals.data.gaps, evals.data.unlinked);
+  const nothing = rows?.length === 0;
   const header = (
     <>
       <TitleRow title="Evals" meta={<ScopeBadge name={project.name} projectId={project.id} />} />
@@ -288,16 +296,18 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
                     hint="From model calls with no eval, past fixes and open bugs"
                   />
                 </Menu.Item>
-                <Menu.Item
-                  leftSection={<IconRefresh size={16} stroke={1.5} />}
-                  disabled={assessment.busy || assessment.unavailable}
-                  onClick={assessment.run}
-                >
-                  <MenuItemText
-                    label="Assess Again"
-                    hint="Reads your eval files and model calls afresh"
-                  />
-                </Menu.Item>
+                {nothing ? null : (
+                  <Menu.Item
+                    leftSection={<IconRefresh size={16} stroke={1.5} />}
+                    disabled={assessment.busy || assessment.unavailable}
+                    onClick={assessment.run}
+                  >
+                    <MenuItemText
+                      label="Assess Again"
+                      hint="Reads your eval files and model calls afresh"
+                    />
+                  </Menu.Item>
+                )}
               </>
             }
           >
@@ -322,7 +332,7 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
       }}
     />
   );
-  if (evals.data === undefined)
+  if (evals.data === undefined || rows === null)
     return (
       <>
         {header}
@@ -337,9 +347,7 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
       </>
     );
   const data = evals.data;
-  const rows = evalRows(data.suites, data.gaps, data.unlinked);
   const notAssessed = data.gaps === null;
-  const nothing = rows.length === 0;
   return (
     <>
       {header}

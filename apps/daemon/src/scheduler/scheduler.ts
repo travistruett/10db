@@ -55,11 +55,9 @@ import {
   listBatchIds,
   listWorkstreamPlaces,
   listWorkstreamRows,
-  liveWorkstreamIds,
   latestPassTurn,
   passHoldingTask,
   releaseClaim,
-  renewClaimLeases,
   renewLeases,
   setWorkstreamNotice,
   transitionWorkstream,
@@ -1287,7 +1285,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           const claimed = acquireClaims(ctx, {
             ...ask,
             requests: [...ask.requests, ...inherited],
-            leaseExpiresAt: leaseUntil,
           });
           if (!claimed.ok) throw new TakeOverRefusedError(ws.id, claimed.conflict);
           clearParks(ctx, ws.id);
@@ -1472,7 +1469,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const leaseUntil = new Date(opts.clock.now().getTime() + opts.leaseMs).toISOString();
     opts.state.write((ctx) => {
       renewLeases(ctx, opts.instanceId, leaseUntil);
-      renewClaimLeases(ctx, liveWorkstreamIds(ctx.tx), leaseUntil);
     });
   }
 

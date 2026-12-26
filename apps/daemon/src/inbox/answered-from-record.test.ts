@@ -296,7 +296,6 @@ describe("answering a lane's question from the builder's decision", () => {
             projectId: project.id,
             workstreamId: seeded.workstream.id,
             requests: [{ kind: ClaimKind.Hazard, name: 'migrations' }],
-            leaseExpiresAt: '2999-01-01T00:00:00.000Z',
           });
         });
         return {};

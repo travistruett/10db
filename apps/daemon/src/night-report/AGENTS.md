@@ -19,7 +19,10 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   auto-merge or with its required checks passing, or
   a local batch whose last ship check was the full check and exited 0. Only the root's own runs earn it; a landed
   follow-up is cost. Delivery is judged by the batch's PR URL, not the project's mode now. A later green
-  commit never redeems it. Main's own CI after the merge is not read, so the report says so.
+  commit never redeems it. Main's own CI after the merge is not read, so the report says so. A green landing whose
+  run has a target 10db times at landing that is not met, or has no reading, is `target_not_met` or
+  `target_unread` and not verified (`decisions/2026-12-05-10db-measures-the-check-at-landing.md`): read from the
+  run's stored acceptance rows, never measured again. Reports already saved are not rewritten.
 - **Per-run figures match the planning scripts** (`runs.py`, `agg.py`, `lanes.py`) on the same window: the runs
   created in the window, grouped by project and provider. Hand-offs, sessions and checks count every row the run
   has, not only those in the window. Runs and rows are read from 30 days before the window.

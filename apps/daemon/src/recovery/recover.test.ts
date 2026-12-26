@@ -1112,7 +1112,6 @@ describe('a lane whose task is cancelled', () => {
           projectId: ws.project.id,
           workstreamId: ws.workstream.id,
           requests: [{ kind: 'area', name }],
-          leaseExpiresAt: ctx.now,
         });
       setTaskStatus(ctx, plain.task.id, TaskStatus.Cancelled);
       setTaskStatus(ctx, lane.task.id, TaskStatus.Cancelled);

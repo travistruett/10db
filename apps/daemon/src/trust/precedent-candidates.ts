@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   PrecedentKind,
   PrecedentScope,
   ProgramKey,
@@ -77,7 +78,7 @@ const GENERIC_KIND = 'A kind of command with arguments like the examples';
  * gives a line that names no key.
  */
 export function defaultPrecedentKind(key: string): string {
-  const shown = key.length > KEY_IN_KIND_MAX ? `${key.slice(0, KEY_IN_KIND_MAX)}…` : key;
+  const shown = key.length > KEY_IN_KIND_MAX ? `${cutWhole(key, KEY_IN_KIND_MAX)}…` : key;
   const parsed = PrecedentKind.safeParse(`\`${shown}\` with arguments like the examples`);
   return parsed.success ? parsed.data : GENERIC_KIND;
 }
@@ -96,7 +97,7 @@ function runsText(runs: readonly RunText[]): string | null {
   );
   const text = parts.join('\n\n').trim();
   if (text === '') return null;
-  return text.length > RUNS_SHOWN_MAX ? `${text.slice(0, RUNS_SHOWN_MAX)}…` : text;
+  return text.length > RUNS_SHOWN_MAX ? `${cutWhole(text, RUNS_SHOWN_MAX)}…` : text;
 }
 
 /**

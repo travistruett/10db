@@ -89,7 +89,6 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
     h.ctx,
     { projectId: h.project.id, name: 'Notes pass', taskIds: [task.id] },
     {
-      leaseMs: 60_000,
       putBack: () => Promise.resolve({ applied: [], left: [] }),
       copies: createPassCopyRuns(h.ctx, copyDeps),
     },
@@ -205,7 +204,7 @@ it("cuts an abandoned setup's teardown when its run is stopped, and leaves the c
   const { pass } = await openPass(
     h.ctx,
     { projectId: h.project.id, name: 'Notes pass', taskIds: [task.id] },
-    { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+    { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
   );
   await waitFor(() => getPass(h.store.db, pass.id).copy.state === 'ready' && !runs.active(pass.id));
   // What a restart finds: a copy mid-setup, whose session ran a teardown of its own.

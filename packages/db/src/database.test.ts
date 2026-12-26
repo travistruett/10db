@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   DanglingRowsError,
   MigrationIntegrityError,
@@ -224,10 +225,10 @@ describe('migrating a v0.1.0 database', () => {
     expect(() =>
       db.$client
         .prepare(
-          `INSERT INTO claims (id, project_id, workstream_id, kind, name, exclusive, lease_expires_at, scope, created_at, updated_at)
-           VALUES ('clm_c', ?, 'wst_c', 'hazard', 'docker', 1, ?, ?, ?, ?)`,
+          `INSERT INTO claims (id, project_id, workstream_id, kind, name, scope, created_at, updated_at)
+           VALUES ('clm_c', ?, 'wst_c', 'hazard', 'docker', ?, ?, ?)`,
         )
-        .run(projectA, AT, projectA, AT, AT),
+        .run(projectA, projectA, AT, AT),
     ).toThrow(/UNIQUE constraint failed/);
   });
 
@@ -889,5 +890,215 @@ describe('migrating to the inline image count (Shape spec §5.4)', () => {
         { id: 'sfl_untold', inline_sent: 0 },
       ],
     );
+  });
+});
+
+describe('migrating away the columns nothing reads', () => {
+  const AT = '2026-12-25T12:00:00.000Z';
+  const DROPPED: Readonly<Record<string, readonly string[]>> = {
+    claims: ['exclusive', 'lease_expires_at'],
+    conversation_items: ['handed_back_at'],
+    kinds: ['fails_at_limit'],
+    person_contacts: ['dm_cursor'],
+    review_generations: ['kept_sha', 'live_at', 'ended_at'],
+    review_links: ['owner_account_id', 'mode', 'guest_decides', 'following', 'triage_acting'],
+    review_notes: [
+      'state',
+      'routed_to',
+      'owns',
+      'triage_step',
+      'message_id',
+      'turn_id',
+      'status_sent_at',
+    ],
+    stakeholder_sends: ['closed_reason'],
+    workstreams: ['auto_rerun'],
+  };
+
+  it('keeps every row, every other value, the indexes and the foreign keys', () => {
+    migrateDatabase(db, migrationsBefore(dir, '0193_chemical_runaways'));
+    const insert = (table: string, row: Record<string, string | number>): void => {
+      const all = { ...row, created_at: AT, updated_at: AT };
+      const names = Object.keys(all);
+      db.$client
+        .prepare(
+          `INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
+        )
+        .run(...Object.values(all));
+    };
+    insert('accounts', {
+      id: 'acc_a',
+      kind: 'subscription',
+      label: 'main',
+      payer: 'me',
+      settings: '{}',
+      lane_cap: 2,
+    });
+    insert('projects', {
+      id: 'prj_a',
+      name: 'a',
+      repo_path: '/tmp/a',
+      areas: '[]',
+      hazards: '[]',
+      max_lanes: 2,
+      account_id: 'acc_a',
+      handoff_pct: 40,
+      nudge_pct: 30,
+      human_wait_minutes: 10,
+    });
+    insert('tasks', {
+      id: 'tsk_a',
+      project_id: 'prj_a',
+      title: 't',
+      description: '',
+      acceptance_criteria: '[]',
+      areas: '[]',
+      status: 'queued',
+      board_order: 1,
+      workspace_mode: 'shared',
+    });
+    insert('workstreams', {
+      id: 'wst_a',
+      task_id: 'tsk_a',
+      project_id: 'prj_a',
+      state: 'RUNNING',
+      next_action: '{"kind":"start"}',
+      attempt: 1,
+      recovery_attempts: 0,
+      model: 'm',
+      effort: 'medium',
+      fence: 3,
+      lease_owner: 'daemon',
+      lease_expires_at: AT,
+      auto_rerun: 1,
+    });
+    insert('claims', {
+      id: 'clm_a',
+      project_id: 'prj_a',
+      workstream_id: 'wst_a',
+      scope: 'prj_a',
+      kind: 'area',
+      name: 'api',
+      exclusive: 1,
+      lease_expires_at: AT,
+    });
+    insert('conversations', {
+      id: 'cnv_a',
+      project_id: 'prj_a',
+      owner_kind: 'task',
+      owner_id: 'tsk_a',
+      profile: 'task',
+      account_id: 'acc_a',
+    });
+    insert('conversation_items', {
+      id: 'itm_a',
+      conversation_id: 'cnv_a',
+      seq: 1,
+      author: 'builder',
+      kind: 'message',
+      body: '{}',
+      handed_back_at: AT,
+    });
+    insert('kinds', { id: 'knd_a', key: 'k', label: 'K', position: 99, fails_at_limit: 1 });
+    insert('people', { id: 'per_a', handle: 'h', name: 'n' });
+    insert('person_contacts', {
+      id: 'pct_a',
+      person_id: 'per_a',
+      team_id: 'T1',
+      user_id: 'U1',
+      send_mode: 'review',
+      dm_channel_id: 'D1',
+      dm_cursor: '1.0',
+    });
+    insert('inbox_items', {
+      id: 'inb_a',
+      project_id: 'prj_a',
+      kind: 'question',
+      state: 'open',
+      title: 't',
+      body: 'b',
+      options: '[]',
+      category: 'other',
+      urgency: 'normal',
+      assignee: 'h',
+      targets: '[]',
+    });
+    insert('stakeholder_sends', {
+      id: 'snd_a',
+      inbox_item_id: 'inb_a',
+      state: 'closed',
+      text: 'q',
+      hits: '[]',
+      auto_answers: 2,
+      closed_reason: 'builder',
+    });
+    insert('review_links', {
+      id: 'rvl_a',
+      project_id: 'prj_a',
+      pass_id: 'pas_a',
+      task_id: 'tsk_a',
+      route: '/',
+      name: 'Mark',
+      stakeholder_id: 'per_a',
+      label: 'l',
+      hostname: 'h.test',
+      secret_hash: 'x',
+      state: 'ready',
+      commands: '{}',
+      adapter: '{}',
+      quota_from: AT,
+      expires_at: AT,
+      following: 0,
+    });
+    insert('review_generations', {
+      id: 'rvg_a',
+      link_id: 'rvl_a',
+      number: 1,
+      state: 'live',
+      built_at: AT,
+      live_at: AT,
+      kept_sha: 'abc',
+    });
+    insert('review_notes', {
+      id: 'rvn_a',
+      link_id: 'rvl_a',
+      send_id: 's',
+      generation: 1,
+      route: '/',
+      text: 'fix',
+      state: 'received',
+      received_at: AT,
+    });
+
+    const tables = Object.keys(DROPPED);
+    const Row = z.record(z.string(), z.unknown());
+    const rows = (table: string) =>
+      z.array(Row).parse(db.$client.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
+    const shape = () =>
+      tables.map((table) => ({
+        table,
+        indexes: db.$client
+          .prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? ORDER BY name",
+          )
+          .all(table),
+        foreignKeys: db.$client.pragma(`foreign_key_list(${table})`),
+      }));
+    const shapeBefore = shape();
+    const expected = tables.map((table) =>
+      rows(table).map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([c]) => !DROPPED[table]?.includes(c))),
+      ),
+    );
+    expect(expected.every((kept) => kept.length > 0)).toBe(true);
+
+    migrateDatabase(db);
+
+    // Later migrations may add columns, so a row is compared on what it had.
+    expect(tables.map((table) => rows(table))).toMatchObject(expected);
+    for (const table of tables)
+      for (const column of DROPPED[table] ?? []) expect(rows(table)[0]).not.toHaveProperty(column);
+    expect(shape()).toEqual(shapeBefore);
+    expect(db.$client.pragma('foreign_key_check')).toEqual([]);
   });
 });

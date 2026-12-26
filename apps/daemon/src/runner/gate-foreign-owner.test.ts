@@ -78,7 +78,6 @@ function seedRuns() {
           { areas: options.claimed ?? areas },
           getProject(ctx.tx, projectId),
         ),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!claims.ok) throw new Error(`claim conflict on ${claims.conflict.name}`);
       if (options.ran)
