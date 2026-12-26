@@ -768,10 +768,6 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
       );
       const flags = ['--review', '--wait', '--implementation', '--review-note'];
       for (const flag of flags) expect(help).toContain(flag);
-      for (const flag of flags)
-        expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
-          `workstream <workstreamId> ${flag}`,
-        );
       expect(app.calls).toEqual([]);
     } finally {
       app.close();
@@ -1026,16 +1022,14 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         expect(await read('--require-match', '--cwd', dir)).toEqual(only(mine.id));
       }
 
-      // The example the installed guide gives, run as it reads with a real folder.
-      const guide = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-      const example = /^node \$T (context --cwd <dir> --require-match)\b/m.exec(guide)?.[1];
+      // The example its help gives, run as it reads with a real folder.
+      const help = await ok('help', 'context');
+      const example = /^ {2}(context --cwd <dir> --require-match)$/m.exec(help)?.[1];
       expect(example).toBeDefined();
       app.calls.length = 0;
       await ok(...(example ?? '').split(' ').map((word) => (word === '<dir>' ? widgets : word)));
       expect(sent()).toEqual(only(mine.id).sent);
-      expect(await ok('help', 'context')).toContain(
-        'usage: node tendb.mjs context [--cwd <dir>] [--require-match]\n',
-      );
+      expect(help).toContain('usage: node tendb.mjs context [--cwd <dir>] [--require-match]\n');
 
       const unmatched = join(base, 'unmatched');
       for (const dir of [unmatched, join(widgets, 'absent'), join(widgets, 'src', 'file.ts')])

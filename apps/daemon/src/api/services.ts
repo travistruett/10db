@@ -390,6 +390,8 @@ interface StartedBy {
   readonly pulled?: boolean;
   /** The caller gets a refusal of the start in its own answer, so a refusal needs no Inbox card. */
   readonly refusalAnswered?: boolean;
+  /** An agent asked for it, which may start only a task that is Ready, held, or failed and started over. */
+  readonly byAgent?: boolean;
 }
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */
@@ -487,8 +489,6 @@ export interface TaskRemovalServices {
 export interface TaskLookupServices {
   /** Throws NotFoundError for an unknown task. */
   getTask(taskId: TaskId): TaskDto;
-  /** One run by id, without listing the rest. Throws NotFoundError for an unknown run. */
-  getWorkstream(id: WorkstreamId): WorkstreamDto;
 }
 
 /** An agent that calls the API. */
@@ -575,7 +575,7 @@ export interface ApiServices extends PlanRecordServices {
   createTask(projectId: ProjectId, input: NewTaskInput, by: Answerer): TaskDto | Promise<TaskDto>;
   /**
    * Resolves when the sizing in flight for these tasks has ended, or after a short wait, whichever is
-   * first; never rejects. A start from the Board, the API or the builder's MCP awaits it before it reads
+   * first; never rejects. A start from the Board, the API or a chat awaits it before it reads
    * anything, so the rules and the judge have sized the task it starts.
    */
   settleSizing(taskIds: readonly TaskId[]): Promise<void>;

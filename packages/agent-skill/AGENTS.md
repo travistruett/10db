@@ -149,7 +149,11 @@ API.
   only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
   keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no
   output. It behaves the same on every provider.
-- `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
+- `SKILL.md` is the guide: when to use a command, how to draft a task, what to leave to the builder. Keep it under
+  200 lines, since a session reads all of it at once. What one command takes and answers with, its example and what its
+  answer doesn't prove go in `src/notes/`, which `help <command>` prints below the options; the MCP bridge serves the
+  same text. `help --json` leaves the notes out: a program needs only signatures. `SKILL.md` still names every key of
+  `COMMANDS`, and `src/skill-doc.test.ts` fails when one is missing.
 - Every command has an entry in `src/command-specs.ts` (`COMMANDS` is typed by its names): signature, effect,
   summary and options. A usage error takes its signature from `usageOf`, never its own string; a new flag goes
   there too. A command with a trailing free-text note sets `noteFrom`.

@@ -6,7 +6,6 @@ import {
   AccountKind,
   ANSWERER_HEADER,
   Answerer,
-  BuilderToolName,
   CardDecider,
   ChatDto,
   ConversationItemKind,
@@ -48,8 +47,6 @@ import {
   offerToAgent,
   pageActivity,
 } from '@10db/db';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { linksForSession } from '../src/attachments';
 import type { RunningDaemon } from '../src/daemon';
@@ -541,7 +538,7 @@ describe('what an open action keeps for the builder', () => {
     });
   });
 
-  it('never lets an agent make held work land by itself, over the API or the builder tools', async () => {
+  it('never lets an agent make held work land by itself', async () => {
     const path = `/projects/${project.id}`;
     const task = { title: 'Alpha', acceptanceCriteria: ['it exists'], areas: ['src'] };
     const made = async (as: string, body: object = {}) =>
@@ -562,19 +559,6 @@ describe('what an open action keeps for the builder', () => {
     expect((await send(AGENT, 'PATCH', `/tasks/${held.id}`, landed)).status).toBe(403);
     expect((await send(AGENT, 'PATCH', `/tasks/${free.id}`, landed)).status).toBe(200);
 
-    const client = new Client({ name: 'test', version: '0' });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`${daemon.url}/builder/mcp`), {
-        requestInit: { headers: { Authorization: `Bearer ${agentToken}` } },
-      }),
-    );
-    const tool = async (name: string, args: Record<string, unknown>) =>
-      JSON.stringify(await client.callTool({ name, arguments: args }));
-    const edit = { taskId: held.id, ...landed };
-    expect(await tool(BuilderToolName.EditTask, edit)).toContain('Only you can do this');
-    const create = { projectId: project.id, why: 'w', description: 'd', ...task, ...landed };
-    expect(await tool(BuilderToolName.CreateTask, create)).toContain('Only you can do this');
-    await client.close();
     expect(getTask(daemon.state.db, held.id).landing).toEqual({ kind: 'hold' });
 
     // Nor merge it: a session's branch, or a pass, which with no pull request lands as it closes.

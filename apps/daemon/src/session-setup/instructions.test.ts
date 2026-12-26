@@ -285,7 +285,7 @@ describe('leftOutNote', () => {
       'Note from 10db: left out of this session:\n' +
         '- CLAUDE.md: it must be a regular file, not a link\n' +
         '- skill x: no SKILL.md\n' +
-        "- already loaded under the same name, or 10db's own skill: ~/.agents/skills/a, ~/.claude/skills/10db-task",
+        "- already loaded under the same name, or 10db's own: ~/.agents/skills/a, ~/.claude/skills/10db-task",
     );
   });
 });
