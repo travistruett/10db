@@ -72,7 +72,6 @@ const openPass = PassViewDto.parse({
     },
   ],
   preview: null,
-  copyWait: null,
   copySetupAction: null,
   turns: [],
   holds: [],

@@ -1,6 +1,8 @@
 export { areaOverlaps, holdsOwner, owningClaim } from './owning-claim';
 export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
 export { stringField } from './tool-input';
+export { projectScopedHazards } from './project-scoped-hazards';
+export { unwrapShell } from './unwrap-shell';
 export { editPathOf, isEditTool } from './edit-path';
 export {
   CLASSIFIER_TOOLS,

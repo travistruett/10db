@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { projectScopedHazards } from '../copy-setup';
 import {
   isUnshownFile,
   pageAreaRoutes,
@@ -172,7 +171,6 @@ import {
   getProject,
   getSessionByProviderId,
   listProjects,
-  copySetupPassOf,
   isSetupTask,
   onboardingProjectOf,
   getTask,
@@ -457,6 +455,7 @@ import {
   stringField,
   type GuardVerdict,
   type ProtectedPath,
+  projectScopedHazards,
 } from '../guard';
 import {
   CardTier,
@@ -4659,15 +4658,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     const task = getTask(db, row.taskId);
     // A page of a pass (Workbench spec §6.2): its session runs turn after turn, each from a builder message.
     const pass = passOfWorkstream(db, id) ?? null;
-    // A copy's setup session is a short errand in a throwaway copy, not an implementer's task: it runs the
-    // app's commands on the port 10db picked for the pass and is briefed with no craft skills or role text.
-    const setupPass = copySetupPassOf(db, task.id);
-    // The same errand rules hold for an onboarding repair: a short session with no craft skills, persona text or
-    // watchpoints, on the guard's project-scoped hazards, handing off at the high ceiling.
-    const setupLane = setupPass !== null || repairs;
-    // What the builder watches in a pass (its pages and its copy's setup) starts on an overloaded Mac, as
-    // the scheduler lets it: only an update's drain holds such a lane.
-    const startHold = startHoldFor(opts, { watched: pass !== null || setupLane });
+    // An onboarding repair is a short errand, not an implementer's task: it is briefed with no craft skills,
+    // persona text or watchpoints, is guarded by the project-scoped hazards only and hands off at the high
+    // ceiling.
+    // What the builder watches (a pass's pages, app setup) starts on an overloaded Mac, as the scheduler lets
+    // it: only an update's drain holds such a lane.
+    const startHold = startHoldFor(opts, { watched: pass !== null || repairs });
     // What a shared checkout held uncommitted before the task first ran is someone else's work. Once
     // any session has run for the task (a pass page's, or one from before the record existed), what
     // the checkout holds may be the task's own, and a checkout that can't be read is not known to
@@ -4909,7 +4905,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then the skills of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
-    const skills = !setupLane
+    const skills = !repairs
       ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
       : [];
     // A builder message to act on (Workbench spec §6.3): a resumed session is handed it, and a fresh
@@ -5052,7 +5048,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (
       qaRuntime !== null &&
       step.role === StepRole.Qa &&
-      !setupLane &&
+      !repairs &&
       opts.laneSandbox &&
       opts.endLaneBrowser !== undefined &&
       qaAsksRuntime(db, {
@@ -5120,19 +5116,17 @@ export function createRunner(opts: RunnerOptions): Runner {
       batchId: row.batchId,
       runtimeHolds: qaApp !== null,
     });
-    // The copy app command reads its port and address. A pass's setup session, and a pass's QA step that
-    // starts the app itself, get the port 10db picked for the pass's app, never another: a command run on a
+    // The copy app command reads its port and address. A pass's QA step that
+    // starts the app itself gets the port 10db picked for the pass's app, never another: a command run on a
     // second port would start the pass's stack again there and end the preview the builder watches. A QA step
     // in a local or pull-request copy gets the one its copy's pictures use, so the app it starts is the one
     // they find. A step whose app the runtime holds has no command, so no port.
     const sessionAppPort =
-      setupPass !== null
-        ? passCopyFacts(db, setupPass).appPort
-        : qaAppCommand === null || sessionCopyId === null
-          ? null
-          : pass !== null
-            ? passCopyFacts(db, pass.id).appPort
-            : copyAppPort(sessionCopyId);
+      qaAppCommand === null || sessionCopyId === null
+        ? null
+        : pass !== null
+          ? passCopyFacts(db, pass.id).appPort
+          : copyAppPort(sessionCopyId);
     // A QA step in the builder's own folder drives their running app instead, which the lane browser
     // reaches too and is signed in to. Read once: the app is fixed for the session.
     const stored = getProject(db, row.projectId);
@@ -5659,7 +5653,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         count: Math.max(row.steps.length, 1),
         role: step.role,
         personaName: step.personaName,
-        instructions: !setupLane ? (persona?.instructions ?? null) : null,
+        instructions: !repairs ? (persona?.instructions ?? null) : null,
         skills: sessionSkills.named,
         // A session with no plugin to load a skill from is handed the skill bodies.
         ...(HARNESS_TRAITS[provider].skills === 'inline'
@@ -5687,7 +5681,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       earlierResults: step.earlier,
       testValue,
       acceptance,
-      watchpoints: !setupLane ? watchpointBuild : null,
+      watchpoints: !repairs ? watchpointBuild : null,
       // Only an implement step is told: a reviewer cannot redo the work.
       overrides: step.role === StepRole.Implement ? pendingOverrideNotes(db, task.id) : [],
       watchpointReview,
@@ -5858,7 +5852,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const lines = bandForReading(arm, {
         learns: learnsBand(project),
         maxTokens,
-        pass: pass !== null || setupLane,
+        pass: pass !== null || repairs,
         baselinePct: st.briefingBaselinePct,
       });
       if (lines === null || lines === 'percent') return lines === 'percent';
@@ -6141,10 +6135,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
         areas: pass ? passAreasOf(db, pass.id) : live.areas,
         ...(repairs ? { editsUnowned: true } : {}),
-        // The setup session works in a copy that is restored and never committed, so a hazard scoped to
-        // the copy protects nothing and only makes it wait. Project-scoped ones (a shared dev database's
-        // migrations) stay: its app command may touch what other lanes share.
-        hazards: !setupLane ? live.hazards : projectScopedHazards(live.hazards),
+        // A repair works in a copy of 10db's own, so a hazard scoped to the copy protects nothing and only
+        // makes it wait. Project-scoped ones (a shared dev database's migrations) stay: its app commands may
+        // touch what other lanes share.
+        hazards: !repairs ? live.hazards : projectScopedHazards(live.hazards),
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
@@ -6329,7 +6323,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? {
                   sandbox: {
                     fileAccess: laneSession.fileAccess,
-                    hazards: !setupLane ? project.hazards : projectScopedHazards(project.hazards),
+                    hazards: !repairs ? project.hazards : projectScopedHazards(project.hazards),
                     ...(laneSession.secretReadsDir === null
                       ? {}
                       : { secretReadsDir: laneSession.secretReadsDir }),
@@ -6388,10 +6382,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     // A page's session streams into its task's conversation (sessions spec §6.1): its replies, its
     // thinking and its calls are the conversation's items, stored by the library as they finish.
     let items: { readonly recorder: ItemRecorder; readonly unserve: () => void } | null = null;
-    // A copy's setup session streams into its task's conversation too: the calls it ran are read back from it.
+    // A repair streams into its task's conversation too: the window reads its steps back from it.
     // Any other lane records none: its task's conversation, where it has one, holds messages but not what
     // the lane's sessions said or ran.
-    if (pass || setupLane) {
+    if (pass || repairs) {
       const conversationId = opts.state.write((ctx) => ensureTaskConversation(ctx, task.id).id);
       const recorder = createItemRecorder({
         state: opts.state,
@@ -6892,7 +6886,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               // has its working room measured from the baseline; a resumed session hands off where
               // the conversation it continues would.
               const { handoffAt, nudgeAt } =
-                !setupLane && !relaxed
+                !repairs && !relaxed
                   ? handoffLines(project, st.briefingBaselinePct)
                   : SETUP_LANE_LINES;
               if (!st.handoffRequested && event.percentage >= handoffAt) {
@@ -7717,7 +7711,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const row = getWorkstreamRow(db, id);
     const batchId = row.batchId;
     if (batchId === null || currentStep(row).role !== StepRole.Implement) return false;
-    // A setup lane's copy takes no base (see `baseFirst`).
+    // A setup task's copy takes no base (see `baseFirst`).
     if (isSetupTask(db, row.taskId)) return false;
     if (stopRequested(ctl) !== null) return false;
     const abort = new AbortController();
@@ -8431,7 +8425,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Read once the gate holds its turn and slot: a base that moved while it waited is the one it stands on.
         baseTipBefore =
           gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
-        // A setup lane's copy stays at the pass's start commit, which its teardown is pinned to.
+        // A setup task's gate takes no base (see `baseFirst`).
         if (batchId === null || isSetupTask(db, row.taskId)) return true;
         // A task's gate has a session to send when the base's conflicts need one.
         const update = await opts.baseUpdates.beforeGate(batchId, gateAbort.signal, {
@@ -9436,8 +9430,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
     if (row.batchId === null) return false;
-    // A setup session commits nothing and its copy stays at the pass's start commit, which the copy's
-    // teardown is pinned to; merging the base in would move the copy off it.
+    // A repair runs at the draft commit its proof was made on, so it takes no base. Neither does the lane an
+    // earlier release left in a pass's copy, whose teardown is pinned to the copy's start.
     if (isSetupTask(db, row.taskId)) return false;
     const waited = waitedOnPrerequisite(id);
     if (row.baseHead !== null && !waited) return false;

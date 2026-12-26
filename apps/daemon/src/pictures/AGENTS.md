@@ -172,7 +172,7 @@
   `browser/<project id>/copy-<copy id>.json`. A capture bound to a Compose publisher exchanges a fresh login
   in memory and leaves the folder's sign-in diagnosis alone. Explicit desktop Preview alone writes that
   fresh session after rechecking its lease. For stored profiles, `forgetStorageState` drops every copy's state with the project's,
-  since every port shares a localhost cookie, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
+  since every port shares a localhost cookie, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a failing command logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;

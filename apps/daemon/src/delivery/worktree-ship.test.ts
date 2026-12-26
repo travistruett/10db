@@ -262,7 +262,7 @@ describe('shipping a worktree batch', () => {
       patchProject(c, h.project.id, {
         appUrl: AppUrl.parse('http://127.0.0.1:8801'),
         areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-        // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
+        // As a command for copies is written: it serves on the port 10db names and stops unset.
         appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
         copiesRunApp: true,
         copyTeardownCommand: `echo down >> '${ran}'`,

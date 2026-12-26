@@ -11,7 +11,7 @@ export interface RepairStepWords {
 }
 
 /**
- * A step line as the daemon writes it (`copy-setup/session-steps.ts`): the harness's tool, then its subject.
+ * A step line as the daemon writes it (`onboarding/session-steps.ts`): the harness's tool, then its subject.
  * Anything else, an agent's sentence for one, stays as the line.
  */
 const StepLine = z

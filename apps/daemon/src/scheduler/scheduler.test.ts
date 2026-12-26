@@ -38,7 +38,6 @@ import {
   advanceTakeOut,
   endPassTurn,
   insertBatch,
-  insertCopySetupTask,
   insertOnboardingTask,
   insertBuilderMessage,
   insertPassTurn,
@@ -369,31 +368,6 @@ function stallSweep(waits: ReturnType<typeof createQueueWaits>) {
     clock,
     logger: silentLogger,
     ...noRestarts,
-  });
-}
-
-/** Queues the setup run of a pass's copy, which runs in that copy on the pass's branch. */
-function queueCopySetup(
-  project: ReturnType<typeof seedProject>,
-  pass: ReturnType<typeof insertPass>['pass'],
-  batch: ReturnType<typeof insertPass>['batch'],
-) {
-  const copy = tempDir('copy');
-  onTestFinished(() => {
-    copy.cleanup();
-  });
-  state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
-  branchOf.set(copy.path, '10db/polish-abc123');
-  return state.write((ctx) => {
-    const task = insertCopySetupTask(ctx, project.id, pass.id, {
-      title: 'Set up the copy',
-      acceptanceCriteria: ['x'],
-      areas: ['api'],
-    });
-    return insertWorkstream(ctx, task.id, {
-      batchId: batch.id,
-      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-    });
   });
 }
 
@@ -1580,24 +1554,7 @@ describe('UI Workbench passes', () => {
     expect(launched.map((l) => l.id)).toEqual([again.id]);
   });
 
-  it("starts a pass's copy setup at the daemon-wide cap, ahead of background work queued earlier", async () => {
-    // The project's one lane and the Mac's one lane are both taken by its own background run.
-    const project = seedProject(store, {
-      delivery: 'pull_request',
-      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
-      maxLanes: 1,
-    });
-    const running = add(project, ['jobs']);
-    moveWorkstream(running.workstream.id, 'STARTING');
-    add(project, ['jobs']);
-    const { pass, batch } = openPass(project);
-    const setup = queueCopySetup(project, pass, batch);
-    // The setup the builder waits on starts over both caps; the background run waits.
-    expect(await scheduler({ global: 1 }).tick()).toBe(1);
-    expect(launched.map((l) => l.id)).toEqual([setup.id]);
-  });
-
-  it('starts an onboarding repair at the daemon-wide cap, ahead of background work queued earlier', async () => {
+  it('starts an onboarding repair at the daemon-wide cap and on a loaded Mac, ahead of background work', async () => {
     const project = seedProject(store, {
       delivery: 'pull_request',
       areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
@@ -1636,24 +1593,12 @@ describe('UI Workbench passes', () => {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
       });
     });
+    // A low disk, memory pressure or an update's drain hold it too; a Mac held for load alone does not.
+    held = true;
+    expect(await scheduler({ global: 1 }).tick()).toBe(0);
+    heldOnlyForLoad = true;
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([repair.id]);
-  });
-
-  it("starts a pass's copy setup while the Mac is held for load alone, and keeps background work and every other hold", async () => {
-    const project = seedProject(store, {
-      delivery: 'pull_request',
-      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
-    });
-    add(project, ['jobs']);
-    const { pass, batch } = openPass(project);
-    const setup = queueCopySetup(project, pass, batch);
-    // A low disk, memory pressure or an update's drain hold the pass's setup too.
-    held = true;
-    expect(await scheduler({ global: 4 }).tick()).toBe(0);
-    heldOnlyForLoad = true;
-    expect(await scheduler({ global: 4 }).tick()).toBe(1);
-    expect(launched.map((l) => l.id)).toEqual([setup.id]);
   });
 
   it("leaves a pass's lanes out of its project's lane limit", async () => {

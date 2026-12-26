@@ -30,7 +30,6 @@ import {
   type DbReader,
 } from '@10db/db';
 import { pause, systemClock, type Clock } from '../clock';
-import { chargeSetupClock, sessionSteps, SETUP_CLOCK_START, type SetupClock } from '../copy-setup';
 import type { AccountRuntime } from '../accounts';
 import { madeWorktreeRoot, worktreePathFor } from '../delivery';
 import { projectAgentOf } from '../environment';
@@ -41,6 +40,8 @@ import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { abandonedLaneRef, makeDraftCommit } from './branch';
 import { noRepairArea, REPAIR_BRANCH, REPAIR_BUDGET_MS, repairTask } from './brief';
+import { sessionSteps } from './session-steps';
+import { chargeSetupClock, SETUP_CLOCK_START, type SetupClock } from './setup-clock';
 
 // The setup session of a failed proof: a hidden lane on the project's account, in a worktree of its own on the
 // onboarding branch. It implements only (no gate, no ship, no base merge) and reaches no Docker; the one way it

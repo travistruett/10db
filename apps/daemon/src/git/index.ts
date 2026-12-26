@@ -29,7 +29,6 @@ export {
   KeptRefMovedError,
   PassFolderOffBranchError,
   PushedBranchDeletion,
-  COPY_RUN_FOLDER_PREFIX,
   WorktreeNotOursError,
   type BranchMerge,
   type FolderRead,

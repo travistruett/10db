@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chargeSetupClock, SETUP_CLOCK_START, type SetupClock } from './setup-clock';
 
-// Value: protects=a copy setup's budget counts only the minutes its lane runs;
+// Value: protects=a setup session's budget counts only the minutes its lane runs;
 // fails_when=a wait in the queue for another lane's claim, after a handoff, is charged to the setup;
 // why_new=escaped bug (an Ampsio pass's setup failed as out of time after 10 of its 20 minutes queued);
 // no_claim=the watch loop looks often enough, or the lane's states are read correctly.

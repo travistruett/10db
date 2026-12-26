@@ -26,6 +26,12 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   and tail). Leaving failure withdraws it. Try Again resumes `put_back` in place with saved work
   kept, restarts app/setup/10db.json action failures, or repeats cut/install. A sign-in retry alone
   adopts the corrected login. Copies run no setup session.
+- `drop-copy-setup.ts` settles a copy an earlier release left at `setting_up`
+  (`decisions/2026-12-25-the-copy-setup-agent-is-removed.md`). Its lanes are cancelled before anything is
+  awaited, since recovery has queued them again and the scheduler has not yet ticked. The teardown it pins is
+  replayed unjudged, so only a command naming the copy, or a copy teardown target, counts (never a plain
+  `make down`, the builder's own stack's), and it runs under the gate runner's sandbox. `copy-restore.ts`
+  keeps only the directories the cut makes, worked out from the project's checkout, never read from the copy.
 - `work-it-out-gate.ts` runs before `apps.ensure`. Ready copies awaiting proof pick up on project
   or onboarding changes and restart. A profile overrides NoApp. Without an address or command,
   record completion. With an address, verify and request pictures.

@@ -100,7 +100,7 @@ const UNLISTED_WORKTREE = 'git lists no worktree there';
  * It must sit in the copy, the one place both the app command and its teardown can write, and is 10db's
  * own, so the status reads leave it untracked and unlisted rather than call the copy changed.
  */
-export const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
+const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
 
 /** What `deletePushedBranch` found on origin. */
 export const PushedBranchDeletion = {

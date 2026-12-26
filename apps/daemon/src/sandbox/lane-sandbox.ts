@@ -89,7 +89,7 @@ import {
   type YourMcpServer,
 } from './your-mcp-launch';
 
-/** `env` with `PORT` and the app address set for a copy setup's port, left as it is for any other session. */
+/** `env` with `PORT` and the app address set for a pass's app port, left as it is for any other session. */
 function withAppPort(
   env: Readonly<Record<string, string>>,
   port: number | null,
@@ -280,7 +280,7 @@ export interface LaneSessionInput {
   readonly onComposeStacks?: (stacks: readonly ComposeStack[]) => void;
   /** The copy the session's batch runs in (`copyIdForBatch`); absent or null for any other session. */
   readonly copyId?: CopyId | null;
-  /** The port 10db picked for the pass's copy app, set as `PORT` and the app address for a copy's setup session. */
+  /** The port 10db picked for the pass's copy app, set as `PORT` and the app address for a pass's QA step that starts it. */
   readonly appPort?: number | null;
   /**
    * The pictures pasted into the lane's task's thread, which its file tools may read though the data

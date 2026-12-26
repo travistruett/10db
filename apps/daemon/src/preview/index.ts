@@ -9,14 +9,13 @@ export {
 } from './worktree-preview';
 export {
   createPassApps,
-  type CopyLogSource,
   type PassAdmitted,
   type PassApps,
   type PassAppUp,
   type PassStart,
   type RunningPassApps,
 } from './pass-apps';
-export { maskedLogTail, maskedTail } from './log-tail';
+export { maskedLogTail } from './log-tail';
 export { freePort } from './free-port';
 export { inferServeCommand, Framework } from './serve-command';
 export { readServePackages } from './serve-inputs';

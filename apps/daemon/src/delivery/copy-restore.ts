@@ -1,9 +1,9 @@
 import { posix } from 'node:path';
-import { seedDirs } from '../delivery';
 import type { Git } from '../git';
+import { seedDirs } from './worktree-seed';
 
-// After a setup session, nothing it wrote may land in the pass: the copy goes back to the commit it was cut
-// at, keeping only what the cut itself seeded (spec §5.3).
+// Puts a pass's copy back to the commit it was cut at, keeping only what the cut itself seeded: nothing a
+// setup session wrote there may land in the pass.
 
 /** The lockfiles whose folder the cut's install makes a `node_modules` in. */
 const LOCKFILES: ReadonlySet<string> = new Set([

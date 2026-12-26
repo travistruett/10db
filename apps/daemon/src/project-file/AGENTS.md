@@ -25,10 +25,9 @@ the file and records it on the project
 - The `setup` action in a pass's copy: the pass's port is picked and stored first, so the action and the
   app read one `PORT` and one `TENDB_APP_URL`. While it runs the pass's view names it
   (`PassViewDto.copySetupAction`, from memory, announced by `PassChanged`), and the Workbench shows a
-  Setup stage. A failure fails the copy at `PassCopyStep.SetupAction`, and Try Again starts there, never
-  in a setup session. Its last run is kept like the other intents' (`AppCommandIntent.Setup`).
-- A setup session may not change what the file names, so a failing app command or sign-in the file names
-  fails the pass at its app step, with its output, and starts no setup session.
+  Setup stage. A failure fails the copy at `PassCopyStep.SetupAction`, and Try Again starts there. Its last run is kept like the other intents' (`AppCommandIntent.Setup`).
+- A failing app command or sign-in the file names fails the pass at its app step, with its output, and
+  starts no Work It Out repair.
 - **The builder's commit of the file.** While the base has no file but the onboarding run holds a commit
   (`onboarding.proposal`), the snapshot is that proposal (`from: proposed`, with its sha and pull request).
   Its actions are used when the commit changes `10db.json` alone, or was landed in the folder; otherwise the

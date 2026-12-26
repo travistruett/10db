@@ -193,7 +193,7 @@ export interface SchedulerOptions {
   readonly held?: () => boolean;
   /**
    * True while the Mac's load is the only thing `held` answers for. Then work the builder watches in the
-   * UI Workbench (a pass's pages and its copy's setup) still launches, one lane per pass; a low disk, memory
+   * UI Workbench (a pass's pages, and app setup) still launches, one lane per pass; a low disk, memory
    * pressure or an update's drain hold everything.
    */
   readonly heldOnlyForLoad?: () => boolean;
@@ -555,10 +555,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // area conflict on the folder, and the wait line names the folder. One a held gate waits on takes no
     // turn behind the held run (`joinsHeldFolder`).
     const inFolder =
-      areaScope === undefined &&
-      inPass === null &&
-      task.setsUpPass === null &&
-      !(opts.joinsHeldFolder?.(ws.id) ?? false);
+      areaScope === undefined && inPass === null && !(opts.joinsHeldFolder?.(ws.id) ?? false);
     // Saved work comes back with the claims that own its files, which may be none of the task's areas.
     return {
       projectId: project.id,
@@ -865,7 +862,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     try {
       const held = opts.held?.() === true;
       // Held for load alone, only the work the builder is watching in the UI Workbench starts (a pass's
-      // pages and its copy's setup), as far as the lane caps allow: one lane of a pass. Any other hold
+      // pages, and app setup), as far as the lane caps allow: one lane of a pass. Any other hold
       // stops every launch.
       if (held && opts.heldOnlyForLoad?.() !== true) {
         const waitsOn = opts.updateHold?.() ?? null;
@@ -962,9 +959,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           : (byPass.get(ask.pass.id) ?? 0);
       waitForSession(ws.id, working);
     };
-    // App setup the builder waits on: a pass's copy setup or an onboarding repair.
-    const setsUpApp = (task: { setsUpPass: unknown; repairsProject: unknown }): boolean =>
-      task.setsUpPass !== null || task.repairsProject !== null;
+    // App setup the builder waits on: an onboarding repair.
+    const setsUpApp = (task: { repairsProject: unknown }): boolean => task.repairsProject !== null;
     // Work the builder is watching, a pass's pages and app setup, goes first after what the builder sent
     // with Run Next: a freed lane goes to it before the background queue.
     const watched = (ws: WorkstreamRow): number => {

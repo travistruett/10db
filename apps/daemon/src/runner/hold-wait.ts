@@ -68,7 +68,7 @@ export async function waitOutHold(
 
 /**
  * The hold a lane waits at before its next session. What the builder watches in the UI Workbench (a pass's
- * pages and its copy's setup) waits only at the update drain, since the scheduler starts it on an overloaded
+ * pages, and app setup) waits only at the update drain, since the scheduler starts it on an overloaded
  * Mac; every other lane waits at the start hold, load included.
  */
 export function startHoldFor(

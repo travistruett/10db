@@ -20,7 +20,6 @@ import {
 import { PassTurnActivity } from './pass-activity';
 import { GitObjectName } from './git-names';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
-import { QueueWait } from './queue-wait';
 import { Effort, PullRequestState, WorkstreamState } from './states';
 import { PageRoute } from './task-screens';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
@@ -93,8 +92,8 @@ export const PassCopyState = {
 export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
 
 /**
- * The step of making a copy ready that failed. `setup` is the setup session that works out how to start a
- * stack; `setup_action` is the setup action the repository's 10db.json names, run before the app.
+ * The step of making a copy ready that failed. `setup` is the clean-up of a copy an earlier release left
+ * mid-setup; `setup_action` is the setup action the repository's 10db.json names, run before the app.
  */
 export const PassCopyStep = {
   Cut: 'cut',
@@ -508,11 +507,6 @@ export const PassViewDto = z.object({
   pages: z.array(PassPageDto),
   /** How the pass's preview loaded last; while it is broken, a working page reads "changing". */
   preview: z.enum(PassPreview).nullable(),
-  /**
-   * What the run the copy waits on (its setup session) waits for in the queue, as the scheduler last found
-   * it, while the copy is on its way to ready; null while nothing holds it there.
-   */
-  copyWait: QueueWait.nullable(),
   /**
    * The name of the 10db.json setup action the copy is running now, before its app starts; null while
    * none runs.

@@ -1809,7 +1809,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         }
       });
 
-      // A setup lane once merged origin into a pass copy, so its pinned teardown failed on Discard.
+      // A setup lane once merged origin into a pass copy, so its pinned teardown failed on Discard. An
+      // earlier release's can still be open when 10db starts.
       it('brings no base into the copy of a copy-setup lane, at its launch or before its gate', async () => {
         const order: string[] = [];
         const restore = watchGates(order);

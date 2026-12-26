@@ -157,10 +157,9 @@ import {
 } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { judgeToolUse, type ProtectedPath } from '../guard';
+import { judgeToolUse, projectScopedHazards, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
 import { withPlacedPaths } from '../plan-record';
-import { projectScopedHazards, type SetupHandOver } from '../copy-setup';
 import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
@@ -396,8 +395,6 @@ export interface McpDeps {
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
-  /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
-  readonly copySetup?: SetupHandOver;
   /**
    * `prove_app` and `cannot_work_out` for the lane of a workstream (`onboardingTools` over the onboarding run);
    * none for any other lane. Absent, no lane is offered them.

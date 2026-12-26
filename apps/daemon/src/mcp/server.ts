@@ -7,7 +7,6 @@ import {
   SecondOpinionToolInputs,
   SecondOpinionToolName,
   CheckDesignInput,
-  CannotSetUpCopyInput,
   ConversationOwnerKind,
   DomainError,
   McpToolInputs,
@@ -18,7 +17,6 @@ import {
   RadarToolName,
   ReporterToolInputs,
   ReporterToolName,
-  SaveCopySetupInput,
   SaveDevLoginInput,
   ShapeToolInputs,
   ShapeToolName,
@@ -29,7 +27,6 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
-  copySetupPassOf,
   getConversation,
   getLiveSessionByTokenHash,
   getWorkstreamRow,
@@ -39,7 +36,6 @@ import {
   type SessionRow,
 } from '@10db/db';
 import { z } from 'zod';
-import { cannotSetUpCopyTool, saveCopySetupTool } from '../copy-setup';
 import { GitNetworkError, GitTrustError } from '../git';
 import { ParkedError } from '../inbox';
 import { hashToken } from './tokens';
@@ -148,28 +144,6 @@ function laneTools(
       workstreamId,
     );
     tools.push({ ...save, run: (input) => save.run(SaveDevLoginInput.parse(input)) });
-  }
-  // A pass copy's setup task is offered the two tools that end its session.
-  if (deps.copySetup !== undefined) {
-    const taskId = getWorkstreamRow(deps.state.db, workstreamId).taskId;
-    if (copySetupPassOf(deps.state.db, taskId) !== null) {
-      const save = saveCopySetupTool(deps.copySetup, taskId);
-      const cannot = cannotSetUpCopyTool(deps.copySetup, taskId);
-      tools.push(
-        {
-          name: save.name,
-          description: save.description,
-          schema: SaveCopySetupInput,
-          run: (input) => Promise.resolve(save.run(SaveCopySetupInput.parse(input))),
-        },
-        {
-          name: cannot.name,
-          description: cannot.description,
-          schema: CannotSetUpCopyInput,
-          run: (input) => Promise.resolve(cannot.run(CannotSetUpCopyInput.parse(input))),
-        },
-      );
-    }
   }
   // An onboarding repair's lane is offered the two tools that prove its fix or end it.
   tools.push(...(deps.onboardingTools?.(workstreamId) ?? []));
