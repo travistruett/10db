@@ -90,9 +90,9 @@ export const NightReportProject = z.object({
   /** Root outcomes that landed in the window without a green check on the landed change. */
   unverifiedLandings: z.number().int().nonnegative(),
   /** Root outcomes that landed green but did not meet a target 10db timed at landing. */
-  targetNotMetLandings: z.number().int().nonnegative(),
+  targetNotMetLandings: z.number().int().nonnegative().default(0),
   /** Root outcomes that landed green with a target 10db timed at landing still unread. */
-  targetUnreadLandings: z.number().int().nonnegative(),
+  targetUnreadLandings: z.number().int().nonnegative().default(0),
   /** Hours from first queued to landed over the verified landings. */
   lead: Spread,
   /** Runs the loop filed (follow-ups, CI fixes, flaky-test fixes) that were counted as cost. */
