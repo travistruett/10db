@@ -15,6 +15,7 @@ import {
   type PassDto,
   type PassId,
   type ProjectDto,
+  errorText,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -108,9 +109,6 @@ export type PassCopyCut =
       readonly tail: string;
     }
   | { readonly kind: 'stopped' };
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Cuts the pass's copy at its batch's folder: a branch at the start, a locked worktree on it, seeded and

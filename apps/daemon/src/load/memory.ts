@@ -1,3 +1,4 @@
+import { errorText } from '@10db/contracts';
 import type { DbReader } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { InboxService } from '../inbox';
@@ -87,10 +88,6 @@ export function memoryHolds(input: {
   if (!engineOn) return false;
   if (engineFreeBytes < floorBytes) return true;
   return input.held && engineFreeBytes < memoryClearBytes(input.reading);
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

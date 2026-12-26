@@ -31,6 +31,7 @@ import {
   type ShareCheckDto,
   type TaskId,
   copyStartCommand,
+  errorText,
 } from '@10db/contracts';
 import {
   endReviewLink,
@@ -173,8 +174,6 @@ const routerForgot = (error: unknown): boolean =>
   (error instanceof RouterRefusedError && error.status === 401);
 
 const OWED_WORDS = 'This Mac has made the change; the router will be told when it is next reached.';
-
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const counts = (link: ReviewLinkRow): boolean =>
   link.state === ReviewLinkState.Creating ||
@@ -561,7 +560,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         status = last.status ?? null;
       } catch (error) {
         if (error instanceof RouterLinkGoneError) return 'The router no longer holds the link.';
-        lastError = words(error);
+        lastError = errorText(error);
       }
       first = false;
       const now = clock.now().getTime();
@@ -605,7 +604,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     try {
       await client.putLink(current.address, current.install, link.label, { generation: FIRST });
     } catch (error) {
-      if (working() !== null) await fail(id, `The router didn't take the link: ${words(error)}`);
+      if (working() !== null)
+        await fail(id, `The router didn't take the link: ${errorText(error)}`);
       return;
     }
     link = working();
@@ -633,7 +633,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         log.warn({ linkId: id, err: error }, 'a review link could not be brought up');
         const link = row(id);
         if (!life.stopped && !abort.signal.aborted && link !== null)
-          await giveUp(link, `Not shared: ${words(error)}`);
+          await giveUp(link, `Not shared: ${errorText(error)}`);
       })
       .catch((error: unknown) => {
         log.warn({ linkId: id, err: error }, 'a review link was not taken down');

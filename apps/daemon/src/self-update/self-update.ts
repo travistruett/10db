@@ -11,6 +11,7 @@ import {
   Urgency,
   StatusKind,
   UPDATE_WAIT_STATUS_KEY,
+  errorText,
 } from '@10db/contracts';
 import { deleteAppSetting, getAppSetting, setAppSetting } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -386,7 +387,7 @@ const CUT_OFF = /\bEOF$/i;
 function unreachableMessage(cause: unknown): string {
   const again = '10db tries again every minute.';
   // gh with nothing on stderr leaves "failed (exit 1):"; drop the dangling colon and full stop.
-  const detail = messageOf(cause)
+  const detail = errorText(cause)
     .trim()
     .replace(/[\s:.]+$/, '');
   if (cause instanceof GhError) {
@@ -422,8 +423,6 @@ const short = (commit: string): string => commit.slice(0, 12);
 /** Why a failed-update card closes: the Resolved tab shows this beside it. */
 const installedReason = (commit: string): string =>
   `Resolved because a later update installed: 10db ${short(commit)} is installed.`;
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** What a failure is about: the head of main it was found for, and the build chosen for it. */
 interface Attempt {
@@ -1254,7 +1253,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       result = await deps.apply(build);
     } catch (error) {
       if (isStopped()) return TickResult.Working;
-      return notStarted(runningCommit, attempt, 'start-install', messageOf(error));
+      return notStarted(runningCommit, attempt, 'start-install', errorText(error));
     }
     if (isStopped()) return TickResult.Working;
     if (!result.ok) return notStarted(runningCommit, attempt, result.step, result.message);

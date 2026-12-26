@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { BatchId, ChatId, WorkPlace, type ProjectDto, orNull } from '@10db/contracts';
+import { BatchId, ChatId, WorkPlace, type ProjectDto, orNull, errorText } from '@10db/contracts';
 import { deleteAppSetting, getChat, listActiveProjects, setChatWork, type ChatRow } from '@10db/db';
 import { findBatch } from './shared-ci-fix';
 import type { StateStore } from '../events';
@@ -49,9 +49,6 @@ interface Orphan {
   readonly ownsPin: boolean;
 }
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** True when `path` lies under `root`, not at it: by real path, or as text once the directory is gone. */
 function underRoot(path: string, root: string): boolean {
   try {
@@ -97,7 +94,7 @@ async function changesIn(deps: SweepDeps, main: string, path: string): Promise<s
   try {
     return await deps.git.worktreeChanges(main, path);
   } catch (error) {
-    deps.logger.warn({ path, err: message(error) }, 'orphaned worktree unreadable');
+    deps.logger.warn({ path, err: errorText(error) }, 'orphaned worktree unreadable');
     return null;
   }
 }
@@ -220,7 +217,7 @@ async function chatFinished(
     return await deps.merged(project, chat.branch, entry.head);
   } catch (error) {
     // GitHub or git could not say, so nothing is assumed merged.
-    deps.logger.warn({ path: entry.path, err: message(error) }, 'chat worktree merge unknown');
+    deps.logger.warn({ path: entry.path, err: errorText(error) }, 'chat worktree merge unknown');
     return false;
   }
 }
@@ -275,7 +272,7 @@ async function dropOrphanedTeardownRefs(deps: SweepDeps, project: ProjectDto): P
         await deps.git.deleteKeptRef(project.repoPath, ref);
     }
   } catch (error) {
-    deps.logger.warn({ projectId: project.id, err: message(error) }, 'copy refs not swept');
+    deps.logger.warn({ projectId: project.id, err: errorText(error) }, 'copy refs not swept');
   }
 }
 
@@ -288,7 +285,7 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
       try {
         if (await sweepChatEntry(deps, project, entry)) swept.push(entry.path);
       } catch (error) {
-        deps.logger.warn({ path: entry.path, err: message(error) }, 'chat worktree kept');
+        deps.logger.warn({ path: entry.path, err: errorText(error) }, 'chat worktree kept');
       }
       continue;
     }
@@ -320,14 +317,14 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
         'orphaned worktree removed',
       );
     } catch (error) {
-      deps.logger.warn({ path: entry.path, err: message(error) }, 'orphaned worktree kept');
+      deps.logger.warn({ path: entry.path, err: errorText(error) }, 'orphaned worktree kept');
     }
   }
   await dropOrphanStarts(
     { db: deps.state.db, git: deps.git, logger: deps.logger, worktreeRoot: deps.root },
     main,
   ).catch((error: unknown) => {
-    deps.logger.warn({ projectId: project.id, err: message(error) }, 'task starts not swept');
+    deps.logger.warn({ projectId: project.id, err: errorText(error) }, 'task starts not swept');
   });
   await dropOrphanedTeardownRefs(deps, project);
   await deps.git.pruneWorktrees(main);
@@ -351,7 +348,7 @@ export async function sweepWorktrees(deps: SweepDeps): Promise<string[]> {
     try {
       swept.push(...(await sweepProject(deps, project)));
     } catch (error) {
-      deps.logger.warn({ projectId: project.id, err: message(error) }, 'worktree sweep skipped');
+      deps.logger.warn({ projectId: project.id, err: errorText(error) }, 'worktree sweep skipped');
     }
   }
   return swept;

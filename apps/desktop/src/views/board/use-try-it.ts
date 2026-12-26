@@ -8,6 +8,7 @@ import {
   type TaskId,
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
+  errorText,
 } from '@10db/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { notifications } from '@mantine/notifications';
@@ -33,9 +34,6 @@ export function previewTaskOf(
 class QuietError extends Error {
   override readonly name = 'QuietError';
 }
-
-const wordsOf = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : String(failure);
 
 /** Try It for one task: whether it is offered, how it reads now, and the memory ask a start raised. */
 export interface TryIt {
@@ -111,12 +109,12 @@ export function useTryIt(
     };
     const failed = (failure: unknown): void => {
       if (failure instanceof QuietError) return;
-      if (shows && mounted.current) setProblem(wordsOf(failure));
+      if (shows && mounted.current) setProblem(errorText(failure));
       else
         notifications.show({
           color: 'red',
           title: "Couldn't try it",
-          message: wordsOf(failure),
+          message: errorText(failure),
         });
     };
     if (!inPreview) {

@@ -6,6 +6,7 @@ import {
   type PermissionRuleDto,
   type ProjectDto,
   type ProjectId,
+  errorText,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import { valueOrWhenAborted } from '../abort-race';
@@ -93,8 +94,6 @@ export interface AppStart {
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
 const seconds = (ms: number): string => `${String(Math.round(ms / 1000))} seconds`;
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export function createAppStart(deps: AppStartDeps): AppStart {
   const timing = { ...DEFAULT_TIMING, ...deps.timing };

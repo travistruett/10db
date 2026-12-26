@@ -12,7 +12,12 @@ import {
   symlinkSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { AgentSkillLinkState, AgentSkillTool, type AgentSkillLink } from '@10db/contracts';
+import {
+  AgentSkillLinkState,
+  AgentSkillTool,
+  type AgentSkillLink,
+  errorText,
+} from '@10db/contracts';
 import { z } from 'zod';
 
 import { realPathOrNull } from '../guard';
@@ -21,10 +26,6 @@ const SKILL_NAME = '10db-task';
 
 export class AgentSkillInstallError extends Error {
   override readonly name = 'AgentSkillInstallError';
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Where 10db keeps its own copy of the skill. */
@@ -188,7 +189,7 @@ export function installAgentSkill(home: string, shippedDir: string): AgentSkillI
   try {
     copySkill(home, shippedDir, version);
   } catch (error) {
-    throw new AgentSkillInstallError(describeError(error));
+    throw new AgentSkillInstallError(errorText(error));
   }
   // Each link is tried even when the other failed; the first failure is kept.
   let failed: AgentSkillInstallError | null = null;
@@ -196,7 +197,7 @@ export function installAgentSkill(home: string, shippedDir: string): AgentSkillI
     try {
       linkPath(home, path);
     } catch (error) {
-      failed ??= new AgentSkillInstallError(`${path}: ${describeError(error)}`);
+      failed ??= new AgentSkillInstallError(`${path}: ${errorText(error)}`);
     }
   }
   return failed;
@@ -218,6 +219,6 @@ export function uninstallAgentSkill(home: string): void {
     const skillsDir = dirname(installedSkillDir(home));
     if (kindOf(skillsDir).kind !== 'missing') sweepLeftovers(skillsDir);
   } catch (error) {
-    throw new AgentSkillInstallError(describeError(error));
+    throw new AgentSkillInstallError(errorText(error));
   }
 }

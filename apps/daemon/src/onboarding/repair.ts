@@ -14,6 +14,7 @@ import {
   type QueueWait,
   type TaskId,
   type WorkstreamId,
+  errorText,
 } from '@10db/contracts';
 import {
   clearWorktreePath,
@@ -114,9 +115,6 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Cancelled,
 ];
 
-const wordsOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 export function createRepair(deps: RepairDeps): Repair {
   const db: DbReader = deps.state.db;
   /** Each session's worktree cut, which its lane starts after. */
@@ -202,7 +200,7 @@ export function createRepair(deps: RepairDeps): Repair {
       try {
         harness = projectAgentOf(project, account).harness;
       } catch (error) {
-        return `10db can't run a setup session on ${account.label} yet (${wordsOf(error)})`;
+        return `10db can't run a setup session on ${account.label} yet (${errorText(error)})`;
       }
       if (deps.toolReady?.(harness) === false)
         return `The ${harness} tool isn't installed and ready on this Mac yet, so no setup session can run on ${account.label}`;
@@ -241,7 +239,7 @@ export function createRepair(deps: RepairDeps): Repair {
       try {
         await cuts.get(taskId);
       } catch (error) {
-        return { kind: 'refused', words: wordsOf(error) };
+        return { kind: 'refused', words: errorText(error) };
       }
       let used: SetupClock = SETUP_CLOCK_START;
       for (;;) {
@@ -265,7 +263,7 @@ export function createRepair(deps: RepairDeps): Repair {
       await cuts.get(taskId)?.catch(() => undefined);
       if (ws !== undefined)
         await deps.runner.cancel(ws.id).catch((error: unknown) => {
-          deps.logger.warn({ taskId, err: wordsOf(error) }, 'a setup lane was not stopped');
+          deps.logger.warn({ taskId, err: errorText(error) }, 'a setup lane was not stopped');
         });
       const latest = latestWorkstreamOf(db, taskId) ?? ws;
       const batchId: BatchId | null = latest?.batchId ?? null;
@@ -281,7 +279,7 @@ export function createRepair(deps: RepairDeps): Repair {
         await deps.git
           .removeWorktree(project.repoPath, batch.worktreePath)
           .catch((error: unknown) => {
-            deps.logger.warn({ taskId, err: wordsOf(error) }, 'a setup worktree was not removed');
+            deps.logger.warn({ taskId, err: errorText(error) }, 'a setup worktree was not removed');
           });
       }
       deps.state.write((w) => {

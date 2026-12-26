@@ -1,4 +1,4 @@
-import { BatchState, type BatchId } from '@10db/contracts';
+import { BatchState, type BatchId, errorText } from '@10db/contracts';
 import { getBatch, getProject } from '@10db/db';
 import { FolderWaitCancelledError } from '../folder-hold';
 import { resolveBranchReadyCards } from './branch-ready';
@@ -7,9 +7,6 @@ import { batchCheckout } from './checkout';
 import type { CheckoutReturnDeps } from './checkout-return';
 import { raise } from './context';
 import { reserveGitNaming } from './folder-wait';
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Switches the checkout of an open or failed batch onto the batch's branch, as the Switch Back of a
@@ -94,7 +91,7 @@ export async function switchToBatchBranch(
         return;
     }
   } catch (error) {
-    refuse(current, message(error));
+    refuse(current, errorText(error));
   } finally {
     if (token !== null) deps.folderHold.releaseGit(token);
   }

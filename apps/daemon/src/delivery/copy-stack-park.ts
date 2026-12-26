@@ -1,4 +1,4 @@
-import { BatchState, type BatchId, type CopyId, type ProjectId } from '@10db/contracts';
+import { BatchState, type BatchId, type CopyId, type ProjectId, errorText } from '@10db/contracts';
 import { getBatch, getProject, listWorkstreamPlaces } from '@10db/db';
 import { pause } from '../clock';
 import {
@@ -25,9 +25,6 @@ import { withContainerLock } from './worktree-lock';
 /** How long a started copy's health checks get to settle before its work goes on anyway. */
 const HEALTH_WAIT_MS = 60_000;
 const HEALTH_POLL_MS = 1_000;
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Whose containers are parked: a batch's copy, or a copy the app runtime made. A standing lane copy is parked and
@@ -106,7 +103,7 @@ async function stopIn(ctx: DeliveryContext, subject: Subject, path: string): Pro
             recordedStacks(ctx.state.db, run.id),
           );
     const listing = await engine.list();
-    for (const { socket, error } of listing.failed) left.push(`${socket}: ${messageOf(error)}`);
+    for (const { socket, error } of listing.failed) left.push(`${socket}: ${errorText(error)}`);
     const found = copyContainers(listing.containers, [path, realOrSelf(path)], stacks);
     if (found.length > 0) {
       // Recorded before the first stop, so what a crash part-way stopped is still started again.
@@ -122,7 +119,7 @@ async function stopIn(ctx: DeliveryContext, subject: Subject, path: string): Pro
       try {
         await engine.stop(container);
       } catch (error) {
-        left.push(`${container.names[0] ?? container.id}: ${messageOf(error)}`);
+        left.push(`${container.names[0] ?? container.id}: ${errorText(error)}`);
       }
     }
     if (found.length > 0)
@@ -131,7 +128,7 @@ async function stopIn(ctx: DeliveryContext, subject: Subject, path: string): Pro
         'stopped a copy’s containers',
       );
   } catch (error) {
-    left.push(messageOf(error));
+    left.push(errorText(error));
   }
   if (left.length === 0) return;
   ctx.logger.warn(
@@ -182,7 +179,7 @@ export function wakeCopyStack(
           if (outcome === ContainerStart.Started) started.push(container);
         } catch (error) {
           kept.unshift(container);
-          left.push(`${container.name}: ${messageOf(error)}`);
+          left.push(`${container.name}: ${errorText(error)}`);
         }
       }
       ctx.state.write((w) => {
@@ -190,7 +187,7 @@ export function wakeCopyStack(
       });
       await healthSettled(ctx, engine, started, signal);
     } catch (error) {
-      left.push(messageOf(error));
+      left.push(errorText(error));
     }
     if (left.length > 0) {
       ctx.logger.warn(

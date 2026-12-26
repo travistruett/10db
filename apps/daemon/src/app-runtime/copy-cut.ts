@@ -6,6 +6,7 @@ import {
   copyNameFor,
   type ProjectDto,
   type ReviewLinkId,
+  errorText,
 } from '@10db/contracts';
 import { deleteAppSetting, getProject, setAppSetting } from '@10db/db';
 import {
@@ -66,8 +67,6 @@ export type Cut =
       readonly output: string;
     };
 
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /** Makes a worktree of the project at `sha`, seeded and installed. */
 export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
   const { project, signal } = input;
@@ -109,13 +108,13 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
       ...(input.share === undefined ? {} : { packagesOnly: true }),
     });
     if ('failed' in prepared)
-      return failed(`The copy could not be filled: ${words(prepared.error)}`);
+      return failed(`The copy could not be filled: ${errorText(prepared.error)}`);
     if (prepared.installed.kind === 'aborted') return failed('The copy was stopped');
     if (prepared.installed.kind === 'failed')
       return failed('The install in the copy failed', prepared.installed.tail);
     return { ok: true, journal };
   } catch (error) {
-    return failed(words(error));
+    return failed(errorText(error));
   }
 }
 
@@ -148,7 +147,7 @@ export async function retireCut(
     project = getProject(deps.state.db, journal.projectId);
   } catch (error) {
     deps.logger.warn(
-      { copyId: journal.copyId, err: words(error) },
+      { copyId: journal.copyId, err: errorText(error) },
       'a made copy’s project is gone; its journal is dropped',
     );
   }
@@ -226,7 +225,7 @@ export async function retireCut(
         if (torn.aborted) return 'aborted';
       } catch (error) {
         deps.logger.warn(
-          { copyId: journal.copyId, err: words(error) },
+          { copyId: journal.copyId, err: errorText(error) },
           'a made copy’s teardown did not run',
         );
       }

@@ -1,5 +1,5 @@
 import type { InboxItemId } from '@10db/contracts';
-import { BuilderOwns, CARD_OPENS, Urgency } from '@10db/contracts';
+import { BuilderOwns, CARD_OPENS, Urgency, errorText } from '@10db/contracts';
 import { findOpenByFoldKey, listProjects, type DbReader } from '@10db/db';
 import { CardTier, decidedByBuilder, type InboxService } from '../inbox';
 import type { Logger } from '../log';
@@ -20,10 +20,6 @@ export interface CapacityCardOptions {
   readonly db: DbReader;
   readonly inbox: Pick<InboxService, 'flag' | 'withdraw'>;
   readonly logger: Logger;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
