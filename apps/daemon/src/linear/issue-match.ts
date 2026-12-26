@@ -1,4 +1,4 @@
-import { ExternalKind, ExternalLink } from '@10db/contracts';
+import { cutWhole, ExternalKind, ExternalLink } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The line that starts a match run; only a trigger, the brief carries what to do. */
@@ -35,7 +35,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 export function matchBrief(facts: MatchFacts): string {
   const description =
     facts.description.length > DESCRIPTION_MAX_CHARS
-      ? `${facts.description.slice(0, DESCRIPTION_MAX_CHARS)}\n[cut: ${String(facts.description.length - DESCRIPTION_MAX_CHARS)} more characters]`
+      ? `${cutWhole(facts.description, DESCRIPTION_MAX_CHARS)}\n[cut: ${String(facts.description.length - DESCRIPTION_MAX_CHARS)} more characters]`
       : facts.description;
   const task = [
     `Title: ${facts.title}`,

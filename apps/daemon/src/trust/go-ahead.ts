@@ -1,4 +1,4 @@
-import type { LimitName } from '@10db/contracts';
+import { cutWhole, type LimitName } from '@10db/contracts';
 import { fenced } from '../judge';
 
 /** The call a go-ahead names: the tool and the whole of what it was asked to do. */
@@ -36,7 +36,7 @@ export function goAheadText(call: GoAheadCall): string {
 export function deniedNoticeText(call: DeniedCall, offersAllowThis: boolean): string {
   const shown =
     call.summary.length > ALLOW_THIS_MAX_CHARS
-      ? `${call.summary.slice(0, ALLOW_THIS_MAX_CHARS)} (cut)`
+      ? `${cutWhole(call.summary, ALLOW_THIS_MAX_CHARS)} (cut)`
       : call.summary;
   const head = `Auto mode stopped this ${call.toolName} call:\n\n${fenced(shown)}\n\nIts reason: ${call.reason}`;
   if (offersAllowThis)

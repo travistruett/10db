@@ -1,3 +1,4 @@
+import { clipText } from '@10db/contracts';
 import type { Git } from '../git';
 
 /** The most files read, the most bytes of any one file, and the most text kept in all. */
@@ -53,7 +54,7 @@ function isScript(path: string): boolean {
 }
 
 function cut(line: string): string {
-  return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
+  return clipText(line, MAX_LINE_CHARS);
 }
 
 /**

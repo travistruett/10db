@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { TaskId, type BatchDto, type RequiredCheckJobDto } from '@10db/contracts';
+import { TaskId, type BatchDto, type RequiredCheckJobDto, clipText } from '@10db/contracts';
 import {
   readAppSetting,
   getProject,
@@ -147,7 +147,7 @@ export async function fileBaseFix(input: {
     ];
     const title = `Fix ${oneLine(branch)}: ${checks.map(oneLine).join(', ')} is failing`;
     const task = insertTask(w, project.id, {
-      title: title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title,
+      title: clipText(title, TITLE_MAX),
       description: baseFixDescription({
         branch,
         checks,

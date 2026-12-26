@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { clipText } from '@10db/contracts';
 import { LsofPid, lsofList, lsofOne, lsofRecords, PartialOutput, runLsof } from '../lsof';
 import { isLaneTempDirName } from '../sandbox';
 import type { Culprit, Owner } from './guard';
@@ -138,7 +139,7 @@ export function shortName(command: string): string {
 }
 
 function shortened(command: string): string {
-  return command.length <= MAX_COMMAND ? command : `${command.slice(0, MAX_COMMAND - 1)}…`;
+  return clipText(command, MAX_COMMAND);
 }
 
 /** The lane temp dir a path is in, whether or not a lane owns it now; null for any other path. */

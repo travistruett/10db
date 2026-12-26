@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import { lstatSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { TaskId, WorkstreamId } from '@10db/contracts';
@@ -71,7 +72,7 @@ function cutPatches(patches: readonly string[], moreFiles: boolean): string {
     lines: patch
       .split('\n')
       .filter((line) => line !== '')
-      .map((line) => (line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS)}…` : line)),
+      .map((line) => (line.length > LINE_CHARS ? `${cutWhole(line, LINE_CHARS)}…` : line)),
     // A file's patch read to its cap was cut by the read.
     cutByRead: Buffer.byteLength(patch) >= FILE_PATCH_BYTES,
     shown: new Array<string>(),

@@ -1,3 +1,4 @@
+import { clipText } from '@10db/contracts';
 import { scanOutbound } from '../stakeholders';
 import { liveLinePair } from './live-text';
 
@@ -266,5 +267,5 @@ export function ariaCaption(
   // Prefer one complete change to a second cut in the middle of a sentence.
   const first = changes[0];
   if (first !== undefined && first.length <= MAX_CAPTION_CHARS) return first;
-  return `${words.slice(0, MAX_CAPTION_CHARS - 1)}…`;
+  return clipText(words, MAX_CAPTION_CHARS);
 }

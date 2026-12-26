@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   agentWordsOf,
   TaskAutoChange,
   ACTIVE_STATES,
@@ -818,7 +819,7 @@ export function insertRepeatFindingsTask(
     workspaceMode: placementFor(project, undefined),
     reason: null,
     // Cut by characters, so the title stays one line within its limit however long the source's is.
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
+    title: Title.parse(title.length > TITLE_MAX ? `${cutWhole(title, TITLE_MAX - 1)}…` : title),
     description: [
       `The task ${quoted} (${source.id}) shipped at the retry limit: the ${found.role} step still rejected the work. These findings are open:`,
       found.notes,
@@ -938,7 +939,7 @@ export function insertAcceptanceFollowUp(
   const round = nested ? ` (round ${String(depth + (unlinked ? 2 : 1))})` : '';
   // Cut the name, not the round, so the title keeps its round within the limit.
   const room = TITLE_MAX - ACCEPTANCE_TITLE_PREFIX.length - round.length;
-  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${named.slice(0, room - 1)}…` : named}${round}`;
+  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${cutWhole(named, room - 1)}…` : named}${round}`;
   const origin =
     original.id === source.id
       ? ''
@@ -987,7 +988,7 @@ export function insertWatchpointFollowUp(
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
+    title: Title.parse(title.length > TITLE_MAX ? `${cutWhole(title, TITLE_MAX - 1)}…` : title),
     description: `${input.note}\n\nAsked for after a look at ${what} in the task "${source.title}" (${source.id}).${closed}`,
     acceptanceCriteria: [`The note is answered: ${agentWordsOf(input.note)}`],
     areas: source.areas,
@@ -1558,6 +1559,8 @@ interface LatestRunFacts {
   readonly batchBranch: string | null;
   readonly batchWorktree: string | null;
   readonly batchPassId: PassId | null;
+  /** How the task's project delivers now, not when the run was made. */
+  readonly delivery: Delivery;
 }
 
 const ciRootBatches = alias(schema.batches, 'ci_root_batches');
@@ -1610,6 +1613,7 @@ const latestRunColumns = {
   batchBranch: schema.batches.branch,
   batchWorktree: schema.batches.worktreePath,
   batchPassId: schema.batches.passId,
+  delivery: schema.projects.delivery,
 };
 
 /** The reason each held run was last held with, read from its state changes in one query. */
@@ -1652,6 +1656,7 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     .select(latestRunColumns)
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
     .leftJoin(schema.batches, batchOfRun)
     .leftJoin(ciRootBatches, ciRootJoin)
     .where(eq(schema.workstreams.taskId, row.id))
@@ -1698,6 +1703,7 @@ function toTaskDto(
           taskStatus: row.status,
           parked: row.boardColumnId !== null,
           workspaceMode: row.workspaceMode,
+          delivery: latest.delivery,
           run: { ...latest, holdReason, heldTitle },
           batch:
             latest.batchState === null
@@ -2039,6 +2045,7 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId, only?: SQL) {
     })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
     .leftJoin(schema.batches, batchOfRun)
     .leftJoin(ciRootBatches, ciRootJoin)
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))

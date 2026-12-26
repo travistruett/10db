@@ -23,6 +23,7 @@ describe('replayLanes', () => {
       handoffCauses: [],
       gates: [],
       commitTimes: [],
+      acceptance: [],
     });
 
     const figures = replayLanes(

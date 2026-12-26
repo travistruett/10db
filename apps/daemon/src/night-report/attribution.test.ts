@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { BatchId, ProjectId, TaskId, WorkstreamId } from '@10db/contracts';
+import {
+  OWNED_MEASURE_NOTE,
+  type BatchId,
+  type ProjectId,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import type { NightReportBatch, NightReportInputs, NightReportRunRows } from '@10db/db';
-import { createRootResolver, judgeLanding, Landing } from './attribution';
+import { createRootResolver, judgeLanding, judgeRunLanding, Landing } from './attribution';
 
 // The two rules the report's landings rest on: who an outcome is credited to, and whether a landing was verified.
 
@@ -26,6 +32,7 @@ const run = (n: number, taskId: TaskId, batchId: string): NightReportRunRows => 
   handoffCauses: [],
   gates: [],
   commitTimes: [],
+  acceptance: [],
 });
 const batch = (id: string, over: Partial<NightReportBatch> = {}): NightReportBatch => ({
   id: id as BatchId,
@@ -116,5 +123,61 @@ describe('night report attribution', () => {
       Landing.Verified,
     );
     expect(pr({ state: 'ABANDONED' }).landing).toBe(Landing.None);
+  });
+
+  type Row = NightReportRunRows['acceptance'][number];
+  type Verdict = Row['criteria'][number]['verdict'];
+  const owned = 'the gate finishes in under 1 minute';
+  const before: Row = {
+    atLanding: false,
+    criteria: [{ criterion: owned, verdict: 'unread', note: OWNED_MEASURE_NOTE }],
+  };
+  const atLanding = (verdict: Verdict): Row => ({
+    atLanding: true,
+    criteria: [
+      { criterion: owned, verdict, note: 'numbers' },
+      // A criterion the judge read is not one 10db timed.
+      { criterion: 'it works', verdict: 'not_met', note: 'read' },
+    ],
+  });
+
+  it.each<[string, Row[], Landing, { criteria?: string[]; accepted?: string[] }?]>([
+    ['a run with nothing to time', [], Landing.Verified],
+    ['a target met at landing', [before, atLanding('met')], Landing.Verified],
+    ['a target not met at landing', [before, atLanding('not_met')], Landing.TargetNotMet],
+    ['a target the landing could not read', [before, atLanding('unread')], Landing.TargetUnread],
+    ['a target no landing read', [before], Landing.TargetUnread],
+    [
+      'a target the builder accepted before landing',
+      [before],
+      Landing.Verified,
+      { accepted: [owned] },
+    ],
+    [
+      'a target accepted after a landing that did not meet it',
+      [before, atLanding('not_met')],
+      Landing.Verified,
+      { accepted: [owned] },
+    ],
+    [
+      'a target dropped from the task after landing',
+      [before, atLanding('not_met')],
+      Landing.Verified,
+      { criteria: ['it works'] },
+    ],
+    [
+      'a criterion a later attempt left to the lane',
+      [
+        before,
+        { atLanding: false, criteria: [{ criterion: owned, verdict: 'not_met', note: 'read' }] },
+      ],
+      Landing.Verified,
+    ],
+  ])('judges %s', (_name, acceptance, landing, task = {}) => {
+    const standing = () => ({
+      criteria: task.criteria ?? [owned, 'it works'],
+      accepted: new Set(task.accepted),
+    });
+    expect(judgeRunLanding(batch('a'), { acceptance }, standing).landing).toBe(landing);
   });
 });

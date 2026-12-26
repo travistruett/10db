@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import type { ShapeProposalRow } from '@10db/db';
 
 // Shape spec §6 Editing: an edit reaches the next turn as a note ("The builder set Compact
@@ -15,7 +16,7 @@ export function rowLabel(row: Pick<ShapeProposalRow, 'key' | 'body'>): string {
 }
 
 const truncate = (text: string, max: number): string =>
-  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+  text.length <= max ? text : `${cutWhole(text, max - 1).trimEnd()}…`;
 
 /** A value as a sentence shows it: a string as itself, anything else as JSON, cut short. */
 function valueText(value: unknown): string {

@@ -393,6 +393,8 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
       groups: [],
       verifiedLandings: 0,
       unverifiedLandings: 1,
+      targetNotMetLandings: 0,
+      targetUnreadLandings: 0,
       lead: { median: null, p90: null },
       loopFiledRuns: 0,
       loopFiledRunsWithoutRoot: 0,
@@ -519,6 +521,8 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         project: { id: mine, name: 'widgets' },
         report: {
           unverifiedLandings: 1,
+          targetNotMetLandings: 0,
+          targetUnreadLandings: 0,
           lead: { median: null, p90: null },
           falseSuccesses: 0,
           roots: [{ taskId: 'tsk_01a00000-0000-7000-8000-000000000001', landing: 'unverified' }],

@@ -40,6 +40,11 @@ export function refuseAgentStart(db: DbReader, taskId: TaskId, fresh: boolean): 
     return;
   }
   if (task.boardStatus === BoardStatus.Ready) return;
+  if (!parked && task.blocked?.startAgain === true)
+    throw new DomainError(
+      'conflict',
+      `Task ${task.title}'s failed run has no batch to ship in, so it can't be retried: start it over (fresh)`,
+    );
   // A parked task is Blocked too, whatever its run: say so rather than call it not ready.
   throw new DomainError(
     'conflict',

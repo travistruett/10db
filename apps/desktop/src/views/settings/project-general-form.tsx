@@ -56,6 +56,7 @@ export function ProjectGeneralForm({
     'precheckCommand',
     'generatedPaths',
     'regenerateCommand',
+    'flakeQuarantineAfter',
     'maxLanes',
     'autoStart',
     'autoStartPerDay',
@@ -190,6 +191,24 @@ export function ProjectGeneralForm({
             error={errors.regenerateCommand}
             onChange={(e) => {
               set({ regenerateCommand: e.currentTarget.value });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Quarantine Flaky Tests After"
+          description="10db's own checks, not GitHub's, ignore a Vitest file that flaked in this many tasks, until its fix task closes."
+        >
+          <NumberInput
+            aria-label="Quarantine Flaky Tests After"
+            placeholder="Off"
+            min={2}
+            max={20}
+            allowDecimal={false}
+            clampBehavior="none"
+            value={values.flakeQuarantineAfter}
+            error={errors.flakeQuarantineAfter}
+            onChange={(v) => {
+              set({ flakeQuarantineAfter: asNumber(v) });
             }}
           />
         </SettingRow>

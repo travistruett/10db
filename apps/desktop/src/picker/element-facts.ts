@@ -8,16 +8,20 @@ export const rectOf = (element: Element): PickRect => {
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 };
 
+/** The first `max` code units, never ending in half an emoji: the text goes to an agent. */
+const startOf = (text: string, max: number): string =>
+  text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+
 export const textOf = (element: Element): string => {
   const value = element instanceof HTMLInputElement ? element.value : '';
-  return (element.textContent || value).trim().replace(/\s+/g, ' ').slice(0, 200);
+  return startOf((element.textContent || value).trim().replace(/\s+/g, ' '), 200);
 };
 
 /** A short name for the element in the hover tag and the chip: its tag and the start of its text. */
 export function elementTitle(element: Element): string {
   const text = textOf(element);
   const tag = element.tagName.toLowerCase();
-  return text === '' ? tag : `${tag} “${text.length > 28 ? `${text.slice(0, 28)}…` : text}”`;
+  return text === '' ? tag : `${tag} “${text.length > 28 ? `${startOf(text, 28)}…` : text}”`;
 }
 
 const SELECTOR_MAX = 500;

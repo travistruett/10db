@@ -52,6 +52,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"general","kind":"row","label":"New Tasks Land In","description":"A branch on origin where new tasks land."},
   {"section":"general","kind":"row","label":"Pre-Check Command","description":"Stands in for the gate when GitHub has required checks."},
   {"section":"general","kind":"row","label":"Pull Request Title","description":"Starts every title, such as feat(desktop)."},
+  {"section":"general","kind":"row","label":"Quarantine Flaky Tests After","description":"10db's own checks, not GitHub's, ignore a Vitest file that flaked in this many tasks, until its fix task closes."},
   {"section":"general","kind":"row","label":"Regenerate Command","description":"Rebuilds the generated paths after the merge step."},
   {"section":"general","kind":"row","label":"Separate Copy for These Areas","description":"Area and hazard names that get their own copy."},
   {"section":"general","kind":"row","label":"Tasks a Day","description":"The most tasks Auto-start starts in one day."},

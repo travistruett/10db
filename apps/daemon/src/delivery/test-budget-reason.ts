@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import type { Git } from '../git';
 import { valueCardOf } from '../test-value';
 import { testBudgetLine } from './pr-text';
@@ -133,12 +134,12 @@ export async function autoTestBudgetLine(
     if (net <= 0) continue;
     const reason = coreReasonOf(commit.message);
     if (reason === null) return null;
-    reasons.add(reason.length > REASON_MAX ? `${reason.slice(0, REASON_MAX - 1)}…` : reason);
+    reasons.add(reason.length > REASON_MAX ? `${cutWhole(reason, REASON_MAX - 1)}…` : reason);
   }
   if (reasons.size === 0) return null;
   const summary = [...reasons].join('; ');
   const clipped =
-    summary.length > LINE_REASONS_MAX ? `${summary.slice(0, LINE_REASONS_MAX - 1)}…` : summary;
+    summary.length > LINE_REASONS_MAX ? `${cutWhole(summary, LINE_REASONS_MAX - 1)}…` : summary;
   return testBudgetLine(
     `${String(added)} new unit tests against a budget of ${String(budget)}, each added with a value card naming a core area or an escaped bug: ${clipped}`,
   );

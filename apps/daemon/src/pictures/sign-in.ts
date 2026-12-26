@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  cutWhole,
   AppCommandIntent,
   CommandRunPlace,
   copySignInCommand,
@@ -312,7 +313,7 @@ async function withStrayCheckout(
       realOrSelf(project.repoPath),
     ]);
     if (stray === null) return failure;
-    const shown = stray.length > STRAY_PATH_CHARS ? `${stray.slice(0, STRAY_PATH_CHARS)}…` : stray;
+    const shown = stray.length > STRAY_PATH_CHARS ? `${cutWhole(stray, STRAY_PATH_CHARS)}…` : stray;
     return {
       ...failure,
       problem: visibleLine(

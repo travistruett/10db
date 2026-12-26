@@ -32,6 +32,10 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.regenerateCommand === seed.regenerateCommand
         ? next.regenerateCommand
         : current.regenerateCommand,
+    flakeQuarantineAfter:
+      current.flakeQuarantineAfter === seed.flakeQuarantineAfter
+        ? next.flakeQuarantineAfter
+        : current.flakeQuarantineAfter,
     maxLanes: current.maxLanes === seed.maxLanes ? next.maxLanes : current.maxLanes,
     autoStart: current.autoStart === seed.autoStart ? next.autoStart : current.autoStart,
     autoStartPerDay:

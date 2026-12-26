@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   EventType,
   JudgeDecision,
   JudgeOutcome,
@@ -90,7 +91,7 @@ function shadowReading(probabilities: Readonly<Record<string, number>>): AssessR
 }
 
 const cut = (text: string): string =>
-  text.length > MAX_FIELD_CHARS ? `${text.slice(0, MAX_FIELD_CHARS)}…` : text;
+  text.length > MAX_FIELD_CHARS ? `${cutWhole(text, MAX_FIELD_CHARS)}…` : text;
 
 /** The titles and criteria of the tasks whose finished work is in the batch, as the judge reads them. */
 function tasksOf(db: Pick<StateStore, 'db'>['db'], root: BatchDto): readonly unknown[] {
