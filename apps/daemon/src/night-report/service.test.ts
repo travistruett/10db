@@ -49,7 +49,7 @@ describe('night report service', () => {
     const task = store.write((ctx) =>
       insertTask(ctx, project.id, {
         title: 'Speed up the gate',
-        acceptanceCriteria: ['x'],
+        acceptanceCriteria: ['the gate finishes in under 1 minute'],
         areas: ['api'],
       }),
     ).value;

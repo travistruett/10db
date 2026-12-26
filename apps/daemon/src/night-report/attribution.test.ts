@@ -141,13 +141,43 @@ describe('night report attribution', () => {
     ],
   });
 
-  it.each<[string, Row[], Landing]>([
+  it.each<[string, Row[], Landing, { criteria?: string[]; accepted?: string[] }?]>([
     ['a run with nothing to time', [], Landing.Verified],
     ['a target met at landing', [before, atLanding('met')], Landing.Verified],
     ['a target not met at landing', [before, atLanding('not_met')], Landing.TargetNotMet],
     ['a target the landing could not read', [before, atLanding('unread')], Landing.TargetUnread],
     ['a target no landing read', [before], Landing.TargetUnread],
-  ])('judges %s', (_name, acceptance, landing) => {
-    expect(judgeRunLanding(batch('a'), { acceptance }).landing).toBe(landing);
+    [
+      'a target the builder accepted before landing',
+      [before],
+      Landing.Verified,
+      { accepted: [owned] },
+    ],
+    [
+      'a target accepted after a landing that did not meet it',
+      [before, atLanding('not_met')],
+      Landing.Verified,
+      { accepted: [owned] },
+    ],
+    [
+      'a target dropped from the task after landing',
+      [before, atLanding('not_met')],
+      Landing.Verified,
+      { criteria: ['it works'] },
+    ],
+    [
+      'a criterion a later attempt left to the lane',
+      [
+        before,
+        { atLanding: false, criteria: [{ criterion: owned, verdict: 'not_met', note: 'read' }] },
+      ],
+      Landing.Verified,
+    ],
+  ])('judges %s', (_name, acceptance, landing, task = {}) => {
+    const standing = () => ({
+      criteria: task.criteria ?? [owned, 'it works'],
+      accepted: new Set(task.accepted),
+    });
+    expect(judgeRunLanding(batch('a'), { acceptance }, standing).landing).toBe(landing);
   });
 });

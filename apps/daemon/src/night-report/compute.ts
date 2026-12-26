@@ -7,7 +7,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import type { NightReportInputs, NightReportRunRows } from '@10db/db';
-import { createRootResolver, judgeRunLanding, Landing } from './attribution';
+import { createRootResolver, judgeRunLanding, Landing, type RunStanding } from './attribution';
 import { bindingConstraint } from './constraint';
 import { replayLanes, type LaneFigures } from './lanes';
 import { morningSections, type MorningSections } from './morning-sections';
@@ -120,12 +120,14 @@ function stoppedReason(reason: string | null): string {
 
 /**
  * Computes the report for a window from the store's rows: per project, the runs created in it, the root outcomes that
- * landed in it with their whole cost, and how lanes were used. Pure; `machineLaneCap` is the Mac's lane limit.
+ * landed in it with their whole cost, and how lanes were used. Pure; `machineLaneCap` is the Mac's lane limit and
+ * `standingOf` reads what a run's task asks for and what was accepted of it.
  */
 export function computeNightReport(
   inputs: NightReportInputs,
   window: ReportWindow,
   machineLaneCap: number,
+  standingOf: (run: NightReportRunRows) => RunStanding,
 ): ComputedReport {
   const sinceMs = window.since.getTime();
   const untilMs = window.until.getTime();
@@ -144,7 +146,7 @@ export function computeNightReport(
     if (run.state !== WorkstreamState.Done || run.batchId === null) continue;
     const batch = batches.get(run.batchId);
     if (batch === undefined) continue;
-    const { landing, at } = judgeRunLanding(batch, run);
+    const { landing, at } = judgeRunLanding(batch, run, () => standingOf(run));
     if (landing === Landing.None || at === null || !inWindow(at)) continue;
     const root = rootOf(run.taskId).root;
     if (root === null || root !== run.taskId) continue;

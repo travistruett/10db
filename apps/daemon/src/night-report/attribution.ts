@@ -65,21 +65,37 @@ export function judgeLanding(batch: NightReportBatch): LandingJudgement {
   return { landing: green ? Landing.Verified : Landing.Unverified, at: batch.shippedAt };
 }
 
+/** What a run's task asks for now, and what the builder has accepted of it (`acceptedCriteria`). */
+export interface RunStanding {
+  readonly criteria: readonly string[];
+  readonly accepted: ReadonlySet<string>;
+}
+
 /**
  * What a run's stored acceptance rows say of the targets 10db times at landing, or null when none is open. A
- * target is a criterion a read before the landing left to 10db; its result is the newest row's, which is the
- * landing's once the sweep wrote it. Nothing is measured here.
+ * target is a criterion the last read before the landing left to 10db, as the landing sweep takes it; its
+ * result is the newest row's, which is the landing's once the sweep wrote it. One the builder accepted, or the
+ * task no longer names, is not open, as for `isVerified`. Nothing is measured here.
  */
-function openTarget(rows: NightReportRunRows['acceptance']): Landing | null {
+function openTarget(
+  rows: NightReportRunRows['acceptance'],
+  standing: () => RunStanding,
+): Landing | null {
   const owned = new Set(
     rows
-      .filter((row) => !row.atLanding)
-      .flatMap((row) => row.criteria)
-      .filter((r) => r.note === OWNED_MEASURE_NOTE)
+      .findLast((row) => !row.atLanding)
+      ?.criteria.filter((r) => r.note === OWNED_MEASURE_NOTE)
       .map((r) => r.criterion),
   );
+  if (owned.size === 0) return null;
+  const { criteria, accepted } = standing();
+  const named = new Set(criteria);
   const open = (rows.at(-1)?.criteria ?? []).filter(
-    (r) => owned.has(r.criterion) && r.verdict !== AcceptanceVerdict.Met,
+    (r) =>
+      owned.has(r.criterion) &&
+      named.has(r.criterion) &&
+      !accepted.has(r.criterion) &&
+      r.verdict !== AcceptanceVerdict.Met,
   );
   if (open.length === 0) return null;
   return open.some((r) => r.verdict === AcceptanceVerdict.NotMet)
@@ -94,10 +110,11 @@ function openTarget(rows: NightReportRunRows['acceptance']): Landing | null {
 export function judgeRunLanding(
   batch: NightReportBatch,
   run: Pick<NightReportRunRows, 'acceptance'>,
+  standing: () => RunStanding,
 ): LandingJudgement {
   const judged = judgeLanding(batch);
   if (judged.landing !== Landing.Verified) return judged;
-  return { ...judged, landing: openTarget(run.acceptance) ?? judged.landing };
+  return { ...judged, landing: openTarget(run.acceptance, standing) ?? judged.landing };
 }
 
 // Titles the loop gives the tasks it files. A task carrying one without a recorded parent is still loop-filed.

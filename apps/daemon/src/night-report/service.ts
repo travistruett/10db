@@ -1,7 +1,8 @@
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NightReportDto, NightReportQuery } from '@10db/contracts';
-import { readNightReportInputs, type DbReader } from '@10db/db';
+import { getTask, readNightReportInputs, type DbReader } from '@10db/db';
+import { acceptedCriteria } from '../acceptance';
 import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import { computeNightReport } from './compute';
@@ -51,7 +52,10 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
       since: window.since.toISOString(),
       until: window.until.toISOString(),
     });
-    const computed = computeNightReport(inputs, window, deps.machineLaneCap());
+    const computed = computeNightReport(inputs, window, deps.machineLaneCap(), (run) => ({
+      criteria: getTask(deps.db, run.taskId).acceptanceCriteria,
+      accepted: acceptedCriteria(deps.db, run.id),
+    }));
     const reviewRounds = readReviewRoundsReport(deps.db);
     const stoppedRuns = readStoppedRunsReport(deps.db, now);
     const markdown = renderMarkdown({ ...computed, reviewRounds, stoppedRuns }, window);

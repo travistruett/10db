@@ -311,6 +311,35 @@ function readMorningInputs(db: DbReader, window: { since: string; until: string 
   return { projects, cards, assumptions, openAsks, accountUse };
 }
 
+/** The acceptance rows of each run, oldest first. */
+function readAcceptanceRows(
+  db: DbReader,
+  ids: readonly WorkstreamId[],
+): Map<string, NightReportRunRows['acceptance'][number][]> {
+  const rows = new Map<string, NightReportRunRows['acceptance'][number][]>();
+  for (const part of chunks(ids)) {
+    for (const row of db
+      .select({ id: schema.evidence.workstreamId, detail: schema.evidence.detail })
+      .from(schema.evidence)
+      .where(
+        and(
+          eq(schema.evidence.kind, EvidenceKind.Acceptance),
+          inArray(schema.evidence.workstreamId, part),
+        ),
+      )
+      .orderBy(schema.evidence.id)
+      .all()) {
+      // A stored detail that does not parse says nothing, as every read of a run's evidence treats it.
+      const read = AcceptanceDetail.safeParse(row.detail).data;
+      if (!read) continue;
+      const list = rows.get(row.id) ?? [];
+      list.push({ atLanding: read.atLanding === true, criteria: read.criteria });
+      rows.set(row.id, list);
+    }
+  }
+  return rows;
+}
+
 export function readNightReportInputs(
   db: DbReader,
   window: { since: string; until: string },
@@ -354,7 +383,6 @@ export function readNightReportInputs(
   const waits = new Map<string, NightReportRunRows['waits'][number][]>();
   const gates = new Map<string, NightReportRunRows['gates'][number][]>();
   const commits = new Map<string, string[]>();
-  const acceptance = new Map<string, NightReportRunRows['acceptance'][number][]>();
   const sessions = new Map<string, NightReportRunRows['sessions'][number][]>();
   const causes = new Map<string, (string | null)[]>();
   const batchOfRun = new Map<string, BatchId | null>(workstreams.map((w) => [w.id, w.batchId]));
@@ -427,25 +455,6 @@ export function readNightReportInputs(
       .where(inArray(schema.handoffs.workstreamId, part))
       .all())
       push(causes, h.id, h.cause);
-    for (const row of db
-      .select({ id: schema.evidence.workstreamId, detail: schema.evidence.detail })
-      .from(schema.evidence)
-      .where(
-        and(
-          eq(schema.evidence.kind, EvidenceKind.Acceptance),
-          inArray(schema.evidence.workstreamId, part),
-        ),
-      )
-      .orderBy(schema.evidence.id)
-      .all()) {
-      // A stored detail that does not parse says nothing, as every read of a run's evidence treats it.
-      const read = AcceptanceDetail.safeParse(row.detail).data;
-      if (read)
-        push(acceptance, row.id, {
-          atLanding: read.atLanding === true,
-          criteria: read.criteria,
-        });
-    }
     for (const landed of db
       .select({
         id: schema.evidence.workstreamId,
@@ -481,7 +490,7 @@ export function readNightReportInputs(
     handoffCauses: causes.get(w.id) ?? [],
     gates: gates.get(w.id) ?? [],
     commitTimes: commits.get(w.id) ?? [],
-    acceptance: acceptance.get(w.id) ?? [],
+    acceptance: [],
   }));
 
   const shippedAt = new Map<string, string>();
@@ -545,12 +554,28 @@ export function readNightReportInputs(
     }));
 
   const { cards, assumptions, openAsks, accountUse } = morning;
+  // Only a run that may be judged needs its acceptance rows: done, in a batch that landed since the window opened.
+  const landedSince = new Set(
+    batches
+      .filter(
+        (b) =>
+          b.state === 'SHIPPED' &&
+          [b.prMergedAt, b.shippedAt].some((at) => at !== null && at >= window.since),
+      )
+      .map((b) => b.id),
+  );
+  const acceptance = readAcceptanceRows(
+    db,
+    runs.flatMap((r) =>
+      r.state === 'DONE' && r.batchId !== null && landedSince.has(r.batchId) ? [r.id] : [],
+    ),
+  );
 
   return {
     projects,
     tasks,
     followUpSources,
-    runs,
+    runs: runs.map((run) => ({ ...run, acceptance: acceptance.get(run.id) ?? [] })),
     batches,
     cards,
     assumptions,
