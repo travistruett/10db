@@ -83,13 +83,10 @@ export function resolveInRepoReadings(
 ): { inside: true; rels: string[] } | { inside: false } {
   try {
     const root = realpathSync.native(repoPath);
-    const base = resolve(repoPath);
-    const readings = [
-      realPathOf(isAbsolute(filePath) ? filePath : `${base}${sep}${filePath}`),
-      realPathOf(resolve(base, filePath)),
-    ];
+    const { paths, complete } = realPathReadings(joinedAsWritten(resolve(repoPath), filePath));
+    if (!complete) return { inside: false };
     const rels: string[] = [];
-    for (const target of readings) {
+    for (const target of paths) {
       const rel = relative(root, target);
       if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         return { inside: false };
@@ -147,6 +144,11 @@ export function isEnvTemplateName(name: string): boolean {
  */
 export function isSecretFileName(name: string): boolean {
   return foldPathCase(name).startsWith(SECRET_FILE_PREFIX) && !isEnvTemplateName(name);
+}
+
+/** `path` from `base` with its `..` kept as written, for `realPathReadings`. */
+export function joinedAsWritten(base: string, path: string): string {
+  return isAbsolute(path) ? path : `${base}${sep}${path}`;
 }
 
 /**

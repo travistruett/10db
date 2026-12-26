@@ -38,7 +38,7 @@ export interface PassStartDeps {
 /** The most page-history reads that run at once, so a project with many pages spawns few gits. */
 const HISTORY_READS_AT_ONCE = 8;
 
-/** Why a pass can't open now, as a code the picker keys on, beside the words it shows. */
+/** Why a pass can't open now, as a code beside the words the picker shows. */
 const PassStartRefusal = {
   NoPageArea: 'no_page_area',
   PassOpen: 'pass_open',

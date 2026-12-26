@@ -90,7 +90,7 @@ export function checkNetworkHost(raw: string): string {
   }
   if (DOTTED_QUAD.test(host)) {
     const [first = '', second = ''] = host.split('.');
-    if (first === '127' || first === '0') {
+    if (first === '0') {
       throw refusal(`${host} is this machine: use the project's Allow localhost setting instead.`);
     }
     if (first === '169' && second === '254') {
