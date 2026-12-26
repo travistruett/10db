@@ -20,10 +20,9 @@ import {
 import { projectSlack } from '../stakeholders';
 
 /**
- * A failed batch does not hold an archive back: in an archived project it is never finished on its
- * own, not even when its branch is checked out again (`listBatchesFailedOffBranch`).
- *
- * What is still running in the project, as phrases for the refusal; empty when it is idle.
+ * What is still running in the project, as phrases for the refusal; empty when it is idle. A failed
+ * batch does not hold an archive back: in an archived project it is never finished on its own, not
+ * even when its branch is checked out again (`listBatchesFailedOffBranch`).
  */
 function runningInProject(db: DbReader, projectId: ProjectId): string[] {
   const running: string[] = [];

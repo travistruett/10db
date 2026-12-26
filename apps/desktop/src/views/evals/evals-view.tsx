@@ -215,7 +215,6 @@ function NoEvals({
   readonly assessment: EvalAssessment;
   readonly project: ProjectViewDto;
   readonly onNewEval: () => void;
-  /** Null where the project has no model to ask. */
   readonly onSuggest: () => void;
 }) {
   if (assessment.busy)
