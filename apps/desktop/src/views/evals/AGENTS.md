@@ -37,7 +37,10 @@
   offers "Copy a Prompt for Your Own Session", the sentence to paste in a session that runs the `10db-task` skill's
   "Assess a project's evals", and says why. `AssessmentNotice` heads the Evals page with the state: assessing, unavailable,
   failed (the reason) or "Not assessed yet" with Assess. A project with no eval file and no result is the
-  `NoEvals` empty state: New Eval (primary), Suggest Evals and Assess, all at the empty state's button size.
+  `NoEvals` empty state: New Eval (primary) and Suggest Evals, at the empty state's button size. It offers no Assess,
+  there or in the split menu: 10db looks for eval files by itself (`assess-triggers.ts`), and with none found an
+  assessment adds nothing Suggest Evals doesn't read. Where the daemon has no model to ask, the prompt to paste takes
+  Suggest Evals' place.
 - A suite row opens `SuiteDrawer` (`suite-drawer.tsx`, `GET /projects/:id/evals/:suiteKey?run=`). From the top: the title and
   meta, the bar, and a verdict in plain words for the shown run (`runVerdict` in `eval-figures.ts`: which models pass
   every gate and how many each misses, counts instead of names past three models, "Cheapest that passes" when a
@@ -74,9 +77,9 @@
   Board. The button is in the page header, on each gap row (prefills the name, the gap's reason as evidence and
   its `where` path) and over a goal's proposed eval (`PlanEval`) in a Plan's Documents tab (objective as name and
   sentence; decision, oracle and baseline pass through; its models become the picked ids).
-- Suggest Evals (`suggested-evals-modal.tsx`, `useEvalProposals`) is in New Eval's split menu beside Assess Again,
-  in the `NoEvals` state and behind the Goal step's "See what 10db suggests". Each suggestion shows the evidence it
-  rests on in the project's own words (a model call with no eval, a past fix, an open bug), and Use This opens the
+- Suggest Evals (`suggested-evals-modal.tsx`, `useEvalProposals`) is in New Eval's split menu (beside Assess Again
+  when there are evals), in the `NoEvals` state and behind the Goal step's "See what 10db suggests". Each suggestion
+  shows the evidence it rests on in the project's own words (a model call with no eval, a past fix, an open bug), and Use This opens the
   wizard filled in but for the bar. The answer is kept for the session (`staleTime: 'static'`), since reading it again
   is a model call and every event socket that opens invalidates every query: only Look Again asks again, and closing
   the window doesn't stop it. A suggestion filed as a task leaves the list.
