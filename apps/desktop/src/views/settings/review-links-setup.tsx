@@ -35,15 +35,16 @@ import {
   useStartRouterSetup,
 } from '../../daemon/router-setup-queries';
 import { openSignInPage } from '../../desktop/tauri';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { showPageNotOpened } from '../../shell/page-not-opened';
-import { refusalWords, STEPS_GUIDE, TestResult, useRoadTest } from './review-road-test';
+import { STEPS_GUIDE, TestResult, useRoadTest } from './review-road-test';
 import { ModalActions } from '../../shell/modal-actions';
 
 const TITLE = 'Set Up Review Links';
 const SIGN_UP = 'https://dash.cloudflare.com/sign-up';
 const FIND_A_NAME = 'https://dash.cloudflare.com/?to=/:account/registrar/register';
 
-/** What this Mac's own Connect takes: the router's address and its setup key. */
+/** What Connect takes from the window or a paired device: the router's address and its setup key. */
 function useConnectByHand() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -428,7 +429,7 @@ function Ready({ onClose }: { readonly onClose: () => void }) {
           )}
           {test.isError ? (
             <Text size="xs" c="red">
-              {refusalWords(test.error)}
+              {test.error.message}
             </Text>
           ) : null}
         </Stack>
@@ -462,7 +463,15 @@ function Ready({ onClose }: { readonly onClose: () => void }) {
 }
 
 /** For a router someone else set up, or an account 10db can't sign in to: the address and key its deploy printed. */
-function ByHand({ onBack, onDone }: { readonly onBack: () => void; readonly onDone: () => void }) {
+function ByHand({
+  onBack,
+  onDone,
+}: {
+  /** Null where there is nothing to go back to. */
+  readonly onBack: (() => void) | null;
+  readonly onDone: () => void;
+}) {
+  const host = useRemoteHost();
   const connect = useConnectByHand();
   const [address, setAddress] = useState('');
   const [setupKey, setSetupKey] = useState('');
@@ -489,13 +498,15 @@ function ByHand({ onBack, onDone }: { readonly onBack: () => void; readonly onDo
       />
       {connect.isError ? (
         <Text size="xs" c="red">
-          {refusalWords(connect.error)}
+          {connect.error.message}
         </Text>
       ) : null}
       <ModalActions>
-        <Button variant="default" onClick={onBack}>
-          Back
-        </Button>
+        {onBack === null ? null : (
+          <Button variant="default" onClick={onBack}>
+            Back
+          </Button>
+        )}
         <Button
           disabled={address.trim() === '' || setupKey === ''}
           loading={connect.isPending}
@@ -503,9 +514,39 @@ function ByHand({ onBack, onDone }: { readonly onBack: () => void; readonly onDo
             connect.mutate({ address: address.trim(), setupKey }, { onSuccess: onDone });
           }}
         >
-          Connect This Mac
+          {`Connect ${host?.name ?? 'This Mac'}`}
         </Button>
       </ModalActions>
+    </Stack>
+  );
+}
+
+/**
+ * The setup from a paired device. Cloudflare's page comes back to a localhost address, which is only the Mac's when
+ * the page was opened there, so this says where to sign in and connects by address and key.
+ */
+function FromAnotherDevice({
+  name,
+  onDone,
+}: {
+  readonly name: string;
+  readonly onDone: () => void;
+}) {
+  return (
+    <Stack gap="md">
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>
+          {`Sign in to Cloudflare in 10db on ${name}`}
+        </Text>
+        <Text size="sm" c="dimmed">
+          {`Cloudflare's page has to finish on the Mac that runs 10db. Open Settings › Remote Access › Review Links there, and 10db does the rest.`}
+        </Text>
+      </Stack>
+      <Divider />
+      <Text size="sm" fw={500}>
+        Or connect from here with an address and a setup key
+      </Text>
+      <ByHand onBack={null} onDone={onDone} />
     </Stack>
   );
 }
@@ -528,11 +569,7 @@ function SetupBody({ onClose }: { readonly onClose: () => void }) {
       },
     });
   };
-  const failed = start.isError
-    ? refusalWords(start.error)
-    : query.isError
-      ? refusalWords(query.error)
-      : null;
+  const failed = start.isError ? start.error.message : query.isError ? query.error.message : null;
   if (byHand)
     return (
       <ByHand
@@ -573,7 +610,8 @@ function SetupBody({ onClose }: { readonly onClose: () => void }) {
 
 /**
  * Set Up Review Links: what a link needs, then one sign-in to Cloudflare, after which 10db finds the router,
- * connects this Mac and tests it. Opened from Settings, the Workbench and Share for Review. Closing it ends a
+ * connects this Mac and tests it. A paired device can't sign in, and connects by address and key. Opened from
+ * Settings, the Workbench and Share for Review. Closing it ends a
  * sign-in still waiting and clears an outcome; steps 10db runs by itself carry on.
  */
 export function ReviewLinksSetup({
@@ -583,6 +621,7 @@ export function ReviewLinksSetup({
   readonly opened: boolean;
   readonly onClose: () => void;
 }) {
+  const host = useRemoteHost();
   const step = useRouterSetup().data?.step ?? RouterSetupStep.Idle;
   const tested = useReviewRouter().data?.lastTest?.failure === null;
   const starting = useIsStartingRouterSetup();
@@ -615,7 +654,11 @@ export function ReviewLinksSetup({
       size={520}
     >
       {/* Mounted per opening, so each starts from what a link needs. */}
-      <SetupBody onClose={close} />
+      {host === null ? (
+        <SetupBody onClose={close} />
+      ) : (
+        <FromAnotherDevice name={host.name} onDone={close} />
+      )}
     </Modal>
   );
 }

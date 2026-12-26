@@ -1,6 +1,7 @@
 import { RouterSetupDto, RouterSetupStep } from '@10db/contracts';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { useHostIsRemote } from '../hosts/remote-host';
 import { readJson } from './client';
 import { useDaemon } from './provider';
 import { reviewLinkKeys, reviewRouterKeys } from './review-link-queries';
@@ -27,12 +28,14 @@ export function isRunning(step: RouterSetupStep): boolean {
   }
 }
 
-/** Set Up Review Links' sign-in, read each second while a step runs. A paired device may not read it. */
+/** Set Up Review Links' sign-in, read each second while a step runs. It is this Mac's own: a paired device has none. */
 export function useRouterSetup() {
+  const remote = useHostIsRemote();
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   const setup = useQuery({
     queryKey: routerSetupKey,
+    enabled: !remote,
     retry: false,
     queryFn: async () => {
       const read = await readJson(await client['review-router'].setup.$get(), RouterSetupDto);

@@ -428,24 +428,48 @@ function ReadyView({ status }: { readonly status: SharingStatusDto }) {
 
 /**
  * Settings › Remote Access: Tailscale's steps read live, then Share, and Stop Sharing in the header while it is on;
- * below them, in every state, the Always-On Host list, Open at Login, Stay Reachable and what the Mac does after
- * a restart.
- * Whether it is shared is the frame's sharing icon's to say, so the page draws no state of its own. A window
- * showing another Mac gets one line instead: Stop Sharing there would cut the window off, and Open at Login and
- * Stay Reachable are that Mac's own.
+ * below them, in every state, the Always-On Host list, Open at Login, Stay Reachable, what the Mac does after a
+ * restart, and review links.
+ * Whether it is shared is the frame's sharing icon's to say, so the page draws no state of its own. A paired device
+ * (the phone, or a window showing another Mac) gets a line in place of the steps and Share: it reaches the Mac through
+ * them, so turning one off there would cut it off.
  */
 export function RemoteAccessSection() {
   const host = useRemoteHost();
   return host === null ? <RemoteAccessHere /> : <RemoteAccessOnHost name={host.name} />;
 }
 
+/** The Mac's own settings, below the steps that share it. */
+function HostCards({ status }: { readonly status: SharingStatusDto }) {
+  return (
+    <>
+      <AlwaysOnHostCard status={status} />
+      <StayOnCard status={status} />
+      <AfterRestartCard />
+    </>
+  );
+}
+
 function RemoteAccessOnHost({ name }: { readonly name: string }) {
+  const sharing = useSharingPolled();
+  const status = sharing.data;
   return (
     <Stack gap="md">
       <SettingsPageHeader sectionKey={SettingsSectionKey.RemoteAccess} />
       <Text size="sm">
-        {`Remote Access is set on ${name} itself, with Open at Login, Stay Reachable and the Always-On Host checks.`}
+        {`These are ${name}'s settings. Stop Sharing and the port are set in 10db there: changing either from here would cut this device off.`}
       </Text>
+      {status !== undefined ? (
+        <HostCards status={status} />
+      ) : sharing.isError ? (
+        <Text size="sm" c="red">
+          {sharing.error.message}
+        </Text>
+      ) : (
+        <PageLoading shape={PageLoadingShape.Cards} rows={1} label="Reading Remote Access" />
+      )}
+      <ReviewLinksCard />
+      <ReviewLinksTable />
     </Stack>
   );
 }
@@ -480,13 +504,7 @@ function RemoteAccessHere() {
         <Checklist key={status.port} status={status} />
       )}
       {/* Set before Share too, even before Tailscale is installed, so the host lists everything it lacks. */}
-      {status === undefined ? null : (
-        <>
-          <AlwaysOnHostCard status={status} />
-          <StayOnCard status={status} />
-          <AfterRestartCard />
-        </>
-      )}
+      {status === undefined ? null : <HostCards status={status} />}
       <ReviewLinksCard />
       <ReviewLinksTable />
       <RemoteAccessGuide guide={guide} />
