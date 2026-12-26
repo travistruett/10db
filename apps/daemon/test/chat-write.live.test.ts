@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -18,6 +18,7 @@ import {
   startLiveDaemon,
   until,
 } from './live-chat-daemon';
+import { note } from './live-lane';
 
 /**
  * A chat that writes in Your folder, on the real daemon and the builder's signed-in Claude plan. Manual,
@@ -29,12 +30,6 @@ const liveEnv = loadEnv(process.env);
 const live = liveEnv.TENDB_LIVE_CLAUDE === '1';
 // Needs `AWS_PROFILE` (a signed-in profile) and, when it is not us-east-1, `AWS_REGION`.
 const bedrockLive = live && liveEnv.TENDB_LIVE_BEDROCK === '1';
-
-function note(text: string): void {
-  console.info(text);
-  const file = liveEnv.TENDB_LIVE_REPORT;
-  if (file !== undefined) appendFileSync(file, `${text}\n`);
-}
 
 describe.skipIf(!live)('a chat that writes in Your folder, live, Claude plan', () => {
   it('edits a file and commits it as the builder, and runs no hook of the repository', async () => {

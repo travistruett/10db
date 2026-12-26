@@ -22,42 +22,16 @@ import { withoutWait } from './card-waits';
 import {
   CAUSE_SYMPTOMS,
   causeSymptomsOf,
-  SymptomKind,
   withHoldingUp,
   withOnlySymptoms,
   withSymptom,
 } from './cause-detail';
 import { openFailedCardFor } from './failed-card';
 import { failedCardRewrite, LATER_CHOICE } from './failed-card-choices';
-import { attachToGateCrashCause, lookupCrash, openGateCrashCause } from './gate-crash-cause';
 import { postNotice } from './notice';
-
-export { SymptomKind };
-
-/**
- * The kinds of card that may attach to a cause instead of being raised. Anything not named here keeps its
- * own card: a question, a proposal, a permission, a guardrail or sensitive path, an acceptance, a
- * watchpoint, money, and every kind added later.
- */
-export const ATTACHABLE_SYMPTOMS: Readonly<Record<SymptomKind, boolean>> = {
-  [SymptomKind.Stuck]: true,
-  [SymptomKind.WaitsOn]: true,
-  [SymptomKind.GateHold]: true,
-  [SymptomKind.GateCrash]: true,
-  [SymptomKind.ClaimWrite]: true,
-  [SymptomKind.WorkspaceProposal]: true,
-};
-
-/** Whether a card of `kind` may attach to a cause. A kind the table does not name never does. */
-export function isAttachable(kind: string): boolean {
-  return Object.entries(ATTACHABLE_SYMPTOMS).some(
-    ([known, attaches]) => known === kind && attaches,
-  );
-}
 
 /** A card a raiser would file, offered to a cause first. */
 export interface Symptom {
-  readonly kind: SymptomKind;
   /** The card's own fold key: the cause keeps one line per key. */
   readonly foldKey: string;
   /** What the cause card says of it. */
@@ -79,21 +53,14 @@ export interface AttachPlan {
 }
 
 /**
- * Where `symptom` would attach, read without writing: null when it keeps its own card (not on the
- * allow-list, or no open cause holds it).
+ * Where `symptom` would attach, read without writing: null when it keeps its own card, since no open cause
+ * holds it.
  */
 export function planAttach(
   db: DbReader,
   projectId: ProjectId,
   symptom: Symptom,
 ): AttachPlan | null {
-  if (!isAttachable(symptom.kind)) return null;
-  if (symptom.kind === SymptomKind.GateCrash) {
-    const card = openGateCrashCause(db, projectId);
-    if (card === undefined) return null;
-    const { isNew, same } = lookupCrash(card.detail, symptom.foldKey, symptom.line);
-    return { cardId: card.id, isNew, changed: !same, answers: true };
-  }
   const dependency = symptom.dependencyRunId ?? null;
   if (dependency === null) return null;
   const run = getWorkstreamRow(db, dependency);
@@ -124,10 +91,6 @@ export function causeFor(
   symptom: Symptom,
 ): AttachPlan | null {
   const plan = planAttach(ctx.tx, projectId, symptom);
-  if (plan !== null && symptom.kind === SymptomKind.GateCrash) {
-    attachToGateCrashCause(ctx, projectId, symptom, { open: false });
-    return plan;
-  }
   if (!plan?.changed) return plan;
   const card = getInboxItem(ctx.tx, plan.cardId);
   const symptoms = withSymptom(causeSymptomsOf(card.detail), {

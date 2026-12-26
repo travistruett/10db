@@ -1,18 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  isModelTier,
-  ModelTier,
-  requireProjectHarness,
-  signInHarnessOf,
-  StepRole,
-} from '@10db/contracts';
+import { ModelTier, projectHarness, signInHarnessOf } from '@10db/contracts';
 import { defaultAccountId, getAccountRow, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
 import type { AreaNamer } from '../folders';
-import { chooseModel } from '../routing';
 import { CompletionError, NO_DEFAULT_ACCOUNT, type AgentAdapter } from '../sessions';
-import { routingInputs } from '../team';
+import { tierDefaultChoice } from '../team';
 
 /** The tier that names areas: a cheap, quick model, since naming and merging a few dozen candidates needs no more. */
 const NAMING_MODEL = ModelTier.Efficient;
@@ -38,21 +31,12 @@ export function createAreaNamer(deps: AreaNamerDeps): AreaNamer {
     if (id === null) throw new CompletionError(NO_DEFAULT_ACCOUNT);
     const account = getAccountRow(deps.db, id);
     // A project's own pair; before a project exists, the account's default harness.
-    const harness =
-      on === undefined ? signInHarnessOf(account.kind) : requireProjectHarness(on, account);
+    const harness = on === undefined ? signInHarnessOf(account.kind) : projectHarness(on, account);
     // The tier's model on this account, by the tier's default and never by score, so naming is never refused.
-    const choice = chooseModel({
-      ...routingInputs(deps.db, { accountId: id, harness }),
-      def: { role: StepRole.Plan, need: 0 },
-      requirements: [{ kind: 'automatic' }],
-      effort: null,
-      fallback: null,
-      pinned: false,
-      task: { modelSetting: { kind: 'tier', tier: NAMING_MODEL }, effortPin: null },
-      project: { budgetCeiling: null },
-      byScore: false,
+    const choice = tierDefaultChoice(deps.db, { accountId: id, harness }, NAMING_MODEL, null, {
+      budgetCeiling: null,
     });
-    if (isModelTier(choice.model))
+    if (choice === null)
       throw new CompletionError(`${account.label} offers no model to name areas with.`);
     const launch = deps.launcher.session(
       account,

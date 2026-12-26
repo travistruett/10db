@@ -35,14 +35,9 @@ export interface NewDesignCheck {
 function toDto(row: DesignCheckRow): DesignCheckDto {
   return {
     id: row.id,
-    projectId: row.projectId,
-    shapeId: row.shapeId,
-    taskId: row.taskId,
-    attachmentId: row.attachmentId,
     purpose: row.purpose,
     mockupSha256: row.mockupSha256,
     shots: row.shots,
-    designMdPath: row.designMdPath,
     verdict: row.verdict,
     createdAt: row.createdAt,
   };

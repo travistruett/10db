@@ -146,7 +146,6 @@ const openedApp: Trim = (answer) => {
     ? {
         ...opened,
         url: `${new URL(opened.url).origin}/`,
-        signedIn: false,
         signedOutBecause: null,
       }
     : opened;

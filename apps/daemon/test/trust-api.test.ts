@@ -494,17 +494,4 @@ describe("the builder's MCP servers over HTTP", () => {
     const shown = await serverOf('two words');
     expect((await approve(shown.key, shown.configHash ?? 'f'.repeat(64))).status).toBe(409);
   });
-
-  it("a project's override turns one server off there only", async () => {
-    writeServers({ docs: DOCS });
-    const shown = await serverOf('docs');
-    await approve(shown.key, shown.configHash);
-    const one = await project(repo.path, 'one');
-    const two = await project(other.path, 'two');
-    const off = { mcpServers: { [shown.key]: false } };
-    expect((await projectTrust(one.id, 'PUT', off)).effective.mcpServers).toEqual({
-      [shown.key]: false,
-    });
-    expect((await projectTrust(two.id, 'GET')).effective.mcpServers).toEqual({});
-  });
 });

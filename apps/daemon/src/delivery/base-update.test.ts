@@ -8,13 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import {
-  BuilderOwns,
-  mintId,
-  type BatchDto,
-  type BatchId,
-  type WorkstreamDto,
-} from '@10db/contracts';
+import { mintId, type BatchDto, type BatchId, type WorkstreamDto } from '@10db/contracts';
 import {
   getBatch,
   getWorkstreamRow,
@@ -24,9 +18,9 @@ import {
   patchWorkstream,
   schema,
 } from '@10db/db';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { decidedByBuilder } from '../inbox';
+import { journal } from '../../test/drizzle-kit';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { gitIn } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
@@ -38,8 +32,6 @@ import {
   runCommits,
   workstreamChanges,
 } from './index';
-import { baseConflictKey, baseKeptKey } from './cards';
-import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
 
 // Each case builds a real repository, a worktree and a teammate's push: 3 to 12 s on an idle
@@ -49,10 +41,6 @@ import { INSTALL_SUMMARY } from './worktree-dependencies';
 vi.setConfig({ testTimeout: 120_000 });
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const signal = new AbortController().signal;
 
 const noticesKeyed = (batchId: BatchId, key: string) =>
@@ -873,8 +861,6 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
 
     it('shows one notice with the renumber steps when an ordinary file also conflicts beside a migration collision', async () => {
       h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-      const journal = (...tags: string[]): string =>
-        `${JSON.stringify({ version: '7', dialect: 'sqlite', entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })) }, null, 2)}\n`;
       h.commit(
         'packages/db/package.json',
         `${JSON.stringify({ name: '@10db/db', scripts: { generate: 'drizzle-kit generate' } })}\n`,
@@ -1388,21 +1374,9 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
 
     it('hides the regenerate notice once a gate finds the journal holds the branch’s migration', async () => {
       h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-      // Journals drizzle can read, so the gate can tell which migrations the branch's journal holds.
-      const journalOf = (...tags: string[]): string =>
-        `${JSON.stringify({
-          version: '7',
-          dialect: 'sqlite',
-          entries: tags.map((tag, idx) => ({
-            idx,
-            version: '6',
-            when: idx,
-            tag,
-            breakpoints: true,
-          })),
-        })}\n`;
       seedMain(true);
-      h.commit(`${DB}/meta/_journal.json`, journalOf('0000_init'));
+      // Journals drizzle can read, so the gate can tell which migrations the branch's journal holds.
+      h.commit(`${DB}/meta/_journal.json`, journal('0000_init'));
       h.git$('push', '-q', 'origin', 'main');
       const { batch } = await opened(h, { sessionStarted: true });
       await commitOnBatch(
@@ -1410,19 +1384,19 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         'src/index.ts',
         "import a from './a';\nimport b from './b';\nexport {};\n",
       );
-      await commitOnBatch(batch, `${DB}/meta/_journal.json`, journalOf('0000_init', '0001_mine'));
+      await commitOnBatch(batch, `${DB}/meta/_journal.json`, journal('0000_init', '0001_mine'));
       await commitOnBatch(batch, `${DB}/0001_mine.sql`, MINE);
       h.teammatePush(
         'main',
         'src/index.ts',
         "import a from './a';\nimport c from './c';\nexport {};\n",
       );
-      h.teammatePush('main', `${DB}/meta/_journal.json`, journalOf('0000_init', '0001_theirs'));
+      h.teammatePush('main', `${DB}/meta/_journal.json`, journal('0000_init', '0001_theirs'));
       h.teammatePush('main', `${DB}/0001_theirs.sql`, 'alter table a add c;\n');
       const updates = createBaseUpdates({
         ...h.ctx,
         generators: generating({
-          [`${DB}/meta/_journal.json`]: journalOf('0000_init', '0001_theirs'),
+          [`${DB}/meta/_journal.json`]: journal('0000_init', '0001_theirs'),
           [`${DB}/0002_other.sql`]: 'something else entirely;\n',
         }),
       });
@@ -1434,7 +1408,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       await commitOnBatch(
         batch,
         `${DB}/meta/_journal.json`,
-        journalOf('0000_init', '0001_theirs', '0002_mine'),
+        journal('0000_init', '0001_theirs', '0002_mine'),
         '-again',
       );
 
@@ -1817,18 +1791,9 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     expect(getBatch(h.store.db, batch.id).baseSha).toBe(batch.baseSha);
   });
 
-  it('closes the conflict card an earlier build raised when a gate shows the conflict as a notice, clears the notice once the branch holds the base, and closes the cards an earlier build raised then', async () => {
+  it('shows the conflict as a notice and clears it once the branch holds the base', async () => {
     h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
     const { batch } = await opened(h, { sessionStarted: true });
-    raise(h.inbox, h.project.id, {
-      tier: 'ask',
-      urgency: 'high',
-      closesWhen: { by: 'answer' },
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: `Batch "${batch.title}" conflicts with main`,
-      body: 'x',
-      foldKey: baseConflictKey(batch.id),
-    });
     await commitOnBatch(batch, 'README.md', '# ours\n');
     h.teammatePush('main', 'README.md', '# theirs\n');
     const updates = createBaseUpdates(h.ctx);
@@ -1850,22 +1815,6 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     );
     expect((await updates.beforeGate(batch.id, signal)).kind).toBe('up_to_date');
     expect(getBatch(h.store.db, batch.id).notices).toEqual([]);
-    expect(h.cards()).toEqual([]);
-
-    // The conflict and in-the-way cards an earlier build raised close once a gate finds the branch
-    // holds the base.
-    for (const foldKey of [baseConflictKey(batch.id), baseKeptKey(batch.id)])
-      raise(h.inbox, h.project.id, {
-        tier: 'ask',
-        urgency: 'high',
-        closesWhen: { by: 'answer' },
-        decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-        title: `Batch "${batch.title}" conflicts with main`,
-        body: 'x',
-        foldKey,
-      });
-    expect(h.cards()).toHaveLength(2);
-    expect((await updates.beforeGate(batch.id, signal)).kind).toBe('up_to_date');
     expect(h.cards()).toEqual([]);
   });
 });
@@ -1968,18 +1917,6 @@ describe('a migration numbered the same as one the base added since the batch wa
   // a generated directory is settled by regenerating it (the settled-conflicts tests above).
   const DRIZZLE = 'apps/api/drizzle';
   const JOURNAL = `${DRIZZLE}/meta/_journal.json`;
-
-  /** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
-  function journal(...tags: string[]): string {
-    const entries = tags.map((tag, idx) => ({
-      idx,
-      version: '6',
-      when: idx,
-      tag,
-      breakpoints: true,
-    }));
-    return `${JSON.stringify({ version: '7', dialect: 'sqlite', entries }, null, 2)}\n`;
-  }
 
   /** The batch generated 0001 on its old base; main gained its own 0001 meanwhile. */
   async function collided(): Promise<BatchDto> {

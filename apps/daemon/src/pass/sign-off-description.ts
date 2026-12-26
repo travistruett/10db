@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProjectId } from '@10db/contracts';
-import { fenced } from '../judge';
+import { fenced, modelJson } from '../judge';
 
 // What a signed-off page is called and what its commit says: a headline and a short body a model
 // writes from the builder's asks, the agent's replies and the change itself.
@@ -87,15 +87,7 @@ function asHeadline(text: string): string {
 
 /** The description in the model's reply, or null when it holds none. */
 export function readDescription(reply: string): PageDescription | null {
-  const block = /\{[\s\S]*\}/.exec(reply)?.[0];
-  if (block === undefined) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(block);
-  } catch {
-    return null;
-  }
-  const answer = Answer.safeParse(json);
+  const answer = Answer.safeParse(modelJson(reply));
   if (!answer.success) return null;
   const headline = asHeadline(answer.data.headline);
   if (headline === '') return null;

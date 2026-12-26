@@ -1,7 +1,7 @@
 import { ConversationState, EventType, type ChatId } from '@10db/contracts';
 import { getBatch, getBatchRow, getChat, schema } from '@10db/db';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { seedChat } from '../../test/fixtures';
 
@@ -10,10 +10,6 @@ import { seedChat } from '../../test/fixtures';
 // while it works.
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 function chat(title: string): ChatId {
   return h.state.write(
     (ctx) => seedChat(ctx, h.project.id, { title, state: ConversationState.IdleCold }).id,

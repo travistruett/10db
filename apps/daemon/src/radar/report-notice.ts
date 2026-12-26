@@ -1,7 +1,7 @@
 import { clipText, ResearchRunState, type ProjectId, type ResearchRunDto } from '@10db/contracts';
 import type { InboxService } from '../inbox';
 
-/** The key of a run's notice, and the fold key of the card it was before it became a notice. */
+/** The key of a run's notice. */
 const foldKeyOf = (run: Pick<ResearchRunDto, 'id'>): string => `radar-report:${run.id}`;
 
 const REPORT_NAME_MAX = 60;
@@ -95,29 +95,4 @@ function reportCounts(run: Pick<ResearchRunDto, 'openAct' | 'openTry'>): string 
   const tryOut = `${String(run.openTry)} to try`;
   if (run.openAct === 0) return tryOut;
   return run.openTry === 0 ? act : `${act}, ${tryOut}`;
-}
-
-type FindRunCard = (
-  foldKey: string,
-) => { readonly id: Parameters<InboxService['resolve']>[0] } | undefined;
-
-/** Closes a run's card, whatever is left open in its report. */
-export function closeRunCard(
-  inbox: Pick<InboxService, 'resolve'>,
-  findCard: FindRunCard,
-  run: ResearchRunDto,
-  reason: string,
-): void {
-  const card = findCard(foldKeyOf(run));
-  if (card !== undefined) inbox.resolve(card.id, reason);
-}
-
-/** Closes a run's card once nothing in its report is left open. */
-export function clearRunCard(
-  inbox: Pick<InboxService, 'resolve'>,
-  findCard: FindRunCard,
-  run: ResearchRunDto,
-): void {
-  if (run.openActTry > 0) return;
-  closeRunCard(inbox, findCard, run, 'Every finding of the report has been acted on');
 }

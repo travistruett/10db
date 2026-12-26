@@ -11,48 +11,27 @@ import {
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { tempDir } from './fixtures';
 import { bundleJson, P1_BODY } from './plan-bundle-fixture';
 import { taskListOf } from './task-list';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
 let effort: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('plan import');
-  repo = createTempRepo();
+beforeEach(() => {
   effort = tempDir('plan effort');
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    tickMs: 3_600_000,
-  });
 });
-afterEach(async () => {
-  await daemon.stop();
+// Registered before the daemon's hooks, so it runs after the daemon has stopped.
+afterEach(() => {
   effort.cleanup();
-  repo.cleanup();
-  data.cleanup();
 });
 
-const api = () => apiClient(daemon.url, daemon.token);
-
-const post = (path: string, body: unknown) => api().send('POST', path, body);
+const app = useApiDaemon('plan import');
+const { api, send: post } = app;
 
 async function seed(): Promise<ProjectId> {
   const project = await api().post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     areas: [

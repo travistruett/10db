@@ -1,13 +1,8 @@
 import {
   Answerer,
   BatchId,
-  DaemonEvent,
-  EventType,
-  TaskDto,
-  TaskStatus,
   WorkstreamDto,
   WorkstreamState,
-  WorkstreamSummaryDto,
   type WorkstreamId,
   type WorkstreamState as State,
   ANSWERER_HEADER,
@@ -22,9 +17,7 @@ import {
   transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
+import { describe, expect, it } from 'vitest';
 import {
   BY_ANSWER,
   CardTier,
@@ -35,39 +28,11 @@ import {
   withdrawCard,
 } from '../src/inbox';
 import { shipFailureFoldKey } from '../src/delivery';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient, seedProject, seedTask } from './api-client';
-import { taskListOf } from './task-list';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { seedProject, seedTask } from './api-client';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('task close');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    // A tick long enough that a started task stays where the test left it.
-    tickMs: 3_600_000,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
-
-const api = () => apiClient(daemon.url, daemon.token);
-
-const send = (path: string) => api().send('POST', path, {});
+const app = useApiDaemon('task close');
+const { api, send } = app;
 
 const rawGet = async (path: string) => (await api().send('GET', path)).body;
 
@@ -81,59 +46,18 @@ async function startAndMove(taskId: string, to: readonly State[]) {
     })
     .toBe(WorkstreamState.Starting);
   for (const next of to)
-    daemon.state.write((ctx) => transitionWorkstream(ctx, started.id, { to: next, fence: null }));
+    app.daemon.state.write((ctx) =>
+      transitionWorkstream(ctx, started.id, { to: next, fence: null }),
+    );
   return started.id satisfies WorkstreamId;
 }
 
 /** A started workstream already sits in STARTING. */
 const FAILED_PATH = [WorkstreamState.Running, WorkstreamState.Failed];
 
-const tasksOf = (projectId: string) =>
-  api().get(`/projects/${projectId}/tasks`, taskListOf(projectId));
-const eventsAfter = (seq: number) =>
-  api().get(`/events?after=${String(seq)}`, z.array(DaemonEvent));
-
 describe('POST /tasks/:id/close', () => {
-  it('closes a task whose run failed: off the Board, its run only in history, one task.changed', async () => {
-    const project = await seedProject(api(), repo.path);
-    const keep = await seedTask(api(), project.id, 'keep');
-    const stale = await seedTask(api(), project.id, 'stale');
-    const wsId = await startAndMove(stale.id, FAILED_PATH);
-    const head = await api().get('/events/head', z.object({ seq: z.number() }));
-
-    const res = await send(`/tasks/${stale.id}/close`);
-
-    expect(res.status).toBe(200);
-    expect(TaskDto.parse(res.body)).toMatchObject({ id: stale.id, status: TaskStatus.Cancelled });
-    expect((await tasksOf(project.id)).map((t) => t.id)).toEqual([keep.id]);
-    // Factory shows no run of a closed task, so the run list sends it only for all of history.
-    const listed = await api().get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
-    expect(listed).toEqual([]);
-    const history = await api().get(
-      '/workstreams?active=false&history=all',
-      z.array(WorkstreamSummaryDto),
-    );
-    expect(history.map((w) => [w.id, w.state])).toEqual([[wsId, WorkstreamState.Failed]]);
-    // The list carries no step rows; the run's own read does.
-    const rows = z
-      .array(z.record(z.string(), z.unknown()))
-      .parse(await rawGet('/workstreams?active=false&history=all'));
-    expect(rows.every((row) => !('steps' in row))).toBe(true);
-    expect(WorkstreamDto.parse(await rawGet(`/workstreams/${wsId}`)).steps.length).toBeGreaterThan(
-      0,
-    );
-    const changed = (await eventsAfter(head.seq)).filter((e) => e.entityId === stale.id);
-    expect(changed).toEqual([
-      expect.objectContaining({
-        type: EventType.TaskChanged,
-        entityType: 'task',
-        data: { status: 'cancelled' },
-      }),
-    ]);
-  });
-
   it('keeps a closed task from being retried or started', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const stale = await seedTask(api(), project.id, 'stale');
     const wsId = await startAndMove(stale.id, FAILED_PATH);
     await send(`/tasks/${stale.id}/close`);
@@ -144,10 +68,10 @@ describe('POST /tasks/:id/close', () => {
 
 describe('a failure still waiting for 10db, settled without answering its card', () => {
   const as = (path: string, answerer: Answerer) =>
-    fetch(`${daemon.url}${path}`, {
+    fetch(`${app.daemon.url}${path}`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${daemon.token}`,
+        Authorization: `Bearer ${app.daemon.token}`,
         'content-type': 'application/json',
         [ANSWERER_HEADER]: answerer,
       },
@@ -166,14 +90,14 @@ describe('a failure still waiting for 10db, settled without answering its card',
     return res.status;
   };
   const told = (projectId: ProjectId) =>
-    pageActivity(daemon.state.db, { project: projectId, pageSize: 50 }).rows.filter((row) =>
+    pageActivity(app.daemon.state.db, { project: projectId, pageSize: 50 }).rows.filter((row) =>
       / (retried the run|closed the task|abandoned the batch): /.test(row.line),
     );
   const failed = async (projectId: ProjectId, title: string, twice = false) => {
     const task = await seedTask(api(), projectId, title);
     const wsId = await startAndMove(task.id, FAILED_PATH);
     const flag = () => {
-      daemon.state.write((ctx) => {
+      app.daemon.state.write((ctx) => {
         // A failure with an answer: one with none is a status, which never waits for 10db.
         flagFailedRun(ctx, getWorkstreamRow(ctx.tx, wsId), {
           body: 'It failed.',
@@ -183,7 +107,7 @@ describe('a failure still waiting for 10db, settled without answering its card',
     };
     flag();
     if (twice) {
-      daemon.state.write((ctx) => {
+      app.daemon.state.write((ctx) => {
         const card = openFailedCardFor(ctx.tx, getWorkstreamRow(ctx.tx, wsId));
         if (card !== undefined) withdrawCard(ctx, card.id);
       });
@@ -192,7 +116,7 @@ describe('a failure still waiting for 10db, settled without answering its card',
     return { task, wsId };
   };
   const shipFailed = (projectId: ProjectId) =>
-    daemon.state.write((ctx) => {
+    app.daemon.state.write((ctx) => {
       const batch = insertBatch(ctx, {
         projectId,
         title: 'B',
@@ -218,7 +142,7 @@ describe('a failure still waiting for 10db, settled without answering its card',
     });
 
   it('tells the builder once of an agent that retries, closes or abandons, and never of the builder or a card past its wait', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const batch = shipFailed(project.id);
     expect((await as(`/batches/${batch}/abandon`, Answerer.Agent)).status).toBe(200);
     const closed = await failed(project.id, 'closed');

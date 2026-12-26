@@ -4,15 +4,12 @@ import {
   type PageRow,
   type ProjectDto,
   type ProjectPatch,
-  type WorkbenchSetupDto,
 } from '@10db/contracts';
 import { ActionIcon, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
-import { passKeys, useWorkbenchSetup } from '../../daemon/pass-queries';
-import { queryKeys, usePatchProject } from '../../daemon/queries';
+import { useWorkbenchSetup } from '../../daemon/pass-queries';
 import { RaisedPanel } from '../../shell/raised-panel';
 import {
   LAST_COLUMN_PX,
@@ -20,7 +17,8 @@ import {
   PAGE_TABLE_LOOK,
   ROUTE_COLUMN_WIDTH,
 } from './page-columns';
-import { addPagesPatch, dismissPagePatch, settledSetup } from './setup/setup-rules';
+import { addPagesPatch, dismissPagePatch } from './setup/setup-rules';
+import { useSetupSave } from './setup/use-setup-save';
 
 /** How many found pages show before Show More. */
 const FOUND_SHOWN = 3;
@@ -41,8 +39,7 @@ export function FoundPages({
   // The start page's view reads the setup; this only uses what it read.
   const { data: setup, fetchStatus } = useWorkbenchSetup(project.id, false);
   const refreshing = fetchStatus !== 'idle';
-  const queryClient = useQueryClient();
-  const patch = usePatchProject(project.id);
+  const patch = useSetupSave(project.id);
   const [all, setAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (pages.length === 0 || setup === undefined) return null;
@@ -60,18 +57,7 @@ export function FoundPages({
       setProblem(`${areasProblem} Open Scan for Pages to review the areas.`);
       return;
     }
-    patch.mutate(body, {
-      onError: () => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.workbenchSetup(project.id) });
-      },
-      onSuccess: (saved) => {
-        queryClient.setQueryData<WorkbenchSetupDto>(queryKeys.workbenchSetup(project.id), (old) =>
-          old === undefined ? old : settledSetup(old, saved),
-        );
-        void queryClient.invalidateQueries({ queryKey: queryKeys.workbenchSetup(project.id) });
-        void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
-      },
-    });
+    patch.save(body);
   };
   const shown = all ? pages : pages.slice(0, FOUND_SHOWN);
   const more = pages.length - shown.length;

@@ -1,6 +1,6 @@
 import { PassCopyState, PassState, type TaskId } from '@10db/contracts';
 import { Box, Flex } from '@mantine/core';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { markPassNotificationsActed, shownPassNotifications } from '../../desktop/notify-pass';
 import { CreateButton } from '../../shell/create-button';
 import { useFrameSlots } from '../../shell/frame-slots';
@@ -61,49 +61,42 @@ export function PassWorkspace(props: PassWorkspaceProps) {
   // As the window gains focus, the page a ready notification just named, or the one that has waited
   // longest when the shown page waits on nothing; never away from a draft. The composer of the page
   // then shown takes the cursor either way (spec §4.3), unless a dialog is open over the view.
-  const onFocus = useRef<() => void>(() => undefined);
   const [composerFocus, setComposerFocus] = useState(0);
-  useEffect(() => {
-    onFocus.current = () => {
-      const target = focusTarget({
-        now: Date.now(),
-        notified: shownPassNotifications(),
-        rows: rows.map((row) => ({ taskId: row.page.taskId, status: row.status })),
-        selected: shown?.page.taskId ?? null,
-        drafts: new Set(
-          rows
-            .map((row) => row.page.taskId)
-            .filter((taskId) => hasContent(sessionDrafts.get(draftKey.task(taskId)))),
-        ),
-      });
-      if (target !== null) {
-        markPassNotificationsActed(target);
-        if (target !== shown?.page.taskId) props.onSelect(target);
-      }
-      // The Preview's ask brought the window forward: its picks take the cursor, never the input.
-      if (focusIsPreviews()) return;
-      if (document.querySelector('[role="dialog"]') === null)
-        setComposerFocus((asked) => asked + 1);
-    };
+  const onFocus = useEffectEvent(() => {
+    const target = focusTarget({
+      now: Date.now(),
+      notified: shownPassNotifications(),
+      rows: rows.map((row) => ({ taskId: row.page.taskId, status: row.status })),
+      selected: shown?.page.taskId ?? null,
+      drafts: new Set(
+        rows
+          .map((row) => row.page.taskId)
+          .filter((taskId) => hasContent(sessionDrafts.get(draftKey.task(taskId)))),
+      ),
+    });
+    if (target !== null) {
+      markPassNotificationsActed(target);
+      if (target !== shown?.page.taskId) props.onSelect(target);
+    }
+    // The Preview's ask brought the window forward: its picks take the cursor, never the input.
+    if (focusIsPreviews()) return;
+    if (document.querySelector('[role="dialog"]') === null) setComposerFocus((asked) => asked + 1);
   });
   // An ask made as the Workbench opened (Open in Workbench goes and asks in one breath) has no listener to
   // reach: it is taken up here, at mount.
   const [picksFocus, setPicksFocus] = useState(() => (pendingPicksFocus() === null ? 0 : 1));
-  const select = useRef(props.onSelect);
-  useEffect(() => {
-    select.current = props.onSelect;
-  });
+  const select = useEffectEvent(props.onSelect);
   useEffect(() => {
     const pending = pendingPicksFocus();
-    if (pending !== null) select.current(pending);
+    if (pending !== null) select(pending);
     return onPicksFocus((taskId) => {
-      select.current(taskId);
+      select(taskId);
       setPicksFocus((asked) => asked + 1);
     });
   }, []);
   useEffect(() => {
     const focused = () => {
-      onFocus.current();
+      onFocus();
     };
     window.addEventListener('focus', focused);
     return () => {

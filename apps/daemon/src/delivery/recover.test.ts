@@ -14,7 +14,7 @@ import {
   restoreProject,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -38,10 +38,6 @@ import {
 } from './index';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const recover = () => recoverOn(h, { worktrees: false });
 
 /** An open batch of one task with one commit on its branch. */

@@ -1,6 +1,4 @@
-import { listOpenFlagRows, type DbReader } from '@10db/db';
 import type { TaskId } from '@10db/contracts';
-import type { InboxService } from '../inbox';
 
 const START_REFUSED_KEY_PREFIX = 'start-refused:';
 
@@ -35,29 +33,3 @@ export type StartRefusalCause = (typeof StartRefusalCause)[keyof typeof StartRef
 
 export const startRefusedKey = (taskIds: readonly TaskId[], cause: StartRefusalCause): string =>
   `${START_REFUSED_KEY_PREFIX}${[...taskIds].sort().join(',')}:${cause}`;
-
-const CAUSES: ReadonlySet<string> = new Set(Object.values(StartRefusalCause));
-
-/**
- * Closes, once at start, each open refused-start card an earlier daemon raised under a key that ended in its
- * title: a repeat of the refusal now folds under the cause's name, so the old card would be left beside the new
- * one. The builder starts again and gets the card in its new words. Returns how many it closed.
- */
-export function closeStartRefusalsUnderTitleKeys(
-  db: DbReader,
-  inbox: Pick<InboxService, 'resolve'>,
-): number {
-  let closed = 0;
-  for (const card of listOpenFlagRows(db)) {
-    const key = card.foldKey;
-    if (key === null || !key.startsWith(START_REFUSED_KEY_PREFIX)) continue;
-    const rest = key.slice(START_REFUSED_KEY_PREFIX.length);
-    if (CAUSES.has(rest.slice(rest.indexOf(':') + 1))) continue;
-    inbox.resolve(
-      card.id,
-      'This refusal is raised again in new words if the start is tried again.',
-    );
-    closed += 1;
-  }
-  return closed;
-}

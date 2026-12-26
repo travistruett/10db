@@ -7,41 +7,18 @@ import {
   SHAPE_FILES_MAX,
   ShapeFileDto,
 } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
+import { getFile } from '@10db/db';
+import { describe, expect, it } from 'vitest';
 import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepo, tempDir } from './fixtures';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('chat file remove');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'error',
-    caffeinate: () => null,
-    watch: false,
-    tickMs: 3_600_000,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
+const app = useApiDaemon('chat file remove', () => ({ logLevel: 'error' }));
 
 async function newChat() {
-  const api = apiClient(daemon.url, daemon.token);
+  const api = apiClient(app.daemon.url, app.daemon.token);
   const project = await api.post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     areas: [{ name: 'api', globs: ['src/api/**'] }],
@@ -50,10 +27,10 @@ async function newChat() {
 }
 
 const send = (method: string, path: string, body?: string) =>
-  fetch(`${daemon.url}${path}`, {
+  fetch(`${app.daemon.url}${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${daemon.token}`,
+      Authorization: `Bearer ${app.daemon.token}`,
       [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
@@ -78,12 +55,15 @@ describe('DELETE /chats/:chatId/files/:fileId', () => {
     const left = await added('left-out.txt');
     for (let n = 2; n < SHAPE_FILES_MAX; n += 1) await added(`more-${String(n)}.txt`);
     expect((await add('over.txt')).status).toBe(400);
+    const storedAt = (file: ShapeFileDto) => getFile(app.daemon.state.db, file.id).storedPath;
+    const leftPath = storedAt(left);
+    const sentPath = storedAt(sent);
 
     expect((await send('DELETE', `${files}/${left.id}`)).status).toBe(204);
-    expect(existsSync(left.storedPath)).toBe(false);
+    expect(existsSync(leftPath)).toBe(false);
     expect((await add('over.txt')).status).toBe(201);
 
     expect((await send('DELETE', `${files}/${sent.id}`)).status).toBe(409);
-    expect(existsSync(sent.storedPath)).toBe(true);
+    expect(existsSync(sentPath)).toBe(true);
   });
 });

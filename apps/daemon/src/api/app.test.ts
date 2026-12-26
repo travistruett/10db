@@ -174,7 +174,6 @@ describe('who answered a card', () => {
     const opened = {
       ok: true,
       url: link,
-      signedIn: true,
       copyId: CopyId.parse('0a1b2c3d4e5f'),
       signedOutBecause: null,
       route: '/settings',
@@ -192,7 +191,6 @@ describe('who answered a card', () => {
         expect(await answer(headers), path).toEqual({
           ...opened,
           url: 'http://127.0.0.1:4100/',
-          signedIn: false,
         });
       expect(await answer(BUILDER), path).toEqual(opened);
     }
@@ -253,7 +251,6 @@ describe("an answer whose secrets couldn't be taken out for an agent", () => {
         Promise.resolve({
           ok: true,
           url: 'no address?token=m4rkedsecret',
-          signedIn: true,
           copyId: CopyId.parse('0a1b2c3d4e5f'),
           signedOutBecause: null,
           route: '/',
@@ -373,37 +370,6 @@ describe('the task and batch lists', () => {
     expect(
       (await app(services).request(`/projects/${projectId}/tasks?taskIds=not-a-task`, auth)).status,
     ).toBe(400);
-  });
-});
-
-describe('shape routes', () => {
-  const projectId = mintId('Project');
-  const shapeId = mintId('Shape');
-
-  it('needs the token', async () => {
-    for (const [method, path] of [
-      ['GET', `/projects/${projectId}/shapes`],
-      ['GET', `/shapes/${shapeId}`],
-      ['POST', `/shapes/${shapeId}/convert`],
-      ['PATCH', `/shapes/${shapeId}/proposals/${mintId('ShapeProposal')}`],
-    ] as const)
-      expect((await app().request(path, { method })).status).toBe(401);
-  });
-});
-
-describe('knowledge routes', () => {
-  const pid = mintId('Project');
-  const pri = mintId('Principle');
-  const prp = mintId('Proposal');
-
-  it('needs the token', async () => {
-    for (const [method, path] of [
-      ['GET', `/projects/${pid}/knowledge`],
-      ['POST', `/projects/${pid}/decisions`],
-      ['GET', `/principles/${pri}/provenance`],
-      ['POST', `/proposals/${prp}/accept`],
-    ] as const)
-      expect((await app().request(path, { method })).status).toBe(401);
   });
 });
 

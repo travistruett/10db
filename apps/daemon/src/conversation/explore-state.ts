@@ -22,7 +22,7 @@ export type ExploreEvent =
   /** The builder's terminal never opened after the chat was taken over. */
   | { readonly type: 'terminal_failed' }
   | { readonly type: 'daemon_restart' }
-  | { readonly type: 'archive'; readonly confirmed: boolean }
+  | { readonly type: 'archive' }
   | { readonly type: 'do_it' };
 
 export interface ExploreFacts {
@@ -57,8 +57,6 @@ export const ExploreEffect = {
   RunQueue: 'run_queue',
   SendNow: 'send_now',
   HandBackNotice: 'hand_back_notice',
-  Archive: 'archive',
-  ArchiveAfterStop: 'archive_after_stop',
 } as const;
 export type ExploreEffect = (typeof ExploreEffect)[keyof typeof ExploreEffect];
 
@@ -151,7 +149,6 @@ function sealed(event: ExploreEvent): ExploreOutcome {
     case 'open_terminal':
       return refuse(SEALED_WORDS);
     case 'archive':
-      return to(S.Sealed, E.Archive);
     case 'started':
     case 'card_raised':
     case 'card_settled':
@@ -284,21 +281,20 @@ export function reduceExplore(
     case 'archive':
       switch (state) {
         case S.IdleWarm:
-          return to(S.IdleCold, E.Close, E.Archive);
+          return to(S.IdleCold, E.Close);
         case S.Starting:
-          return to(S.IdleCold, E.CancelStart, E.Archive);
+          return to(S.IdleCold, E.CancelStart);
         case S.Running:
-          return to(S.Stopping, E.Interrupt, E.ArchiveAfterStop);
+          return to(S.Stopping, E.Interrupt);
         case S.WaitingCard:
-          return to(S.Stopping, E.WithdrawCard, E.Interrupt, E.ArchiveAfterStop);
-        case S.Stopping:
-          return to(S.Stopping, E.ArchiveAfterStop);
+          return to(S.Stopping, E.WithdrawCard, E.Interrupt);
         case S.TakenOver:
-          return event.confirmed ? to(S.IdleCold, E.Archive) : refuse('End takeover and archive?');
+          return to(S.IdleCold);
+        case S.Stopping:
         case S.IdleCold:
         case S.PausedAccount:
         case S.EndedError:
-          return to(state, E.Archive);
+          return stay;
       }
       return stay;
     case 'do_it':

@@ -16,7 +16,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Box, Button, Group, Text } from '@mantine/core';
 import { useClipboard, useElementSize } from '@mantine/hooks';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { clockTime } from '../../shell/relative';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
@@ -50,7 +50,7 @@ import {
   useShowPlan,
 } from '../../daemon/chat-queries';
 import { useChatChanges } from '../../daemon/chat-changes-queries';
-import { useChatWork, useChooseWork, type ChoseWork } from '../../daemon/chat-work-queries';
+import { useChatWork, useChooseWork } from '../../daemon/chat-work-queries';
 import {
   useConversation,
   useConversationItemsState,
@@ -84,9 +84,9 @@ import { sessionAnnouncement, type SessionEvent } from './session-announcements'
 import { JudgeLine } from '../../conversation';
 import { SessionTitle } from './session-title';
 import { useSendNested } from './use-send-nested';
+import { useWorkChoiceBar } from './use-work-choice-bar';
 import { settledWords, WorkBar } from './work-bar';
 import { ChangesDrawer, BESIDE_PX, DRAWER_WIDTH } from './changes-drawer';
-import { barHidden } from './bar-hidden';
 import { changesChoice } from './changes-choice';
 import { ChangesPanel } from './changes-panel';
 import { dropNotes } from './plan/drop-notes';
@@ -340,22 +340,11 @@ export function ChatTab({
     toggleChanges();
     return true;
   });
-  // Esc hides the bar until a refused change asks again, which changes `askedAt`.
-  const [hiddenFor, setHiddenFor] = useState<string | null | undefined>(() =>
-    barHidden.get(chat.id),
-  );
-  const [settled, setSettled] = useState<{
-    readonly work: ChoseWork['work'];
-    readonly askedAt: string | null;
-  } | null>(null);
+  const workChoice = useWorkChoiceBar(chat);
+  const { askedAt, asking, shownSettled } = workChoice;
   const place = chat.work?.place ?? null;
-  const askedAt = chat.work?.askedAt ?? null;
-  const asking = place === WorkPlace.Choosing && hiddenFor !== askedAt;
   // The branch the checkout is on, as the work state read it; Your folder's read stands in until it arrives.
   const checkoutBranch = work.data?.branch ?? folder?.branch ?? null;
-  // What a lost choice said is kept until the next question is asked, which the bar's own line cannot do.
-  const shownSettled =
-    settled !== null && (askedAt === null || settled.askedAt === askedAt) ? settled.work : null;
   const movingTo = place === WorkPlace.Moving ? (chat.work?.branch ?? null) : null;
   // Holders that keep this chat's turn from writing: Send asks before a message runs.
   const keeping = keepingHolders(chat, folder);
@@ -369,10 +358,6 @@ export function ChatTab({
   const offered = models.data?.offered ?? [];
   const named = conversation.model ?? models.data?.default ?? null;
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
-  const asked = useRef(asking);
-  useEffect(() => {
-    asked.current = asking;
-  });
   const caps = conversation.capabilities;
   const working = WORKING_STATES.has(conversation.state);
   const removed = project === undefined;
@@ -439,7 +424,7 @@ export function ChatTab({
     const field = input.current;
     // A chat in the terminal puts the focus on Hand Back, the likely next act; a bar asking where the work
     // happens takes it, so 1, 2 and Esc work at once.
-    if (field === null || inTerminal || asked.current) return;
+    if (field === null || inTerminal || asking) return;
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
     // The focus moves when the tab is shown, not each time the chat changes state.
@@ -475,42 +460,34 @@ export function ChatTab({
   const clearWhy = (): void => {
     setWhy(null);
   };
-  const latest = useRef({ working, stopNow, changesOpen, closeChanges, highlighted, clearWhy });
-  useEffect(() => {
-    latest.current = { working, stopNow, changesOpen, closeChanges, highlighted, clearWhy };
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    if (highlighted && !event.defaultPrevented && !escapeIsTaken(event) && !escapeHasOwner(event)) {
+      event.preventDefault();
+      clearWhy();
+      return;
+    }
+    // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
+    // read as a layer that owns the key or as a Stop.
+    if (changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
+      const others = [...document.querySelectorAll('[role="dialog"]')].some(
+        (d) => d.getAttribute('aria-modal') !== 'false',
+      );
+      const popup = document.querySelector('[role="menu"], [aria-expanded="true"][aria-haspopup]');
+      if (!others && popup === null) {
+        event.preventDefault();
+        closeChanges();
+        return;
+      }
+    }
+    if (!working) return;
+    if (escapeIsTaken(event) || escapeHasOwner(event)) return;
+    event.preventDefault();
+    stopNow();
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      if (
-        latest.current.highlighted &&
-        !event.defaultPrevented &&
-        !escapeIsTaken(event) &&
-        !escapeHasOwner(event)
-      ) {
-        event.preventDefault();
-        latest.current.clearWhy();
-        return;
-      }
-      // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
-      // read as a layer that owns the key or as a Stop.
-      if (latest.current.changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
-        const others = [...document.querySelectorAll('[role="dialog"]')].some(
-          (d) => d.getAttribute('aria-modal') !== 'false',
-        );
-        const popup = document.querySelector(
-          '[role="menu"], [aria-expanded="true"][aria-haspopup]',
-        );
-        if (!others && popup === null) {
-          event.preventDefault();
-          latest.current.closeChanges();
-          return;
-        }
-      }
-      if (!latest.current.working) return;
-      if (escapeIsTaken(event) || escapeHasOwner(event)) return;
-      event.preventDefault();
-      latest.current.stopNow();
+      onEscape(event);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
@@ -905,8 +882,7 @@ export function ChatTab({
                     settled={shownSettled}
                     error={choose.error?.message ?? null}
                     onHide={() => {
-                      barHidden.set(chat.id, askedAt);
-                      setHiddenFor(askedAt);
+                      workChoice.hide();
                       input.current?.focus();
                     }}
                     onChoose={(next) => {
@@ -914,7 +890,7 @@ export function ChatTab({
                         { chatId: chat.id, place: next },
                         {
                           onSuccess: (answer) => {
-                            setSettled(answer.chosen ? null : { work: answer.work, askedAt });
+                            workChoice.settle(answer);
                             // The bar goes with the answer, and the focus it held goes to the composer.
                             input.current?.focus();
                           },

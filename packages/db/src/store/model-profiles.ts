@@ -1,5 +1,4 @@
 import {
-  ConflictError,
   EventType,
   mintId,
   ModelProfilePatch,
@@ -52,19 +51,10 @@ const toDto = ({ intelligence, ...rest }: Row): ModelProfileDto => ({
   scores: { intelligence },
 });
 
-export function insertModelProfile(ctx: WriteContext, input: NewModelProfile): ModelProfileDto {
-  if (findModelProfile(ctx.tx, input.provider, input.model, input.effort))
-    throw new ConflictError(`${input.model}@${input.effort} is already in the catalogue`);
+function insertModelProfile(ctx: WriteContext, input: CataloguedModelProfile): void {
   const row: Row = {
     id: mintId('ModelProfile'),
     ...input,
-    maker: null,
-    family: null,
-    tier: null,
-    status: null,
-    inputPrice: null,
-    outputPrice: null,
-    releaseDate: null,
     intelligence: null,
     costPerTaskUsd: null,
     outputTokensPerSecond: null,
@@ -79,7 +69,6 @@ export function insertModelProfile(ctx: WriteContext, input: NewModelProfile): M
   };
   ctx.tx.insert(schema.modelProfiles).values(row).run();
   ctx.emit({ type: EventType.ModelProfileSaved, entityType: 'model_profile', entityId: row.id });
-  return toDto(row);
 }
 
 export function findModelProfile(
@@ -235,8 +224,7 @@ export function upsertModelProfiles(
   for (const input of rows) {
     const existing = findModelProfile(ctx.tx, input.provider, input.model, input.effort);
     if (!existing) {
-      const created = insertModelProfile(ctx, input);
-      writeCatalogueFields(ctx, created.id, input);
+      insertModelProfile(ctx, input);
       continue;
     }
     if (CATALOGUE_FIELDS.every((field) => existing[field] === input[field])) continue;

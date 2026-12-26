@@ -505,15 +505,7 @@ export function createShapePreparer(
             ...(input.unsandboxedAsk === undefined
               ? {}
               : {
-                  unsandboxed: {
-                    agent: input.harness,
-                    mayRun: input.unsandboxedAsk.mayRun,
-                    changes: input.unsandboxedAsk.changes,
-                    bump: input.unsandboxedAsk.bump,
-                    background: input.unsandboxedAsk.background,
-                    remembers: input.unsandboxedAsk.remembers,
-                    checkoutState: input.unsandboxedAsk.checkoutState,
-                  },
+                  unsandboxed: { agent: input.harness, ...input.unsandboxedAsk },
                 }),
           },
           ...(input.limits === undefined ? {} : { limits: input.limits }),

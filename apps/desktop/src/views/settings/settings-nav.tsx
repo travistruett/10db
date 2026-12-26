@@ -37,8 +37,8 @@ import {
 import { hostsAvailable } from '../../hosts/host-store';
 import { SharingIcon } from '../../shell/sharing-indicator';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useId, useRef, useState } from 'react';
-import { useFrameSlots } from '../../shell/frame-slots';
+import { useId, useRef, useState } from 'react';
+import { useFindFocus } from '../../shell/use-find-focus';
 import { PanelSearch } from '../../shell/panel-search';
 import {
   isSettingsSectionKey,
@@ -184,33 +184,7 @@ export function SettingsNav() {
     (hit) => hit.section.key !== SettingsSectionKey.Host || hostsAvailable(),
   );
   const searching = query.trim() !== '';
-  const { panelShown, showPanel } = useFrameSlots();
-  const wantsFocus = useRef(false);
-  const [asked, setAsked] = useState(0);
-
-  // ⌘F while Settings is shown unfolds a folded panel, then focuses the search.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== 'f') return;
-      // A modal owns the keyboard while it is open.
-      if (document.querySelector('[role="dialog"][aria-modal="true"]') !== null) return;
-      event.preventDefault();
-      showPanel();
-      wantsFocus.current = true;
-      setAsked((count) => count + 1);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [showPanel]);
-  useEffect(() => {
-    if (!wantsFocus.current || !panelShown) return;
-    wantsFocus.current = false;
-    input.current?.focus();
-    input.current?.select();
-  }, [asked, panelShown]);
+  useFindFocus(input);
 
   const pick = (hit: (typeof hits)[number]): void => {
     open(hit);

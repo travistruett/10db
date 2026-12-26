@@ -38,8 +38,7 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 - **A project's gate-crash card** (`gate-crash-cause.ts`, `gate-crash-reports.ts`, `gate-crash-sweep.ts`,
   `gate-crash-answers.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`) is keyed
   `cause:gate-infra:<projectId>`, one per project. The runner's and the shipper's timed crash hold call
-  `GateCrashes.crashed`, which opens the card with that run's line or adds one; `planAttach`/`causeFor` route
-  `SymptomKind.GateCrash` to it. Every rewrite rebuilds title and body from the detail (`causeSymptoms`,
+  `GateCrashes.crashed`, which opens the card with that run's line or adds one (`attachToGateCrashCause`). Every rewrite rebuilds title and body from the detail (`causeSymptoms`,
   `crashLabel`, `openedAt`). `closeGateCrashCause` is the one close (the sweep after two passing gates of the
   project since `openedAt`, or an answer) and remembers `cause_closed.<key>`: a reopen within 24 hours sets
   `noPush`. Run Gate Again (`Runner.releaseHeldGates`) maps a crash hold's abort to settled only while no stop is
@@ -125,7 +124,7 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 
 ## Notice cards and the lane-park card
 
-- A flaky check's notice key is `flaky-check:<name>` (`resolveNoticeCards` closes an older open card of it); a judge
+- A flaky check's notice key is `flaky-check:<name>`; a judge
   outage whose cause may clear alone folds under `judge-outage` (`createJudgeOutageCard`).
   The judge-outage card's detail keeps `outageSince`, `pushedAt` and `failedCalls`, which its body shows as how long and how many;
   a day after `pushedAt` it is withdrawn and raised again, so the push repeats until the judge answers.

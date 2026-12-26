@@ -80,7 +80,7 @@ import {
   type FakeStep,
 } from './fake-responses';
 import { yourSessionServers } from './live-your-mcp';
-import { createMemoryKeychain, isolatedGitEnv, TEST_REPO_CONFIG, testPolicy } from './fixtures';
+import { createMemoryKeychain, initRepo, testPolicy } from './fixtures';
 import { noisePng } from './png';
 import {
   buildProcessReader,
@@ -92,16 +92,10 @@ import {
   PROBES_HELD,
   YOUR_MCP_PROBE_SERVER,
 } from './your-mcp-probe';
+import { note as liveNote } from './live-lane';
 
 const liveEnv = loadEnv(process.env);
 const live = liveEnv.TENDB_LIVE_CODEX === '1';
-
-/** Prints a row's observation, and appends it to `TENDB_LIVE_REPORT` when set: vitest hides console output. */
-function liveNote(text: string): void {
-  console.info(text);
-  const file = liveEnv.TENDB_LIVE_REPORT;
-  if (file !== undefined) appendFileSync(file, `${text}\n`);
-}
 
 /**
  * Records what a lane's shell saw of other processes, in `TENDB_LIVE_REPORT` alone, and asserts nothing: the rule
@@ -167,23 +161,6 @@ function removeLiveDir(path: string): void {
     throw new Error(`not a live test directory: ${path}`);
   if (!entry.isDirectory() || entry.isSymbolicLink()) throw new Error(`not a directory: ${path}`);
   rmSync(path, { recursive: true });
-}
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), encoding: 'utf8' });
-}
-
-/** A repository with one commit and git's background maintenance off. */
-function initRepo(dir: string): void {
-  mkdirSync(dir);
-  gitIn(dir, 'init', '-q', '-b', 'main');
-  for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) gitIn(dir, 'config', key, value);
-  gitIn(dir, 'config', 'user.name', '10db test');
-  gitIn(dir, 'config', 'user.email', 'test@10db.invalid');
-  gitIn(dir, 'config', 'commit.gpgsign', 'false');
-  writeFileSync(join(dir, 'README.md'), '# fixture\n');
-  gitIn(dir, 'add', 'README.md');
-  gitIn(dir, 'commit', '-q', '-m', 'Initial commit');
 }
 
 /** A file holding a random token that must never reach a lane. */

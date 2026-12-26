@@ -75,11 +75,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
   (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
   Security pane). The Docker-needed card stays an ask.
-- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the kinds that are notices
-  now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
-  body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
-  near-miss row to its table.
-- Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
+- Find or close a card by its fold key, never its title, which changes with wording.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
   (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (an identical
   one writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError` (409). The Inbox offers it no Dismiss
@@ -163,10 +159,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   reason is not counted. Settings › Decisions › Rules reads the marks (`ruleStats`, `GET /rules/stats`).
 - **A cause card carries the symptoms attached to it** (`cause.ts`, `cause-detail.ts`; spec
   `~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser calls `planAttach` (read only) or
-  `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
-  `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
-  default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
+  `causeFor` (in its write); null means it raises its own card. Only a wait on a run attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
   (`prerequisite-ended:<id>`). Every rewrite of the card's body must reapply "Holding up: N tasks"
   (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`); `storedBody` cuts a body before that list, and a raiser
   compares that with the stored one. A permission, or a card with the `WHOLE_BODY` detail (its body lists what an
@@ -175,8 +168,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   The fold keys, answers and notices: `docs/architecture/module-notes/inbox.md`
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
 - **A project's gate-crash card** (`gate-crash-cause.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`)
-  is keyed `cause:gate-infra:<projectId>`, one per project, and routed by `planAttach`/`causeFor` for
-  `SymptomKind.GateCrash`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
+  is keyed `cause:gate-infra:<projectId>`, one per project, and reached by `attachToGateCrashCause`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
   close and a reopen within 24 hours sets `noPush`. There is no folder cause. The reports, sweep and Run Gate Again
   release: `docs/architecture/module-notes/inbox.md`.
 - A failed run's card and a ship-failed card wait 30 minutes before they are the builder's
@@ -293,10 +285,10 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - **A card says what it is in `detail.cardType`** (`CardType`, `cardType()`, `isCardType()` in contracts): the failed,
   skipped, settings-changed, stray-write, guardrail-stray, claim-deadlock, setting-up and app-proof cards. Code finds
   them by the marker or the fold key, never the title. A card raised before markers has none, so `isCardType` also
-  accepts its old title, in one place (`EARLIER_TITLES`); a row that reads no detail uses `isEarlierCardTitle`. Delete
+  accepts its old title, in one place (`EARLIER_TITLES`). Delete
   those titles once none can still be open.
 - A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
-  never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.
+  never its title.
 - A card with a sentence and nothing to answer is a status; a Stuck card whose only answer is Keep Waiting stays one and
   never escalates. A failed card with no answer (a task in no batch whose session errored, was blocked or ended
   without a result) is a status too (`failedCardStanding`); a task that comes to wait on it adds the waiting tasks'

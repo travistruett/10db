@@ -1,7 +1,6 @@
 import { hasChangeClassifier, WatchpointLoudness, withWatchpointEntry } from '@10db/contracts';
-import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
-import { Alert, Button, Stack, Text } from '@mantine/core';
-import { IconEye } from '@tabler/icons-react';
+import type { ProjectDto, Watchpoint } from '@10db/contracts';
+import { Alert, Stack, Text } from '@mantine/core';
 import { useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
@@ -12,7 +11,6 @@ import {
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { LibraryItems } from './all-watchpoints-section';
@@ -22,7 +20,7 @@ import { SplitButton, SplitButtonLoading } from './split-button';
 import { Pill } from './table-cells';
 import { settingsSearch, watchpointFocus } from './focus-target';
 import { WatchpointDrawer } from './watchpoint-drawer';
-import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
+import { NothingWatched, useJustAdded, useRowEditing } from './watchpoint-editing';
 import {
   pickedChoice,
   coverageLookup,
@@ -62,7 +60,11 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const countFor = coverageLookup(useWatchpointCoverage(project.id));
   const added = useJustAdded();
   const set = useSetProjectWatchpoints(project.id);
-  const edit = useWatchpointEditing<ProjectRow>((row) => row.shown.label);
+  const edit = useRowEditing<ProjectRow>({
+    keyOf: (row) => row.key,
+    name: (row) => row.shown.label,
+    noun: 'watchpoint',
+  });
   const [removing, setRemoving] = useState<ProjectRow | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
   const [sorted, setSorted] = useSortByLoudness();
@@ -103,15 +105,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
     const named = rows.find((row) => watchpointFocus(row.key) === focus);
     if (named !== undefined) edit.request(named);
   }
-  const save = async (next: ProjectWatchpointEntry[], done: () => void) => {
-    edit.setProblem(null);
-    try {
-      await set.mutateAsync(next);
-      done();
-    } catch (error) {
-      edit.setProblem(refusal(error));
-    }
-  };
+  const save = edit.saver(set.mutateAsync);
   const tableRows = rows.map((row): WatchpointTableRow => ({
     key: row.key,
     label: row.shown.label,
@@ -177,20 +171,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
         {...(rows.length === 0 ? {} : { guide: guide.opener, actions: addButton })}
       />
       {rows.length === 0 ? (
-        <EmptyState
-          icon={IconEye}
-          title="Nothing watched yet"
-          extra={
-            <>
-              {addButton}
-              <Button variant="default" onClick={guide.opener.onOpen}>
-                {WATCHPOINTS_GUIDE}
-              </Button>
-            </>
-          }
-        >
-          Name the files you want to judge yourself, and 10db shows you every change to them.
-        </EmptyState>
+        <NothingWatched addButton={addButton} onGuide={guide.opener.onOpen} />
       ) : (
         <>
           {added.note}

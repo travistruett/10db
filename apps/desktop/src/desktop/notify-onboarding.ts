@@ -5,21 +5,15 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { notifications } from '@mantine/notifications';
-import { onAction, sendNotification } from '@tauri-apps/plugin-notification';
-import { z } from 'zod';
-import { markAllPassNotificationsActed, takeNotificationId } from './notify-pass';
-import { canNotify, isTauri } from './tauri';
+import { notificationClicks } from './notification-clicks';
+import { markAllPassNotificationsActed } from './notify-pass';
+import { canNotify } from './tauri';
 
 // When 10db finishes working out a project's app, the builder hears once: a Mantine toast while the window is
 // in front, a macOS notification when it is not, and nothing while that project's checklist is on screen. A
-// click opens the project's start page at the proof or the failing row. macOS reports a click to the listener
-// registered before the notification was sent, so the listener is registered once, at mount, and every send
-// waits for it, as the Workbench's and the Sessions' do.
+// click opens the project's start page at the proof or the failing row.
 
-const REMEMBERED = 20;
-
-let shown: readonly { readonly id: number; readonly projectId: ProjectId }[] = [];
-let listening: Promise<void> | null = null;
+const clicks = notificationClicks<ProjectId>();
 let opener: (projectId: ProjectId) => void = () => undefined;
 
 /** The projects whose checklist is drawn now; the count lets two views of one project overlap. */
@@ -35,36 +29,19 @@ export function showChecklist(projectId: ProjectId): () => void {
   };
 }
 
-const ClickedNotification = z.object({ notification: z.object({ id: z.number() }) });
-
 /**
  * Registers what a click on an onboarding notification or toast does, for as long as the app is mounted; the
  * returned function removes it. The native listener is a no-op in a browser, where only the toast clicks.
  */
 export function listenForOnboardingClicks(onClick: (projectId: ProjectId) => void): () => void {
   opener = onClick;
-  if (!isTauri()) {
-    return () => {
-      opener = () => undefined;
-    };
-  }
-  const registered = onAction((performed) => {
-    const clicked = ClickedNotification.safeParse(performed);
-    if (!clicked.success) return;
-    const target = shown.find((n) => n.id === clicked.data.notification.id);
-    if (target === undefined) return;
+  const stop = clicks.listen((projectId) => {
     markAllPassNotificationsActed();
-    onClick(target.projectId);
-  });
-  const mine = registered.then(() => undefined);
-  listening = mine;
-  registered.catch((error: unknown) => {
-    console.warn('10db: could not listen for notification clicks', error);
+    onClick(projectId);
   });
   return () => {
     opener = () => undefined;
-    if (listening === mine) listening = null;
-    registered.then((listener) => listener.unregister()).catch(() => undefined);
+    stop();
   };
 }
 
@@ -123,10 +100,6 @@ export async function notifyOnboardingEnded(
     });
     return;
   }
-  if (!isTauri() || listening === null) return;
-  await listening;
-  if (!(await canNotify())) return;
-  const id = takeNotificationId();
-  shown = [...shown, { id, projectId: run.projectId }].slice(-REMEMBERED);
-  sendNotification({ id, title: words.title, body: words.body });
+  if (!(await clicks.ready()) || !(await canNotify())) return;
+  clicks.send(run.projectId, words);
 }

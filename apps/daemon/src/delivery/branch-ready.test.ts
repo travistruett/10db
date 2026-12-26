@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InboxState, type BatchDto } from '@10db/contracts';
 import { getBatch, getInboxItem, listInbox, listWorkstreams, transitionBatch } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { wrongBranchCard } from './cards';
@@ -21,10 +21,6 @@ beforeEach(async () => {
   await h.jobs.idle();
   batch = getBatch(h.store.db, started.id);
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Takes the checkout off the batch branch, as the builder does, and raises the card the scheduler raises. */
 function checkoutOff(): void {
   h.git$('switch', '-q', 'main');

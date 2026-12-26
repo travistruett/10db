@@ -11,8 +11,9 @@ import {
 import { dirname, join } from 'node:path';
 import { BuilderOwns, type BatchDto } from '@10db/contracts';
 import { getBatch, listWorkstreams, patchProject, patchWorkstream, setBatchNotice } from '@10db/db';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { journal } from '../../test/drizzle-kit';
 import { pathOf } from '../../test/delivery-worlds';
 import { createTempRepo, isolatedGitEnv, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
@@ -41,13 +42,6 @@ const lostNotices = (batchId: BatchDto['id']): BatchDto['notices'] =>
 /** The notice that a failed regeneration leaves on the batch, which asks nothing. */
 const regenerateNotice = (batchId: BatchDto['id']): BatchDto['notices'][number] =>
   h.only(getBatch(h.store.db, batchId).notices.filter((n) => n.key === NOTICE_KEY.baseRegenerate));
-
-const journal = (...tags: string[]): string =>
-  `${JSON.stringify({
-    version: '7',
-    dialect: 'sqlite',
-    entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })),
-  })}\n`;
 
 /** A drizzle snapshot whose schema is `tables`, under an id of its own, as `generate` writes it. */
 const snapshot = (id: string, ...tables: string[]): string =>
@@ -234,10 +228,6 @@ describe('whether a migration on both sides is the branch’s own', () => {
 });
 
 describe('carrying a batch over when main and the batch both added migrations', () => {
-  afterEach(() => {
-    h.close();
-  });
-
   it("keeps main's migrations, re-creates the branch's after them under its name with no card, tells the batch what was renumbered, and adds what a later catch-up renumbered", async () => {
     const batch = await bothSidesAdded([{ tag: '0001_mine', sql: 'alter table a add b;\n' }]);
     const calls: (readonly CarriedMigration[])[] = [];

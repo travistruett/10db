@@ -34,7 +34,6 @@ import {
   Why,
   WorkstreamId,
   WorkstreamState,
-  WHOLE_PROJECT_PAGE,
   WorkspaceMode,
   Rigor,
   RigorSource,
@@ -90,7 +89,6 @@ import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
 import { queuedCopyBatchIds } from './local-copies';
-import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import { batchOfRun } from './run-batch';
 import { skipFollowUpSourceTask } from './skip-follow-ups';
@@ -485,34 +483,6 @@ export function insertPassPageTask(
   });
 }
 
-/**
- * Writes the task of a pass of one, in the caller's write: the whole-project page alone, in Your folder, the
- * brief as its description. The page is no project area, so the unknown-area check is skipped. The caller marks
- * the task as the pass's (`markTasksMadeByPass`) once the pass row exists.
- */
-export function insertWholeProjectTask(
-  ctx: WriteContext,
-  projectId: ProjectId,
-  input: {
-    readonly title: string;
-    readonly brief: string;
-    readonly acceptanceCriteria?: readonly string[];
-  },
-): TaskDto {
-  const project = getProject(ctx.tx, projectId);
-  return writeTask(ctx, projectId, {
-    title: Title.parse(input.title),
-    description: input.brief,
-    acceptanceCriteria: [...(input.acceptanceCriteria ?? [])],
-    areas: [WHOLE_PROJECT_PAGE.name],
-    dependsOn: [],
-    landing: taskLandingFor(project),
-    workspaceMode: WorkspaceMode.Shared,
-    reason: null,
-    proposalId: null,
-  });
-}
-
 const NO_COPY_WITHOUT_PULL_REQUESTS =
   'A separate copy needs pull request delivery; in this project every task works in your folder';
 
@@ -568,22 +538,8 @@ export function areasForProposal(
   proposalId: ProposalId,
   project: ProjectDto,
 ): readonly string[] {
-  const proposal = getProposal(tx, proposalId);
-  const source = tx
-    .select({ ref: schema.sources.ref })
-    .from(schema.sources)
-    .where(eq(schema.sources.id, proposal.sourceId))
-    .get();
-  const workstreamId = WorkstreamId.safeParse(source?.ref['workstreamId']);
-  if (workstreamId.success) {
-    const raiser = tx
-      .select({ areas: schema.tasks.areas })
-      .from(schema.workstreams)
-      .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
-      .where(eq(schema.workstreams.id, workstreamId.data))
-      .get();
-    if (raiser && raiser.areas.length > 0) return raiser.areas;
-  }
+  const raiser = proposalSourceTask(tx, proposalId);
+  if (raiser && raiser.areas.length > 0) return raiser.areas;
   const [only, ...others] = project.areas;
   return only && others.length === 0 ? [only.name] : [];
 }
@@ -1549,19 +1505,7 @@ function titleOf(db: DbReader, taskId: TaskId): string {
  * A run its batch left out did not ship its work, so a merge says nothing of it.
  */
 export function mergedDespiteFailure(db: DbReader, taskId: TaskId): boolean {
-  const latest = db
-    .select({
-      state: schema.workstreams.state,
-      noticeKey,
-      batchState: schema.batches.state,
-      prState: schema.batches.prState,
-    })
-    .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
+  const latest = latestRun(db, taskId);
   return (
     latest?.state === WorkstreamState.Failed &&
     !leftOutOfPullRequest(latest) &&
@@ -2547,8 +2491,12 @@ function latestRun(db: DbReader, taskId: TaskId) {
       nextAction: schema.workstreams.nextAction,
       laneBranch: schema.workstreams.laneBranch,
       batchId: schema.workstreams.batchId,
+      noticeKey,
+      batchState: schema.batches.state,
+      prState: schema.batches.prState,
     })
     .from(schema.workstreams)
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
@@ -2715,12 +2663,7 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, id))
     .all();
-  const ended: readonly string[] = [
-    WorkstreamState.Cancelled,
-    WorkstreamState.Failed,
-    WorkstreamState.Done,
-  ];
-  if (!runs.every((run) => ended.includes(run.state))) return null;
+  if (!runs.every((run) => isTerminal(run.state))) return null;
   if (runs.every((run) => run.state === WorkstreamState.Cancelled)) return null;
   const onItsWay: readonly (string | null)[] = [
     BatchState.Cutting,
@@ -2919,22 +2862,6 @@ export function placeTaskByRule(ctx: WriteContext, id: TaskId, proposed: Placeme
   return getTask(ctx.tx, id);
 }
 
-/** The latest run's facts that decide whether a task's work is somewhere a move would leave behind. */
-function latestRunWhere(db: DbReader, taskId: TaskId) {
-  return db
-    .select({
-      state: schema.workstreams.state,
-      laneBranch: schema.workstreams.laneBranch,
-      batchState: schema.batches.state,
-    })
-    .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
-}
-
 /** Why an open task stays where it is when the project's tasks move, or null when it may move. */
 function stayReason(
   db: DbReader,
@@ -2946,7 +2873,7 @@ function stayReason(
   // A rule's reason that sends a task to a copy stays with it: the rule would send it back at its next edit.
   if (project.workspaceMode === WorkspaceMode.Shared && task.placementReason !== null)
     return `placed in a separate copy: ${task.placementReason}`;
-  const run = latestRunWhere(db, task.id);
+  const run = latestRun(db, task.id);
   if (run && ACTIVE_STATES.includes(run.state)) return 'running';
   if (getTaskKeptWork(db, task.id) !== null || run?.laneBranch != null)
     return 'its work is in the folder';

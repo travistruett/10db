@@ -30,6 +30,7 @@ import { createCodexRpc, spawnAppServer, stopRpc } from './codex-app-server';
 import { codexAccountKey, codexKeyConfig, codexProcessEnv } from './codex-key-delivery';
 import { guardSocketPath } from './codex-session';
 import { CompletionError, type CompletionSpec } from './types';
+import { expiresAfter } from './login-stop';
 
 /**
  * What a tool-locked turn needs of the Codex adapter's own options, so the two never drift: the binary,
@@ -192,17 +193,15 @@ export async function completeWithCodex(
     });
 
     const ask = async <T>(method: string, params: unknown, schema: z.ZodType<T>): Promise<T> => {
-      let wait = noWait();
-      const deadline = new Promise<never>((_, reject) => {
-        wait = clock.setTimeout(() => {
-          reject(new CompletionError(`Codex did not answer ${method} in time.`));
-        }, CALL_MS);
-      });
+      const deadline = expiresAfter(
+        clock,
+        CALL_MS,
+        new CompletionError(`Codex did not answer ${method} in time.`),
+      );
       try {
-        return await Promise.race([proc.call(method, params, schema), deadline, over]);
+        return await Promise.race([proc.call(method, params, schema), deadline.expired, over]);
       } finally {
-        wait.cancel();
-        deadline.catch(() => undefined);
+        deadline.done();
       }
     };
 

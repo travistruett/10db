@@ -4,12 +4,10 @@ import {
   DaemonEvent,
   InboxItemDto,
   mintId,
-  PickerCandidate,
   ProjectDto,
   ProjectViewDto,
   TaskDto,
   WorkstreamDto,
-  WorkstreamStep,
 } from '@10db/contracts';
 import { DEFAULT_ACCOUNT } from './account-fixtures';
 
@@ -219,60 +217,6 @@ export function daemonEvent(overrides: Partial<DaemonEvent> = {}): DaemonEvent {
     entityId: mintId('Project'),
     data: {},
     at: AT,
-    ...overrides,
-  });
-}
-
-export function stepDto(overrides: Partial<WorkstreamStep> = {}): WorkstreamStep {
-  return WorkstreamStep.parse({
-    role: 'implement',
-    personaId: null,
-    personaName: 'Implementer',
-    tools: 'edit',
-    profileId: null,
-    model: 'sonnet',
-    effort: 'high',
-    need: 40,
-    reason: 'cheapest profile at or above 40 intelligence',
-    overBudget: false,
-    pinned: false,
-    status: 'pending',
-    attempts: 0,
-    startedAt: null,
-    sessionFloor: 0,
-    result: null,
-    earlier: [],
-    sentBack: 0,
-    setting: null,
-    ...overrides,
-  });
-}
-
-/** A picker candidate for `task`: proposed, claiming its areas, on the standard flow. */
-export function candidate(
-  task: TaskDto,
-  overrides: Partial<PickerCandidate> = {},
-): PickerCandidate {
-  return PickerCandidate.parse({
-    task,
-    proposed: true,
-    resumed: false,
-    unblocks: 0,
-    claims: task.areas.map((name) => ({ kind: 'area', name })),
-    conflict: null,
-    plan: {
-      rigor: 'standard',
-      steps: [
-        stepDto(),
-        stepDto({
-          role: 'review',
-          personaName: 'Reviewer',
-          tools: 'read_only',
-        }),
-      ],
-      overBudget: [],
-    },
-    planError: null,
     ...overrides,
   });
 }

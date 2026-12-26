@@ -1,15 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseProjectFile } from '@10db/contracts';
-import { getBatch, getPullRequestCopy, setProjectFile, transitionBatch } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getBatch, getPullRequestCopy, transitionBatch } from '@10db/db';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { opened, pathOf } from '../../test/delivery-worlds';
-import { keepParked, parkedContainers, type ComposeEngine, type CopyStacks } from '../sandbox';
+import { engines, STACK_SOCKET, withProfile } from '../../test/profile-stack';
+import { keepParked, parkedContainers } from '../sandbox';
 import { retireCopy, skipTeardown } from './copy-retire';
 import { sweepOrphanStacks } from './orphan-stacks';
 
-const SOCKET = '/var/run/docker.sock';
 let h: DeliveryHarness;
 let ran: string;
 
@@ -17,75 +16,8 @@ beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
   ran = join(h.dataDir, 'order');
 });
-afterEach(() => {
-  h.close();
-});
-
-/** A project whose 10db.json names a copy profile whose teardown notes that it ran. */
-function withProfile(command = `echo teardown >> '${ran}'`): void {
-  const text = JSON.stringify({
-    actions: {},
-    copy: {
-      compose: { files: ['compose.yml'], web: { service: 'proxy', port: 80 } },
-      teardown: { name: 'Drop', command },
-    },
-  });
-  h.state.write((c) => {
-    setProjectFile(c, h.project.id, parseProjectFile(text));
-  });
-}
-
-/** The engine's view of a copy's stack, and what removing it did, in order. */
-function engines(folder: string, options: { down?: boolean; fail?: boolean } = {}) {
-  const events: string[] = [];
-  const stacks: CopyStacks = {
-    containersOf: () =>
-      Promise.resolve({
-        engineDown: options.down === true,
-        containers:
-          options.down === true
-            ? []
-            : [
-                {
-                  id: 'web',
-                  socket: SOCKET,
-                  project: 'p',
-                  service: 'proxy',
-                  workingDir: folder,
-                  running: true,
-                  ports: [],
-                },
-              ],
-      }),
-    stackOnPort: () => Promise.resolve([]),
-  };
-  const compose: ComposeEngine = {
-    containersOf: (socket, project) =>
-      Promise.resolve([
-        {
-          id: 'web',
-          names: ['/web'],
-          image: 'app',
-          binds: [],
-          composeDir: folder,
-          composeProject: project,
-          socket,
-        },
-      ]),
-    removeContainer: () => {
-      events.push('removed');
-      return options.fail === true ? Promise.reject(new Error('refused')) : Promise.resolve();
-    },
-    networksOf: () => Promise.resolve([]),
-    removeNetwork: () => Promise.resolve(),
-    volumesOf: () => Promise.resolve([]),
-    removeVolume: () => Promise.resolve(),
-  };
-  return { events, stacks, compose };
-}
-
-async function closedCopy(teardown?: string) {
-  withProfile(teardown);
+async function closedCopy(teardown = `echo teardown >> '${ran}'`) {
+  withProfile(h, teardown);
   const { batch } = await opened(h);
   h.state.write((c) => {
     transitionBatch(c, batch.id, { to: 'SHIPPING' });
@@ -97,10 +29,10 @@ async function closedCopy(teardown?: string) {
 describe('retiring a profile copy removes its compose stack before its teardown', () => {
   it('removes the stack first, never wakes what was parked, and goes on', async () => {
     const batch = await closedCopy();
-    const { events, stacks, compose } = engines(pathOf(batch));
+    const { events, stacks, compose } = engines(() => pathOf(batch));
     let woken = 0;
     h.state.write((w) => {
-      keepParked(w, batch.id, [{ socket: SOCKET, id: 'web', name: 'web' }]);
+      keepParked(w, batch.id, [{ socket: STACK_SOCKET, id: 'web', name: 'web' }]);
     });
     const ctx = {
       ...h.ctx,
@@ -127,7 +59,7 @@ describe('retiring a profile copy removes its compose stack before its teardown'
 
   it('keeps the copy retiring, with the card, when the stack cannot be removed', async () => {
     const batch = await closedCopy();
-    const { stacks, compose } = engines(pathOf(batch), { fail: true });
+    const { stacks, compose } = engines(() => pathOf(batch), { fails: () => true });
 
     expect(
       await retireCopy(
@@ -145,7 +77,7 @@ describe('retiring a profile copy removes its compose stack before its teardown'
 
   it('retires with one notice when Docker is not running', async () => {
     const batch = await closedCopy();
-    const { stacks, compose } = engines(pathOf(batch), { down: true });
+    const { stacks, compose } = engines(() => pathOf(batch), { down: true });
 
     expect(
       await retireCopy(
@@ -166,7 +98,7 @@ describe('retiring a profile copy removes its compose stack before its teardown'
 describe('a stack left by a retire while Docker was down', () => {
   const never = (): AbortSignal => new AbortController().signal;
   const retireDown = async (batch: Awaited<ReturnType<typeof closedCopy>>) => {
-    const down = engines(pathOf(batch), { down: true });
+    const down = engines(() => pathOf(batch), { down: true });
     return retireCopy(
       { ...h.ctx, copyStacks: down.stacks, composeEngine: down.compose },
       batch.id,
@@ -174,7 +106,7 @@ describe('a stack left by a retire while Docker was down', () => {
     );
   };
   const sweptOver = async (folder: string): Promise<readonly string[]> => {
-    const up = engines(folder);
+    const up = engines(() => folder);
     await sweepOrphanStacks(
       { ...h.ctx, copyStacks: up.stacks, composeEngine: up.compose },
       never(),

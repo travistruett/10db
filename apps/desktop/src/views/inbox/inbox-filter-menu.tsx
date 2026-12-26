@@ -41,17 +41,48 @@ function Choice({
   );
 }
 
-function FilterGroup({
+/** One filter: "any", which removes it from the URL, then each value it can take. */
+function FilterGroup<K extends 'project' | 'kind' | 'outcome' | 'since'>({
   label,
-  children,
+  anyLabel,
+  filter,
+  choices,
+  search,
+  onChange,
 }: {
   readonly label: string;
-  readonly children: ReactNode;
+  readonly anyLabel: string;
+  readonly filter: K;
+  readonly choices: readonly {
+    readonly value: NonNullable<InboxSearch[K]>;
+    readonly label: string;
+  }[];
+  readonly search: InboxSearch;
+  readonly onChange: (next: InboxSearch) => void;
 }): ReactNode {
+  const choose = (value: InboxSearch[K] | null): void => {
+    onChange(withFilter(search, filter, value));
+  };
   return (
     <div role="group" aria-label={label}>
       <Menu.Label>{label}</Menu.Label>
-      {children}
+      <Choice
+        label={anyLabel}
+        checked={search[filter] === undefined}
+        onChoose={() => {
+          choose(null);
+        }}
+      />
+      {choices.map((choice) => (
+        <Choice
+          key={choice.value}
+          label={choice.label}
+          checked={search[filter] === choice.value}
+          onChoose={() => {
+            choose(choice.value);
+          }}
+        />
+      ))}
     </div>
   );
 }
@@ -80,91 +111,56 @@ export function InboxFilterMenu({
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown mah={420} style={{ overflowY: 'auto' }}>
-        <FilterGroup label="Project">
-          <Choice
-            label="All Projects"
-            checked={search.project === undefined}
-            onChoose={() => {
-              onChange(withFilter(search, 'project', null));
-            }}
-          />
-          {projects.map((project) => (
-            <Choice
-              key={project.id}
-              label={project.name}
-              checked={search.project === project.id}
-              onChoose={() => {
-                onChange(withFilter(search, 'project', project.id));
-              }}
-            />
-          ))}
-        </FilterGroup>
+        <FilterGroup
+          label="Project"
+          anyLabel="All Projects"
+          filter="project"
+          choices={projects.map((project) => ({ value: project.id, label: project.name }))}
+          search={search}
+          onChange={onChange}
+        />
         {tab === InboxTab.Updates ? null : (
           <>
             <Menu.Divider />
-            <FilterGroup label="Kind">
-              <Choice
-                label="Any Kind"
-                checked={search.kind === undefined}
-                onChoose={() => {
-                  onChange(withFilter(search, 'kind', null));
-                }}
-              />
-              {Object.values(InboxKind).map((kind) => (
-                <Choice
-                  key={kind}
-                  label={KIND_LABELS[kind]}
-                  checked={search.kind === kind}
-                  onChoose={() => {
-                    onChange(withFilter(search, 'kind', kind));
-                  }}
-                />
-              ))}
-            </FilterGroup>
+            <FilterGroup
+              label="Kind"
+              anyLabel="Any Kind"
+              filter="kind"
+              choices={Object.values(InboxKind).map((kind) => ({
+                value: kind,
+                label: KIND_LABELS[kind],
+              }))}
+              search={search}
+              onChange={onChange}
+            />
           </>
         )}
         {tab === InboxTab.Resolved ? (
           <>
             <Menu.Divider />
-            <FilterGroup label="Outcome">
-              <Choice
-                label="Any Outcome"
-                checked={search.outcome === undefined}
-                onChoose={() => {
-                  onChange(withFilter(search, 'outcome', null));
-                }}
-              />
-              {Object.values(InboxOutcome).map((outcome) => (
-                <Choice
-                  key={outcome}
-                  label={OUTCOME_LABELS[outcome]}
-                  checked={search.outcome === outcome}
-                  onChoose={() => {
-                    onChange(withFilter(search, 'outcome', outcome));
-                  }}
-                />
-              ))}
-            </FilterGroup>
+            <FilterGroup
+              label="Outcome"
+              anyLabel="Any Outcome"
+              filter="outcome"
+              choices={Object.values(InboxOutcome).map((outcome) => ({
+                value: outcome,
+                label: OUTCOME_LABELS[outcome],
+              }))}
+              search={search}
+              onChange={onChange}
+            />
             <Menu.Divider />
-            <FilterGroup label="When">
-              <Choice
-                label="Any Time"
-                checked={search.since === undefined}
-                onChoose={() => {
-                  onChange(withFilter(search, 'since', null));
-                }}
-              />
-              {Object.values(InboxSince).map((since) => (
-                <Choice
-                  key={since}
-                  label={SINCE_LABELS[since]}
-                  checked={search.since === since}
-                  onChoose={() => {
-                    onChange(withFilter(search, 'since', since));
-                  }}
-                />
-              ))}
-            </FilterGroup>
+            <FilterGroup
+              label="When"
+              anyLabel="Any Time"
+              filter="since"
+              choices={Object.values(InboxSince).map((since) => ({
+                value: since,
+                label: SINCE_LABELS[since],
+              }))}
+              search={search}
+              onChange={onChange}
+            />
           </>
         ) : null}
         <Menu.Divider />

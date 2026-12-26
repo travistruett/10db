@@ -44,7 +44,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
@@ -73,10 +73,8 @@ import {
   retireWorktree,
   type DeliveryContext,
 } from './index';
-import { baseConflictKey } from './cards';
 import { retireCopy } from './copy-retire';
 import { baseNotices } from './notices';
-import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
 
 /** A test that runs one batch per case in one repository takes as long as its cases together. */
@@ -91,10 +89,6 @@ beforeEach(() => {
   gateOut = join(h.dataDir, 'gate-ran-in');
   gate('true');
 });
-afterEach(() => {
-  h.close();
-});
-
 /** The project's gate: `check`, then the directory it ran in, written to `gateOut`. */
 function gate(check: string): void {
   h.state.write((c) =>
@@ -888,24 +882,14 @@ describe("the base, brought into a worktree batch's branch before the shipping g
     expect(notice?.body).not.toContain(batch.worktreePath ?? 'no worktree');
   });
 
-  it("clears the batch's base notices, and closes the cards an earlier build raised, when its worktree goes", async () => {
+  it("clears the batch's base notices when its worktree goes", async () => {
     const { batch, ws } = await opened(h);
     const path = pathOf(batch);
     h.state.write((w) => {
       setBatchNotice(w, batch.id, baseNotices.conflict(batch, path, ['README.md']));
       setBatchNotice(w, batch.id, baseNotices.kept(batch, path, ['build/']));
     });
-    raise(h.inbox, h.project.id, {
-      tier: 'ask',
-      urgency: 'high',
-      closesWhen: { by: 'answer' },
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: 'Batch conflicts with main',
-      body: 'x',
-      foldKey: baseConflictKey(batch.id),
-    });
     expect(getBatch(h.store.db, batch.id).notices).toHaveLength(2);
-    expect(h.cards()).toHaveLength(1);
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(batch.id);
     await h.jobs.idle();
@@ -914,7 +898,6 @@ describe("the base, brought into a worktree batch's branch before the shipping g
       worktreePath: null,
       notices: [],
     });
-    expect(h.cards()).toEqual([]);
   });
 
   it('names what kept main out in the fix task of a shipping gate that failed', async () => {
@@ -1462,13 +1445,6 @@ describe('a finished worktree with git-ignored files', () => {
       kept: null,
     },
     {
-      name: "only a commit hook's eslint cache",
-      to: 'ABANDONED',
-      patterns: ['.eslintcache'],
-      files: ['.eslintcache'],
-      kept: null,
-    },
-    {
       name: 'a file in an output directory ignored file by file',
       to: 'CLOSED',
       patterns: ['*.js'],
@@ -1489,13 +1465,6 @@ describe('a finished worktree with git-ignored files', () => {
       patterns: ['.env', '*.tsbuildinfo', '.eslintcache'],
       files: ['.env', 'tsconfig.tsbuildinfo', '.eslintcache'],
       kept: ['.env'],
-    },
-    {
-      name: 'a log outside any build-output directory',
-      to: 'CLOSED',
-      patterns: ['*.log'],
-      files: ['debug.log'],
-      kept: ['debug.log'],
     },
   ];
 
@@ -1553,6 +1522,7 @@ describe('a finished worktree with git-ignored files', () => {
           .soft(card?.body, name)
           .toContain(`git -C '${h.repo}' worktree remove --force --force '${wt}'`);
       }
+      expect(existsSync(h.keptRoot)).toBe(false);
     },
     LOOP_TIMEOUT,
   );
@@ -1734,20 +1704,5 @@ describe('a finished worktree whose own files are saved first', () => {
     expect(readFileSync(join(wt, '.env'), 'utf8')).toBe('local\n');
     expect(h.only(h.cards()).title).toBe('A finished task copy holds ignored files of yours');
     expect(savedNotices()).toEqual([]);
-  });
-
-  it("copies nothing and raises today's card when the rule is set to ask", async () => {
-    ignore('.env');
-    h.askBeforeSaving();
-    const { batch } = await opened(h);
-    const wt = pathOf(batch);
-    write(wt, ['.env']);
-    close(batch);
-
-    expect((await retireWorktree(h.ctx, batch.id)).kind).toBe('kept');
-
-    expect(getBatch(h.store.db, batch.id).worktreePath).toBe(wt);
-    expect(existsSync(h.keptRoot)).toBe(false);
-    expect(h.only(h.cards()).title).toContain('ignored files');
   });
 });

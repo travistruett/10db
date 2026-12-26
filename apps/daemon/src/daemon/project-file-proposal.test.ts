@@ -1,5 +1,5 @@
 import { parseProjectFile } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { createProjectFileProposer } from './project-file-proposal';
 
@@ -13,10 +13,6 @@ beforeEach(() => {
   );
   h.git$('push', '-q', 'origin', 'main');
 });
-afterEach(() => {
-  h.close();
-});
-
 const proposer = () =>
   createProjectFileProposer({
     git: h.git,

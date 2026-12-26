@@ -7,7 +7,6 @@ import {
   type SlackWorkspace,
 } from '@10db/contracts';
 import {
-  deleteContactsOutsideWorkspaces,
   getAppSetting,
   readAppSetting,
   liveSendsWhere,
@@ -15,8 +14,6 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { LEGACY_SLACK_BOT_ACCOUNT, type Keychain } from '../environment';
-import type { StateStore } from '../events';
 
 const WORKSPACES_SETTING = 'slack.workspaces';
 const projectSetting = (projectId: ProjectId): string => `slack.${projectId}`;
@@ -89,34 +86,3 @@ export function setProjectSlack(
 ): void {
   setAppSetting(ctx, projectSetting(projectId), { teamId });
 }
-
-/**
- * At startup, once: an earlier 10db kept the Slack token under one name for every workspace. When that item is
- * found, the Slack contact of every person whose workspace is not signed in is deleted, then the item. With no
- * such item nothing is deleted. A Keychain that can't be read (locked, timed out) leaves both for the next start.
- */
-export function cleanUpSlackSignIns(deps: {
-  readonly state: StateStore;
-  readonly keychain: Keychain;
-  readonly log: { warn(fields: object, message: string): void };
-}): void {
-  let legacy: string | null;
-  try {
-    legacy = deps.keychain.read(LEGACY_SLACK_BOT_ACCOUNT);
-  } catch (error) {
-    deps.log.warn({ error: errorName(error) }, 'the old Slack token could not be looked for');
-    return;
-  }
-  if (legacy === null) return;
-  const signedIn = readSlackWorkspaces(deps.state.db).map((w) => w.teamId);
-  deps.state.write((ctx) => {
-    deleteContactsOutsideWorkspaces(ctx, signedIn);
-  });
-  try {
-    deps.keychain.remove(LEGACY_SLACK_BOT_ACCOUNT);
-  } catch (error) {
-    deps.log.warn({ error: errorName(error) }, 'the old Slack token could not be removed');
-  }
-}
-
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'Error');

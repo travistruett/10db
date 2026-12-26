@@ -10,7 +10,7 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -19,10 +19,6 @@ import {
 import { tempDir, waitForAsync, seedChat } from '../../test/fixtures';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 type End = 'SHIPPED' | 'CLOSED' | 'ABANDONED';
 const ENDS: readonly End[] = ['SHIPPED', 'CLOSED', 'ABANDONED'];
 
@@ -375,28 +371,6 @@ describe('a batch that ended while the daemon was down', () => {
 });
 
 describe('what keeps the checkout where it is', () => {
-  it('a workstream RUNNING in the project when the batch is abandoned', async () => {
-    const state = 'RUNNING';
-    h = createDeliveryHarness();
-    const batch = await openBatch('ABANDONED');
-    const other = h.addTask('Elsewhere', { areas: ['ui'] });
-    const ws = h.state.write((c) =>
-      insertWorkstream(c, other.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
-    );
-    h.settle(ws.id, state);
-    await endLive(batch, 'ABANDONED');
-    expect.soft(where().branch, state).toBe(batch.branch);
-    expect
-      .soft(
-        h
-          .cards()
-          .filter((c) => c.title.startsWith("The project's folder wasn't"))
-          .map((c) => c.title),
-        state,
-      )
-      .toEqual(["The project's folder wasn't switched back: a task is running in it"]);
-  });
-
   it('its branch checked out in another worktree, which git would refuse to check out twice', async () => {
     h = createDeliveryHarness();
     const elsewhere = tempDir('main-worktree');

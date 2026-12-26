@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ShapeAttachmentRevisionId, ShapeFindingId, ShapeId, ShapeProposalId } from './ids';
+import { ShapeFindingId, ShapeProposalId } from './ids';
 import {
   Ceremony,
   ShapeFindingKind,
@@ -19,20 +19,9 @@ const Timestamp = z.iso.datetime();
  */
 export const ShapeFindingDto = z.object({
   id: ShapeFindingId,
-  shapeId: ShapeId,
   effortKey: z.string(),
   taskKey: z.string().nullable(),
   reviewer: z.enum(ShapeFindingReviewer),
-  /** An imported finding's reviewer, in the review's own words. */
-  reviewerName: z.string().nullable().default(null),
-  /** The document revision an imported finding was made on. */
-  revisionId: ShapeAttachmentRevisionId.nullable().default(null),
-  /** The section slug of that revision it is about. */
-  section: z.string().nullable().default(null),
-  /** An imported finding's severity, outcome and how, as the review wrote them. */
-  severityText: z.string().nullable().default(null),
-  outcomeText: z.string().nullable().default(null),
-  howDetail: z.string().nullable().default(null),
   kind: z.enum(ShapeFindingKind),
   /** A question has none. */
   severity: z.enum(ShapeFindingSeverity).nullable(),
@@ -42,8 +31,6 @@ export const ShapeFindingDto = z.object({
   how: z.string().nullable(),
   /** The round the effort was in when it was reported. */
   round: z.int().min(0),
-  /** The hash of the task the reviewer read, stamped by the daemon; null for an effort-level finding. */
-  taskHash: z.string().nullable(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -73,8 +60,6 @@ export const ShapeCeremonyDto = z.object({
   /** Forced to `spec`, and the builder pinned `direct`. */
   skippedByYou: z.boolean(),
   specWritten: z.boolean(),
-  /** The spec, when written. */
-  spec: z.string().nullable(),
 });
 export type ShapeCeremonyDto = z.infer<typeof ShapeCeremonyDto>;
 
@@ -83,9 +68,7 @@ export const ShapeRehearsalDto = z.object({
   proposalId: ShapeProposalId,
   /** The task's key: the proposal's own for a loose task, the goal task's inside a goal. */
   key: z.string(),
-  /** The task's content hash now. */
-  hash: z.string(),
-  /** A mark exists for this hash: the rehearsal read it and reported (zero questions included). */
+  /** A mark exists for the task's content now: the rehearsal read it and reported (zero questions included). */
   rehearsed: z.boolean(),
 });
 export type ShapeRehearsalDto = z.infer<typeof ShapeRehearsalDto>;
@@ -99,8 +82,6 @@ export type ShapeRehearseInput = z.infer<typeof ShapeRehearseInput>;
 /** `started`: a rehearsal turn is queued; `running`: one already is; `nothing`: every task has its mark. */
 export const ShapeRehearseResult = z.object({
   status: z.enum(['started', 'running', 'nothing']),
-  /** How many tasks the turn was told to read. */
-  tasks: z.int().min(0),
 });
 export type ShapeRehearseResult = z.infer<typeof ShapeRehearseResult>;
 

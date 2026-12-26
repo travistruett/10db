@@ -1,5 +1,4 @@
-import { GateSource } from '@10db/contracts';
-import { z } from 'zod';
+import { GateSource, PackageJsonFields } from '@10db/contracts';
 
 /** What a folder holds that names a gate command, already read from disk. */
 export interface FolderFiles {
@@ -19,10 +18,7 @@ export interface GateCandidate {
 
 const TARGETS = ['gate', 'check', 'test'] as const;
 
-const PackageJsonSchema = z.looseObject({
-  scripts: z.record(z.string(), z.string()).optional(),
-  packageManager: z.string().optional(),
-});
+const PackageJsonSchema = PackageJsonFields.pick({ scripts: true, packageManager: true });
 
 const TEST_PLACEHOLDER = 'echo "Error: no test specified" && exit 1';
 

@@ -218,7 +218,7 @@ export interface AppRuntime {
   /** A pass's app stopped: its reserved bytes are free. */
   releasePass(passId: PassId): void;
   resources(): AppResourcesDto;
-  /** What starting the target's app is expected to take, and whether it fits the budget now; starts nothing. */
+  /** What starting the target's app is expected to take; starts nothing. */
   expect(target: AppTarget): AppExpect;
   /** Where the copy's app answers while it runs; null otherwise. */
   appUrlOf(copyId: CopyId): AppUrl | null;
@@ -1940,18 +1940,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return false;
   }
 
-  /** What starting the target's app is expected to take, and whether it fits now. */
+  /** What starting the target's app is expected to take. */
   function expectOf(target: AppTarget): AppExpect {
     const projectId = projectIdOf(target);
-    if (projectId === null)
-      return { bytes: 0, ms: null, measured: false, fits: true, sentence: '' };
-    const { cost, warm, need, decision } = dryAdmission(target, projectId, HoldFor.Builder, null);
+    if (projectId === null) return { bytes: 0, ms: null, sentence: '' };
+    const { cost, warm, need } = dryAdmission(target, projectId, HoldFor.Builder, null);
     const ms = warm ? (cost?.warmMs ?? cost?.coldMs ?? null) : (cost?.coldMs ?? null);
-    const fits = decision.kind === AdmissionKind.Start;
     const parts = [`About ${(need.bytes / 1e9).toFixed(1)} GB`];
     if (ms !== null) parts.push(`about ${String(Math.max(1, Math.round(ms / 1000)))} s`);
     if (!need.measured) parts.push('estimate');
-    return { bytes: need.bytes, ms, measured: need.measured, fits, sentence: parts.join(' · ') };
+    return { bytes: need.bytes, ms, sentence: parts.join(' · ') };
   }
 
   /** The standing copy a task runs in, if it has one. */
@@ -2150,7 +2148,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           totalBytes: total,
           otherBusyLanes: busyLaneCount(db, null),
         }),
-        totalBytes: total,
       };
     },
     expect: expectOf,

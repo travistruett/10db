@@ -6,8 +6,6 @@ import {
 } from '@10db/contracts';
 import {
   findAccountRow,
-  findOpenByFoldKey,
-  getProject,
   getRadarSettings,
   listResearchRuns,
   requireResearchRun,
@@ -17,8 +15,6 @@ import {
 import type { ApiServices, RadarRoutes } from '../api';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
-import type { InboxService } from '../inbox';
-import { clearRunCard, closeRunCard } from './report-notice';
 import { radarRunTarget } from './account';
 import { radarSearchStatus } from './search-status';
 import type { RadarSchedule } from './schedule';
@@ -43,7 +39,6 @@ export interface RadarDeps {
   readonly state: StateStore;
   /** Made first, since the engine's owner hooks report to it; the routes join it once services exist. */
   readonly runs: RadarRuns;
-  readonly inbox: Pick<InboxService, 'flag' | 'notice' | 'resolve'>;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
   readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'get'>;
   readonly topics: RadarTopics;
@@ -53,29 +48,7 @@ export interface RadarDeps {
 export function createRadar(deps: RadarDeps): Radar {
   const { runs } = deps;
   const list = () => listResearchRuns(deps.state.db);
-  const triage = createRadarTriage({
-    ...deps,
-    archived: (run) => {
-      const projectId = run.projectIds[0];
-      if (projectId === undefined) return;
-      closeRunCard(
-        deps.inbox,
-        (foldKey) => findOpenByFoldKey(deps.state.db, projectId, foldKey),
-        run,
-        'The report was archived',
-      );
-    },
-    changed: (run) => {
-      const projectId = run.projectIds[0];
-      if (projectId === undefined) return;
-      clearRunCard(
-        deps.inbox,
-        (foldKey) =>
-          findOpenByFoldKey(deps.state.db, getProject(deps.state.db, projectId).id, foldKey),
-        run,
-      );
-    },
-  });
+  const triage = createRadarTriage(deps);
   const putSettings = (body: RadarSettingsDto): RadarSettingsDto => {
     if (
       body.everywhereAccountId !== null &&

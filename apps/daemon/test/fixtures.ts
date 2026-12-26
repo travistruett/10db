@@ -203,22 +203,31 @@ export const TEST_REPO_CONFIG = {
 } as const;
 
 /**
- * Builds the repository `createTempRepo` copies: one commit on main, with `TEST_REPO_CONFIG` and a
- * test identity. `repo-template.global.ts` builds it once per test run and removes it after.
+ * Makes `dir` a repository with `files` (relative path to content) committed on main, `TEST_REPO_CONFIG`
+ * and a test identity.
+ */
+export function initRepo(
+  dir: string,
+  files: Readonly<Record<string, string>> = { 'README.md': '# fixture\n' },
+): void {
+  mkdirSync(dir, { recursive: true });
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) gitIn(dir, 'config', key, value);
+  gitIn(dir, 'config', 'user.name', '10db test');
+  gitIn(dir, 'config', 'user.email', 'test@10db.invalid');
+  gitIn(dir, 'config', 'commit.gpgsign', 'false');
+  for (const [path, content] of Object.entries(files)) writeIn(dir, path, content);
+  gitIn(dir, 'add', ...Object.keys(files));
+  gitIn(dir, 'commit', '-q', '-m', 'Initial commit');
+}
+
+/**
+ * Builds the repository `createTempRepo` copies. `repo-template.global.ts` builds it once per test run
+ * and removes it after.
  */
 export function buildRepoTemplate(): TempDir {
   const dir = tempDir('repo-template');
-  const env = isolatedGitEnv();
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-C', dir.path, ...args], { env, stdio: 'pipe' });
-  git('init', '-q', '-b', 'main');
-  for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) git('config', key, value);
-  git('config', 'user.name', '10db test');
-  git('config', 'user.email', 'test@10db.invalid');
-  git('config', 'commit.gpgsign', 'false');
-  writeFileSync(join(dir.path, 'README.md'), '# fixture\n');
-  git('add', 'README.md');
-  git('commit', '-q', '-m', 'Initial commit');
+  initRepo(dir.path);
   return dir;
 }
 

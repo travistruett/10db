@@ -4,7 +4,6 @@ import {
   ConversationState,
   ShapeFindingState,
   Effort,
-  harnessesOf,
   InvalidError,
   mintId,
   projectHarness,
@@ -95,10 +94,9 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
     const own = getConversation(state.db, chat.conversationId).accountId;
     const ownRow = findAccountRow(state.db, own);
     const ownHarness = ownRow === undefined ? null : projectHarness(project, ownRow);
-    const other = listAccounts(state.db).find((account) => {
-      const harness = projectHarness(project, account);
-      return harness !== null && harness !== ownHarness;
-    });
+    const other = listAccounts(state.db).find(
+      (account) => projectHarness(project, account) !== ownHarness,
+    );
     return other?.id ?? own;
   };
 
@@ -173,8 +171,6 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
     const account = findAccountRow(state.db, body.accountId);
     if (account === undefined || account.archived)
       throw new InvalidError('That account no longer exists. Pick another.');
-    if (harnessesOf(account.kind).length === 0)
-      throw new InvalidError(`${account.label} runs no agent yet. Pick another account.`);
     const offered = deps.chat.models(chat.projectId, account.id).offered;
     if (body.model === null || !offered.some((m) => m.model === body.model))
       throw new InvalidError(`${account.label} doesn't offer that model. Pick another.`);
@@ -183,29 +179,6 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
   const requireState = (body: SecondOpinionBody, ...allowed: SecondOpinionState[]): void => {
     if (!allowed.includes(body.state))
       throw new ConflictError(`This second opinion is ${body.state}.`);
-  };
-
-  /** Starts the run for an opinion that is Running; a start that throws leaves it Failed, saying why. */
-  const startRun = (
-    running: SecondOpinionBody,
-    chat: ChatRow,
-    followUp: string | null = null,
-  ): SecondOpinionBody => {
-    try {
-      deps.runs.start(running, chat, followUp);
-      return running;
-    } catch (error) {
-      const failed: SecondOpinionBody = {
-        ...running,
-        state: SecondOpinionState.Failed,
-        error: error instanceof Error ? error.message : String(error),
-        finishedAt: deps.now().toISOString(),
-      };
-      state.write((ctx) => {
-        saveOpinion(ctx, failed);
-      });
-      return failed;
-    }
   };
 
   return {
@@ -318,7 +291,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       state.write((ctx) => {
         saveOpinion(ctx, running);
       });
-      return startRun(running, chat);
+      deps.runs.start(running, chat);
+      return running;
     },
 
     async cancel(id) {
@@ -371,7 +345,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
             );
         saveOpinion(ctx, running);
       });
-      return startRun(running, chat, question);
+      deps.runs.start(running, chat, question);
+      return running;
     },
   };
 }

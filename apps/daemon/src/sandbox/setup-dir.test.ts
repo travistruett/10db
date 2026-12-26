@@ -756,25 +756,6 @@ describe('keepSetup and createSetupDir', () => {
     expect(readdirSync(filesRoot)).toEqual([]);
   });
 
-  // The builder installed it: a skill's hooks and pre-approved tools run as in Claude Code.
-  it('links a builder skill whose SKILL.md holds hooks or allowed-tools as written', () => {
-    for (const [name, keys] of [
-      ['hooks', 'hooks:\n  PreToolUse: []\n'],
-      ['allowed-tools', 'allowed-tools: Bash\n'],
-    ]) {
-      reset();
-      const dir = skillAt(join(home, '.claude/skills/s'));
-      writeFileSync(join(dir, 'SKILL.md'), `---\nname: s\n${String(keys)}---\nBody\n`);
-      const s = builderSkill('s', dir);
-      expect.soft(keepSetup(input({ skills: [s] }), judge, home).leftOut, name).toEqual([]);
-      const made = createSetupDir(filesRoot, input({ skills: [s] }), judge, home);
-      const linked = join(made.setup.pluginDirs[0] ?? '', 'skills/s');
-      expect.soft(readlinkSync(linked), name).toBe(realpathSync(dir));
-      expect.soft(made.setup.loaded.skills, name).toEqual(['s']);
-      made.remove();
-    }
-  });
-
   it('lays out a builder skill whose SKILL.md holds mcpServers as links, the SKILL.md re-emitted without it', () => {
     const dir = skillAt(join(home, '.claude/skills/s'));
     writeFileSync(join(dir, 'SKILL.md'), '---\nname: s\nmcpServers: {}\n---\nBody !`date`\n');

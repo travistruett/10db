@@ -956,22 +956,6 @@ export const worktreeCards = {
   },
 };
 
-/**
- * The fold keys of the cards an earlier build raised for a batch's conflict with its base and for files
- * in its way. Now a notice on the batch's tasks shows both (`notices.ts`); the keys stay so that the
- * removal of the batch's worktree can still close a card such a build left open.
- */
-export const baseConflictKey = (batchId: BatchId): string => `base-conflict:${batchId}`;
-export const baseKeptKey = (batchId: BatchId): string => `base-kept:${batchId}`;
-
-/**
- * The fold keys of the cards an earlier build raised for a pull request that waits to be merged by hand:
- * the project's repository doesn't allow auto-merge, and GitHub refused it for one batch. The batch's
- * `pull-request-merge` notice says both now; a ship that writes or clears it closes such a card.
- */
-export const autoMergeOffKey = (projectId: ProjectId): string => `auto-merge-off:${projectId}`;
-export const autoMergeRefusedKey = (batchId: BatchId): string => `auto-merge-refused:${batchId}`;
-
 /** The fold key of a batch's lost-unreadable card, which a gate that finds the migrations carried withdraws. */
 export const baseRegenerateKey = (batchId: BatchId): string => `base-regenerate:${batchId}`;
 
@@ -1237,13 +1221,6 @@ export function duration(ms: number): string {
 }
 /** What ran before the push, as a failed ship's card names it. */
 export type ShipCheckName = 'gate' | 'pre-check';
-
-/**
- * The fold key of the card an earlier build raised for a pull request left open because only the
- * pre-check checked it. A `pull-request-merge` notice says it now; a ship that writes the notice closes
- * such a card.
- */
-export const preCheckOnlyKey = (batchId: BatchId): string => `pre-check-only:${batchId}`;
 
 const RETRY = "Press Try Again in a task's drawer on the Board to ship again; nothing was merged.";
 

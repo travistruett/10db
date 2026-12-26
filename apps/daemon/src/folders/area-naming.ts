@@ -1,4 +1,5 @@
 import { AreaRole, DEFAULT_HAZARDS, type ProposedArea } from '@10db/contracts';
+import { modelJson } from '../judge';
 import { z } from 'zod';
 import { AreaCandidateKind, roledOf, type AreaCandidate } from './area-candidates';
 
@@ -74,18 +75,6 @@ export function oneLine(text: string, max = MAX_REASON): string {
   const last = cut.charCodeAt(cut.length - 1);
   const whole = last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
   return `${whole.trimEnd()}…`;
-}
-
-/** The first `{` to the last `}` of a model's reply, parsed; null when there is no such JSON. */
-export function modelJson(text: string): unknown {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end < start) return null;
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return null;
-  }
 }
 
 const union = (candidates: readonly AreaCandidate[]) => [

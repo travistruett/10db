@@ -1,17 +1,16 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId, WorkstreamFailure, type TaskDto, type WorkstreamId } from '@10db/contracts';
+import { mintId, WorkstreamFailure, type WorkstreamId } from '@10db/contracts';
 import {
   getBatch,
   insertSkipFollowUp,
   insertToolOp,
   listWorkstreams,
-  patchTask,
   patchWorkstream,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { commitIn } from '../../test/delivery-worlds';
+import { commitIn, inCopy } from '../../test/delivery-worlds';
 import { flagFailedRun } from '../inbox';
 import { markStopDue, recordParked } from '../team';
 import { batchCardFields } from './batch-card';
@@ -24,16 +23,6 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-afterEach(() => {
-  h.close();
-});
-
-function inCopy(title: string, dependsOn: TaskDto['id'][] = []): TaskDto {
-  const task = h.addTask(title, { dependsOn });
-  h.store.write((w) => patchTask(w, task.id, { workspaceMode: 'worktree' }));
-  return { ...task, workspaceMode: 'worktree' };
-}
-
 /** Records a commit as one the run made through the commit tool. */
 function recordCommit(workstreamId: WorkstreamId, path: string, sha: string): void {
   h.state.write((w) => {
@@ -49,13 +38,13 @@ function recordCommit(workstreamId: WorkstreamId, path: string, sha: string): vo
 
 describe('a batch whose last run was stopped by its review', () => {
   it('ships without that run on its own: the copy lands the finished work, and the stopped run keeps a card with no Ship anyway', async () => {
-    const alpha = inCopy('Alpha');
+    const alpha = inCopy(h, 'Alpha');
     const started = h.starter.startTask(alpha.id);
     await h.jobs.idle();
     const [first] = listWorkstreams(h.store.db, { batchId: started.id });
     if (!first) throw new Error('no run');
     h.settle(first.id, 'DONE');
-    const beta = inCopy('Beta');
+    const beta = inCopy(h, 'Beta');
     // A follow-up of a member's run is what joins an open copy.
     h.store.write((w) => {
       insertSkipFollowUp(w, {

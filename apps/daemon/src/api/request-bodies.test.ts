@@ -8,15 +8,12 @@ import {
   mintId,
 } from '@10db/contracts';
 import { defineWebSocketHelper } from 'hono/ws';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { apiClient } from '../../test/api-client';
-import { startDaemonWithProfiles } from '../../test/daemon-with-profiles';
-import { createTempRepo, tempDir } from '../../test/fixtures';
-import type { RunningDaemon } from '../daemon';
 import { Listener } from '../listeners';
-import { FakeAdapter } from '../sessions';
 import { ACTIONS } from './actions';
 import { createApp, type ApiDeps } from './app';
+import { useApiDaemon } from '../../test/api-daemon';
 
 /**
  * Every route that changes something and reads no body, with why. A route whose handler reads a body,
@@ -301,35 +298,14 @@ const ON_APP_ALONE: Readonly<Record<string, Listener>> = {
 };
 
 describe('the body of every route that changes something', () => {
-  let data: { path: string; cleanup(): void };
-  let repo: { path: string; cleanup(): void };
-  let daemon: RunningDaemon;
-  beforeEach(async () => {
-    data = tempDir('request bodies');
-    repo = createTempRepo();
-    daemon = await startDaemonWithProfiles({
-      sandbox: null,
-      dataDir: data.path,
-      port: 0,
-      adapter: new FakeAdapter({}),
-      logLevel: 'error',
-      caffeinate: () => null,
-      watch: false,
-      tickMs: 3_600_000,
-    });
-  });
-  afterEach(async () => {
-    await daemon.stop();
-    repo.cleanup();
-    data.cleanup();
-  });
+  const app = useApiDaemon('request bodies', () => ({ logLevel: 'error' }));
 
   // A file upload takes any bytes: its 400 here is for the missing `?name=`, not for its body.
   it('is refused with a 400 when malformed, and writes nothing', async () => {
-    const api = apiClient(daemon.url, daemon.token);
+    const api = apiClient(app.daemon.url, app.daemon.token);
     const project = await api.post('/projects', ProjectDto, {
       name: 'demo',
-      repoPath: repo.path,
+      repoPath: app.repo.path,
       gateCommand: 'true',
       workspaceMode: 'shared',
       areas: [{ name: 'src', globs: ['src/**'] }],
@@ -342,7 +318,7 @@ describe('the body of every route that changes something', () => {
     });
     const rowCounts = () =>
       ['projects', 'tasks', 'conversation_items'].map((table) =>
-        daemon.state.db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get(),
+        app.daemon.state.db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get(),
       );
     const before = rowCounts();
 
@@ -352,10 +328,10 @@ describe('the body of every route that changes something', () => {
       const listener = ON_APP_ALONE[route];
       for (const body of MALFORMED) {
         const res = await (listener === undefined
-          ? fetch(`${daemon.url}${path}`, {
+          ? fetch(`${app.daemon.url}${path}`, {
               method,
               headers: {
-                Authorization: `Bearer ${daemon.token}`,
+                Authorization: `Bearer ${app.daemon.token}`,
                 [ANSWERER_HEADER]: Answerer.Builder,
                 'Content-Type': 'application/json',
               },

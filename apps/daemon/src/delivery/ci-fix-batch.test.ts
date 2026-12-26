@@ -29,7 +29,7 @@ import {
   transitionBatch,
   type DbReader,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -58,10 +58,6 @@ beforeEach(() => {
   // The tests settle work and move batches by hand, then ask the shipper themselves.
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** The SHA of local branch `branch`, or null when there is none. */
 function local(branch: string): string | null {
   try {

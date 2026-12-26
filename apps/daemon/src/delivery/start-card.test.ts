@@ -2,7 +2,7 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BuilderOwns, Urgency } from '@10db/contracts';
 import { getBatch, listBatches, listWorkstreams } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import {
   BY_ANSWER,
@@ -12,7 +12,7 @@ import {
   type InboxService,
 } from '../inbox';
 import { raise } from './context';
-import { closeStartRefusalsUnderTitleKeys, createStartCardAnswers, StartChoice } from './index';
+import { createStartCardAnswers, StartChoice } from './index';
 
 let h: DeliveryHarness;
 let inbox: InboxService;
@@ -28,10 +28,6 @@ beforeEach(() => {
     }),
   });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Refuses a start of `title`'s tasks because the checkout is dirty; returns the card. */
 async function refusedStart(...titles: string[]) {
   const tasks = titles.map((t, i) => h.addTask(t, { areas: [i === 0 ? 'api' : 'ui'] }));
@@ -81,25 +77,6 @@ describe('the answers of a refused start', () => {
       fix.id,
     );
     expect(h.cards()).toEqual([]);
-  });
-});
-
-describe('the refusals an earlier daemon raised under a title key', () => {
-  it('are closed once, and a card under a cause name is kept', async () => {
-    const { tasks, card } = await refusedStart('Alpha');
-    const ids = tasks.map((t) => t.id).join(',');
-    raise(inbox, h.project.id, {
-      title: 'Not started: your checkout has uncommitted changes',
-      body: 'Older words',
-      foldKey: `start-refused:${ids}:Not started: your checkout has uncommitted changes`,
-      tier: CardTier.Ask,
-      urgency: Urgency.Normal,
-      closesWhen: BY_ANSWER,
-      decision: decidedByBuilder(BuilderOwns.YourHands),
-    });
-    expect(h.cards()).toHaveLength(2);
-    expect(closeStartRefusalsUnderTitleKeys(h.store.db, inbox)).toBe(1);
-    expect(h.only(h.cards()).id).toBe(card.id);
   });
 });
 

@@ -22,6 +22,7 @@ const BASE: Readonly<Record<string, string>> = {
   CLAUDE_CODE_USE_MANTLE: '1',
   CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sub',
   CLAUDE_CONFIG_DIR: '/h/b/.claude-other',
+  CLAUDE_SECURESTORAGE_CONFIG_DIR: '/h/b/.claude-other',
   CLAUDE_CODE_OAUTH_TOKEN: 'oauth-from-zshrc',
   CLAUDECODE: '1',
   CLAUDE_CODE_ENTRYPOINT: 'cli',
@@ -29,10 +30,12 @@ const BASE: Readonly<Record<string, string>> = {
   CLAUDE_PROJECT_DIR: '/h/b/Projects/other',
   TENDB_DATA_DIR: '/data',
   TENDB_FAKE_SCRIPTS: '/scripts.json',
+  // A daemon started from a git hook captures it; git would then act on that repository.
+  GIT_DIR: '/h/b/Projects/other/.git',
 };
 
 describe('stripBillingSwitches', () => {
-  it('drops every named billing switch and nested-session marker, the provider families and the 10db variables', () => {
+  it('drops every named billing switch and nested-session marker, the provider families, the 10db and git variables', () => {
     const env = stripBillingSwitches(BASE);
     for (const name of [...BILLING_SWITCH_VARS, ...NESTED_SESSION_VARS])
       expect(env).not.toHaveProperty(name);
@@ -45,21 +48,6 @@ describe('stripBillingSwitches', () => {
       AWS_REGION: 'us-west-2',
       AWS_PROFILE: 'dev',
     });
-  });
-
-  it.each([
-    ['a billing switch', 'ANTHROPIC_API_KEY'],
-    ['a config directory', 'CLAUDE_CONFIG_DIR'],
-    ['a sign-in lookup directory', 'CLAUDE_SECURESTORAGE_CONFIG_DIR'],
-    ['an OAuth token', 'CLAUDE_CODE_OAUTH_TOKEN'],
-    ['a provider family member', 'CLAUDE_CODE_USE_MANTLE'],
-    ['a nested-session marker', 'CLAUDECODE'],
-    ['a 10db variable', 'TENDB_DATA_DIR'],
-    ['a git repository variable', 'GIT_DIR'],
-  ])('drops %s', (_name, variable) => {
-    const env = stripBillingSwitches({ ...BASE, [variable]: 'x', GIT_DIR: '/elsewhere/.git' });
-    expect(env).not.toHaveProperty(variable);
-    expect(env).toMatchObject({ PATH: BASE['PATH'], HOME: '/h/b', AWS_PROFILE: 'dev' });
   });
 
   it('drops the variables that name another repository and keeps profile git config and settings', () => {

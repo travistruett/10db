@@ -6,7 +6,6 @@ import {
   InboxState,
   LANE_STATES,
   PullRequestState,
-  ROLE_LABEL,
   TaskStatus,
   WorkstreamState,
   Delivery,
@@ -29,10 +28,9 @@ import {
   type ProjectDto,
   type ProjectId,
   type TaskId,
-  type UngroupedDigestDto,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getGoal, lastGoalViews, listGoals, markGoalViewed } from './goals';
 import { getProject } from './projects';
@@ -86,22 +84,6 @@ const runColumns = {
   prUrl: schema.batches.prUrl,
   prState: schema.batches.prState,
 };
-
-function gatherFacts(db: DbReader, tasks: TaskRow[]): Facts {
-  const ids = tasks.map((t) => t.id);
-  const rows =
-    ids.length === 0
-      ? []
-      : db
-          .select(runColumns)
-          .from(schema.workstreams)
-          .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
-          .leftJoin(schema.batches, batchOfRun)
-          .where(inArray(schema.workstreams.taskId, ids))
-          .orderBy(schema.workstreams.createdAt, schema.workstreams.id)
-          .all();
-  return factsOf(rows);
-}
 
 /** The facts of some tasks from `rows`, their workstreams oldest first. */
 function factsOf(rows: readonly RunRow[]): Facts {
@@ -193,8 +175,6 @@ interface ProjectReads {
   readonly sent: readonly SentCard[];
   /** The project's open cards, newest first. */
   readonly cards: readonly InboxRow[];
-  /** Everyone on the team by handle: whom a card is assigned to. */
-  readonly people: ReadonlyMap<string, { readonly id: PersonId; readonly name: string }>;
 }
 
 function projectReads(db: DbReader, projectId: ProjectId): ProjectReads {
@@ -211,13 +191,6 @@ function projectReads(db: DbReader, projectId: ProjectId): ProjectReads {
       )
       .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
       .all(),
-    people: new Map(
-      db
-        .select({ id: schema.people.id, name: schema.people.name, handle: schema.people.handle })
-        .from(schema.people)
-        .all()
-        .map((p) => [p.handle, { id: p.id, name: p.name }]),
-    ),
   };
 }
 
@@ -250,13 +223,10 @@ function openCards(reads: ProjectReads, facts: Facts): DigestWaitingOn[] {
     if (sent.has(card.id) || isWaitingCard(card)) continue;
     const taskId = taskOfCard(card, facts);
     if (taskId === undefined) continue;
-    const assignee = reads.people.get(card.assignee);
     rows.push({
       inboxItemId: card.id,
       taskId,
       title: card.title,
-      assigneeId: assignee?.id ?? null,
-      assigneeName: assignee?.name ?? card.assignee,
       at: card.createdAt,
     });
   }
@@ -392,14 +362,8 @@ function workingNowOf(tasks: readonly TaskRow[], facts: Facts): DigestWorkingNow
     const run = facts.latest.get(task.id);
     if (!run || !LANE_STATES.includes(run.workstream.state)) continue;
     const ws = run.workstream;
-    const step = ws.steps[ws.stepIndex];
     rows.push({
-      workstreamId: ws.id,
-      taskId: task.id,
       taskTitle: task.title,
-      persona: step?.personaName ?? ROLE_LABEL.implement,
-      model: step?.model ?? ws.model,
-      effort: step?.effort ?? ws.effort,
       stepNumber: Math.min(ws.stepIndex + 1, Math.max(1, ws.steps.length)),
       stepCount: Math.max(1, ws.steps.length),
     });
@@ -507,11 +471,11 @@ export function goalDigest(db: DbReader, goalId: GoalId, since: string | null): 
   const reads = projectReads(db, project.id);
   const digest = goalDigests(db, project, [goalId], () => since, reads)[0];
   if (digest === undefined) throw new NotFoundError('goal', goalId);
-  return { ...digest, ungrouped: ungroupedOf(db, project.id, reads) };
+  return digest;
 }
 
 /**
- * The digests of the project's goals `goalIds`, in that order, without the Ungrouped group: each of
+ * The digests of the project's goals `goalIds`, in that order: each of
  * their facts is read once for all of them and then split by goal, so one goal or many read alike.
  */
 function goalDigests(
@@ -590,9 +554,6 @@ function digestOf(
       merged: merged.length,
       inReview: done.length - merged.length,
       total: tasks.length,
-      cancelled: all
-        .filter((t) => t.status === TaskStatus.Cancelled)
-        .map((t) => ({ taskId: t.id, title: t.title })),
     },
     openPullRequests: openBatches.size,
     workingNow: workingNowOf(tasks, facts),
@@ -603,53 +564,6 @@ function digestOf(
     deviations: partition(deviationsOf(read.deviations, facts), since),
     decisions: partition(read.decisions, since),
     cost: read.cost,
-    ungrouped: null,
-  };
-}
-
-function ungroupedOf(
-  db: DbReader,
-  projectId: ProjectId,
-  reads: ProjectReads,
-): UngroupedDigestDto | null {
-  const tasks = db
-    .select()
-    .from(schema.tasks)
-    .where(
-      and(
-        eq(schema.tasks.projectId, projectId),
-        isNull(schema.tasks.goalId),
-        eq(schema.tasks.status, TaskStatus.Open),
-      ),
-    )
-    .orderBy(schema.tasks.boardOrder, schema.tasks.id)
-    .all();
-  const facts = gatherFacts(db, tasks);
-  const shown: { task: TaskRow; run: Run; failed: boolean }[] = [];
-  for (const task of tasks) {
-    const run = facts.latest.get(task.id);
-    if (!run) continue;
-    if (isFailed(run)) shown.push({ task, run, failed: true });
-    else if (isRunning(run)) shown.push({ task, run, failed: false });
-  }
-  if (shown.length === 0) return null;
-  const failed = shown.filter((s) => s.failed).length;
-  const running = shown.length - failed;
-  const shownIds = new Set(shown.map((s) => s.task.id));
-  const waiting = openCards(reads, facts).some((c) => shownIds.has(c.taskId));
-  return {
-    goalId: null,
-    status: failed > 0 ? GoalStatus.Failed : waiting ? GoalStatus.WaitingOnYou : GoalStatus.Running,
-    running,
-    failed,
-    workstreams: shown
-      .sort((a, b) => a.run.workstream.createdAt.localeCompare(b.run.workstream.createdAt))
-      .map(({ task, run }) => ({
-        workstreamId: run.workstream.id,
-        taskId: task.id,
-        taskTitle: task.title,
-        state: run.workstream.state,
-      })),
   };
 }
 
@@ -674,7 +588,7 @@ export function openGoalDigest(ctx: WriteContext, goalId: GoalId): GoalDigestDto
 
 /**
  * The project's goals, oldest first, each with its digest and count of new items since the
- * builder last opened it, and the Ungrouped group. Reading the list leaves every view as it was.
+ * builder last opened it. Reading the list leaves every view as it was.
  */
 export function listGoalSummaries(db: DbReader, projectId: ProjectId): GoalListDto {
   const project = getProject(db, projectId);
@@ -689,6 +603,5 @@ export function listGoalSummaries(db: DbReader, projectId: ProjectId): GoalListD
       const digest = digests[i];
       return digest === undefined ? [] : [{ goal, digest, newItems: newItemCount(digest) }];
     }),
-    ungrouped: ungroupedOf(db, projectId, reads),
   };
 }

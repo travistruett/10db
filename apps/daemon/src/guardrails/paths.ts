@@ -1,21 +1,6 @@
 import { isInsideClaudeCodeBookkeeping } from '../git';
 
-/** What a guardrail file does for the builder: the thing a change to it could loosen. */
-export const GuardrailKind = {
-  GitGuard: 'git_guard',
-  CodexRules: 'codex_rules',
-  SandboxProfile: 'sandbox_profile',
-  JudgePolicy: 'judge_policy',
-  TrustGrant: 'trust_grant',
-  StandingApproval: 'standing_approval',
-  McpServers: 'mcp_servers',
-  Hooks: 'hooks',
-  CiWorkflows: 'ci_workflows',
-} as const;
-export type GuardrailKind = (typeof GuardrailKind)[keyof typeof GuardrailKind];
-
 export interface GuardrailRow {
-  readonly kind: GuardrailKind;
   /** How a card names it: "git guard", as in "A pull request changes your git guard". */
   readonly label: string;
   matches(rel: string): boolean;
@@ -37,32 +22,29 @@ function anyOf(...tests: readonly ((rel: string) => boolean)[]): (rel: string) =
   return (rel) => tests.some((test) => test(rel));
 }
 
-const HOOKS = { kind: GuardrailKind.Hooks, label: 'hooks' } as const;
+const HOOKS = { label: 'hooks' } as const;
 
 /**
  * The paths whose change the builder alone owns, as repository-relative paths with `/` separators. A file has
- * one kind: the first row that matches, so a specific file listed before `.claude/**` keeps its own kind.
+ * one row: the first that matches, so a specific file listed before `.claude/**` keeps its own label.
  */
 export const GUARDRAIL_PATHS: readonly GuardrailRow[] = [
-  { kind: GuardrailKind.GitGuard, label: 'git guard', matches: directory('.claude/hooks') },
-  { kind: GuardrailKind.CodexRules, label: 'Codex rules', matches: directory('.codex/rules') },
+  { label: 'git guard', matches: directory('.claude/hooks') },
+  { label: 'Codex rules', matches: directory('.codex/rules') },
   {
-    kind: GuardrailKind.StandingApproval,
     label: 'standing approvals',
     matches: file('.claude/settings.json'),
   },
   {
-    kind: GuardrailKind.JudgePolicy,
     label: 'judge policy',
     matches: file('.claude/settings.local.json'),
   },
   {
-    kind: GuardrailKind.SandboxProfile,
     label: 'sandbox profile',
     matches: file('.codex/config.toml'),
   },
-  { kind: GuardrailKind.TrustGrant, label: 'trust grants', matches: file('.10db/mcp-hosts.json') },
-  { kind: GuardrailKind.McpServers, label: 'MCP servers', matches: file('.mcp.json') },
+  { label: 'trust grants', matches: file('.10db/mcp-hosts.json') },
+  { label: 'MCP servers', matches: file('.mcp.json') },
   {
     ...HOOKS,
     matches: anyOf(directory('.git/hooks'), directory('.claude'), directory('.codex'), (rel) =>
@@ -70,7 +52,6 @@ export const GUARDRAIL_PATHS: readonly GuardrailRow[] = [
     ),
   },
   {
-    kind: GuardrailKind.CiWorkflows,
     label: 'CI workflows',
     matches: anyOf(directory('.github/workflows'), directory('.github/rulesets')),
   },
@@ -84,20 +65,20 @@ export const GUARDRAIL_PATHS: readonly GuardrailRow[] = [
 export function guardrailOf(
   rel: string,
   hooksFolders: readonly string[] = [],
-): { kind: GuardrailKind; label: string } | null {
+): { label: string } | null {
   if (isInsideClaudeCodeBookkeeping(rel)) return null;
   const row = GUARDRAIL_PATHS.find((candidate) => candidate.matches(rel));
-  if (row) return { kind: row.kind, label: row.label };
+  if (row) return { label: row.label };
   const folded = rel.toLowerCase();
   return hooksFolders.some((dir) => directory(dir.toLowerCase())(folded)) ? HOOKS : null;
 }
 
-/** Every path of `paths` that is a guardrail, in order, with its kind and label. */
+/** Every path of `paths` that is a guardrail, in order, with its label. */
 export function guardrailHits(
   paths: readonly string[],
   hooksFolders: readonly string[] = [],
-): { path: string; kind: GuardrailKind; label: string }[] {
-  const hits: { path: string; kind: GuardrailKind; label: string }[] = [];
+): { path: string; label: string }[] {
+  const hits: { path: string; label: string }[] = [];
   for (const path of paths) {
     const found = guardrailOf(path, hooksFolders);
     if (found) hits.push({ path, ...found });

@@ -17,7 +17,7 @@ import {
   patchProject,
   removeTaskFromBoard,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
@@ -85,10 +85,6 @@ beforeEach(() => {
   );
   h.git$('fetch', 'origin');
 });
-afterEach(() => {
-  h.close();
-});
-
 const worktrees = (): string[] =>
   [...h.git$('worktree', 'list', '--porcelain').matchAll(/^worktree (.+)$/gm)].map(
     (m) => m[1] ?? '',

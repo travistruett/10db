@@ -14,14 +14,13 @@ import {
 } from '@10db/db';
 import {
   folderOwners,
-  jobKey,
-  JobQueue,
   laneBranchOf,
   otherTasksRuns,
   pathsLanesCommitted,
   runCommits,
   type DeliveryContext,
   type LaneBranch,
+  runCutJob,
 } from '../delivery';
 import { SecretHandling } from '../git';
 import { owningClaim } from '../guard';
@@ -90,15 +89,9 @@ export function parkLane(
 ): Promise<ParkOutcome> {
   const db = ctx.state.db;
   const project = getWorkstreamRow(db, id).projectId;
-  return new Promise<ParkOutcome>((resolve, reject) => {
-    ctx.jobs.run(jobKey({ projectId: project, worktreePath: null }, JobQueue.Cut), async (cut) => {
-      try {
-        resolve(await parkWhenFree(ctx, id, owed, AbortSignal.any([signal, cut])));
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-  });
+  return runCutJob(ctx.jobs, project, (cut) =>
+    parkWhenFree(ctx, id, owed, AbortSignal.any([signal, cut])),
+  );
 }
 
 async function parkWhenFree(

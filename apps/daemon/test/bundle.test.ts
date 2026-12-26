@@ -3,7 +3,6 @@ import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { readRuntimeInfo } from '../src/daemon';
 import { tempDir, waitForAsync, type TempDir } from './fixtures';
 
@@ -11,6 +10,9 @@ const daemonRoot = resolve(import.meta.dirname, '..');
 
 /** A worktree root outside every temp dir; the test cuts no worktree, so it is never created. */
 const BUNDLE_WORKTREE_ROOT = '/var/empty/10db-bundle-test-worktrees';
+
+/** The commit the build is told it is building, for the header and for the update check. */
+const COMMIT = 'ab'.repeat(20);
 
 describe('the bundled daemon', () => {
   let work: TempDir;
@@ -20,6 +22,7 @@ describe('the bundled daemon', () => {
     execFileSync('pnpm', ['exec', 'tsx', 'scripts/build.ts', join(work.path, 'dist')], {
       cwd: daemonRoot,
       stdio: 'pipe',
+      env: { ...process.env, GITHUB_SHA: COMMIT, GITHUB_REPOSITORY: '' },
     });
   }, 120_000);
   afterAll(() => {
@@ -86,24 +89,12 @@ describe('the bundled daemon', () => {
       });
       expect(res.status).toBe(200);
       // The header shows this commit; a bundle outside Applications shows it and never updates itself.
-      const built = z
-        .object({ commit: z.string() })
-        .parse(JSON.parse(readFileSync(join(appDir, 'build-info.json'), 'utf8')));
-      expect(await res.json()).toMatchObject({ status: 'ok', commit: built.commit });
+      const built: unknown = JSON.parse(readFileSync(join(appDir, 'build-info.json'), 'utf8'));
+      expect(built).toEqual({ commit: COMMIT });
+      expect(await res.json()).toMatchObject({ status: 'ok', commit: COMMIT });
     } finally {
       child.kill('SIGTERM');
     }
     expect(await exited).toBe(0);
   }, 60_000);
-
-  it('records the commit it was built from, for the header and for the update check', () => {
-    const out = join(work.path, 'stamped');
-    const commit = 'ab'.repeat(20);
-    execFileSync('pnpm', ['exec', 'tsx', 'scripts/build.ts', out], {
-      cwd: daemonRoot,
-      stdio: 'pipe',
-      env: { ...process.env, GITHUB_SHA: commit, GITHUB_REPOSITORY: '' },
-    });
-    expect(JSON.parse(readFileSync(join(out, 'build-info.json'), 'utf8'))).toEqual({ commit });
-  }, 120_000);
 });

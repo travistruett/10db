@@ -17,7 +17,7 @@ import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn, stopRpc } from './codex-app-server';
 import { codexProcessEnv } from './codex-key-delivery';
 import { codexYourServers } from './codex-your-servers';
-import { whenAborted } from './login-stop';
+import { expiresAfter, whenAborted } from './login-stop';
 import {
   LOGIN_MS,
   McpSignInError,
@@ -123,12 +123,7 @@ export async function openCodexHome(
   const close = async (): Promise<void> => {
     await stopRpc(rpc, clock);
   };
-  let timer: { cancel(): void } = { cancel: () => undefined };
-  const deadline = new Promise<never>((_, reject) => {
-    timer = clock.setTimeout(() => {
-      reject(new McpSignInError('Codex did not start in time.'));
-    }, startMs);
-  });
+  const deadline = expiresAfter(clock, startMs, new McpSignInError('Codex did not start in time.'));
   const start = (async () => {
     await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
@@ -145,7 +140,7 @@ export async function openCodexHome(
   })();
   const stop = whenAborted(signal, new McpSignInError(GIVEN_UP));
   try {
-    const thread = await Promise.race([start, deadline, stop.aborted]);
+    const thread = await Promise.race([start, deadline.expired, stop.aborted]);
     return {
       rpc,
       call: (method, params, schema) => rpc.call(method, params, schema),
@@ -159,11 +154,10 @@ export async function openCodexHome(
     if (error instanceof StdioRpcError) throw new McpSignInError('Codex could not start.');
     throw error;
   } finally {
-    timer.cancel();
+    deadline.done();
     stop.done();
-    // Whichever of the start and its deadline lost the race must not become an unhandled rejection.
+    // A start that lost the race must not become an unhandled rejection.
     start.catch(() => undefined);
-    deadline.catch(() => undefined);
   }
 }
 
@@ -174,24 +168,22 @@ export async function codexMcpAuthStatus(
 ): Promise<Readonly<Record<string, McpAuthState>>> {
   const clock = deps.clock ?? systemClock;
   const opened = await openCodexHome(deps, spec.kind, spec.env, spec.servers, STATUS_START_MS);
-  let timer: { cancel(): void } = { cancel: () => undefined };
-  const deadline = new Promise<never>((_, reject) => {
-    timer = clock.setTimeout(() => {
-      reject(new McpSignInError('Codex did not report the sign-ins in time.'));
-    }, MCP_AUTH_STATUS_MS);
-  });
+  const deadline = expiresAfter(
+    clock,
+    MCP_AUTH_STATUS_MS,
+    new McpSignInError('Codex did not report the sign-ins in time.'),
+  );
   const read = readCodexMcpAuth(opened.call, opened.threadId, Object.keys(spec.servers), clock);
   try {
-    return await Promise.race([read, deadline]);
+    return await Promise.race([read, deadline.expired]);
   } catch (error) {
     if (error instanceof McpSignInError) throw error;
     if (error instanceof StdioRpcError)
       throw new McpSignInError('Codex could not report the sign-ins.');
     throw error;
   } finally {
-    timer.cancel();
+    deadline.done();
     read.catch(() => undefined);
-    deadline.catch(() => undefined);
     await opened.close();
   }
 }
@@ -274,12 +266,11 @@ export async function startCodexMcpSignIn(
     settle({ ok: false, message: 'Codex stopped before the sign-in finished. Try Sign in again.' });
   });
 
-  let timer: { cancel(): void } = { cancel: () => undefined };
-  const startDeadline = new Promise<never>((_, reject) => {
-    timer = clock.setTimeout(() => {
-      reject(new McpSignInError('Codex did not start the sign-in in time.'));
-    }, START_MS);
-  });
+  const startDeadline = expiresAfter(
+    clock,
+    START_MS,
+    new McpSignInError('Codex did not start the sign-in in time.'),
+  );
   const request = rpc.call(
     'mcpServer/oauth/login',
     { name: spec.name, threadId, timeoutSecs: LOGIN_MS / 1_000 },
@@ -288,7 +279,7 @@ export async function startCodexMcpSignIn(
   const stop = whenAborted(spec.signal, new McpSignInError(GIVEN_UP));
   let answered: z.infer<typeof LoginResponse>;
   try {
-    answered = await Promise.race([request, startDeadline, stop.aborted]);
+    answered = await Promise.race([request, startDeadline.expired, stop.aborted]);
   } catch (error) {
     settle({ ok: false, message: 'The sign-in did not start.' });
     await outcome;
@@ -299,10 +290,9 @@ export async function startCodexMcpSignIn(
       );
     throw error;
   } finally {
-    timer.cancel();
+    startDeadline.done();
     stop.done();
     request.catch(() => undefined);
-    startDeadline.catch(() => undefined);
   }
 
   const url = plainHttpsHref(answered.authorizationUrl);

@@ -10,7 +10,6 @@ import { KEYCHAIN_COMMENT } from './keychain-labels';
 import { KeychainService } from './keychain-service';
 
 export const AA_KEY_ACCOUNT = 'artificial-analysis-api-key';
-export const OPENROUTER_KEY_ACCOUNT = 'openrouter-api-key';
 /**
  * The Keychain account of the token that signs this Mac's calls to its review router.
  * @public
@@ -20,8 +19,6 @@ export const REVIEW_CONTROL_TOKEN_ACCOUNT = 'review-control-token';
 export const REVIEW_TUNNEL_TOKEN_ACCOUNT = 'review-tunnel-token';
 /** The Keychain account of the key the review door checks the router's signatures with (base64). */
 export const REVIEW_DOOR_KEY_ACCOUNT = 'review-door-key';
-/** The Keychain account an earlier 10db kept the Slack bot token under, before tokens were kept by workspace. */
-export const LEGACY_SLACK_BOT_ACCOUNT = 'slack-bot';
 /** The Keychain account of one Slack workspace's bot token. */
 export const slackBotAccount = (teamId: string): string => `slack-bot:${teamId}`;
 /** The Keychain account of the host's VAPID key pair, kept as one secret: `<public>.<private>`, both base64url. */

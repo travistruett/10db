@@ -21,8 +21,8 @@
   is told to the engine and goes when the session ends. When 10db's judge stops answering mid-session, the hook judge's `onFloor` writes one notice in the
   chat's thread (`floorNoticeText`); Plan's owner does the same in its own thread.
 - `tools.ts` holds the chat's tools on `/mcp` (`mcp/chat-tools.ts` is the server's side): each is the builder's
-  tool (`builder/tools.ts`) held to the chat's project. `tool-policy.ts` is the table of what asks:
-  `remove_task` on a task the chat did not file, and retire, withdraw and supersede every time, raise a
+  tool (`builder/tools.ts`) held to the chat's project. What asks is decided in `tools.ts`, and which tools the
+  session's judge reads in `git-rule.ts`: `remove_task` on a task the chat did not file, and retire, withdraw and supersede every time, raise a
   permission card owned by the conversation; a Stop or archive withdraws it, and so does the project's human
   wait passing, inside the call's own timeout of that wait plus 5 minutes, so a late Allow finds it closed. A
   conversation's card never folds with another. What the builder allows on a knowledge card is recorded as theirs, and a

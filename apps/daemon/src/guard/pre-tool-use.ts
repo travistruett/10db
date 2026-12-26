@@ -42,7 +42,11 @@ const BROKER_JUDGES: Readonly<Record<string, string>> = {
  * Bash's checks. Any other input key (`ws` opens a socket from Claude Code's own process, outside the
  * sandbox's network proxy), or no command, goes to the broker.
  */
-const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
+export const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set([
+  'command',
+  'description',
+  'timeout_ms',
+]);
 
 /**
  * Tools that reach a host or an MCP server from Claude Code's own process, outside the sandbox's
@@ -97,8 +101,11 @@ function actsOutsideSandboxProxy(toolName: string): boolean {
   return toolName.startsWith('mcp__') && !toolName.startsWith('mcp__10db__');
 }
 
-/** A command nested deeply enough to overflow the stack in a shell scanner is one nothing can read. */
-function isTooDeep(cause: unknown): boolean {
+/**
+ * A command nested deeply enough to overflow the stack in a shell scanner is one nothing can read. The
+ * name is checked because the error may come from another realm.
+ */
+export function isTooDeep(cause: unknown): boolean {
   return cause instanceof Error && cause.name === 'RangeError';
 }
 

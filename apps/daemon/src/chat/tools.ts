@@ -47,7 +47,6 @@ import type { ChatLiveSessions } from './live-sessions';
 import { chatGitTools, type ChatGitToolsDeps } from './git-tools';
 import { cardForChat } from './card-view';
 import { taskForChat } from './task-view';
-import { CHAT_TOOL_POLICY, ChatToolPolicy } from './tool-policy';
 
 // Sessions spec §6.6: a chat's tools. Each is the builder's own tool held to the chat's project.
 // Removing a task the chat didn't file, and retiring, withdrawing or superseding a record, ask the
@@ -300,10 +299,7 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       [ChatToolName.RemoveTask]: async (args) => {
         const { taskId } = ChatToolInputs.remove_task.parse(args);
         const task = ownTask(taskId);
-        if (
-          CHAT_TOOL_POLICY.remove_task === ChatToolPolicy.Asks &&
-          !chatMadeTask(state.db, chatId, taskId)
-        )
+        if (!chatMadeTask(state.db, chatId, taskId))
           return asked(
             `Remove “${task.title}”?`,
             'The chat asks to remove a task it did not file. Removing it takes it off the Board.',

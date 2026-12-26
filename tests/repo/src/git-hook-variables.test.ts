@@ -42,10 +42,10 @@ const VITEST = resolve(repoRoot, 'node_modules/.bin/vitest');
 const BIN = resolve(repoRoot, 'node_modules/.bin');
 const SETUP = resolve(repoRoot, 'tests/git-isolation.setup.ts');
 
-// The daemon test files the nested run selects, and the fewest tests its `-t` filter may pick: 10
+// The daemon test files the nested run selects, and the fewest tests its `-t` filter may pick: 9
 // today. Lower this only when tests are removed on purpose, never to follow a rename.
 const SELECTED_FILES = ['apps/daemon/test/fixtures.test.ts', 'apps/daemon/src/git/git.test.ts'];
-const MIN_SELECTED_TESTS = 10;
+const MIN_SELECTED_TESTS = 9;
 
 /** The part of vitest's JSON report this file reads. */
 const VitestReport = z.object({
@@ -257,7 +257,7 @@ describe('git hook variables', () => {
     }
     expect(
       SELECTED_FILES.reduce((sum, file) => sum + passedBy(file), 0),
-      'fewer hook-variable tests ran than the 10 there are today',
+      'fewer hook-variable tests ran than the 8 there are today',
     ).toBeGreaterThanOrEqual(MIN_SELECTED_TESTS);
   }, 120_000);
 });

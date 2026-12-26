@@ -8,7 +8,7 @@ import {
   patchLocalCopy,
   patchProject,
 } from '@10db/db';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { picturesOver } from '../../test/pictures-over';
@@ -16,10 +16,6 @@ import { ManualClock } from '../clock';
 import { copyOfTask, createSignInReporter, type TaskCopy } from './index';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** The service on a project whose dev login is `command`, with no start-up check to race it. */
 function pictures(
   command: string | null,

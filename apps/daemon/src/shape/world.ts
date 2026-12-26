@@ -1,5 +1,4 @@
 import {
-  NotFoundError,
   Delivery,
   isFromAgent,
   landingTarget,
@@ -15,6 +14,7 @@ import {
   type ShapeId,
   type ConversationItemId,
   type TaskId,
+  orNull,
 } from '@10db/contracts';
 import {
   decisionSuccessor,
@@ -122,12 +122,7 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
       if (convertedGoals.has(id)) return true;
       if (discussed !== id) return false;
       // A discussed goal that has been removed since takes nothing.
-      try {
-        return getGoal(db, id).projectId === project.id;
-      } catch (error) {
-        if (error instanceof NotFoundError) return false;
-        throw error;
-      }
+      return orNull(() => getGoal(db, id))?.projectId === project.id;
     },
     storedSources: new Set(proposals.map((r) => r.key)),
     storedKeys: new Set(proposals.flatMap((r) => [r.key, ...tasksInside(r)])),

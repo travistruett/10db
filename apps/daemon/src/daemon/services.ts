@@ -48,7 +48,6 @@ import {
   type SystemCheckDto,
   type CodexFeaturesDto,
   type PassAbandonedDto,
-  type PassSignOffDto,
   type PassId,
   type PassJoinRequest,
   type TakeOutResultDto,
@@ -78,7 +77,7 @@ import {
   type EvalSwitchBody,
   NewEvalOrigin,
   type NewEvalBody,
-  requireProjectHarness,
+  projectHarness,
   harnessesOf,
   signInHarnessOf,
   OnboardingWhy,
@@ -283,7 +282,6 @@ import {
 import type { EventBus, LiveFrames, StateStore } from '../events';
 import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
-import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
 import { areaOverlaps, classifyPath } from '../guard';
 import { readTrackedFiles } from '../shape';
@@ -650,7 +648,7 @@ export function createServices(deps: {
   /** A pass's close: its lists and its confirm, which queues the close in the delivery queue. */
   readonly closes: Pick<PassCloses, 'preview' | 'close' | 'continueClose'>;
   /** Signs off a Ready page in the project's delivery queue, stopping its lane through the runner. */
-  readonly signOff: (passId: PassId, taskId: TaskId) => PassSignOffDto;
+  readonly signOff: (passId: PassId, taskId: TaskId) => void;
   /** Cancels a page's waiting sign-off. */
   readonly cancelSignOff: (passId: PassId, taskId: TaskId) => void;
   readonly shipper: Shipper;
@@ -985,14 +983,12 @@ export function createServices(deps: {
     const tell = (ctx: WriteContext) => {
       if (agent !== null) agentChanges.tellSettings(ctx, before, Object.keys(patch), agent);
     };
-    // Areas the builder saved stand as saved: no label is guessed onto them after.
     const saved =
       projectPatch.accountId === undefined
         ? deps.state.write((ctx) => {
             if (setupApply !== null)
               requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
             const project = patchProject(ctx, id, projectPatch);
-            if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
             tell(ctx);
             return project;
           })
@@ -1003,11 +999,8 @@ export function createServices(deps: {
             { cause: MoveCause.Builder },
             {
               patch: projectPatch,
-              // In the move's write, so the saved areas, the drop and the line stand or fall together.
-              inWrite: (ctx) => {
-                if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-                tell(ctx);
-              },
+              // In the move's write, so the change and its line stand or fall together.
+              inWrite: tell,
             },
           );
     // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
@@ -1481,7 +1474,9 @@ export function createServices(deps: {
       await refuseHeldClose(passId, by);
       return deps.closes.continueClose(passId);
     },
-    signOffPage: (passId, taskId) => deps.signOff(passId, taskId),
+    signOffPage: (passId, taskId) => {
+      deps.signOff(passId, taskId);
+    },
     cancelSignOff: (passId, taskId) => {
       deps.cancelSignOff(passId, taskId);
     },
@@ -2154,9 +2149,7 @@ export function createServices(deps: {
             ...routingInputs(db, {
               accountId,
               harness:
-                project === null
-                  ? signInHarnessOf(account.kind)
-                  : requireProjectHarness(project, account),
+                project === null ? signInHarnessOf(account.kind) : projectHarness(project, account),
             }),
             playbook: playbookInputs(db, projectId ?? null).playbook,
           },

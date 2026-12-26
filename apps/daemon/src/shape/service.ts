@@ -36,7 +36,6 @@ import {
   type ShapeAttachmentId,
   type ShapeId,
   type ShapeMessageDto,
-  type ShapeModelsDto,
   type MilestoneCut,
   type ShapeProposalId,
   type ShapeStartCountsDto,
@@ -170,8 +169,6 @@ export interface ShapeServiceDeps {
    * start a session.
    */
   launch(projectId: ProjectId, model: string | null, effort: Effort | null): ShapeLaunch;
-  /** The models a conversation of the project may run on (§5.1); none offered without it. */
-  readonly models?: (projectId: ProjectId) => ShapeModelsDto;
   /** Where each conversation's dropped files are kept: `<filesDir>/<shape>`. */
   readonly filesDir: string;
   /** The starter's read of a pending join, which Convert refuses a change of areas over. */
@@ -246,7 +243,7 @@ export interface ShapeService {
     shapeId: ShapeId,
     proposalIds: readonly ShapeProposalId[] | undefined,
     by: Answerer,
-  ): { status: 'started' | 'running' | 'nothing'; tasks: number };
+  ): { status: 'started' | 'running' | 'nothing' };
   /**
    * Plan review: has each goal and loose task (`proposalIds` when given, else every pending one) reviewed
    * for scope and engineering: a turn in which the session launches both reviewers, or, where the account's
@@ -257,7 +254,7 @@ export interface ShapeService {
     shapeId: ShapeId,
     proposalIds: readonly ShapeProposalId[] | undefined,
     by: Answerer,
-  ): { status: 'started' | 'running' | 'nothing'; tasks: number };
+  ): { status: 'started' | 'running' | 'nothing' };
   /**
    * Design review: for each pending task (`proposalIds` when given) that has a mock-up and a page area,
    * draws the mock-up and shoots the page as it is now, then has them compared with the app and the project's
@@ -269,7 +266,7 @@ export interface ShapeService {
     shapeId: ShapeId,
     proposalIds: readonly ShapeProposalId[] | undefined,
     by: Answerer,
-  ): Promise<{ status: 'started' | 'running' | 'nothing'; tasks: number }>;
+  ): Promise<{ status: 'started' | 'running' | 'nothing' }>;
   /** The picture of a mock-up image, as stored; NotFoundError when the row is no image of the plan. */
   mockupImage(
     shapeId: ShapeId,
@@ -517,7 +514,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         areas: project.areas,
         hazards: project.hazards,
       }),
-      ...(deps.models === undefined ? {} : { models: deps.models(projectId) }),
     };
   };
   const figmaPresses = createFigmaPresses(() => clock.now().getTime());
@@ -646,6 +642,51 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     }
   };
 
+  /**
+   * Checks a dropped file, keeps it in `shapeId`'s folder and writes its row with `insert`; `held` counts
+   * the files already held. The copy goes again when the row is refused.
+   */
+  const keepFile = async (
+    shapeId: ShapeId,
+    file: DroppedFile,
+    held: (db: DbReader) => number,
+    insert: (
+      ctx: WriteContext,
+      fields: { name: string; mediaType: string; size: number; storedPath: string },
+    ) => Parameters<typeof fileDtoOf>[0],
+  ): Promise<ShapeFileDto> => {
+    const checked = await readyToKeep(
+      checkDroppedFile({ name: file.name, bytes: file.bytes, held: held(state.db) }),
+    );
+    // The session reads a text file whole, so it passes the secret check an attached file does.
+    if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
+      await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
+    const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
+    try {
+      const row = state.write((ctx) => {
+        // Counted again here: drops that overlap each passed the first count.
+        const refusal = shapeFileRefusal({
+          name: checked.name,
+          size: checked.bytes.length,
+          held: held(ctx.tx),
+        });
+        if (refusal !== null) throw new InvalidError(refusal);
+        return insert(ctx, {
+          name: checked.name,
+          mediaType: checked.mediaType,
+          size: checked.bytes.length,
+          storedPath,
+        });
+      });
+      if (checked.mediaType === ShapeFileKind.Pdf)
+        readPdfText(storedPath, checked.name, checked.bytes);
+      return fileDtoOf(row);
+    } catch (error) {
+      rmSync(storedPath, { force: true });
+      throw error;
+    }
+  };
+
   const parts = createPlanParts({
     state,
     log,
@@ -741,41 +782,12 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
     async addFile(shapeId, file) {
       getShape(state.db, shapeId);
-      const checked = await readyToKeep(
-        checkDroppedFile({
-          name: file.name,
-          bytes: file.bytes,
-          held: countShapeFiles(state.db, shapeId),
-        }),
+      return keepFile(
+        shapeId,
+        file,
+        (db) => countShapeFiles(db, shapeId),
+        (ctx, fields) => insertShapeFile(ctx, { shapeId, ...fields }),
       );
-      // The session reads a text file whole, so it passes the secret check an attached file does.
-      if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
-        await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
-      const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
-      try {
-        const row = state.write((ctx) => {
-          // Counted again here: drops that overlap each passed the first count.
-          const refusal = shapeFileRefusal({
-            name: checked.name,
-            size: checked.bytes.length,
-            held: countShapeFiles(ctx.tx, shapeId),
-          });
-          if (refusal !== null) throw new InvalidError(refusal);
-          return insertShapeFile(ctx, {
-            shapeId,
-            name: checked.name,
-            mediaType: checked.mediaType,
-            size: checked.bytes.length,
-            storedPath,
-          });
-        });
-        if (checked.mediaType === ShapeFileKind.Pdf)
-          readPdfText(storedPath, checked.name, checked.bytes);
-        return fileDtoOf(row);
-      } catch (error) {
-        rmSync(storedPath, { force: true });
-        throw error;
-      }
     },
 
     setPlanning(chatId, on) {
@@ -802,52 +814,25 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       if (planId !== null) return this.addFile(planId, file);
       // No plan yet: the file goes in the folder a plan would take over, and is the plan's file if one is made.
       const chat = getChat(state.db, chatId);
-      const shapeId = planIdOfChat(chatId);
-      const planFiles = (db: DbReader): number =>
-        listFiles(db, chat.conversationId).filter((row) => row.itemId === null).length;
-      const checked = await readyToKeep(
-        checkDroppedFile({ name: file.name, bytes: file.bytes, held: planFiles(state.db) }),
-      );
-      if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
-        await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
-      const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
-      try {
-        const row = state.write((ctx) => {
-          const refusal = shapeFileRefusal({
-            name: checked.name,
-            size: checked.bytes.length,
-            held: planFiles(ctx.tx),
-          });
-          if (refusal !== null) throw new InvalidError(refusal);
-          const [made] = insertFiles(ctx, chat.conversationId, null, [
-            {
-              name: checked.name,
-              mediaType: checked.mediaType,
-              size: checked.bytes.length,
-              storedPath,
-              sha256: null,
-            },
-          ]);
+      return keepFile(
+        planIdOfChat(chatId),
+        file,
+        (db) => listFiles(db, chat.conversationId).filter((row) => row.itemId === null).length,
+        (ctx, fields) => {
+          const [made] = insertFiles(ctx, chat.conversationId, null, [{ ...fields, sha256: null }]);
           if (made === undefined) throw new Error('insertFiles wrote no row for one file');
           // The message that carries it names it, so a plan made later does not tell the agent of it again.
           markFilesTold(ctx, [made.id]);
           return made;
-        });
-        if (checked.mediaType === ShapeFileKind.Pdf)
-          readPdfText(storedPath, checked.name, checked.bytes);
-        return fileDtoOf({ ...row, shapeId });
-      } catch (error) {
-        rmSync(storedPath, { force: true });
-        throw error;
-      }
+        },
+      );
     },
 
     chatFiles(chatId) {
       const { conversationId } = getChat(state.db, chatId);
-      const shapeId = planIdOfChat(chatId);
       return listFiles(state.db, conversationId)
         .filter((row) => row.itemId === null)
-        .map((row) => fileDtoOf({ ...row, shapeId }));
+        .map(fileDtoOf);
     },
 
     removeChatFile(chatId, fileId) {
@@ -921,12 +906,12 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       engine.refuseAgent(conversationOf(shapeId), by);
       if (getShape(state.db, shapeId).importedAt !== null) throw new InvalidError(IMPORTED);
       const tasks = unrehearsedTasks(state.db, shapeId, proposalIds);
-      if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
+      if (tasks.length === 0) return { status: 'nothing' };
       if (
         pressPending(shapeId, ShapeEventKind.Rehearse) ||
         reviewerRuns.running(shapeId, ShapeReviewer.Rehearsal)
       )
-        return { status: 'running', tasks: tasks.length };
+        return { status: 'running' };
       const { note, instruction } = rehearseNote(tasks);
       if (separateReviewers(shapeId)) {
         // The note only records the press; each task is read by a rehearsal session 10db starts, at its hash.
@@ -941,7 +926,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
             tasks: [{ effortKey: t.effortKey, taskKey: t.taskKey, hash: t.hash }],
           })),
         );
-        return { status: 'started', tasks: tasks.length };
+        return { status: 'started' };
       }
       // The note is a row in the transcript, and the turn lists each task at the hash it was read at.
       state.write((ctx) =>
@@ -955,13 +940,13 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         }),
       );
       engine.queued(conversationOf(shapeId));
-      return { status: 'started', tasks: tasks.length };
+      return { status: 'started' };
     },
 
     review(shapeId, proposalIds, by) {
       engine.refuseAgent(conversationOf(shapeId), by);
       const rows = reviewEfforts(state.db, shapeId, proposalIds);
-      if (rows.length === 0) return { status: 'nothing', tasks: 0 };
+      if (rows.length === 0) return { status: 'nothing' };
       const conversation = conversationOf(shapeId);
       const specTurn = specTurns.get(shapeId);
       // A spec turn whose press no longer waits and whose turn no longer runs was taken off the queue.
@@ -977,7 +962,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         reviewerRuns.running(shapeId, ShapeReviewer.Scope) ||
         reviewerRuns.running(shapeId, ShapeReviewer.Engineering)
       )
-        return { status: 'running', tasks: rows.length };
+        return { status: 'running' };
       const { note, instruction } = reviewNote(rows);
       if (separateReviewers(shapeId)) {
         const specs = new Set(
@@ -990,7 +975,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           // The note only records the press: the reviewers are sessions 10db starts, not a turn of this one.
           say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Review, note);
           startPlanReviewers(shapeId, rows);
-          return { status: 'started', tasks: rows.length };
+          return { status: 'started' };
         }
         // The plan's own session writes the specs it owes; its reviewers start once that turn ends.
         const pressed = state.write((ctx) =>
@@ -1007,7 +992,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           effortKeys: rows.map((r) => r.effortKey),
         });
         engine.queued(conversation);
-        return { status: 'started', tasks: rows.length };
+        return { status: 'started' };
       }
       state.write((ctx) =>
         insertShapeMessage(ctx, shapeId, {
@@ -1019,7 +1004,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         }),
       );
       engine.queued(conversationOf(shapeId));
-      return { status: 'started', tasks: rows.length };
+      return { status: 'started' };
     },
 
     async designReview(shapeId, proposalIds, by) {
@@ -1030,14 +1015,13 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       const { projectId } = getShape(state.db, shapeId);
       const project = getProject(state.db, projectId);
       const targets = designTargets(state.db, shapeId, project.areas, proposalIds);
-      if (targets.length === 0 || deps.pictures === undefined)
-        return { status: 'nothing', tasks: 0 };
+      if (targets.length === 0 || deps.pictures === undefined) return { status: 'nothing' };
       if (
         takingPictures.has(shapeId) ||
         pressPending(shapeId, ShapeEventKind.DesignReview) ||
         reviewerRuns.running(shapeId, ShapeReviewer.Design)
       )
-        return { status: 'running', tasks: targets.length };
+        return { status: 'running' };
       const separate = separateReviewers(shapeId);
       takingPictures.add(shapeId);
       const job = await runDesignReview(
@@ -1055,7 +1039,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       });
       if (separate) reviewerRuns.start(shapeId, projectId, [job]);
       else engine.queued(conversationOf(shapeId));
-      return { status: 'started', tasks: targets.length };
+      return { status: 'started' };
     },
 
     figma(shapeId, attachmentId, input, by) {
@@ -1168,11 +1152,9 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         {
           running: turnRuns(conversation),
           queued: live.queued,
-          proposing: pressPending(shapeId, ShapeEventKind.Propose),
           rehearsing:
             pressPending(shapeId, ShapeEventKind.Rehearse) ||
             reviewerRuns.running(shapeId, ShapeReviewer.Rehearsal),
-          waitingForUpdate: engine.parked(conversation) && live.queued > 0,
         },
         worldOfShape(shapeId),
         clock.now(),

@@ -164,35 +164,3 @@ describe('send_mockup_to_figma', () => {
     ).toEqual([next.attachmentId]);
   });
 });
-
-describe('file_figma_version', () => {
-  it('moves the approval to the version brought back, and keeps only one version approved', async () => {
-    const { store, shape, mockup, tools, pressFor, send } = figmaPlan();
-    pressFor(mockup.id, FigmaAction.Open);
-    await send();
-    const approve = (id: ShapeAttachmentId, approved: boolean) =>
-      store.write((ctx) => {
-        setShapeAttachmentApproved(ctx, shape.id, id, approved);
-      });
-    const approved = () =>
-      listShapeAttachments(store.db, shape.id)
-        .filter((a) => a.approvedAt !== null)
-        .map((a) => a.id);
-    const bringBack = () => {
-      pressFor(mockup.id, FigmaAction.BringBack);
-      return tools.fileVersion(shape.id, { attachmentId: mockup.id, html: '<p>edited</p>' });
-    };
-
-    // Nothing approved: a version brought back approves nothing.
-    await bringBack();
-    expect(approved()).toEqual([]);
-
-    approve(mockup.id, true);
-    const next = await bringBack();
-    expect(approved()).toEqual([next.attachmentId]);
-
-    // The builder switches back to an earlier version.
-    approve(mockup.id, true);
-    expect(approved()).toEqual([mockup.id]);
-  });
-});

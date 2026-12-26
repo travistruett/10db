@@ -41,6 +41,7 @@ import {
   type GateResult,
   type GateRunner,
 } from '../src/verify';
+import { probeResults, probeScript } from './gate-probe';
 import {
   createTempRepo,
   isolatedGitEnv,
@@ -99,6 +100,26 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   let webPort: number;
   let gate: GateRunner;
 
+  /** The gate's runner for a daemon whose data is in `dataDir`. */
+  const gateOn = (dataDir: string): GateRunner => {
+    const git = createGit();
+    return createGateRunner({
+      sandbox: createGateSandbox({
+        home: homedir(),
+        dataDir,
+        loginConfigDir: null,
+        gitDirs: (path) => git.gitDirs(path),
+        tmpRoot,
+        filesRoot: join(root, 'r'),
+        codexLaneTempRoot: join(root, 'l'),
+        log: silentLogger,
+        pnpmLockDir: join(root, 'pnpm-locks'),
+        runtime: resolveSandboxRuntime(),
+      }),
+      logger: silentLogger,
+    });
+  };
+
   beforeAll(async () => {
     writeFileSync(canary, `canary-${token}\n`);
     root = realpathSync(mkdtempSync('/tmp/sbs-'));
@@ -112,22 +133,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     mkdirSync(join(root, 'r'));
     filesCanary = join(root, 'r', '10db-mcp-0123456789ab.sh');
     writeFileSync(filesCanary, `export TOKEN='canary-${token}'\n`);
-    const git = createGit();
-    gate = createGateRunner({
-      sandbox: createGateSandbox({
-        home: homedir(),
-        dataDir: join(homedir(), 'Library', 'Application Support', '10db'),
-        loginConfigDir: null,
-        gitDirs: (path) => git.gitDirs(path),
-        tmpRoot,
-        filesRoot: join(root, 'r'),
-        codexLaneTempRoot: join(root, 'l'),
-        log: silentLogger,
-        pnpmLockDir: join(root, 'pnpm-locks'),
-        runtime: resolveSandboxRuntime(),
-      }),
-      logger: silentLogger,
-    });
+    gate = gateOn(join(homedir(), 'Library', 'Application Support', '10db'));
     repo = createTempRepo();
     checkout = realpathSync(repo.path);
     writeFileSync(
@@ -203,22 +209,12 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   });
 
   /** Runs each probe in the gate and reports which ones got through. */
-  async function probe(
+  const probe = async (
     probes: Record<string, string>,
     overrides: Partial<GateRequest> = {},
-  ): Promise<Record<string, 'ok' | 'denied'>> {
-    const script = Object.entries(probes)
-      .map(
-        ([name, command]) =>
-          `if ( ${command} ) >/dev/null 2>&1; then echo "probe ${name} ok"; else echo "probe ${name} denied"; fi`,
-      )
-      .join('\n');
-    const result = await run(script, overrides);
-    expect(result.exitCode, result.tail).toBe(0);
-    return Object.fromEntries(
-      [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-    ) as Record<string, 'ok' | 'denied'>;
-  }
+    on: GateRunner = gate,
+  ): Promise<Record<string, 'ok' | 'denied'>> =>
+    probeResults(await on.run(requestFor(probeScript(probes), overrides)));
 
   const connect = (target: string): string =>
     `node -e "require('net').connect(${target}).on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"`;
@@ -504,48 +500,17 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     writeFileSync(join(browser, 'state.json'), `{"cookies":[{"value":"canary-${token}"}]}`);
     writeFileSync(join(browser, 'login-1.log'), `http://localhost:8800/login/canary-${token}/`);
     writeFileSync(join(checkout, 'readable'), 'ok');
-    const git = createGit();
-    const withData = createGateRunner({
-      sandbox: createGateSandbox({
-        home: homedir(),
-        dataDir,
-        loginConfigDir: null,
-        gitDirs: (path) => git.gitDirs(path),
-        tmpRoot,
-        filesRoot: join(root, 'r'),
-        codexLaneTempRoot: join(root, 'l'),
-        log: silentLogger,
-        pnpmLockDir: join(root, 'pnpm-locks'),
-        runtime: resolveSandboxRuntime(),
-      }),
-      logger: silentLogger,
-    });
-    const script = [
-      ['state', `cat '${join(browser, 'state.json')}'`],
-      ['login-log', `cat '${join(browser, 'login-1.log')}'`],
-      ['browser-listing', `ls '${browser}'`],
-      ['control', `cat '${join(checkout, 'readable')}'`],
-    ]
-      .map(
-        ([name, command]) =>
-          `if ( ${command ?? 'false'} ) >/dev/null 2>&1; then echo "probe ${name ?? ''} ok"; else echo "probe ${name ?? ''} denied"; fi`,
-      )
-      .join('\n');
-    const result = await withData.run({
-      project: { repoPath: checkout, sandboxLoopback: false },
-      command: script,
-      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-      timeoutMs: 60_000,
-      env: env(),
-      rules: [],
-      checkouts: [checkout],
-    });
-    expect(result.exitCode, result.tail).toBe(0);
-    expect(
-      Object.fromEntries(
-        [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-      ),
-    ).toEqual({
+    const seen = await probe(
+      {
+        state: `cat '${join(browser, 'state.json')}'`,
+        'login-log': `cat '${join(browser, 'login-1.log')}'`,
+        'browser-listing': `ls '${browser}'`,
+        control: `cat '${join(checkout, 'readable')}'`,
+      },
+      {},
+      gateOn(dataDir),
+    );
+    expect(seen).toEqual({
       state: 'denied',
       'login-log': 'denied',
       'browser-listing': 'denied',
@@ -560,51 +525,15 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     const template = join(templatesRoot(dataDir), 'k', 'tree', 'node_modules', 'pkg');
     mkdirSync(template, { recursive: true });
     writeFileSync(join(template, 'index.js'), 'module.exports = 1;\n');
-    const git = createGit();
-    const withData = createGateRunner({
-      sandbox: createGateSandbox({
-        home: homedir(),
-        dataDir,
-        loginConfigDir: null,
-        gitDirs: (path) => git.gitDirs(path),
-        tmpRoot,
-        filesRoot: join(root, 'r'),
-        codexLaneTempRoot: join(root, 'l'),
-        log: silentLogger,
-        pnpmLockDir: join(root, 'pnpm-locks'),
-        runtime: resolveSandboxRuntime(),
-      }),
-      logger: silentLogger,
-    });
+    const withData = gateOn(dataDir);
     const probes: Record<string, string> = {
       'write-template': `echo x > '${join(template, 'index.js')}'`,
       'delete-template': `rm -rf '${templatesRoot(dataDir)}/k'`,
       'write-root': `mkdir '${templatesRoot(dataDir)}/new'`,
       'write-checkout': `echo x > '${join(checkout, 'template-probe')}'`,
     };
-    const script = Object.entries(probes)
-      .map(
-        ([name, command]) =>
-          `if ( ${command} ) >/dev/null 2>&1; then echo "probe ${name} ok"; else echo "probe ${name} denied"; fi`,
-      )
-      .join('\n');
     for (const packageInstall of [false, true]) {
-      const result = await withData.run({
-        project: { repoPath: checkout, sandboxLoopback: false },
-        command: script,
-        logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-        timeoutMs: 60_000,
-        env: env(),
-        rules: [],
-        checkouts: [checkout],
-        packageInstall,
-      });
-      expect(result.exitCode, result.tail).toBe(0);
-      expect(
-        Object.fromEntries(
-          [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-        ),
-      ).toEqual({
+      expect(await probe(probes, { packageInstall }, withData)).toEqual({
         'write-template': 'denied',
         'delete-template': 'denied',
         'write-root': 'denied',

@@ -20,6 +20,16 @@ export class NotFoundError extends DomainError {
   }
 }
 
+/** What `read` returns, or null when what it reads is gone. */
+export function orNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof NotFoundError) return null;
+    throw error;
+  }
+}
+
 export class ConflictError extends DomainError {
   override readonly name = 'ConflictError';
   constructor(message: string) {

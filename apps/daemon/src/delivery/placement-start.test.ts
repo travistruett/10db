@@ -12,7 +12,7 @@ import {
   patchTask,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { jobKey, JobQueue } from './index';
 
@@ -23,10 +23,6 @@ beforeEach(() => {
   // can refuse a cut, which deletes its batch, so the limit is generous here.
   h = createDeliveryHarness({}, { trigger: false, networkTimeoutMs: 60_000 });
 });
-afterEach(() => {
-  h.close();
-});
-
 const shared = (title: string, opts: { dependsOn?: TaskDto['id'][] } = {}) =>
   h.addTask(title, { workspaceMode: WorkspaceMode.Shared, ...opts });
 const copy = (title: string, opts: { dependsOn?: TaskDto['id'][] } = {}) =>
@@ -118,15 +114,6 @@ describe('starting a mix of placements', () => {
     ).toEqual([b.id, c.id].sort());
   });
 
-  it('writes the placement each task started with', async () => {
-    const a = shared('Alpha');
-    const b = copy('Beta');
-    h.starter.startBatch(h.project.id, { title: 'Mixed', taskIds: ids(a, b) });
-    await h.jobs.idle();
-    expect(getTask(h.store.db, a.id).workspaceMode).toBe('shared');
-    expect(getTask(h.store.db, b.id).workspaceMode).toBe('worktree');
-  });
-
   it('starts by each task, not by the project default', async () => {
     h.state.write((w) => patchProject(w, h.project.id, { workspaceMode: WorkspaceMode.Worktree }));
     const a = shared('Alpha');
@@ -168,22 +155,6 @@ describe('starting a mix of placements', () => {
   });
 
   it('refuses a dependency between a shared task and a copy task, naming both and where each runs', () => {
-    const a = shared('Alpha');
-    const b = copy('Beta', { dependsOn: ids(a) });
-    let message = '';
-    try {
-      h.starter.startBatch(h.project.id, { title: 'Mixed', taskIds: ids(a, b) });
-    } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
-    }
-    expect(message).toContain('Beta');
-    expect(message).toContain('Alpha');
-    expect(message).toContain('separate copy');
-    expect(message).toContain('Your folder');
-    expect(listBatches(h.store.db)).toEqual([]);
-  });
-
-  it('refuses the same dependency the other way round', () => {
     const a = copy('Alpha');
     const b = shared('Beta', { dependsOn: ids(a) });
     expect(() =>

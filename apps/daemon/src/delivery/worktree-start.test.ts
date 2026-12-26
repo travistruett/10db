@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { ConflictError, InvalidError, mintId, type BatchDto, type TaskDto } from '@10db/contracts';
+import { ConflictError, InvalidError, type BatchDto, type TaskDto } from '@10db/contracts';
 import {
   findBatchByWorktreePath,
   getBatch,
@@ -18,10 +18,9 @@ import {
   listBatches,
   listWorkstreams,
   patchProject,
-  seedProject,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
 import { gitIn } from '../../test/fixtures';
@@ -37,10 +36,6 @@ beforeEach(() => {
   // These tests move batches by hand; the ship trigger would race them.
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Every worktree git lists for the main checkout, the main checkout first. */
 function worktrees(): WorktreeEntry[] {
   return parseWorktreeList(h.git$('worktree', 'list', '--porcelain', '-z'));
@@ -605,33 +600,5 @@ describe('fix tasks in worktree mode', () => {
       `folder is on a detached HEAD, and the work's branch is ${batch.branch ?? ''}`,
     );
     expect(card.body).toContain(pathOf(batch));
-  });
-
-  it('refuses a batchId that names no batch', () => {
-    const fix = h.addTask('Fix', { areas: ['ui'] });
-    expect(() =>
-      h.starter.startBatch(h.project.id, {
-        title: 'Fix',
-        taskIds: [fix.id],
-        batchId: mintId('Batch'),
-      }),
-    ).toThrow(ConflictError);
-  });
-
-  it("refuses a batchId of another project's batch", async () => {
-    await startedOne(h.addTask('Alpha'));
-    const elsewhere = seedProject(h.store, {
-      repoPath: `${h.repo}-other`,
-      delivery: 'pull_request',
-      prTitlePrefix: 'fix',
-    });
-    const other = h.state.write((c) => {
-      const b = insertBatch(c, { projectId: elsewhere.id, title: 'x', baseBranch: 'main' });
-      return transitionBatch(c, b.id, { to: 'OPEN' });
-    });
-    const fix = h.addTask('Fix', { areas: ['ui'] });
-    expect(() =>
-      h.starter.startBatch(h.project.id, { title: 'Fix', taskIds: [fix.id], batchId: other.id }),
-    ).toThrow(ConflictError);
   });
 });

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
 import { z } from 'zod';
+import { toolsAreInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR } from './paths';
 import { runSeed } from './run-seed';
@@ -36,38 +37,6 @@ let projectId = '';
 let oomProjectId = '';
 /** A guardrail file the project's repository commits, which a lane's write changes in the stray-write check. */
 const WORKFLOW = '.github/workflows/ci.yml';
-
-const SystemAnswer = z.looseObject({
-  tools: z.array(
-    z.looseObject({
-      name: z.string(),
-      path: z.string().nullable(),
-      version: z.string().nullable(),
-    }),
-  ),
-});
-
-/**
- * The rail's badge counts 10db's own cards, one for each tool the system check does not find, and the check's
- * answer changes as it settles. With every tool found, the badge is the daemon's count. `missing` is reported
- * not found, which is one card of 10db's own.
- */
-async function toolsAreInstalled(page: Page, missing?: ToolName): Promise<void> {
-  await page.route(`${daemonUrl}/system*`, async (route) => {
-    const response = await route.fetch({ maxRetries: 2 });
-    const body = SystemAnswer.parse(await response.json());
-    for (const tool of body.tools) {
-      if (tool.name === missing) {
-        tool.path = null;
-        tool.version = null;
-        continue;
-      }
-      tool.path ??= `/usr/local/bin/${tool.name}`;
-      tool.version ??= '1.0.0';
-    }
-    await route.fulfill({ response, json: body });
-  });
-}
 
 const PageTotal = z.looseObject({ total: z.number() });
 

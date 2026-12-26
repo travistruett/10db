@@ -773,7 +773,7 @@ describe('a Sign Off from the Ready card that does not land', () => {
 
 describe('finishSignOff', () => {
   beforeAll(async () => {
-    w = await openPassWorld();
+    w = await openPassWorld({ outlivesTest: true });
   });
   afterAll(() => {
     w.close();
@@ -865,9 +865,11 @@ describe('a Sign Off in flight', () => {
     const release = holdQueue();
     const deps = { ...w.deps, stopLane: stopped };
 
-    expect(askSignOff(deps, w.opened.pass.id, w.settings.id).state).toBe('signing_off');
+    askSignOff(deps, w.opened.pass.id, w.settings.id);
     expect(pageOf(w.settings)?.signOff).toBe('signing_off');
-    expect(() => askSignOff(deps, w.opened.pass.id, w.settings.id)).toThrow(ConflictError);
+    expect(() => {
+      askSignOff(deps, w.opened.pass.id, w.settings.id);
+    }).toThrow(ConflictError);
 
     const after = { ...w.restart(), stopLane: stopped };
     resumeSignOffWaits(after);

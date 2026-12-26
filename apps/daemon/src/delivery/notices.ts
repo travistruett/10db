@@ -147,11 +147,14 @@ export type UncarriedMigration = z.infer<typeof UncarriedMigration>;
  * "nothing listed" from "a list that could not be read".
  */
 function recordIn<T>(notice: Notice | undefined, schema: z.ZodType<T>): T[] | null {
-  if (notice === undefined) return [];
-  if (notice.record === undefined) return null;
+  return notice === undefined ? [] : readRecord(notice, z.array(schema));
+}
+
+/** `notice`'s record read as `schema`; null when there is no notice or record, or it cannot be read. */
+function readRecord<T>(notice: Notice | undefined, schema: z.ZodType<T>): T | null {
+  if (notice?.record === undefined) return null;
   try {
-    const parsed = z.array(schema).safeParse(JSON.parse(notice.record));
-    return parsed.success ? parsed.data : null;
+    return schema.safeParse(JSON.parse(notice.record)).data ?? null;
   } catch {
     return null;
   }
@@ -775,14 +778,7 @@ export const cancelledNotices = {
  * one that did not record it.
  */
 export function cancelledNoticeHead(notice: Notice): string | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    const head = (parsed as { head?: unknown } | null)?.head;
-    return typeof head === 'string' ? head : null;
-  } catch {
-    return null;
-  }
+  return readRecord(notice, z.object({ head: z.string() }))?.head ?? null;
 }
 
 /**
@@ -791,14 +787,7 @@ export function cancelledNoticeHead(notice: Notice): string | null {
  * when the notice is an older one with no record of its kind.
  */
 export function cancelledNoticeKind(notice: Notice): 'again' | 'stopped' | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    const kind = (parsed as { kind?: unknown } | null)?.kind;
-    return kind === 'again' || kind === 'stopped' ? kind : null;
-  } catch {
-    return null;
-  }
+  return readRecord(notice, z.object({ kind: z.enum(['again', 'stopped']) }))?.kind ?? null;
 }
 
 /** The key of the rerun notice for one pull request head. */
@@ -923,21 +912,18 @@ export interface WaitingOnBaseRecord {
   readonly matched: readonly BaseMatchedJob[];
 }
 
+// A record without the matched jobs still says what the head waits on.
+const StoredWaitingOnBase = z.object({
+  since: z.number(),
+  checks: z.array(z.string()),
+  asked: z.boolean().catch(false),
+  fixing: z.boolean().catch(false),
+  matched: z.array(BaseMatchedJob).catch([]),
+});
+
 /** Reads a stored waiting-on-base notice's record; null when it has none or cannot be read. */
 export function waitingOnBaseRecord(notice: Notice): WaitingOnBaseRecord | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    if (typeof parsed !== 'object' || parsed === null) return null;
-    const { since, checks, asked, fixing, matched } = parsed as Record<string, unknown>;
-    if (typeof since !== 'number' || !Array.isArray(checks)) return null;
-    if (!checks.every((c): c is string => typeof c === 'string')) return null;
-    // A record without the matched jobs still says what the head waits on.
-    const jobs = z.array(BaseMatchedJob).catch([]).parse(matched);
-    return { since, checks, asked: asked === true, fixing: fixing === true, matched: jobs };
-  } catch {
-    return null;
-  }
+  return readRecord(notice, StoredWaitingOnBase);
 }
 
 export const waitingOnBaseNotice = (
@@ -982,15 +968,8 @@ export type WaitingOnFixRecord = z.infer<typeof WaitingOnFixRecord>;
 /** What the batch's notices say it waits on; nothing when there is no notice or it can't be read. */
 export function waitingOnFixRecord(notices: readonly Notice[]): WaitingOnFixRecord {
   const stored = notices.find((n) => n.key === NOTICE_KEY.checksWaitingOnFix);
-  if (stored?.record !== undefined) {
-    try {
-      const parsed = WaitingOnFixRecord.safeParse(JSON.parse(stored.record));
-      if (parsed.success) return parsed.data;
-    } catch {
-      // Unreadable: as if it waited on nothing.
-    }
-  }
-  return { waits: [], gaveUp: [] };
+  // Unreadable: as if it waited on nothing.
+  return readRecord(stored, WaitingOnFixRecord) ?? { waits: [], gaveUp: [] };
 }
 
 export const waitingOnFixNotice = (
@@ -1028,20 +1007,16 @@ export interface NoRunnerRecord {
 
 export const EMPTY_NO_RUNNER: NoRunnerRecord = { attempts: 0, jobs: [], names: [], carded: false };
 
+const StoredNoRunner = z.object({
+  attempts: z.number(),
+  jobs: z.array(z.string()),
+  names: z.array(z.string()),
+  carded: z.boolean().catch(false),
+});
+
 /** Reads a stored runner-shortage notice's record; null when it has none or cannot be read. */
 export function noRunnerRecord(notice: Notice): NoRunnerRecord | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    if (typeof parsed !== 'object' || parsed === null) return null;
-    const { attempts, jobs, names, carded } = parsed as Record<string, unknown>;
-    const strings = (v: unknown): v is string[] =>
-      Array.isArray(v) && v.every((x) => typeof x === 'string');
-    if (typeof attempts !== 'number' || !strings(jobs) || !strings(names)) return null;
-    return { attempts, jobs, names, carded: carded === true };
-  } catch {
-    return null;
-  }
+  return readRecord(notice, StoredNoRunner);
 }
 
 /** What delivery shows on a shipped batch's tasks when GitHub cancelled a required job for want of a runner. */
@@ -1116,13 +1091,7 @@ export type FailedRerunRecord = z.infer<typeof FailedRerunRecordSchema>;
 
 /** Reads a stored failed-check rerun notice's record; null when it has none or cannot be read. */
 export function failedRerunRecord(notice: Notice): FailedRerunRecord | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed = FailedRerunRecordSchema.safeParse(JSON.parse(notice.record));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return readRecord(notice, FailedRerunRecordSchema);
 }
 
 /** What delivery shows on a shipped batch's tasks when 10db ran a failed required check again once. */

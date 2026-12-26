@@ -641,7 +641,7 @@ export function convertProposals(
       supersedesId: record.supersedes ?? null,
     });
     insertShapeLink(ctx, { shapeId, proposalId: row.id, key: row.key, decisionId: id });
-    made.set(row.id, { taskIds: [], decisionId: id });
+    made.set(row.id, { taskIds: [] });
   }
 
   // Converting is the builder's own confirmation, so a principle is written confirmed. It replaces
@@ -661,7 +661,7 @@ export function convertProposals(
       confirmedBy: BUILDER_HANDLE,
     });
     insertShapeLink(ctx, { shapeId, proposalId: row.id, key: row.key, principleId: principle.id });
-    made.set(row.id, { taskIds: [], principleId: principle.id });
+    made.set(row.id, { taskIds: [] });
   }
 
   // A question is only stored, under the goal or task it is about; nothing is sent.
@@ -686,7 +686,7 @@ export function convertProposals(
       ...(taskId === undefined ? {} : { taskId }),
     });
     insertShapeLink(ctx, { shapeId, proposalId: row.id, key: row.key, questionId: stored.id });
-    made.set(row.id, { taskIds: [], questionId: stored.id });
+    made.set(row.id, { taskIds: [] });
   }
 
   for (const row of pending.filter((r) => r.kind === 'change_task')) {
@@ -755,17 +755,11 @@ export function convertProposals(
     if (now !== undefined) return { key: row.key, kind: row.kind, ...now };
     const mine = listShapeLinks(ctx.tx, shapeId).filter((l) => l.proposalId === row.id);
     const goalId = mine.find((l) => l.goalId !== null)?.goalId;
-    const decisionId = mine.find((l) => l.decisionId !== null)?.decisionId;
-    const principleId = mine.find((l) => l.principleId !== null)?.principleId;
-    const questionId = mine.find((l) => l.questionId !== null)?.questionId;
     return {
       key: row.key,
       kind: row.kind,
       taskIds: [...new Set(mine.flatMap((l) => (l.taskId === null ? [] : [l.taskId])))],
       ...(goalId ? { goalId } : {}),
-      ...(decisionId ? { decisionId } : {}),
-      ...(principleId ? { principleId } : {}),
-      ...(questionId ? { questionId } : {}),
     };
   });
   return { ok: true, createdNow: pending.length, acceptId: accept?.id ?? null, results };

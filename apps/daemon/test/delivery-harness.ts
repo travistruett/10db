@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { onTestFinished } from 'vitest';
 import {
   chmodSync,
   existsSync,
@@ -324,6 +325,8 @@ export function createDeliveryHarness(
   project: Partial<ProjectInput> = {},
   opts: {
     readonly gateTimeoutMs?: number;
+    /** Left open when the test that made it ends, for a world a whole suite shares, which closes it itself. */
+    readonly outlivesTest?: boolean;
     /** The fix tasks a failing ship gate may file; 0 keeps the batch FAILED with the gate's card. */
     readonly maxFixAttempts?: number;
     readonly networkTimeoutMs?: number;
@@ -513,6 +516,18 @@ export function createDeliveryHarness(
       other.cleanup();
     }
   };
+  let closed = false;
+  const closeHarness = () => {
+    if (closed) return;
+    closed = true;
+    unsubscribe();
+    close();
+    data.cleanup();
+    worktrees.cleanup();
+    remote.cleanup();
+    network.cleanup();
+  };
+  if (!opts.outlivesTest) onTestFinished(closeHarness);
   return {
     store,
     bus,
@@ -592,14 +607,7 @@ export function createDeliveryHarness(
         throw new Error(`expected exactly one, got ${String(items.length)}`);
       return item;
     },
-    close() {
-      unsubscribe();
-      close();
-      data.cleanup();
-      worktrees.cleanup();
-      remote.cleanup();
-      network.cleanup();
-    },
+    close: closeHarness,
   };
 }
 

@@ -51,7 +51,7 @@ export function isTauri(): boolean {
  * `target="_blank"` link. The capability allows only `https://github.com/*` and
  * `https://artificialanalysis.ai/*`, whose credit beside its scores links its site, the System Settings pane of Developer Tools (the Gatekeeper card's link), and Slack's own pages (`api.slack.com`,
  * and a question's thread on the workspace's `slack.com` address), and `https://linear.app/*` (a task's issue), besides the sign-in pages
- * `openSignInPage` opens and the loopback pages `openAppPage` opens through the shell's own command.
+ * `openSignInPage` opens and the loopback pages `openAppPageLater` opens through the shell's own command.
  */
 export function openInBrowser(url: string): Promise<void> {
   return openUrl(url);
@@ -115,33 +115,10 @@ export function appPageUrl(appUrl: string, route: string): string {
 }
 
 /**
- * Opens one page of the selected project's app in the default browser; a plain browser opens a tab.
- * Refuses (rejects with `AppPageRefusedError`) unless `appUrl` is a loopback `http(s)` origin and
- * `route` stays on it.
- */
-export function openAppPage(
-  appUrl: string,
-  route: string,
-  /** What the checked address becomes before it opens, such as a dev UI's handed connection. */
-  finish: (url: string) => string = (url) => url,
-): Promise<void> {
-  try {
-    const url = finish(appPageUrl(appUrl, route));
-    if (isTauri()) return invoke('open_app_page', { url });
-    const opened = window.open(url, '_blank');
-    if (opened === null) return Promise.reject(new Error('the browser blocked the page'));
-    opened.opener = null;
-    return Promise.resolve();
-  } catch (error) {
-    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-  }
-}
-
-/**
  * Opens a page of an app whose address the daemon answers only after a wait (a copy's app being started).
  * A plain browser opens its tab first, from the click, since a tab opened after the wait is taken for a
  * pop-up and blocked, and points it at the address once it arrives. The address must be a loopback
- * `http(s)` page, as `openAppPage` requires; a refusal or a failed wait closes the tab and rejects.
+ * `http(s)` page, as `appPageUrl` requires; a refusal or a failed wait closes the tab and rejects.
  */
 export async function openAppPageLater(address: () => Promise<string>): Promise<void> {
   const tab = isTauri() ? null : window.open('about:blank', '_blank');

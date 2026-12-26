@@ -9,7 +9,7 @@ import {
   recordPullRequestStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -21,10 +21,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Starts one task as its own batch and waits for any cut. */
 async function started(task: TaskDto, ...more: TaskDto[]) {
   const batch = h.only(

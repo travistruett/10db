@@ -9,6 +9,7 @@ import {
   type QueueWait,
 } from '@10db/contracts';
 import { Button, Code, Collapse, Group, Paper, Stack, Text } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { usePassCopyLog } from '../../daemon/pass-queries';
@@ -60,23 +61,11 @@ export function CopyProgress(props: CopyProgressProps) {
   // The daemon says when the copy entered its state, so reopening the Workbench never restarts the clock.
   const since = Date.parse(copy.phaseAt ?? copy.startedAt ?? '') || now;
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const job = useMutation({ mutationFn: (go: () => Promise<unknown>) => go() });
   const [logOpen, setLogOpen] = useState(false);
   const logged = copy.state === PassCopyState.Starting || copy.state === PassCopyState.SettingUp;
-  const run = async (job: () => Promise<unknown>) => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await job();
-    } catch (error) {
-      setRefusal(error instanceof Error ? error.message : 'The daemon refused.');
-    } finally {
-      setBusy(false);
-    }
-  };
   const discard = (
-    <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
+    <Button variant="default" size="xs" onClick={onDiscard} disabled={job.isPending}>
       Discard
     </Button>
   );
@@ -97,17 +86,17 @@ export function CopyProgress(props: CopyProgressProps) {
             </Text>
           ))}
           <FailureTail tail={copy.tail} />
-          {refusal === null ? null : (
+          {job.error === null ? null : (
             <Text size="sm" c="red" role="alert">
-              {refusal}
+              {job.error.message}
             </Text>
           )}
           <Group gap="sm">
             <Button
               size="xs"
-              loading={busy}
+              loading={job.isPending}
               onClick={() => {
-                void run(onRetry);
+                job.mutate(onRetry);
               }}
             >
               Try Again
@@ -123,17 +112,17 @@ export function CopyProgress(props: CopyProgressProps) {
       <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
         <Stack gap="sm">
           <Text size="sm">{`This project's app needs Allow Localhost to show its pages.`}</Text>
-          {refusal === null ? null : (
+          {job.error === null ? null : (
             <Text size="sm" c="red" role="alert">
-              {refusal}
+              {job.error.message}
             </Text>
           )}
           <Group gap="sm">
             <Button
               size="xs"
-              loading={busy}
+              loading={job.isPending}
               onClick={() => {
-                void run(async () => {
+                job.mutate(async () => {
                   await onAllowLocalhost();
                   await onRetry();
                 });
@@ -141,7 +130,7 @@ export function CopyProgress(props: CopyProgressProps) {
             >
               Allow Localhost
             </Button>
-            <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
+            <Button variant="default" size="xs" onClick={onDiscard} disabled={job.isPending}>
               Cancel
             </Button>
           </Group>
@@ -221,9 +210,9 @@ export function CopyProgress(props: CopyProgressProps) {
           <Button
             variant="default"
             size="xs"
-            loading={busy}
+            loading={job.isPending}
             onClick={() => {
-              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+              job.mutate(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
             }}
           >
             Cancel
@@ -232,18 +221,18 @@ export function CopyProgress(props: CopyProgressProps) {
         {memory?.ask == null ? null : (
           <AppBudgetAskView
             ask={memory.ask}
-            busy={busy}
+            busy={job.isPending}
             onAnswer={(answer) => {
-              void run(() => onRetry(answer));
+              job.mutate(() => onRetry(answer));
             }}
             onCancel={() => {
-              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+              job.mutate(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
             }}
           />
         )}
-        {refusal === null ? null : (
+        {job.error === null ? null : (
           <Text size="sm" c="red" role="alert">
-            {refusal}
+            {job.error.message}
           </Text>
         )}
         {usual === null || wait !== null || memory !== null ? null : (

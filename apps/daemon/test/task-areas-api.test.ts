@@ -1,43 +1,16 @@
 import { ProjectDto, TaskDto } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { describe, expect, it } from 'vitest';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('task areas');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    // A tick long enough that a started task stays where the test left it.
-    tickMs: 3_600_000,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
-
-const api = () => apiClient(daemon.url, daemon.token);
+const app = useApiDaemon('task areas');
+const { api } = app;
 
 const patch = (path: string, body: unknown) => api().send('PATCH', path, body);
 
 async function seed() {
   const project = await api().post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     areas: [

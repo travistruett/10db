@@ -100,7 +100,6 @@ export const AppResourcesDto = z.object({
   apps: z.array(RunningApp),
   inUseBytes: z.int(),
   budgetBytes: z.int(),
-  totalBytes: z.int(),
 });
 export type AppResourcesDto = z.infer<typeof AppResourcesDto>;
 

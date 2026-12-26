@@ -1,6 +1,6 @@
 import { useDebouncedCallback } from '@mantine/hooks';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useFrameSlots } from '../../shell/frame-slots';
+import { useRef, useState, type ReactNode } from 'react';
+import { useFindFocus } from '../../shell/use-find-focus';
 import { PanelSearch } from '../../shell/panel-search';
 
 /** How long the field waits after the last keystroke before the search reaches the URL. */
@@ -20,10 +20,7 @@ export function InboxSearchField({
   readonly onQuery: (query: string | undefined) => void;
 }): ReactNode {
   const input = useRef<HTMLInputElement>(null);
-  const { panelShown, showPanel } = useFrameSlots();
-  // ⌘F while the panel is folded unfolds it first: the field takes focus once the panel is there to hold it.
-  const wantsFocus = useRef(false);
-  const [asked, setAsked] = useState(0);
+  useFindFocus(input);
   const [text, setText] = useState(query ?? '');
   // The last text written to the URL: a `q` that differs from it came from elsewhere.
   const [written, setWritten] = useState(query ?? '');
@@ -39,29 +36,6 @@ export function InboxSearchField({
     setWritten(next);
     onQuery(next === '' ? undefined : next);
   }, SEARCH_DEBOUNCE_MS);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== 'f') return;
-      // A modal owns the keyboard while it is open.
-      if (document.querySelector('[role="dialog"][aria-modal="true"]') !== null) return;
-      event.preventDefault();
-      showPanel();
-      wantsFocus.current = true;
-      setAsked((count) => count + 1);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [showPanel]);
-  useEffect(() => {
-    if (!wantsFocus.current || !panelShown) return;
-    wantsFocus.current = false;
-    input.current?.focus();
-    input.current?.select();
-  }, [asked, panelShown]);
 
   return (
     <PanelSearch

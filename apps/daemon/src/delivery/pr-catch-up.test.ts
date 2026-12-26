@@ -13,7 +13,7 @@ import {
   transitionBatch,
   skipPullRequestCopyTeardown,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, committed, pathOf, shipped } from '../../test/delivery-worlds';
 import { GhError, PrMergeable } from '../github';
@@ -50,10 +50,6 @@ function reboot(project: { readonly landing?: 'hold' } = {}): void {
 beforeEach(() => {
   boot();
 });
-afterEach(() => {
-  h.close();
-});
-
 const BOTH = {
   mine: "import a from './a';\nimport b from './b';\nexport {};\n",
   theirs: "import a from './a';\nimport c from './c';\nexport {};\n",

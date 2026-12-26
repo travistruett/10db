@@ -233,7 +233,6 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
     generations: [
       {
         number: 1,
-        state: 'live' as const,
         address: '127.0.0.1' as const,
         port,
         host: `127.0.0.1:${String(port)}`,

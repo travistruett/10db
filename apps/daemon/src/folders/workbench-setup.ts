@@ -48,14 +48,7 @@ const OVER_BUDGET = 'the source is over 32 MB: page code is not read';
 const ROUTER_MAX_BYTES = 512 * 1024;
 
 /** The name a setup note carries when a read of the source was refused or failed. */
-export const UNREAD_SOURCE = 'page code';
-
-/**
- * How much of the repository a setup reads. Labels read only the file list, the routers and navs:
- * no history, no redirect check of the screens and no import graph, since a label comes from none.
- */
-export const SetupScope = { Full: 'full', Labels: 'labels' } as const;
-export type SetupScope = (typeof SetupScope)[keyof typeof SetupScope];
+const UNREAD_SOURCE = 'page code';
 
 export interface WorkbenchSetupDeps {
   readonly git: Pick<Git, 'survey' | 'surveyTexts'>;
@@ -223,15 +216,8 @@ export async function proposeSetupAreas(
   openTasks: readonly { readonly areas: readonly string[] }[],
   signal?: AbortSignal,
   revision?: string,
-  scope: SetupScope = SetupScope.Full,
 ): Promise<WorkbenchSetupAreas> {
-  const labelsOnly = scope === SetupScope.Labels;
-  const survey = await deps.git.survey(
-    project.repoPath,
-    labelsOnly ? 0 : HISTORY_COMMITS,
-    signal,
-    revision,
-  );
+  const survey = await deps.git.survey(project.repoPath, HISTORY_COMMITS, signal, revision);
   if ('refused' in survey) throw new InvalidError(survey.message);
   signal?.throwIfAborted();
   const { files, commits } = survey;
@@ -268,12 +254,10 @@ export async function proposeSetupAreas(
     indexPageFiles(files, app).map((index) => ({ ...index, app })),
   );
   const screenPages = (c: AreaCandidate) => files.filter((f) => isPageFile(f) && under(f, c.label));
-  const { texts: pageTexts } = labelsOnly
-    ? { texts: new Map<string, string>() }
-    : await read(
-        [...candidates.filter(isPage).flatMap(screenPages), ...indexes.map((i) => i.file)],
-        ROUTER_MAX_BYTES,
-      );
+  const { texts: pageTexts } = await read(
+    [...candidates.filter(isPage).flatMap(screenPages), ...indexes.map((i) => i.file)],
+    ROUTER_MAX_BYTES,
+  );
   signal?.throwIfAborted();
   const redirects = (paths: readonly string[]) =>
     paths.length > 0 &&
@@ -429,14 +413,12 @@ export async function proposeSetupAreas(
       if (p.files !== undefined) return { name: p.name, files: p.files };
       return p.folder === undefined ? { name: p.name } : { name: p.name, folder: p.folder };
     });
-    const found = labelsOnly
-      ? { taken: new Map<string, readonly string[]>(), note: null }
-      : await readPageCode(read, {
-          unit: group.unit,
-          files,
-          pages: seeds,
-          sharedRoots: group.sharedRoots,
-        });
+    const found = await readPageCode(read, {
+      unit: group.unit,
+      files,
+      pages: seeds,
+      sharedRoots: group.sharedRoots,
+    });
     if (found.note !== null && !refusals.has(found.note))
       skipped.push({ name: group.unit === '' ? 'app' : group.unit, reason: found.note });
     for (const page of group.pages) {

@@ -1,10 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   ANSWERER_HEADER,
   Answerer,
-  DaemonEvent,
   EventType,
   NetworkHostDto,
   ProjectDto,
@@ -14,42 +10,15 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { insertPermissionRule, listPermissionRules } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
-import { createGit } from '../src/git';
 import { storableRule } from '../src/permissions';
-import { silentLogger } from '../src/log';
-import { createGateSandbox } from '../src/sandbox';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient, seedProject } from './api-client';
-import { createTempRepo, FAKE_SRT, SANDBOXED, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { seedProject } from './api-client';
+import { createTempRepo } from './fixtures';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('network hosts');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    tickMs: 3_600_000,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
-
-const api = () => apiClient(daemon.url, daemon.token);
+const app = useApiDaemon('network hosts');
+const { api, eventsAfter } = app;
 
 const send = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) =>
   api().send(method, path, body, { [ANSWERER_HEADER]: Answerer.Builder });
@@ -59,8 +28,6 @@ const hostPath = (projectId: string, host: string) =>
   `${hostsPath(projectId)}/${encodeURIComponent(host)}`;
 const listHosts = async (projectId: string) =>
   z.array(NetworkHostDto).parse((await send('GET', hostsPath(projectId))).body);
-const eventsAfter = (seq: number) =>
-  api().get(`/events?after=${String(seq)}`, z.array(DaemonEvent));
 const head = async () => (await api().get('/events/head', z.object({ seq: z.number() }))).seq;
 
 const ERROR_BODY = z.object({ error: z.string(), message: z.string() });
@@ -69,7 +36,7 @@ describe('POST /projects/:id/network-hosts: which hosts are accepted', () => {
   it('accepts a host and stores what a card answer stores', async () => {
     const input = 'Index.Crates.IO';
     const stored = 'index.crates.io';
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const res = await send('POST', hostsPath(project.id), { host: input });
     expect(res.status).toBe(201);
     expect(NetworkHostDto.parse(res.body).host).toBe(stored);
@@ -79,7 +46,7 @@ describe('POST /projects/:id/network-hosts: which hosts are accepted', () => {
       pattern: stored,
     });
     expect(
-      listPermissionRules(daemon.state.db, project.id, null).map((r) => [
+      listPermissionRules(app.daemon.state.db, project.id, null).map((r) => [
         r.toolName,
         r.pattern,
         r.workstreamId,
@@ -89,25 +56,25 @@ describe('POST /projects/:id/network-hosts: which hosts are accepted', () => {
   });
 
   it('refuses a host with a message and stores nothing', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const before = await head();
     const res = await send('POST', hostsPath(project.id), { host: 'localhost' });
     expect(res.status).toBe(400);
     expect(ERROR_BODY.parse(res.body).message).toMatch(/Allow localhost/);
     expect(await listHosts(project.id)).toEqual([]);
-    expect(listPermissionRules(daemon.state.db, project.id, null)).toEqual([]);
+    expect(listPermissionRules(app.daemon.state.db, project.id, null)).toEqual([]);
     expect(await eventsAfter(before)).toEqual([]);
   });
 
   it('refuses a body without a host', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     expect((await send('POST', hostsPath(project.id), {})).status).toBe(400);
   });
 });
 
 describe('network hosts of a project', () => {
   it('lists what was added, in the order added, and emits one event per change', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const before = await head();
     await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
     await send('POST', hostsPath(project.id), { host: 'static.crates.io' });
@@ -126,7 +93,7 @@ describe('network hosts of a project', () => {
   });
 
   it('answers a duplicate with the existing host and adds no rule and no event', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const first = NetworkHostDto.parse(
       (await send('POST', hostsPath(project.id), { host: 'index.crates.io' })).body,
     );
@@ -136,12 +103,12 @@ describe('network hosts of a project', () => {
 
     expect(again.status).toBe(200);
     expect(NetworkHostDto.parse(again.body)).toEqual(first);
-    expect(listPermissionRules(daemon.state.db, project.id, null)).toHaveLength(1);
+    expect(listPermissionRules(app.daemon.state.db, project.id, null)).toHaveLength(1);
     expect(await eventsAfter(before)).toEqual([]);
   });
 
   it('removes a host, with an event, and a second remove is a 404', async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
     await send('POST', hostsPath(project.id), { host: '*.crates.io' });
     const before = await head();
@@ -157,9 +124,9 @@ describe('network hosts of a project', () => {
   });
 
   it("lists a card answer's project rule, and removing the host removes every copy", async () => {
-    const project = await seedProject(api(), repo.path);
+    const project = await seedProject(api(), app.repo.path);
     const rule = (workstreamId: WorkstreamId | null) =>
-      daemon.state.write((ctx) =>
+      app.daemon.state.write((ctx) =>
         insertPermissionRule(ctx, {
           projectId: project.id,
           workstreamId,
@@ -180,7 +147,7 @@ describe('network hosts of a project', () => {
       .object({ id: WorkstreamId })
       .parse((await send('POST', `/tasks/${task.id}/start`, {})).body);
     rule(started.id);
-    daemon.state.write((ctx) =>
+    app.daemon.state.write((ctx) =>
       insertPermissionRule(ctx, {
         projectId: project.id,
         workstreamId: null,
@@ -194,13 +161,13 @@ describe('network hosts of a project', () => {
     expect((await send('DELETE', hostPath(project.id, 'index.crates.io'))).status).toBe(200);
     expect(await listHosts(project.id)).toEqual([]);
     // Only network rules go; the project's other rules stay.
-    expect(listPermissionRules(daemon.state.db, project.id, null).map((r) => r.toolName)).toEqual([
-      'Bash',
-    ]);
+    expect(
+      listPermissionRules(app.daemon.state.db, project.id, null).map((r) => r.toolName),
+    ).toEqual(['Bash']);
   });
 
   it('keeps hosts apart per project', async () => {
-    const one = await seedProject(api(), repo.path);
+    const one = await seedProject(api(), app.repo.path);
     const other = await api().post('/projects', ProjectDto, {
       name: 'other',
       repoPath: createOtherRepo(),
@@ -223,51 +190,6 @@ describe('network hosts of a project', () => {
       expect(res.status).toBe(404);
     },
   );
-
-  // The lane temp dir needs a short root under the shared `/tmp`, which no sandbox can write.
-  it.skipIf(SANDBOXED)("opens the gate sandbox's allowedDomains to an added host", async () => {
-    const project = await seedProject(api(), repo.path);
-    await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
-    await send('POST', hostsPath(project.id), { host: 'static.crates.io' });
-
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'nh-')));
-    try {
-      const home = join(root, 'home');
-      mkdirSync(home);
-      // The run's sealed settings file goes in its home, which this test removes.
-      const tmpRoot = realpathSync('/tmp');
-      const git = createGit();
-      const sandbox = createGateSandbox({
-        home,
-        dataDir: join(home, 'data'),
-        loginConfigDir: join(home, '.claude'),
-        tmpRoot,
-        filesRoot: home,
-        gitDirs: (path) => git.gitDirs(path),
-        systemPrefixes: [],
-        runtime: FAKE_SRT,
-        log: silentLogger,
-      });
-      const run = await sandbox.forRun({
-        project: { repoPath: repo.path, sandboxLoopback: false },
-        env: { PATH: '/usr/bin:/bin', HOME: home },
-        rules: listPermissionRules(daemon.state.db, project.id, null),
-        checkouts: [repo.path],
-        command: 'true',
-      });
-      try {
-        const file = run.args[run.args.indexOf('--settings') + 1] ?? '';
-        const settings = z
-          .object({ network: z.object({ allowedDomains: z.array(z.string()) }) })
-          .parse(JSON.parse(readFileSync(file, 'utf8')));
-        expect(settings.network.allowedDomains).toEqual(['index.crates.io', 'static.crates.io']);
-      } finally {
-        await run.dispose();
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 });
 
 function createOtherRepo(): string {

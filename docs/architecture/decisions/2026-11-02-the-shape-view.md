@@ -5,6 +5,7 @@
 - **Amended by:** `decisions/2026-11-02-shape-editing-and-dropped-files.md`, for Enter and the row keys
 - **Amended by:** `decisions/2026-11-13-agent-output-renders-as-hardened-markdown.md`, for how model text renders
 - **Amended by:** `decisions/2026-11-13-one-explore-engine-runs-sessions-and-plan.md`, for the messages and stop routes
+- **Amended by:** `decisions/2026-12-25-more-answer-fields-nobody-reads-are-removed.md`, for the token count in the header
 
 ## Decision
 

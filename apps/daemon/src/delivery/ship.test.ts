@@ -36,7 +36,7 @@ import {
   transitionWorkstream,
   updateInboxItem,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { committed, onOrigin, shipped } from '../../test/delivery-worlds';
 import { waitFor } from '../../test/fixtures';
@@ -75,10 +75,6 @@ const PR_TEMPLATE = [
 ].join('\n');
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** Opens a batch of `titles`, one task per area, and returns it with its workstreams. */
 async function openBatch(title: string, ...titles: string[]) {
   const areas = ['api', 'ui'];

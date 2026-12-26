@@ -66,11 +66,11 @@ import type {
   ShapeToolResult,
   ShapeVerdict,
 } from '../sessions';
-import { PLAN_RESEARCHER, type ShapeAccess } from './confinement';
+import type { ShapeAccess } from './confinement';
 import { convertedStateNote } from './converted-state';
 import { buildDigest } from './digest';
 import { asImage } from './dropped-files';
-import { shapeSystemPrompt, shapeToolset } from './policy';
+import { shapeSystemPrompt, shapeAgents } from './policy';
 import {
   carriedNotice,
   countRefusal,
@@ -467,11 +467,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     systemPrompt: shapeSystemPrompt,
 
     agents(sandboxed, subagents) {
-      if (!subagents) return {};
-      const { agents } = shapeToolset(sandboxed);
-      return Object.fromEntries(
-        Object.entries(agents).filter(([name]) => name !== PLAN_RESEARCHER),
-      );
+      return subagents ? shapeAgents(sandboxed) : {};
     },
 
     filesDir(shapeId) {

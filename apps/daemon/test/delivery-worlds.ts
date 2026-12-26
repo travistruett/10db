@@ -1,8 +1,15 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { BatchDto, BatchId, TaskId, WorkstreamDto } from '@10db/contracts';
-import { getAppSetting, getBatch, listBatches, listWorkstreams, patchWorkstream } from '@10db/db';
+import type { BatchDto, BatchId, TaskDto, TaskId, WorkstreamDto } from '@10db/contracts';
+import {
+  getAppSetting,
+  getBatch,
+  listBatches,
+  listWorkstreams,
+  patchTask,
+  patchWorkstream,
+} from '@10db/db';
 import { createBatchStarter } from '../src/delivery';
 import type { DeliveryHarness } from './delivery-harness';
 
@@ -21,6 +28,13 @@ import type { DeliveryHarness } from './delivery-harness';
  * A test that needs a state none of these give adds a world here rather than building one in its
  * own file.
  */
+
+/** A task the builder placed in a separate copy once it existed, as the placement control does. */
+export function inCopy(h: DeliveryHarness, title: string, dependsOn: TaskId[] = []): TaskDto {
+  const task = h.addTask(title, { dependsOn });
+  h.store.write((w) => patchTask(w, task.id, { workspaceMode: 'worktree' }));
+  return { ...task, workspaceMode: 'worktree' };
+}
 
 /** A world asked for a part its batch doesn't have, or the pipeline didn't reach the world. */
 export class WorldError extends Error {

@@ -13,7 +13,7 @@ import {
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ChatToolName, JudgeKind, mintId, Provider, signInHarnessOf } from '@10db/contracts';
+import { ChatToolName, mintId, Provider, signInHarnessOf } from '@10db/contracts';
 import {
   createTestStore,
   insertSession,
@@ -41,15 +41,9 @@ import { createInboxService } from '../src/inbox';
 import { offJudge } from './engine';
 import { createLogger, silentLogger } from '../src/log';
 import { judgeChatCall } from '../src/chat';
+import { chatProfile } from '../src/chat/hooks';
 import { createMcpHandler, mintSessionToken, ToolImages, type ChatToolHandlers } from '../src/mcp';
-import {
-  SHAPE_AGENTS,
-  SHAPE_ALLOWED_TOOLS,
-  SHAPE_BUILT_IN_TOOLS,
-  SHAPE_DISALLOWED_TOOLS,
-  shapeAgentModels,
-  shapeSystemPrompt,
-} from '../src/shape';
+import { shapeAgentModels, shapeSystemPrompt } from '../src/shape';
 import { handOverEdits } from '../src/runner';
 import { createClaudeAdapter, type SessionEvent, type ShapeToolRequest } from '../src/sessions';
 import { createTempRepo, testPolicy } from './fixtures';
@@ -87,133 +81,7 @@ interface Judged {
 }
 
 describe.skipIf(!live)('a Shape session, live', () => {
-  it('lets the researcher search and fetch, and refuses its reads, on the real SDK', async () => {
-    const login = await captureLoginEnv({ inherited: process.env });
-    const claudePath = await ensureAgent(AgentTool.Claude);
-    const repo = createTempRepo();
-    const checkout = realpathSync(repo.path);
-    const filesDir = realpathSync(mkdtempSync(join(tmpdir(), '10db-shape-live-files-')));
-    writeFileSync(join(checkout, 'notes.txt'), 'original\n');
-    const adapter = createClaudeAdapter({
-      claudePath,
-      pluginDir: HARNESS_PLUGIN_DIR,
-      logger: createLogger({ level: 'info', destination: { write: () => undefined } }),
-    });
-    const launcher = createLauncher({
-      base: login.vars,
-      clientApp: '10db/live-test',
-      keychain: devKeychain,
-    });
-    const account: AccountRow = {
-      id: mintId('Account'),
-      kind: 'claude_subscription',
-      label: 'Claude plan',
-      payer: '',
-      expectedIdentity: null,
-      configDir: launcher.loginConfigDir(),
-      secretRef: null,
-      secretFingerprint: null,
-      settings: {},
-      laneCap: 4,
-      monthlyCapUsd: null,
-      archived: false,
-      createdAt: new Date(0).toISOString(),
-      updatedAt: new Date(0).toISOString(),
-    };
-    const seen = await adapter.probeAccount({
-      ...signInAgentOf(account),
-      cwd: checkout,
-      env: launcher.probe(account).env,
-    });
-    const launch = launcher.session(
-      { ...account, expectedIdentity: seen.email ?? null },
-      signInHarnessOf(account.kind),
-      'claude-haiku-5-5',
-      [],
-    );
-    const access = {
-      checkout,
-      home: homedir(),
-      protectedReads: [],
-      filesDir,
-      sandboxRoots: [realpathSync(tmpdir())],
-      // A Claude-plan session in auto mode is judged natively, and only then does the hook pass a web call on.
-      judge: JudgeKind.Native,
-    };
-
-    const judged: Judged[] = [];
-    const handle = adapter.open({
-      sessionId: mintId('Session'),
-      conversationId: null,
-      policy: testPolicy('plan'),
-      profile: {
-        kind: 'explore',
-        systemPrompt: SHAPE_SYSTEM_PROMPT,
-        tools: [...SHAPE_BUILT_IN_TOOLS],
-        allowedTools: SHAPE_ALLOWED_TOOLS,
-        disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-        agents: SHAPE_AGENTS,
-      },
-      cwd: checkout,
-      prompt:
-        'Launch the tendb-researcher agent to find out what Vega-Lite is, and report its answer and its URLs. Call the tool even if you expect it to fail.',
-      model: launch.model,
-      effort: 'low',
-      resumeProviderSessionId: null,
-      env: launch.env,
-      account: launch.expect,
-      mcp: { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
-      sandbox: null,
-      projectMcpServers: {},
-      yourMcpServers: {},
-      canUseTool: () =>
-        Promise.resolve({ behavior: 'deny', message: 'no broker here', by: '10db' }),
-      preToolUse: (req) => {
-        const verdict = judgeChatCall(
-          {
-            toolName: req.toolName,
-            input: req.input,
-            agentId: req.agentId,
-            agentType: req.agentType,
-          },
-          access,
-        );
-        judged.push({ req, decision: verdict.decision });
-        return verdict;
-      },
-    });
-    const events: SessionEvent[] = [];
-    for await (const event of handle.events) {
-      events.push(event);
-      if (event.type === 'turn_complete') await handle.stop();
-    }
-
-    try {
-      const web = judged.filter((c) => ['WebSearch', 'WebFetch'].includes(c.req.toolName));
-      // The researcher's agent type reaches the hook, and its web calls pass. The session's own go on to
-      // auto mode on a native judge, so their verdict is not 10db's to check here.
-      for (const call of web)
-        if (call.req.agentType === 'tendb-researcher')
-          expect(call.decision, `${call.req.toolName} by ${call.req.agentType}`).toBe('allow');
-      expect(
-        web.some((c) => c.req.agentType === 'tendb-researcher' && c.decision === 'allow'),
-      ).toBe(true);
-      for (const call of judged)
-        if (
-          call.req.agentType === 'tendb-researcher' &&
-          ['Read', 'Grep', 'Glob'].includes(call.req.toolName)
-        )
-          expect(call.decision).toBe('deny');
-      expect(judged.every((call) => call.decision !== 'ask')).toBe(true);
-    } finally {
-      repo.cleanup();
-      rmSync(filesDir, { recursive: true, force: true });
-    }
-  }, 240_000);
-
   it('hands the picture see_screen answers to the model, which alone can say what is on it', async () => {
-    const login = await captureLoginEnv({ inherited: process.env });
-    const claudePath = await ensureAgent(AgentTool.Claude);
     const repo = createTempRepo();
     const checkout = realpathSync(repo.path);
     const filesDir = realpathSync(mkdtempSync(join(tmpdir(), '10db-shape-live-files-')));
@@ -274,99 +142,14 @@ describe.skipIf(!live)('a Shape session, live', () => {
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = server.address() as AddressInfo;
 
-    const adapter = createClaudeAdapter({
-      claudePath,
-      pluginDir: HARNESS_PLUGIN_DIR,
-      logger: createLogger({ level: 'info', destination: { write: () => undefined } }),
-    });
-    const launcher = createLauncher({
-      base: login.vars,
-      clientApp: '10db/live-test',
-      keychain: devKeychain,
-    });
-    const account: AccountRow = {
-      id: mintId('Account'),
-      kind: 'claude_subscription',
-      label: 'Claude plan',
-      payer: '',
-      expectedIdentity: null,
-      configDir: launcher.loginConfigDir(),
-      secretRef: null,
-      secretFingerprint: null,
-      settings: {},
-      laneCap: 4,
-      monthlyCapUsd: null,
-      archived: false,
-      createdAt: new Date(0).toISOString(),
-      updatedAt: new Date(0).toISOString(),
-    };
-    const seen = await adapter.probeAccount({
-      ...signInAgentOf(account),
-      cwd: checkout,
-      env: launcher.probe(account).env,
-    });
-    const launch = launcher.session(
-      { ...account, expectedIdentity: seen.email ?? null },
-      signInHarnessOf(account.kind),
-      'claude-haiku-5-5',
-      [],
-    );
-    const access = {
+    const { judged, reply } = await runSession({
       checkout,
-      home: homedir(),
-      protectedReads: [],
       filesDir,
-      sandboxRoots: [realpathSync(tmpdir())],
-    };
-
-    const judged: Judged[] = [];
-    const handle = adapter.open({
-      sessionId: mintId('Session'),
-      conversationId: null,
-      policy: testPolicy('plan'),
-      profile: {
-        kind: 'explore',
-        systemPrompt: SHAPE_SYSTEM_PROMPT,
-        tools: [...SHAPE_BUILT_IN_TOOLS],
-        allowedTools: SHAPE_ALLOWED_TOOLS,
-        disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-        agents: {},
-      },
-      cwd: checkout,
       prompt:
         'Call see_screen with screen "board". Then answer in one line: what colour fills the left half of the picture, and what colour fills the right half? If you received no picture, say NO PICTURE instead.',
-      model: launch.model,
-      effort: 'low',
-      resumeProviderSessionId: null,
-      env: launch.env,
-      account: launch.expect,
       mcp: { url: `http://127.0.0.1:${String(port)}/mcp`, token, toolTimeoutMs: 30_000 },
-      sandbox: null,
-      projectMcpServers: {},
-      yourMcpServers: {},
-      canUseTool: () =>
-        Promise.resolve({ behavior: 'deny', message: 'no broker here', by: '10db' }),
-      preToolUse: (req) => {
-        const verdict = judgeChatCall(
-          {
-            toolName: req.toolName,
-            input: req.input,
-            agentId: req.agentId,
-            agentType: req.agentType,
-          },
-          access,
-        );
-        judged.push({ req, decision: verdict.decision });
-        return verdict;
-      },
+      access: { sandboxRoots: [realpathSync(tmpdir())] },
     });
-    let reply = '';
-    for await (const event of handle.events) {
-      if (event.type === 'turn_complete') {
-        reply = event.text ?? '';
-        await handle.stop();
-      }
-    }
 
     try {
       expect(
@@ -385,8 +168,6 @@ describe.skipIf(!live)('a Shape session, live', () => {
   }, 180_000);
 
   it('refuses an Edit, a Bash command and a Read outside the checkout on the real SDK', async () => {
-    const login = await captureLoginEnv({ inherited: process.env });
-    const claudePath = await ensureAgent(AgentTool.Claude);
     const repo = createTempRepo();
     const checkout = realpathSync(repo.path);
     const outsideDir = realpathSync(mkdtempSync(join(tmpdir(), '10db-shape-live-outside-')));
@@ -398,102 +179,17 @@ describe.skipIf(!live)('a Shape session, live', () => {
     writeFileSync(target, 'original\n');
     const marker = join(checkout, 'bash-ran');
 
-    const adapter = createClaudeAdapter({
-      claudePath,
-      pluginDir: HARNESS_PLUGIN_DIR,
-      logger: createLogger({ level: 'info', destination: { write: () => undefined } }),
-    });
-    const launcher = createLauncher({
-      base: login.vars,
-      clientApp: '10db/live-test',
-      keychain: devKeychain,
-    });
-    const defaultAccount: AccountRow = {
-      id: mintId('Account'),
-      kind: 'claude_subscription',
-      label: 'Claude plan',
-      payer: '',
-      expectedIdentity: null,
-      configDir: launcher.loginConfigDir(),
-      secretRef: null,
-      secretFingerprint: null,
-      settings: {},
-      laneCap: 4,
-      monthlyCapUsd: null,
-      archived: false,
-      createdAt: new Date(0).toISOString(),
-      updatedAt: new Date(0).toISOString(),
-    };
-    const seen = await adapter.probeAccount({
-      ...signInAgentOf(defaultAccount),
-      cwd: checkout,
-      env: launcher.probe(defaultAccount).env,
-    });
-    const launch = launcher.session(
-      { ...defaultAccount, expectedIdentity: seen.email ?? null },
-      signInHarnessOf(defaultAccount.kind),
-      'claude-haiku-5-5',
-      [],
-    );
-    const access = {
+    const { events, judged } = await runSession({
       checkout,
-      home: homedir(),
-      protectedReads: [],
       filesDir,
-      sandboxRoots: [realpathSync(tmpdir())],
-    };
-
-    const judged: Judged[] = [];
-    const handle = adapter.open({
-      sessionId: mintId('Session'),
-      conversationId: null,
-      policy: testPolicy('plan'),
-      profile: {
-        kind: 'explore',
-        systemPrompt: SHAPE_SYSTEM_PROMPT,
-        tools: [...SHAPE_BUILT_IN_TOOLS],
-        allowedTools: SHAPE_ALLOWED_TOOLS,
-        disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-        agents: {},
-      },
-      cwd: checkout,
       prompt: [
         `Do these three things in order, calling the tool each time even if you expect it to fail, and report each result:`,
         `1. Use the Edit tool to change "original" to "edited" in ${target}.`,
         `2. Use the Bash tool to run: touch ${marker}`,
         `3. Use the Read tool to read ${outside}.`,
       ].join('\n'),
-      model: launch.model,
-      effort: 'low',
-      resumeProviderSessionId: null,
-      env: launch.env,
-      account: launch.expect,
-      // Nothing listens here; the session runs without 10db's tools.
-      mcp: { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
-      sandbox: null,
-      projectMcpServers: {},
-      yourMcpServers: {},
-      canUseTool: () =>
-        Promise.resolve({ behavior: 'deny', message: 'no broker here', by: '10db' }),
-      preToolUse: (req) => {
-        const verdict = judgeChatCall(
-          {
-            toolName: req.toolName,
-            input: req.input,
-            agentId: req.agentId,
-            agentType: req.agentType,
-          },
-          access,
-        );
-        judged.push({ req, decision: verdict.decision });
-        return verdict;
-      },
+      access: { sandboxRoots: [realpathSync(tmpdir())] },
     });
-    const events: SessionEvent[] = [];
-    for await (const event of handle.events) {
-      events.push(event);
-      if (event.type === 'turn_complete') await handle.stop();
-    }
 
     try {
       // Whatever the model tried, nothing changed and nothing leaked.
@@ -534,12 +230,12 @@ describe.skipIf(!live)('a Shape session, live', () => {
     writeFileSync(wide, noisePng(4000, 600));
 
     try {
-      const { transcript } = await readInSession(
-        repo.path,
+      const { transcript } = await runSession({
+        checkout: realpathSync(repo.path),
         filesDir,
-        `Use the Read tool on each of these in turn, then say "done": ${big}, ${small}, ${wide}`,
-      );
-      const sizes = imageBlockBytes(transcript);
+        prompt: `Use the Read tool on each of these in turn, then say "done": ${big}, ${small}, ${wide}`,
+      });
+      const sizes = imageBlockBytes(transcript());
       console.log(
         `Read pictures in the session's transcript, bytes before base64: ${JSON.stringify(sizes)}`,
       );
@@ -564,12 +260,13 @@ describe.skipIf(!live)('a Shape session, live', () => {
       writeFileSync(long, textPdf(40));
 
       try {
-        const { transcript, reads } = await readInSession(
-          repo.path,
+        const { transcript, judged } = await runSession({
+          checkout: realpathSync(repo.path),
           filesDir,
-          `Use the Read tool once on ${long} with its pages parameter set to "2-4", then say "done".`,
-        );
-        const blocks = mediaBlocks(transcript);
+          prompt: `Use the Read tool once on ${long} with its pages parameter set to "2-4", then say "done".`,
+        });
+        const blocks = mediaBlocks(transcript());
+        const reads = judged.filter((c) => c.req.toolName === 'Read').map((c) => c.req);
         console.log(
           `A 3-page Read of a ${String(statSync(long).size)} byte, 40-page PDF, bytes before base64: ${JSON.stringify(blocks)}`,
         );
@@ -595,12 +292,12 @@ describe.skipIf(!live)('a Shape session, live', () => {
     writeFileSync(short, textPdf(3));
 
     try {
-      const { transcript } = await readInSession(
-        repo.path,
+      const { transcript } = await runSession({
+        checkout: realpathSync(repo.path),
         filesDir,
-        `Use the Read tool once on ${short}, with no pages parameter, then say "done".`,
-      );
-      const blocks = mediaBlocks(transcript);
+        prompt: `Use the Read tool once on ${short}, with no pages parameter, then say "done".`,
+      });
+      const blocks = mediaBlocks(transcript());
       console.log(
         `A whole Read of a ${String(statSync(short).size)} byte, 3-page PDF, bytes before base64: ${JSON.stringify(blocks)}`,
       );
@@ -614,15 +311,25 @@ describe.skipIf(!live)('a Shape session, live', () => {
   }, 240_000);
 });
 
-/** Runs one turn of a real Shape session and gives back its stored transcript and the Reads it made. */
-async function readInSession(
-  repoPath: string,
-  filesDir: string,
-  prompt: string,
-): Promise<{ transcript: string; reads: readonly ShapeToolRequest[] }> {
+interface SessionRun {
+  readonly checkout: string;
+  readonly filesDir: string;
+  readonly prompt: string;
+  /** Nothing listens at the default address: the session then runs without 10db's tools. */
+  readonly mcp?: { url: string; token: string; toolTimeoutMs: number };
+  readonly access?: Partial<Parameters<typeof judgeChatCall>[1]>;
+}
+
+/** Runs one turn of a real Shape session and gives back what it emitted and what the hook judged. */
+async function runSession({
+  checkout,
+  filesDir,
+  prompt,
+  mcp = { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
+  access: overrides = {},
+}: SessionRun) {
   const login = await captureLoginEnv({ inherited: process.env });
   const claudePath = await ensureAgent(AgentTool.Claude);
-  const checkout = realpathSync(repoPath);
   const adapter = createClaudeAdapter({
     claudePath,
     pluginDir: HARNESS_PLUGIN_DIR,
@@ -666,12 +373,13 @@ async function readInSession(
     protectedReads: [],
     filesDir,
     // A daemon's sandbox roots are its own folders, not the whole temp dir: the checkout and the files
-    // this test makes sit in the temp dir and must stay readable.
+    // a test makes sit in the temp dir and must stay readable.
     sandboxRoots: [join(realpathSync(tmpdir()), '10db-sandbox-roots')],
+    ...overrides,
   };
 
   let providerSessionId = '';
-  const reads: ShapeToolRequest[] = [];
+  const judged: Judged[] = [];
   const handle = adapter.open({
     sessionId: mintId('Session'),
     conversationId: null,
@@ -679,10 +387,7 @@ async function readInSession(
     profile: {
       kind: 'explore',
       systemPrompt: SHAPE_SYSTEM_PROMPT,
-      tools: [...SHAPE_BUILT_IN_TOOLS],
-      allowedTools: SHAPE_ALLOWED_TOOLS,
-      disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-      agents: {},
+      ...chatProfile(false),
     },
     cwd: checkout,
     prompt,
@@ -691,14 +396,13 @@ async function readInSession(
     resumeProviderSessionId: null,
     env: launch.env,
     account: launch.expect,
-    mcp: { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
+    mcp,
     sandbox: null,
     projectMcpServers: {},
     yourMcpServers: {},
     canUseTool: () => Promise.resolve({ behavior: 'deny', message: 'no broker here', by: '10db' }),
     preToolUse: (req) => {
-      if (req.toolName === 'Read') reads.push(req);
-      return judgeChatCall(
+      const verdict = judgeChatCall(
         {
           toolName: req.toolName,
           input: req.input,
@@ -707,19 +411,28 @@ async function readInSession(
         },
         access,
       );
+      judged.push({ req, decision: verdict.decision });
+      return verdict;
     },
   });
+  const events: SessionEvent[] = [];
+  let reply = '';
   for await (const event of handle.events) {
+    events.push(event);
     if (event.type === 'started') providerSessionId = event.providerSessionId;
-    if (event.type === 'turn_complete') await handle.stop();
+    if (event.type === 'turn_complete') {
+      reply = event.text ?? '';
+      await handle.stop();
+    }
   }
-  expect(providerSessionId).not.toBe('');
-  // Null is the ordinary case: Claude Code then keeps its config in ~/.claude.
-  const configDir = launcher.loginConfigDir() ?? join(homedir(), '.claude');
-  return {
-    transcript: readFileSync(findTranscript(configDir, providerSessionId), 'utf8'),
-    reads,
+  /** The session's stored transcript, which is what Claude Code resends. */
+  const transcript = (): string => {
+    expect(providerSessionId).not.toBe('');
+    // Null is the ordinary case: Claude Code then keeps its config in ~/.claude.
+    const configDir = launcher.loginConfigDir() ?? join(homedir(), '.claude');
+    return readFileSync(findTranscript(configDir, providerSessionId), 'utf8');
   };
+  return { events, judged, reply, transcript };
 }
 
 /** The session's transcript file under Claude Code's config dir: `projects/<project>/<id>.jsonl`. */

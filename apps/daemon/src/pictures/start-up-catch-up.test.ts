@@ -13,7 +13,7 @@ import {
   listTaskPageReports,
   setTaskPageStory,
 } from '@10db/db';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { picturesOver } from '../../test/pictures-over';
@@ -24,10 +24,6 @@ import { writePicture, type Pictures } from './index';
 import type { PicturesDeps } from './pictures';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** The service on the harness, its start-up catch-up included. */
 function start(
   camera: FakeCamera,

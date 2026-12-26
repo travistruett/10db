@@ -60,7 +60,7 @@ import {
   type ReviewLinkRow,
   type WriteContext,
 } from '@10db/db';
-import { timerAt, type Clock, type Timer } from '../clock';
+import { pause, timerAt, type Clock, type Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import type { PassWorkDeps } from '../pass';
@@ -264,25 +264,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   function letGo(id: ReviewLinkId): void {
     holds.get(id)?.();
     holds.delete(id);
-  }
-
-  /** `ms` on the clock, or less when `signal` aborts. */
-  function pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) {
-        resolve();
-        return;
-      }
-      const timer = clock.setTimeout(() => {
-        signal.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
-      const onAbort = (): void => {
-        timer.cancel();
-        resolve();
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
   }
 
   /** Ends each generation whose app has not been ended yet; safe to repeat. */
@@ -596,7 +577,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           lastError ?? (last?.status == null ? 'no answer' : `HTTP ${String(last.status)}`);
         return `The road check failed for ${String(Math.round(waited / 1000))} s (${got}); the tunnel is ${road.state}${road.refusal === null ? '' : `: ${road.refusal}`}.`;
       }
-      await pause(PROBE_GAP_MS, signal);
+      await pause(clock, PROBE_GAP_MS, signal);
       if (signal.aborted || life.stopped) return null;
     }
   }

@@ -2,10 +2,10 @@ import { isAbsolute } from 'node:path';
 import {
   InboxItemId,
   InboxState,
-  NotFoundError,
   TaskId,
   TaskStatus,
   type ProjectId,
+  orNull,
 } from '@10db/contracts';
 import {
   readAppSetting,
@@ -77,12 +77,7 @@ export function isHeldOn(db: DbReader, inboxId: InboxItemId): boolean {
 }
 
 function isOpen(db: DbReader, id: InboxItemId): boolean {
-  try {
-    return getInboxItem(db, id).state === InboxState.Open;
-  } catch (error) {
-    if (error instanceof NotFoundError) return false;
-    throw error;
-  }
+  return orNull(() => getInboxItem(db, id))?.state === InboxState.Open;
 }
 
 /**
@@ -97,12 +92,7 @@ export function releaseAnsweredHolds(w: WriteContext): TaskId[] {
   const stillHeld = new Set(kept.map((hold) => hold.taskId));
   const released = holds.map((hold) => hold.taskId).filter((id) => !stillHeld.has(id));
   return [...new Set(released)].filter((id) => {
-    try {
-      const task = getTask(w.tx, id);
-      return task.status === TaskStatus.Open && task.workstreamId === null;
-    } catch (error) {
-      if (error instanceof NotFoundError) return false;
-      throw error;
-    }
+    const task = orNull(() => getTask(w.tx, id));
+    return task?.status === TaskStatus.Open && task.workstreamId === null;
   });
 }

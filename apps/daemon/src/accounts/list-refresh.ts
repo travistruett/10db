@@ -1,4 +1,4 @@
-import { AccountKind, harnessesOf, type AccountId } from '@10db/contracts';
+import { AccountKind, type AccountId } from '@10db/contracts';
 import { getAccountRow, listAccountModels, listAccounts } from '@10db/db';
 import { fetchToolModels } from '../benchmarks';
 import { rememberOpenRouterInputs } from '../conversation';
@@ -63,8 +63,6 @@ export function createListRefresh(deps: {
 
   async function probeAndRecord(id: AccountId): Promise<void> {
     const row = getAccountRow(db, id);
-    // An account no harness runs has no session to probe.
-    if (harnessesOf(row.kind).length === 0) return;
     const launch = deps.launcher.probe(row);
     const release = await deps.startGate.acquire(id);
     let seen: SeenAccount;
@@ -131,7 +129,6 @@ export function createListRefresh(deps: {
     async readAll({ staleOnly = false } = {}) {
       for (const account of listAccounts(db)) {
         if (stopped) return;
-        if (harnessesOf(account.kind).length === 0) continue;
         if (staleOnly && !stale(account.id)) continue;
         await readOne(account.id);
       }

@@ -26,6 +26,7 @@ import { compositeHtml } from './composite-html';
 import { APP_NOT_HELD_PROBLEM } from './sign-in-output';
 import type { StorageState } from './storage-state';
 import { GIF_MAX_BYTES, stepGif } from './story-frames';
+import { laneBrowserSession } from '../../test/lane-browser-session';
 import { PNG } from 'pngjs';
 
 // What only the real headless shell can prove (plan A4): that it sends loopback through the daemon's
@@ -1121,30 +1122,15 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     const browsers = laneBrowsers(join(dir.path, 'lane-data'), {
       logger: recordingLogger(laneLogs),
     });
-    const session = {
+    const session = laneBrowserSession(copy, {
       sessionId,
-      projectId: mintId('Project'),
-      taskId: mintId('Task'),
-      workstreamId: mintId('Workstream'),
-      copy,
       tempDir: tempDirOfLane,
       fileAccess: {
-        checkout: copy,
         home: process.env['HOME'] ?? '',
-        protectedReads: [],
-        readList: [],
-        configDir: copy,
-        providerSessionId: null,
         sandboxTemp: { roots: [], own: tempDirOfLane },
       },
-      registeredCheckouts: [],
-      loopback: true,
-      docker: false,
-      builderApp: null,
-      runtimeApp: null,
-      copySignIn: null,
       members: () => [{ pid: own.pid, startedAt: ownRow.startedAt, pgid: ownRow.pgid }],
-    };
+    });
     const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>
       browsers.use(session, AbortSignal.timeout(55_000), fn);
     try {
@@ -1229,26 +1215,13 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       logger: recordingLogger([]),
     });
     const taskId = mintId('Task');
-    const session = {
-      sessionId: mintId('Session'),
-      projectId: mintId('Project'),
+    const session = laneBrowserSession(copy, {
       taskId,
-      workstreamId: mintId('Workstream'),
-      copy,
       tempDir: tempDirOfLane,
       fileAccess: {
-        checkout: copy,
         home: process.env['HOME'] ?? '',
-        protectedReads: [],
-        readList: [],
-        configDir: copy,
-        providerSessionId: null,
         sandboxTemp: { roots: [], own: tempDirOfLane },
       },
-      registeredCheckouts: [],
-      loopback: true,
-      docker: false,
-      builderApp: null,
       runtimeApp: { port: own.port, ledgerPath },
       copySignIn: {
         taskId,
@@ -1258,7 +1231,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       // The lane's own ledger names both servers: unsigned, it could reach either.
       members: () =>
         [ownRow, otherRow].map(({ pid, startedAt, pgid }) => ({ pid, startedAt, pgid })),
-    };
+    });
     const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>
       browsers.use(session, AbortSignal.timeout(55_000), fn);
     // A launch whose sign-in outlasts the call's short wait answers "signing in"; the next call joins it.

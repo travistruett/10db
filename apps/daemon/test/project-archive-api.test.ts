@@ -2,45 +2,29 @@ import { ANSWERER_HEADER, Answerer, ProjectDto, TaskDto } from '@10db/contracts'
 import { insertWorkstream, transitionWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createMemoryKeychain, createTempRepo, tempDir } from './fixtures';
+import { createMemoryKeychain, createTempRepo } from './fixtures';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
 let other: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-
-beforeEach(async () => {
-  data = tempDir('project archive');
-  repo = createTempRepo();
+beforeEach(() => {
   other = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    keychain: createMemoryKeychain(),
-    caffeinate: () => null,
-    watch: false,
-    tickMs: 3_600_000,
-  });
 });
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
+// Registered before the daemon's hooks, so it runs after the daemon has stopped.
+afterEach(() => {
   other.cleanup();
-  data.cleanup();
 });
+
+const app = useApiDaemon('project archive', () => ({
+  logLevel: 'warn',
+  keychain: createMemoryKeychain(),
+}));
 
 const post = (path: string) =>
-  fetch(`${daemon.url}${path}`, {
+  fetch(`${app.daemon.url}${path}`, {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${daemon.token}`,
+      authorization: `Bearer ${app.daemon.token}`,
       [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
@@ -48,10 +32,10 @@ const post = (path: string) =>
 
 describe('archiving a project through the API', () => {
   it('is refused while a task runs, and hides the project once the work is done', async () => {
-    const api = apiClient(daemon.url, daemon.token);
+    const api = apiClient(app.daemon.url, app.daemon.token);
     const project = await api.post('/projects', ProjectDto, {
       name: 'demo',
-      repoPath: repo.path,
+      repoPath: app.repo.path,
       gateCommand: 'true',
       workspaceMode: 'shared',
       defaultRigor: 'light',
@@ -70,7 +54,7 @@ describe('archiving a project through the API', () => {
       acceptanceCriteria: ['it works'],
       areas: ['src'],
     });
-    const lane = daemon.state.write((ctx) =>
+    const lane = app.daemon.state.write((ctx) =>
       insertWorkstream(ctx, task.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
     );
 
@@ -79,7 +63,7 @@ describe('archiving a project through the API', () => {
     expect(await refused.text()).toContain('1 task in progress');
     expect(await api.get('/projects', z.array(ProjectDto))).toHaveLength(2);
 
-    daemon.state.write((ctx) => {
+    app.daemon.state.write((ctx) => {
       transitionWorkstream(ctx, lane.id, { to: 'CANCELLED', fence: null });
     });
     expect((await post(`/projects/${project.id}/archive`)).status).toBe(204);
@@ -89,16 +73,16 @@ describe('archiving a project through the API', () => {
     ]);
 
     // Adding the same folder again says where to restore it from, not that a constraint failed.
-    const again = await fetch(`${daemon.url}/projects`, {
+    const again = await fetch(`${app.daemon.url}/projects`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${daemon.token}`,
+        authorization: `Bearer ${app.daemon.token}`,
         [ANSWERER_HEADER]: Answerer.Builder,
         'content-type': 'application/json',
       },
       body: JSON.stringify({
         name: 'again',
-        repoPath: repo.path,
+        repoPath: app.repo.path,
         gateCommand: 'true',
         workspaceMode: 'shared',
         areas: [{ name: 'src', globs: ['src/**'] }],
@@ -108,10 +92,10 @@ describe('archiving a project through the API', () => {
     expect(await again.text()).toContain('restore it from Settings');
 
     // New work in an archived project is refused until it is restored.
-    const blocked = await fetch(`${daemon.url}/projects/${project.id}/tasks`, {
+    const blocked = await fetch(`${app.daemon.url}/projects/${project.id}/tasks`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${daemon.token}`,
+        authorization: `Bearer ${app.daemon.token}`,
         [ANSWERER_HEADER]: Answerer.Builder,
         'content-type': 'application/json',
       },

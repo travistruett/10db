@@ -123,7 +123,7 @@ export async function readGuardrailHold(
       .digest('hex');
     return {
       action: holdAction({ hits: hits.length, diffHash, approved }),
-      hits: hits.map(({ path, label }) => ({ path, label })),
+      hits,
       diffHash,
       diff: read.diff,
     };

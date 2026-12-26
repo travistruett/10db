@@ -27,6 +27,7 @@ import {
   type DeliveryHarness,
   recoverOn,
 } from '../../test/delivery-harness';
+import { inCopy } from '../../test/delivery-worlds';
 import { START_REFUSED_OF_THESE_TASKS } from './index';
 import { subscribeCopyQueue } from './copy-queue';
 
@@ -50,12 +51,6 @@ afterEach(() => {
   h.close();
 });
 
-function inCopy(title: string, dependsOn: TaskDto['id'][] = []): TaskDto {
-  const task = h.addTask(title, { dependsOn });
-  h.store.write((w) => patchTask(w, task.id, { workspaceMode: 'worktree' }));
-  return { ...task, workspaceMode: 'worktree' };
-}
-
 function runOf(task: TaskDto) {
   const run = listWorkstreams(h.store.db, {})
     .filter((w) => w.taskId === task.id)
@@ -71,11 +66,11 @@ function end(batchId: BatchId, to: BatchState): void {
 
 describe("a local project's copy tasks wait their turn", () => {
   it('queues a second copy task past the cap, then cuts it when the copy at work ends, with no one starting it', async () => {
-    const first = h.starter.startTask(inCopy('Alpha').id);
+    const first = h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();
     expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
 
-    const beta = inCopy('Beta');
+    const beta = inCopy(h, 'Beta');
     const second = h.starter.startTask(beta.id);
 
     // Accepted and held: one copy of the project is in progress, the other waits and is not cut.
@@ -99,10 +94,10 @@ describe("a local project's copy tasks wait their turn", () => {
       h.state.write((w) => patchProject(w, h.project.id, { maxLanes }));
     };
     setCap(2);
-    const first = h.starter.startTask(inCopy('Alpha').id);
-    const second = h.starter.startTask(inCopy('Beta').id);
-    const third = h.starter.startTask(inCopy('Gamma').id);
-    const fourth = h.starter.startTask(inCopy('Delta').id);
+    const first = h.starter.startTask(inCopy(h, 'Alpha').id);
+    const second = h.starter.startTask(inCopy(h, 'Beta').id);
+    const third = h.starter.startTask(inCopy(h, 'Gamma').id);
+    const fourth = h.starter.startTask(inCopy(h, 'Delta').id);
     await h.jobs.idle();
 
     expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
@@ -124,7 +119,7 @@ describe("a local project's copy tasks wait their turn", () => {
     // While admission is held nothing is cut, new copies included; the next advance after it clears cuts.
     h.admission.held = true;
     end(second.id, BatchState.Abandoned);
-    const fifth = h.starter.startTask(inCopy('Epsilon').id);
+    const fifth = h.starter.startTask(inCopy(h, 'Epsilon').id);
     h.starter.advanceCopyQueue();
     await h.jobs.idle();
     expect(getLocalCopy(h.store.db, fifth.id)?.step).toBe(CopyStep.Queued);
@@ -135,12 +130,12 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('lends the slot of a copy whose run waits on a task to that task, and to no other copy', async () => {
-    const alpha = inCopy('Alpha');
+    const alpha = inCopy(h, 'Alpha');
     const first = h.starter.startTask(alpha.id);
     await h.jobs.idle();
     // Older in line than the task Alpha comes to wait on, so only the lending can pass it over.
-    const unrelated = h.starter.startTask(inCopy('Gamma').id);
-    const beta = inCopy('Beta');
+    const unrelated = h.starter.startTask(inCopy(h, 'Gamma').id);
+    const beta = inCopy(h, 'Beta');
     const prerequisite = h.starter.startTask(beta.id);
     // Alpha's run finds mid-way that it can't go on without Beta; its copy is kept.
     h.state.write((w) => addPrerequisite(w, alpha.id, beta.id));
@@ -154,10 +149,10 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('frees the slot of a copy whose run ended holding only its branch, and keeps that copy', async () => {
-    const alpha = inCopy('Alpha');
+    const alpha = inCopy(h, 'Alpha');
     const first = h.starter.startTask(alpha.id);
     await h.jobs.idle();
-    const second = h.starter.startTask(inCopy('Beta').id);
+    const second = h.starter.startTask(inCopy(h, 'Beta').id);
     expect(getLocalCopy(h.store.db, second.id)?.step).toBe(CopyStep.Queued);
 
     const alphaRun = runOf(alpha);
@@ -186,10 +181,10 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('puts a dependent of a waiting task in the same waiting copy', async () => {
-    h.starter.startTask(inCopy('Alpha').id);
+    h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();
-    const beta = inCopy('Beta');
-    const gamma = inCopy('Gamma', [beta.id]);
+    const beta = inCopy(h, 'Beta');
+    const gamma = inCopy(h, 'Gamma', [beta.id]);
     const second = h.starter.startTask(beta.id);
     const joined = h.starter.startTask(gamma.id);
 
@@ -201,9 +196,9 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('keeps the queue through a restart, and cuts the next copy once its predecessor ended while down', async () => {
-    const first = h.starter.startTask(inCopy('Alpha').id);
+    const first = h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();
-    const second = h.starter.startTask(inCopy('Beta').id);
+    const second = h.starter.startTask(inCopy(h, 'Beta').id);
     const restart = (): Promise<unknown> => recoverOn(h);
 
     await restart();
@@ -221,11 +216,11 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('drops a waiting copy whose task was cancelled, and goes on to the next', async () => {
-    const first = h.starter.startTask(inCopy('Alpha').id);
+    const first = h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();
-    const beta = inCopy('Beta');
+    const beta = inCopy(h, 'Beta');
     const second = h.starter.startTask(beta.id);
-    const third = h.starter.startTask(inCopy('Gamma').id);
+    const third = h.starter.startTask(inCopy(h, 'Gamma').id);
 
     h.settle(runOf(beta).id, WorkstreamState.Cancelled);
     expect(() => getBatch(h.store.db, second.id)).toThrow();
@@ -236,9 +231,9 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('leaves a pulled copy that became unfit while it waited for the builder to start', async () => {
-    const first = h.starter.startTask(inCopy('Alpha').id);
+    const first = h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();
-    const beta = inCopy('Beta');
+    const beta = inCopy(h, 'Beta');
     h.starter.startTask(beta.id, { selfStarted: true, pulled: true });
     h.store.write((w) => patchTask(w, beta.id, { rigor: 'light' }));
 
@@ -256,10 +251,10 @@ describe("a local project's copy tasks wait their turn", () => {
   });
 
   it('cuts the fit members of a waiting copy and sends an unfit dependent to the folder behind them', async () => {
-    const first = h.starter.startTask(inCopy('Alpha').id);
+    const first = h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();
-    const alpha = inCopy('Beta');
-    const beta = inCopy('Gamma', [alpha.id]);
+    const alpha = inCopy(h, 'Beta');
+    const beta = inCopy(h, 'Gamma', [alpha.id]);
     const copy = h.starter.startTask(alpha.id);
     expect(h.starter.startTask(beta.id).id).toBe(copy.id);
     // Gamma's process loses its review step after it was admitted.

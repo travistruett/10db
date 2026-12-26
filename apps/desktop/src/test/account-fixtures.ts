@@ -1,10 +1,4 @@
-import {
-  AccountPauseDto,
-  AccountSignInDto,
-  AccountUsageDto,
-  mintId,
-  AccountDto,
-} from '@10db/contracts';
+import { AccountPauseDto, AccountUsageDto, mintId, AccountDto } from '@10db/contracts';
 
 const AT = '2026-10-13T12:00:00.000Z';
 
@@ -55,15 +49,6 @@ export function accountPauseDto(overrides: Partial<AccountPauseDto> = {}): Accou
     reason: 'refused',
     since: '2026-10-30T18:00:00.000Z',
     until: null,
-    ...overrides,
-  });
-}
-
-export function accountSignInDto(overrides: Partial<AccountSignInDto> = {}): AccountSignInDto {
-  return AccountSignInDto.parse({
-    accountId: DEFAULT_ACCOUNT.id,
-    configDir: '/data/accounts/a/claude',
-    command: 'CLAUDE_CONFIG_DIR=/data/accounts/a/claude claude',
     ...overrides,
   });
 }

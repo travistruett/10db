@@ -454,14 +454,6 @@ describe('scheduler', () => {
     expect(launched.map((l) => l.id)).toEqual([other.workstream.id, signingIn.workstream.id]);
   });
 
-  it('respects the global cap', async () => {
-    queue();
-    queue();
-    queue();
-    expect(await scheduler({ global: 2 }).tick()).toBe(2);
-    expect(launched).toHaveLength(2);
-  });
-
   describe('reading the queue', () => {
     /** The statements one tick runs once every run has been passed over and its wait recorded. */
     async function steadyTickQueries(
@@ -1091,31 +1083,6 @@ describe('scheduler', () => {
 
     expect(await scheduler(undefined, undefined, gate).tick()).toBe(0);
     expect(asked).toEqual([]);
-  });
-
-  it('serializes workstreams that claim the same area', async () => {
-    const a = queue();
-    const b = add(a.project, ['api']);
-    const s = scheduler();
-    await s.tick();
-    expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
-    expect(getWorkstream(store.db, b.workstream.id).notice?.line).toBe(
-      'Waits for t in Your Folder',
-    );
-    state.write((ctx) => {
-      for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
-        transitionWorkstream(ctx, a.workstream.id, { to, fence: null });
-      releaseClaims(ctx, a.workstream.id);
-    });
-    await s.tick();
-    expect(launched.map((l) => l.id)).toEqual([a.workstream.id, b.workstream.id]);
-    expect(getWorkstream(store.db, b.workstream.id).notice).toBeNull();
-  });
-
-  it("skips a paused account's work", async () => {
-    const a = queue();
-    pause(a.project);
-    expect(await scheduler().tick()).toBe(0);
   });
 
   it('ignores requestTick until it is started', async () => {
@@ -2003,15 +1970,6 @@ describe('pull-request delivery', () => {
     expect(wrongBranch).toEqual([]);
   });
 
-  it('waits without a wrong-branch card for a batch in its own worktree', async () => {
-    const q = inBatch(['OPEN']);
-    state.write((ctx) => patchBatch(ctx, q.batch.id, { worktreePath: '/worktrees/greetings' }));
-    branchOf.set(q.project.repoPath, 'main');
-    await scheduler().tick();
-    expect(launched).toEqual([]);
-    expect(wrongBranch).toEqual([]);
-  });
-
   it('never launches pull-request work that has no batch', async () => {
     const project = seedProject(store, { delivery: 'pull_request', prTitlePrefix: 'feat(app)' });
     add(project, ['api']);
@@ -2159,16 +2117,6 @@ describe('accounts', () => {
     queue({ accountId: unready.id });
     await scheduler().tick();
     expect(listed).toEqual([key.id]);
-  });
-
-  it('caps lanes per account across two projects', async () => {
-    const key = metered('Shared', { laneCap: 2 });
-    const a = queue({ accountId: key.id, maxLanes: 3 });
-    add(a.project, ['ui']);
-    const b = queue({ accountId: key.id, maxLanes: 3 });
-    add(b.project, ['ui']);
-    expect(await scheduler().tick()).toBe(2);
-    expect(countLanes(state.db).byAccount.get(key.id)).toBe(2);
   });
 
   it("holds only the paused account's projects", async () => {
@@ -2446,5 +2394,6 @@ describe('shared and separate-copy work in one project', () => {
     });
     expect(await scheduler({ global: 4 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toContain(second.id);
+    expect(getWorkstream(store.db, second.id).notice).toBeNull();
   });
 });

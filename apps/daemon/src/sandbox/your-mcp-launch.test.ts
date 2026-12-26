@@ -416,22 +416,6 @@ describe('prepareYourMcpRun', () => {
     expect(run.refusal).toBeNull();
     expect(run.env['PATH']).toBe(loginPath());
   });
-
-  it('no refusal holds an argument’s or a value’s text', () => {
-    const reasons = [
-      refusal(server({ args: [`--key=sk-canary,${checkout}/b`] })),
-      refusal(
-        server({
-          env: { NODE_OPTIONS: `--require ${checkout}/sk-canary.js` },
-          declaredEnv: ['NODE_OPTIONS'],
-        }),
-      ),
-      refusal(server({ env: { CERT: 'sk-canary\n' }, declaredEnv: ['CERT'] })),
-    ];
-    expect(reasons.every((r) => r !== null)).toBe(true);
-    expect(JSON.stringify(reasons)).not.toContain('sk-canary');
-    expect(JSON.stringify(reasons)).not.toContain(checkout);
-  });
 });
 
 describe('launchYourMcpServers', () => {

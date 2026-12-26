@@ -10,7 +10,7 @@ import {
   listWorkstreams,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
 import type { GateRunner } from '../verify';
@@ -29,10 +29,6 @@ const PAGES: Partial<ProjectInput> = {
 const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /**
  * A gate shaped like the repo's own: each run writes `.gate/test.log` and, for its first `fails` runs,
  * fails `tests` in vitest's words with a FAILED line naming the step. It counts its runs in `.gate/runs`.

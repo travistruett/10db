@@ -13,7 +13,8 @@
 - The Gateway account kind is removed: `AccountKind.Gateway`, its settings, launch and takeover branches,
   identity rule, free-text tier fields and every other exception. A database that still holds a Gateway account
   refuses to start the daemon with a message naming it (`refuseGatewayAccounts` in `packages/db`); nothing is
-  converted or deleted.
+  converted or deleted. That start check has since been removed, since nothing writes a Gateway account: a
+  database that still held one would fail when its accounts are read.
 
 ## Why
 

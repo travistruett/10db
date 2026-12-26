@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { journal } from '../../test/drizzle-kit';
 import { journalDirs, journalTags, ownTags, parseTag, takenNumbers } from './migration-numbers';
-
-/** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
-function journal(...tags: string[]): string {
-  return JSON.stringify({
-    version: '7',
-    dialect: 'sqlite',
-    entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })),
-  });
-}
 
 describe("a branch's own migrations", () => {
   it('are those on neither the base nor the common ancestor', () => {

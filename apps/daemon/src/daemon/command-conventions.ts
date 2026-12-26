@@ -1,5 +1,9 @@
-import { parseProjectFile, type ProjectConfig, type ProjectFileActions } from '@10db/contracts';
-import { z } from 'zod';
+import {
+  parseProjectFile,
+  type ProjectConfig,
+  type ProjectFileActions,
+  PackageJsonFields,
+} from '@10db/contracts';
 import {
   CONVENTIONAL_NAMES,
   packageManagerOf,
@@ -19,10 +23,7 @@ export interface AppCommands {
   readonly copyTeardownCommand: string | null;
 }
 
-const PackageJson = z.looseObject({
-  scripts: z.record(z.string(), z.string()).optional(),
-  packageManager: z.string().optional(),
-});
+const PackageJson = PackageJsonFields.pick({ scripts: true, packageManager: true });
 
 /**
  * A new project's settings with each command its input left empty taken from the repository's names.

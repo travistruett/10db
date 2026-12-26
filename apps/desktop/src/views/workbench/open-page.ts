@@ -10,7 +10,6 @@ import {
 } from '@10db/contracts';
 import { useState } from 'react';
 import { readJson } from '../../daemon/client';
-import type { HostRef } from '../../daemon/connection';
 import { useDaemon, useDaemonStatus } from '../../daemon/provider';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { openPreview, previewAvailable } from '../../desktop/preview';
@@ -29,8 +28,8 @@ export interface OpenPageTarget {
   readonly route: string | null;
   /** The app address the page opens at (the pass copy's), or null when none answers. */
   readonly appUrl: string | null;
-  /** The page's project, its folder and the page's name, for the Preview window; none, no Preview. */
-  readonly preview?: {
+  /** The page's project, its folder and the page's name, for the Preview window. */
+  readonly preview: {
     readonly projectId: ProjectId;
     readonly repoPath: string;
     readonly label: string;
@@ -85,8 +84,8 @@ export interface OpenPageControl {
   readonly preview: (() => Promise<void>) | null;
   /** Why there is no Preview, said under Mark Up Page in the menu; null when `preview` is set. */
   readonly previewOff: string | null;
-  /** What Share for Review needs of the page; null where the page's project is not known. */
-  readonly share: ShareTarget | null;
+  /** What Share for Review needs of the page. */
+  readonly share: ShareTarget;
 }
 
 const storageKey = (passId: PassId): string => `tendb.workbench.opened.${passId}`;
@@ -198,7 +197,6 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
   const signedInLink = async (
     route: string,
   ): Promise<{ readonly url: string } | { readonly problem: string }> => {
-    if (about === undefined) return { problem: "the page's project isn't known" };
     try {
       const answer = await readJson(
         // The route reads its body itself, so the typed client has no `json` for it.
@@ -238,17 +236,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       setOpenedHere((held) => new Set(held).add(key));
       if (signedOut.because !== null) throw new SignedOutError(signedOut.because);
     });
-  const chooseReviewLink = (shown: HostRef): Promise<void> => {
-    if (about === undefined) {
-      setRefused({
-        key,
-        title: "Couldn't copy the page's link",
-        reason: `This page runs on ${shown.name}. Open it there.`,
-        failure: OpenFailure.Other,
-        action: OpenAction.Copy,
-      });
-      return Promise.resolve();
-    }
+  const chooseReviewLink = (): Promise<void> => {
     // A ready snapshot may be for a different person, route or version. Let the builder choose.
     setRefused(null);
     setSharing(true);
@@ -257,11 +245,11 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
   const copyLink = () =>
     host === null
       ? attempt(OpenAction.Copy, "Couldn't copy the page's link", copy, false)
-      : chooseReviewLink(host);
+      : chooseReviewLink();
   const act = () => (opened ? copyLink() : launch());
   const ownWindow = originOf(target.appUrl) === window.location.origin;
   const preview =
-    about !== undefined && previewAvailable() && !ownWindow
+    previewAvailable() && !ownWindow
       ? () =>
           attempt(OpenAction.Preview, "Couldn't open Mark Up Page", async ({ appUrl, route }) => {
             if (devUi) {
@@ -313,9 +301,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       ? null
       : !previewAvailable()
         ? 'Only in the 10db desktop app.'
-        : ownWindow
-          ? "Not for 10db's own pages: open them in the browser."
-          : "Not here: this page's project isn't known.";
+        : "Not for 10db's own pages: open them in the browser.";
   return {
     opened,
     refusal:
@@ -342,15 +328,12 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
     setSharing,
     preview,
     previewOff,
-    share:
-      about === undefined
-        ? null
-        : {
-            taskId: target.taskId,
-            passId: target.passId,
-            projectId: about.projectId,
-            pageLabel: about.label,
-            route: target.route,
-          },
+    share: {
+      taskId: target.taskId,
+      passId: target.passId,
+      projectId: about.projectId,
+      pageLabel: about.label,
+      route: target.route,
+    },
   };
 }

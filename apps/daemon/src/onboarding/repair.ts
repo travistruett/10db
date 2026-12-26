@@ -28,7 +28,7 @@ import {
   transitionBatch,
   type DbReader,
 } from '@10db/db';
-import type { Clock } from '../clock';
+import { pause, systemClock, type Clock } from '../clock';
 import { chargeSetupClock, sessionSteps, SETUP_CLOCK_START, type SetupClock } from '../copy-setup';
 import type { AccountRuntime } from '../accounts';
 import { madeWorktreeRoot, worktreePathFor } from '../delivery';
@@ -113,20 +113,6 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Failed,
   WorkstreamState.Cancelled,
 ];
-
-const pause = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    // A real timer on purpose: it paces a real lane.
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
 
 const wordsOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -259,7 +245,8 @@ export function createRepair(deps: RepairDeps): Repair {
       }
       let used: SetupClock = SETUP_CLOCK_START;
       for (;;) {
-        await pause(WATCH_EVERY_MS, signal);
+        // The system clock, not `deps.clock`: this wait paces a real lane.
+        await pause(systemClock, WATCH_EVERY_MS, signal);
         if (signal.aborted) return { kind: 'stopped' };
         const ws = latestWorkstreamOf(db, taskId);
         const running =

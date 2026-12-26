@@ -9,7 +9,7 @@ import { codexTakeoverCommand, codexTakeoverNotes } from './codex-takeover';
 import { codexMcpAuthStatus, startCodexMcpSignIn } from './codex-mcp-sign-in';
 import { codexHomes } from './codex-home';
 import { InitializeResponse } from './codex-protocol';
-import { whenAborted } from './login-stop';
+import { expiresAfter, whenAborted } from './login-stop';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import { codexProcessEnv } from './codex-key-delivery';
@@ -56,33 +56,29 @@ async function probeAccount(
     ),
     opts.logger,
   );
-  let timer: { cancel(): void } = { cancel: () => undefined };
-  const deadline = new Promise<never>((_, reject) => {
-    timer = clock.setTimeout(() => {
-      reject(
-        new AccountProbeError(`Codex reported no account within ${String(PROBE_MS / 1_000)} s`),
-      );
-    }, PROBE_MS);
-  });
+  const deadline = expiresAfter(
+    clock,
+    PROBE_MS,
+    new AccountProbeError(`Codex reported no account within ${String(PROBE_MS / 1_000)} s`),
+  );
   const read = readAccount(rpc);
   const stop = whenAborted(
     probe.signal,
     new AccountProbeError('The account read was stopped before Codex answered'),
   );
   try {
-    return await Promise.race([read, deadline, stop.aborted]);
+    return await Promise.race([read, deadline.expired, stop.aborted]);
   } catch (error) {
     if (error instanceof AccountProbeError) throw error;
     if (error instanceof StdioRpcError)
       throw new AccountProbeError('Codex could not report the account');
     throw error;
   } finally {
-    timer.cancel();
+    deadline.done();
     stop.done();
     rpc.close();
-    // Whichever of the read and the deadline lost the race must not become an unhandled rejection.
+    // A read that lost the race must not become an unhandled rejection.
     read.catch(() => undefined);
-    deadline.catch(() => undefined);
   }
 }
 

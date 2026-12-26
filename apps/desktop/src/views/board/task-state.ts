@@ -26,7 +26,7 @@ import {
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
-import { clockTime } from '../../shell/relative';
+import { clockTime, elapsedWords } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 import { canClose, canRetry } from '../factory/workstream-state';
 import { FAILURE_LABELS } from './batch-labels';
@@ -49,14 +49,6 @@ export interface TaskState {
 function lowerFirst(text: string): string {
   const [first = '', second = ''] = text;
   return second === second.toLowerCase() ? first.toLowerCase() + text.slice(1) : text;
-}
-
-/** How long ago, in the largest whole unit: "12m", "3h", "2d". */
-export function elapsedWords(since: string, now: number = Date.now()): string {
-  const minutes = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
-  if (minutes >= 24 * 60) return `${String(Math.floor(minutes / (24 * 60)))}d`;
-  if (minutes >= 60) return `${String(Math.floor(minutes / 60))}h`;
-  return `${String(minutes)}m`;
 }
 
 /** A step as a failure line names it. */

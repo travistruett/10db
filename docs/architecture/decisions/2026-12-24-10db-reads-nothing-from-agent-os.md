@@ -11,7 +11,8 @@
 
 - **Principles already in Knowledge stay**, those taken from agent-os included, and are edited in Knowledge like
   any other.
-- **A difference card an earlier version left open is still closed** by `daemon/notice-sweep.ts`.
+- **A difference card an earlier version left open was closed** at each start of 0.14.0, whose sweep of old
+  cards has since been removed.
 - **Instructions that import a file from agent-os still work:** a session follows an `@path` import wherever it
   points, and that never depended on this link.
 

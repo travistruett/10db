@@ -7,8 +7,8 @@ import {
   type AccountId,
 } from '@10db/contracts';
 import { Badge, Button, Group, Stack, Text, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAccounts } from '../../../daemon/account-queries';
+import { useCallback, useEffect, useRef } from 'react';
+import { useAccounts, useCheckAccountIdentity } from '../../../daemon/account-queries';
 import { useJudgeStatus } from '../../../daemon/judge-queries';
 import { useProjects } from '../../../daemon/queries';
 import { SurfaceDrawer } from '../../../shell/surface-drawer';
@@ -49,11 +49,12 @@ function AccountDrawerBody({
   readonly onClose: () => void;
   readonly onArchived: () => void;
 }) {
-  // Each finished browser sign-in, and each click on the steps' check, asks the identity check to run once.
-  const [checkRequests, setCheckRequests] = useState(0);
+  // Each finished browser sign-in, and each click on the steps' check, runs the identity check once.
+  const check = useCheckAccountIdentity();
+  const { mutate: runCheck } = check;
   const onConnected = useCallback(() => {
-    setCheckRequests((n) => n + 1);
-  }, []);
+    runCheck(account.id);
+  }, [runCheck, account.id]);
   const projects = useProjects();
   const judge = useJudgeStatus();
   const agents = harnessesOf(account.kind).length > 0;
@@ -98,11 +99,7 @@ function AccountDrawerBody({
         ) : null}
         {needsSecret(account.kind, account.settings) ? <SecretForm account={account} /> : null}
         {agents ? (
-          <IdentityCheck
-            account={account}
-            checkRequests={checkRequests}
-            withButton={!signInSteps}
-          />
+          <IdentityCheck account={account} check={check} withButton={!signInSteps} />
         ) : account.archived ? null : (
           <TestAccount account={account} />
         )}

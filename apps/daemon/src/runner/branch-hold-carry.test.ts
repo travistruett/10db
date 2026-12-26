@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { WorkstreamState, type TaskDto } from '@10db/contracts';
 import {
   getBatch,
@@ -19,10 +19,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A task whose only run is HELD on its card in a batch moved on through `ends`; it has shipped. */
 async function heldInBatch(
   task: TaskDto = h.addTask('Alpha'),

@@ -6,6 +6,7 @@ import {
   type AppCommandSettings,
   type ProjectDto,
   type ProjectFileSnapshot,
+  PackageJsonFields,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { packageManagerOf, plainJson } from '../folders';
@@ -89,10 +90,7 @@ const MAX_SOURCED_FILES = 4;
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'] as const;
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'package-lock.json'];
 
-const RootPackage = z.looseObject({
-  scripts: z.record(z.string(), z.string()).optional(),
-  packageManager: z.string().optional(),
-});
+const RootPackage = PackageJsonFields.pick({ scripts: true, packageManager: true });
 const Devcontainer = z.looseObject({
   forwardPorts: z.array(z.unknown()).optional(),
 });

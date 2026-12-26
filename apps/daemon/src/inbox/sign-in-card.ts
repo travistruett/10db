@@ -1,18 +1,14 @@
 import {
   cardType,
   CardType,
-  isCardType,
   AreaRole,
   BuilderOwns,
-  CARD_DECIDER,
   CARD_OPENS,
-  CARD_OWNS,
   clipText,
   CardDecider,
   DecisionRule,
   Delivery,
   InboxKind,
-  InboxState,
   isBuilderCard,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
@@ -36,8 +32,6 @@ import {
   getProject,
   getTask,
   insertTask,
-  listInbox,
-  updateInboxItem,
   type DbReader,
   type Json,
   type WriteContext,
@@ -484,31 +478,6 @@ function settingUpCard(
     refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   };
-}
-
-/**
- * Turns, once at start, each open setting-up card of an earlier daemon into the status it is now, in place:
- * the same row, so the card still names the task that is setting the sign-in up. Returns how many it turned.
- */
-export function turnSettingUpCardsToStatus(state: StateStore): number {
-  return state.write((ctx) => {
-    let turned = 0;
-    for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
-      if (item.kind !== InboxKind.Flag || !isCardType(item, CardType.SigningInSetup)) continue;
-      if (item.detail?.[SIGN_IN_SETUP_TASK] === undefined || !isBuilderCard(item)) continue;
-      const rest = Object.fromEntries(
-        Object.entries(item.detail).filter(([key]) => key !== CARD_OWNS),
-      );
-      updateInboxItem(ctx, item.id, {
-        tier: 'status',
-        decider: CardDecider.Rule,
-        options: [],
-        detail: { ...rest, [CARD_DECIDER]: CardDecider.Rule },
-      });
-      turned += 1;
-    }
-    return turned;
-  });
 }
 
 /** Keeps the setup task's last failed try on its card, masked, for the card that says why it ended. */

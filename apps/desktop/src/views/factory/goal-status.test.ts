@@ -11,7 +11,7 @@ const digest = (status: GoalSummaryDto['digest']['status']): GoalSummaryDto['dig
     goalId: 'gol_01a1f55d-74d4-7632-9c3a-d5293f6efd10',
     status,
     since: null,
-    progress: { merged: 0, inReview: 0, total: 1, cancelled: [] },
+    progress: { merged: 0, inReview: 0, total: 1 },
     openPullRequests: 0,
     workingNow: [],
     team: [],
@@ -21,7 +21,6 @@ const digest = (status: GoalSummaryDto['digest']['status']): GoalSummaryDto['dig
     deviations: { recent: [], earlier: [] },
     decisions: { recent: [], earlier: [] },
     cost: { tokens: 0, dollars: null, sessions: 0 },
-    ungrouped: null,
   });
 
 const summary = (title: string, status: GoalSummaryDto['digest']['status'], updatedAt: string) =>

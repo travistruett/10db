@@ -3,13 +3,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { E2E_DIR } from './paths';
 import { sessionRow } from './session-rows';
-import { auth, createProject } from './shape-project';
-import { selectProject } from './select-project';
+import { auth } from './shape-project';
+import { openProject, startSession } from './open-session';
 
 // A session's work on its own branch, on the real daemon: the three tests each add their own project and
 // drive a scripted session from script-book.json that changes a file, so the first change asks where to work.
@@ -46,28 +45,7 @@ async function worktreeOf(request: APIRequestContext, project: string): Promise<
   return found[0] ?? '';
 }
 
-/** A project of its own, the Board open on it and the window set to dark at 1280. */
-async function openProject(page: Page, request: APIRequestContext, name: string): Promise<string> {
-  const projectId = await createProject(request, name, [{ name: 'repo', globs: ['**'] }], {
-    'notes.md': '# Notes\n',
-  });
-  await claudeIsInstalled(page);
-  await selectProject(page, projectId);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/board');
-  await expect(page.getByRole('button', { name: new RegExp(`^Project: ${name}`) })).toBeVisible();
-  return projectId;
-}
-
-/** Sends the first line of a fresh session, which the book scripts. */
-async function startSession(page: Page, line: string): Promise<void> {
-  await page.keyboard.press('Meta+t');
-  await expect(page).toHaveURL(/\/sessions\?fresh=/);
-  const composer = page.getByRole('textbox', { name: 'Message' });
-  await composer.click();
-  await composer.pressSequentially(line);
-  await composer.press('Enter');
-}
+const NOTES = { 'notes.md': '# Notes\n' };
 
 const workBar = (page: Page) => page.getByRole('group', { name: 'Where this work happens' });
 
@@ -76,7 +54,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   request,
 }) => {
   test.setTimeout(300_000);
-  await openProject(page, request, 'sessions-branch');
+  await openProject(page, request, 'sessions-branch', NOTES);
   const repo = join(E2E_DIR, 'sessions-branch-repo');
   await startSession(page, 'Edit on a branch');
 
@@ -140,7 +118,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   request,
 }) => {
   test.setTimeout(300_000);
-  await openProject(page, request, 'sessions-choosing');
+  await openProject(page, request, 'sessions-choosing', NOTES);
   await startSession(page, 'Choose after a reload');
   await expect(workBar(page)).toBeVisible();
   await page.reload();
@@ -190,7 +168,7 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   request,
 }) => {
   test.setTimeout(300_000);
-  await openProject(page, request, 'sessions-archive');
+  await openProject(page, request, 'sessions-archive', NOTES);
   await startSession(page, 'Edit then archive');
   await expect(workBar(page)).toBeVisible();
   await workBar(page).getByRole('button', { name: 'A New Branch' }).click();

@@ -24,7 +24,7 @@ import {
   transitionWorkstream,
   type WriteContext,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { startTaskWithPlan } from '../team';
 import { createKeptWorkGate, putBackAtStart, subscribeKeptWorkLanding } from './index';
@@ -35,10 +35,6 @@ import { seedChat } from '../../test/fixtures';
 // go back on its thread, and the saved work's ref goes once the work lands.
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const keptRef = (task: TaskDto) => `refs/10db/kept/${task.id}`;
 
 /**

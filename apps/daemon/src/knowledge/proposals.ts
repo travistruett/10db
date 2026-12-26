@@ -218,10 +218,6 @@ function verdictTarget(
   }
 }
 
-function storedTarget(p: PrincipleDto, projectId: ProjectId): KnowledgeTarget {
-  return draftTarget(projectId, { scope: p.scope, ...(p.area === null ? {} : { area: p.area }) });
-}
-
 /** A resolved proposal is final: the first verdict wins and a later one changes nothing. */
 function pending(ctx: WriteContext, id: ProposalId): ProposalDto {
   const proposal = getProposalDto(ctx.tx, id);
@@ -237,34 +233,24 @@ function pending(ctx: WriteContext, id: ProposalId): ProposalDto {
 export function acceptProposal(
   ctx: WriteContext,
   id: ProposalId,
-  accept: ProposalAccept,
+  accept: ProposalAccept & { readonly target: KnowledgeTarget },
   by: string,
   sourceId: SourceId | null = null,
 ): ProposalDto {
-  const proposal = pending(ctx, id);
-  const { principle } = proposal;
-  if (principle) {
-    const target = accept.target ?? storedTarget(principle, proposal.projectId);
-    checkTarget(ctx.tx, target);
-    checkTags(target, accept.tags);
-    confirmPrinciple(ctx, principle.id, {
-      target,
-      tags: accept.tags,
-      statement: accept.statement,
-      kind: accept.kind,
-      topicKey: accept.topicKey,
-      confirmedBy: by,
-      confirmedSourceId: sourceId,
-    });
-  } else if (
-    [accept.target, accept.tags, accept.statement, accept.kind, accept.topicKey].some(
-      (v) => v !== undefined,
-    )
-  ) {
-    throw new InvalidError(
-      'Only a principle proposal takes a target, tags, statement, kind or topic key.',
-    );
-  }
+  const { principle } = pending(ctx, id);
+  if (!principle) throw new InvalidError('proposal: it has no principle');
+  const { target } = accept;
+  checkTarget(ctx.tx, target);
+  checkTags(target, accept.tags);
+  confirmPrinciple(ctx, principle.id, {
+    target,
+    tags: accept.tags,
+    statement: accept.statement,
+    kind: accept.kind,
+    topicKey: accept.topicKey,
+    confirmedBy: by,
+    confirmedSourceId: sourceId,
+  });
   resolveProposal(ctx, id, { status: ProposalStatus.Accepted, rationale: accept.note ?? null });
   return getProposalDto(ctx.tx, id);
 }

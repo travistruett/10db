@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { InboxItemDto } from '@10db/contracts';
+import { OutOfMovesKind, type InboxItemDto } from '@10db/contracts';
 
 /** The kinds of card whose answers are Spend More Attempts, Change the Task and Drop It. */
 const OutOfMoves = z.object({
-  kind: z.enum(['gate', 'run', 'recovery', 'ci', 'stall', 'nothing_built', 'unproven']),
+  kind: z.enum(OutOfMovesKind),
   batchId: z.string().nullable(),
 });
 

@@ -10,6 +10,7 @@ import {
 } from '@10db/contracts';
 import { useState } from 'react';
 import { z } from 'zod';
+import { readStored } from '../../shell/read-stored';
 import { useChatModels } from '../../daemon/chat-queries';
 import { useConversation, useConversationItemsState } from '../../daemon/conversation-queries';
 import { usePatchTask } from '../../daemon/queries';
@@ -46,14 +47,8 @@ const ANSWERED_KEY = 'tendb.board.answeredCriteria';
 const ANSWERED_MAX = 100;
 const Answered = z.array(z.string());
 
-function readAnswered(): readonly string[] {
-  try {
-    const parsed = Answered.safeParse(JSON.parse(localStorage.getItem(ANSWERED_KEY) ?? '[]'));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
-}
+const readAnswered = (): readonly string[] =>
+  readStored(() => localStorage, ANSWERED_KEY, Answered, []);
 
 interface Standing {
   readonly id: ConversationItemId;

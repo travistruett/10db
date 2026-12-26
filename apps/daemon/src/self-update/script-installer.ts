@@ -15,6 +15,7 @@ import type {
   StageResult,
   UpdateTarget,
 } from './self-update';
+import { killGroup } from '../kill-group';
 
 /** The branch whose build an app built from main follows. */
 const BRANCH = 'main';
@@ -197,7 +198,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
     keep: string | null,
   ): StageRun {
     const timeout = options.stageTimeoutMs ?? DEFAULT_STAGE_TIMEOUT_MS;
-    let killGroup = (): void => undefined;
+    let stopGroup = (): void => undefined;
     /**
      * Marks a failure that left the kept build: the script builds the new one beside it and swaps
      * it in whole, so a folder that still names `keep` is that build, whole. A stage killed by a
@@ -244,16 +245,12 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
       }
       let stderr = '';
       let timedOut = false;
-      killGroup = () => {
-        try {
-          if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          // The group is already gone.
-        }
+      stopGroup = () => {
+        killGroup(child.pid);
       };
       const deadline = clock.setTimeout(() => {
         timedOut = true;
-        killGroup();
+        stopGroup();
       }, timeout);
       child.stderr.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_KEPT);
@@ -261,7 +258,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
       /** Whatever ended the script, nothing of it is left running or on disk but its status. */
       const finish = (ended: StageResult): void => {
         deadline.cancel();
-        killGroup();
+        stopGroup();
         const result = ended.ok ? ended : failedKeeping(ended);
         // Only a build keeps its folder: one just staged, or the kept one a failure left alone.
         // "current" and "skipped" mean no build is wanted, the kept one included.
@@ -310,7 +307,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
     });
     return {
       kill: () => {
-        killGroup();
+        stopGroup();
       },
       ended,
     };

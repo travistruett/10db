@@ -11,7 +11,6 @@ import {
   EventType,
   mintId,
   NotFoundError,
-  TaskStatus,
   WorkPlace,
   type ChatId,
   type ChatOrigin,
@@ -20,7 +19,6 @@ import {
   type ConversationId,
   type InboxItemId,
   type NestedKnows,
-  type PassId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -50,7 +48,6 @@ export interface ChatRowView {
   readonly lastActivityAt: string | null;
   readonly archivedAt: string | null;
   readonly lastReplyAt: string | null;
-  readonly tasksFiled: number;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
   readonly parent: ChatParent | null;
@@ -487,35 +484,6 @@ export function recordChatTask(ctx: WriteContext, chatId: ChatId, taskId: TaskId
 }
 
 /**
- * Hands the chat's work to a task (Do It), in the caller's write: the chat's `task_id` (and `pass_id` for a pass
- * of one), its mode, and a `chat_tasks` row, so Recent counts the task as filed and the chat's `edit_task`
- * reaches it. Called again with the same task, it changes nothing more.
- */
-export function linkChatToTask(
-  ctx: WriteContext,
-  chatId: ChatId,
-  input: { readonly taskId: TaskId; readonly passId: PassId | null },
-): void {
-  const row = getChat(ctx.tx, chatId);
-  ctx.tx
-    .update(schema.chats)
-    .set({
-      mode: ChatMode.HandsOn,
-      taskId: input.taskId,
-      passId: input.passId,
-      updatedAt: ctx.now,
-    })
-    .where(eq(schema.chats.id, chatId))
-    .run();
-  ctx.tx
-    .insert(schema.chatTasks)
-    .values({ chatId, taskId: input.taskId, createdAt: ctx.now })
-    .onConflictDoNothing()
-    .run();
-  changed(ctx, row);
-}
-
-/**
  * Stores the notice that Do It handed the chat's work to a task, in the caller's write, and with `closeTab`
  * takes the chat's tab away, since the task's tab takes its place. Once per task: with the notice already
  * stored it changes nothing, so a tab the builder reopened stays open.
@@ -610,12 +578,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     .orderBy(desc(schema.conversationItems.seq))
     .limit(1)
     .get();
-  const filed = db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.chatTasks)
-    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.chatTasks.taskId))
-    .where(and(eq(schema.chatTasks.chatId, chatId), ne(schema.tasks.status, TaskStatus.Cancelled)))
-    .get();
   return {
     id: row.id,
     projectId: row.projectId,
@@ -630,7 +592,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     lastActivityAt: row.lastActivityAt,
     archivedAt: row.archivedAt,
     lastReplyAt: reply?.at ?? null,
-    tasksFiled: filed?.n ?? 0,
     work: workOf(row),
     fullAccess: row.fullAccess,
     parent: parentOf(db, row),

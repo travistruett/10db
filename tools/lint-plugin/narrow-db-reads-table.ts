@@ -31,7 +31,6 @@ export const API_LIST_ROUTE_SERVICES = 'apps/daemon/src/daemon/services.ts';
 export const IMPORTS_BEFORE_THE_RULE: Record<string, string[]> = {
   'apps/daemon/src/accounts/moves.ts': ['listWorkstreams'],
   'apps/daemon/src/accounts/pauses.ts': ['listWorkstreams'],
-  'apps/daemon/src/daemon/page-label-guess.ts': ['listTasks'],
   'apps/daemon/src/delivery/base-update.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/batch-members.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/branch-sweep.ts': ['listBatches'],

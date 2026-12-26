@@ -122,7 +122,6 @@ import {
   learnsBand,
   type KeepAnswer,
   projectHarness,
-  requireProjectHarness,
   signInHarnessOf,
 } from '@10db/contracts';
 import {
@@ -1480,8 +1479,8 @@ interface Control {
   readonly projectId: ProjectId;
   /** The account of the lane's current session, or of its next one: read from the project before each session, so a move applies at the lane's next session. */
   accountId: AccountId;
-  /** The harness the project runs on `accountId`, read with it; null when no harness runs the account's kind. A session resumes only on this pair. */
-  harness: Provider | null;
+  /** The harness the project runs on `accountId`, read with it. A session resumes only on this pair. */
+  harness: Provider;
   /**
    * The note of the builder's hand edits a session's start folded, kept until a session carries it: a start
    * that restarts after the fold (the project moved) would otherwise find nothing left to fold.
@@ -1737,7 +1736,7 @@ const MAX_FIX_FILES = 200;
 function lanePairOf(
   db: DbReader,
   project: ProjectDto,
-): { accountId: AccountId; harness: Provider | null } {
+): { accountId: AccountId; harness: Provider } {
   return {
     accountId: project.accountId,
     harness: projectHarness(project, getAccountRow(db, project.accountId)),
@@ -2653,7 +2652,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ...playbookInputs(tx, project.id),
       ...routingInputs(tx, {
         accountId: leased,
-        harness: requireProjectHarness(project, getAccountRow(tx, leased)),
+        harness: projectHarness(project, getAccountRow(tx, leased)),
       }),
     };
   }
@@ -4526,7 +4525,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const project = getProject(db, row.projectId);
     const inputs = routingInputs(db, {
       accountId: account.id,
-      harness: requireProjectHarness(project, account),
+      harness: projectHarness(project, account),
     });
     // A step whose model the account refused starts over in that model's tier.
     const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
@@ -4708,7 +4707,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             fence: ctl.fence,
             taskId: task.id,
             account: readAccount,
-            harness: ran?.provider ?? requireProjectHarness(project, readAccount),
+            harness: ran?.provider ?? projectHarness(project, readAccount),
             cwd: checkout,
             action: row.nextAction,
             onUnread: nextActionOnAnotherAccount(
@@ -4887,7 +4886,6 @@ export function createRunner(opts: RunnerOptions): Runner {
               k.kind === SkipKind.SafetyCheck ||
               k.source === SkipSource.AutoMode ||
               k.source === SkipSource.SafetyCheck ||
-              k.source === SkipSource.HostJudge ||
               k.source === SkipSource.TendbJudge,
             reason: k.reason,
             command: k.summary,
@@ -8005,6 +8003,50 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * The row of an acceptance read, the criteria it leaves to a later step, and the card that asks the builder its
+   * product calls; answers the row's id. A read that sends the run back asks nothing.
+   */
+  function recordAcceptance(
+    ctx: WriteContext,
+    row: WorkstreamRow,
+    task: TaskDto,
+    read: AcceptanceRead,
+    criteria: ReturnType<typeof readCriteria>,
+    commitShas: readonly string[],
+    outcome: { readonly sentBack: boolean; readonly reviewFollows: boolean },
+  ): EvidenceId {
+    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, ...outcome, tryIt: false };
+    const record = insertEvidence(ctx, {
+      workstreamId: row.id,
+      kind: EvidenceKind.Acceptance,
+      command: null,
+      exitCode: null,
+      summary: acceptanceSummary(criteria),
+      logPath: null,
+      commitShas: [...commitShas],
+      detail,
+    });
+    noteDeferredCriteria(ctx, {
+      projectId: row.projectId,
+      taskId: row.taskId,
+      taskTitle: task.title,
+      results: criteria,
+    });
+    // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
+    // product call is asked, at once, and the run goes on. A run with no commits asks none: nothing was built to
+    // decide on, and its `nothing_built` card says why.
+    const calls = productCalls(criteria);
+    if (!outcome.sentBack && commitShas.length > 0 && calls.length > 0)
+      raiseProductCallCard(ctx, {
+        workstreamId: row.id,
+        projectId: row.projectId,
+        taskTitle: task.title,
+        calls,
+      });
+    return record.id;
+  }
+
+  /**
    * Records what the acceptance check read and decides the run's move, inside the write that ends the step. A
    * criterion not met sends the run back to the implement step that just ended while the rigor's rounds last
    * (true: the caller does no more); otherwise the run goes on (false), with a card only for a product call.
@@ -8034,40 +8076,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       atLimit: atRoundLimit(step.acceptanceSentBack ?? 0, reviewRounds),
     });
     const sentBack = move === AcceptanceMove.SendBack;
-    const detail: AcceptanceDetail = {
-      criteria,
-      unasked: read.unasked,
+    const evidenceId = recordAcceptance(ctx, row, task, read, criteria, commitShas, {
       sentBack,
       reviewFollows: reviewFollows(plan, current.stepIndex),
-      tryIt: false,
-    };
-    const record = insertEvidence(ctx, {
-      workstreamId: id,
-      kind: EvidenceKind.Acceptance,
-      command: null,
-      exitCode: null,
-      summary: acceptanceSummary(criteria),
-      logPath: null,
-      commitShas: [...commitShas],
-      detail,
     });
-    noteDeferredCriteria(ctx, {
-      projectId: row.projectId,
-      taskId: row.taskId,
-      taskTitle: task.title,
-      results: criteria,
-    });
-    // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
-    // product call is asked, at once, and the run goes on. A run with no commits asks none: nothing was built to
-    // decide on, and its `nothing_built` card says why.
-    const calls = productCalls(criteria);
-    if (!sentBack && commitShas.length > 0 && calls.length > 0)
-      raiseProductCallCard(ctx, {
-        workstreamId: id,
-        projectId: row.projectId,
-        taskTitle: task.title,
-        calls,
-      });
     if (!sentBack) return false;
     // The fix resumes the step's own session when the rigor fixes in it; otherwise it runs fresh, a rung up.
     const resumes = fixBy === FixBy.Resumed && step.providerSessionId !== undefined;
@@ -8094,7 +8106,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       patch: {
         nextAction: {
           kind: 'fix',
-          evidenceId: record.id,
+          evidenceId,
           providerSessionId: resumes ? (step.providerSessionId ?? null) : null,
         },
         steps: sendBackSteps(
@@ -8265,36 +8277,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           }).length > 0
         )
           return 'not_ready';
-        insertEvidence(ctx, {
-          workstreamId: id,
-          kind: EvidenceKind.Acceptance,
-          command: null,
-          exitCode: null,
-          summary: acceptanceSummary(criteria),
-          logPath: null,
-          commitShas: [...commitShas],
-          detail: {
-            criteria,
-            unasked: read.unasked,
-            sentBack: false,
-            reviewFollows: false,
-            tryIt: false,
-          },
+        recordAcceptance(ctx, row, task, read, criteria, commitShas, {
+          sentBack: false,
+          reviewFollows: false,
         });
-        noteDeferredCriteria(ctx, {
-          projectId: row.projectId,
-          taskId: row.taskId,
-          taskTitle: task.title,
-          results: criteria,
-        });
-        const calls = productCalls(criteria);
-        if (commitShas.length > 0 && calls.length > 0)
-          raiseProductCallCard(ctx, {
-            workstreamId: id,
-            projectId: row.projectId,
-            taskTitle: task.title,
-            calls,
-          });
         return 'read';
       });
     } finally {
@@ -9203,7 +9189,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           timedOut: gate.timedOut,
           ownFiles: await ownChangedFiles(row, checkout),
           ownShas: gate.ownShas,
-          baseChanged: [],
           rerunUsed: gate.rerunUsed,
           // The run keeps these while its gate is held.
           heldClaims: activeClaims(db, row.id),

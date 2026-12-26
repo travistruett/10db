@@ -435,7 +435,6 @@ describe('what an agent is shown', () => {
       const opened = await answered('POST', path, { how: 'browser' });
       expect(TaskPreviewOpenDto.parse(JSON.parse(opened.text))).toMatchObject({
         ok: true,
-        signedIn: false,
         url: `http://127.0.0.1:${String(port)}/`,
       });
     }

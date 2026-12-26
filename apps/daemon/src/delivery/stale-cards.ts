@@ -15,6 +15,7 @@ import {
   type ProjectId,
   type TaskId,
   type WorkstreamId,
+  orNull,
 } from '@10db/contracts';
 import {
   findTaskCarryingCriteria,
@@ -88,12 +89,8 @@ export function resolveOverBatchCards(db: DbReader, inbox: InboxService): number
       when.event !== 'batch_shipped'
     )
       return null;
-    try {
-      return overBecause(getBatch(db, when.batchId));
-    } catch (error) {
-      if (error instanceof NotFoundError) return 'The work no longer exists';
-      throw error;
-    }
+    const batch = orNull(() => getBatch(db, when.batchId));
+    return batch === null ? 'The work no longer exists' : overBecause(batch);
   });
 }
 
@@ -106,18 +103,15 @@ export const SHIPPED_REVIEW_CARD_AGE_MS = 24 * 60 * 60_000;
  * closed or unread still has something the card may decide.
  */
 function shippedLongAgo(db: DbReader, workstreamId: WorkstreamId, nowMs: number): BatchDto | null {
-  try {
+  // A run or batch no longer stored leaves nothing to compare.
+  return orNull(() => {
     const { batchId } = getWorkstreamRow(db, workstreamId);
     if (batchId === null) return null;
     const batch = getBatch(db, batchId);
     if (batch.state !== BatchState.Shipped) return null;
     if (nowMs - Date.parse(batch.updatedAt) < SHIPPED_REVIEW_CARD_AGE_MS) return null;
     return batch.pr === null || batch.pr.state === PullRequestState.Merged ? batch : null;
-  } catch (error) {
-    // A run or batch no longer stored leaves nothing to compare.
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
+  });
 }
 
 /**
@@ -194,13 +188,7 @@ export function resolveCoveredFindingCards(
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
     const repeat = item.detail?.[REPEAT_FINDINGS_DETAIL] !== undefined;
     if (item.kind !== InboxKind.Acceptance && !(item.kind === InboxKind.Flag && repeat)) continue;
-    let why: string | null;
-    try {
-      why = coveredBy(db, item);
-    } catch (error) {
-      if (error instanceof NotFoundError) continue;
-      throw error;
-    }
+    const why = orNull(() => coveredBy(db, item));
     if (why === null) continue;
     inbox.resolve(item.id, why);
     closed += 1;
@@ -221,13 +209,8 @@ export function resolveFinishedFailedCards(
   for (const item of listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)) {
     const taskId = failedCardTaskId(item.foldKey);
     if (taskId === null) continue;
-    let status: TaskStatus;
-    try {
-      status = getTask(db, taskId).status;
-    } catch (error) {
-      if (error instanceof NotFoundError) continue;
-      throw error;
-    }
+    const status = orNull(() => getTask(db, taskId).status);
+    if (status === null) continue;
     switch (status) {
       case TaskStatus.Open:
         continue;
@@ -280,8 +263,8 @@ export function resolveRerunFailedCards(
   for (const { id, foldKey } of listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)) {
     if (failedCardTaskId(foldKey) === null) continue;
     const item = getInboxItem(db, id);
-    const newer = item.targets.some((t) => {
-      try {
+    const newer = item.targets.some((t) =>
+      orNull(() => {
         const run = getWorkstreamRow(db, t.workstreamId);
         const { workstreamId } = getTask(db, run.taskId);
         return (
@@ -289,11 +272,8 @@ export function resolveRerunFailedCards(
           workstreamId !== run.id &&
           getWorkstreamRow(db, workstreamId).createdAt > run.createdAt
         );
-      } catch (error) {
-        if (error instanceof NotFoundError) return false;
-        throw error;
-      }
-    });
+      }),
+    );
     if (!newer) continue;
     inbox.resolve(item.id, 'The task has a newer run');
     closed += 1;
@@ -317,13 +297,10 @@ export function resolveFinishedAssumptionCards(
     const assumed = item.detail?.[ASSUMED_OPTION_DETAIL];
     const target = item.targets[0];
     if (typeof assumed !== 'string' || target === undefined) continue;
-    let status: TaskStatus;
-    try {
-      status = getTask(db, getWorkstreamRow(db, target.workstreamId).taskId).status;
-    } catch (error) {
-      if (error instanceof NotFoundError) continue;
-      throw error;
-    }
+    const status = orNull(
+      () => getTask(db, getWorkstreamRow(db, target.workstreamId).taskId).status,
+    );
+    if (status === null) continue;
     switch (status) {
       case TaskStatus.Open:
         continue;

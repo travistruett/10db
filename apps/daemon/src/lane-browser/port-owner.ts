@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import type { Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import { findDocker } from '../environment';
 import {
   LsofListenAddress,
@@ -118,12 +118,6 @@ function lsofHolders(port: number): Promise<string> {
   });
 }
 
-function sleep(clock: Clock, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    clock.setTimeout(resolve, ms);
-  });
-}
-
 /** `execFile` readers for lsof and docker: an argument list, a 5 s deadline and a fixed env, never a shell. */
 export function systemPortReaders(
   home: string,
@@ -170,7 +164,7 @@ export function systemPortReaders(
           }).filter((pid) => pid !== process.pid);
           if (holders.length > 0) return holders;
           if (clock.now().getTime() >= until) return 'unaccepted';
-          await sleep(clock, ACCEPT_POLL_MS);
+          await pause(clock, ACCEPT_POLL_MS, undefined);
         }
       } finally {
         probe.destroy();

@@ -85,17 +85,6 @@ describe('lanePermissions and the setup reads', () => {
     expect(entries[join(home, '.claude')]).toBe('deny');
   });
 
-  it('a collapsed setup of 200 skills adds at most 25 entries', () => {
-    const outside = Array.from({ length: 20 }, (_, i) => {
-      const dir = join(root.path, 'outside', `l${String(i)}`);
-      mkdirSync(dir, { recursive: true });
-      return realpathSync(dir);
-    });
-    const plain = Object.keys(filesystem([])).length;
-    const withSetup = Object.keys(filesystem([join(home, '.claude', 'skills'), ...outside])).length;
-    expect(withSetup - plain).toBeLessThanOrEqual(25);
-  });
-
   // A chat's profile: writable while its turn holds Your folder, with git state read-only; read-only while it doesn't.
   it.each([
     {

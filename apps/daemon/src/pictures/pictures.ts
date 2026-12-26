@@ -80,6 +80,7 @@ import {
   pageAreaRoutes,
   pageRouteLoads,
 } from '@10db/contracts';
+import { valueOrWhenAborted } from '../abort-race';
 import { HARNESS_TRAITS } from '../environment';
 import { passAppProject } from '../project-file';
 import { pictureSignInFoldKey, signInSetupTaskOf, startSignInRepair } from '../inbox';
@@ -1501,25 +1502,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
   ): r is CaptureRequest & { readonly kind: ScreenKind } =>
     r.kind !== StoryRun.Rehearsal && r.kind !== StoryRun.Replay;
 
-  /**
-   * A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
-   * so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
-   * rehearsal says it was not rehearsed.
-   */
-  function endStoryWaiter(request: CaptureRequest): void {
-    const replay = replayWaiters.get(request);
-    if (replay !== undefined) {
-      replayWaiters.delete(request);
-      replay.end({ kind: 'failed', why: StoryFailure.BrowserOff });
-      return;
-    }
-    const waiter = storyWaiters.get(request);
-    if (waiter === undefined) return;
-    settleStory(request, notRehearsed(waiter.route, 'the rehearsal could not run'), (route) =>
-      notRehearsedNote(route),
-    );
-  }
-
   function pump(): void {
     if (current !== null) return;
     const s = captureStep(queue, { kind: 'start' });
@@ -1555,7 +1537,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           'a capture ended',
         );
         current = null;
-        if (!abort.signal.aborted) endStoryWaiter(request);
+        // A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
+        // so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
+        // rehearsal says it was not rehearsed.
+        if (!abort.signal.aborted)
+          settleDropped(request, 'the rehearsal could not run', StoryFailure.BrowserOff);
         apply({ kind: 'done' });
         let askedAgain = false;
         if (request.kind === ScreenKind.After) {
@@ -3916,21 +3902,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (found.kind === 'signedOut')
       return {
         ok: true,
-        signedIn: false,
         copyId: found.copyId,
         signedOutBecause: found.because,
       };
     const { project, copy, site } = found;
     const copyId = copy?.copyId ?? null;
-    if (!canSignIn(project, copy))
-      return { ok: true, signedIn: false, copyId, signedOutBecause: null };
-    if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
-      return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+    if (
+      !canSignIn(project, copy) ||
+      readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null
+    )
+      return { ok: true, copyId, signedOutBecause: null };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
       const state = await runSignIn(project, abort.signal, site);
-      if (state !== null) return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+      if (state !== null) return { ok: true, copyId, signedOutBecause: null };
       return {
         ok: false,
         problem: abort.signal.aborted
@@ -3978,30 +3964,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /** Resolves with `'ended'` when `signal` aborts first; the work itself is left running. */
-  function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T | 'ended'> {
-    return new Promise((resolve, reject) => {
-      if (signal.aborted) {
-        resolve('ended');
-        return;
-      }
-      const ended = (): void => {
-        resolve('ended');
-      };
-      signal.addEventListener('abort', ended, { once: true });
-      work.then(
-        (value) => {
-          signal.removeEventListener('abort', ended);
-          resolve(value);
-        },
-        (error: unknown) => {
-          signal.removeEventListener('abort', ended);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        },
-      );
-    });
-  }
-
   async function laneSignIn(projectId: ProjectId, signal: AbortSignal): Promise<LaneSignIn> {
     whileRunning();
     const problem = (text: string): LaneSignIn => ({
@@ -4036,7 +3998,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       run = { abort, done };
       laneRuns.set(projectId, run);
     }
-    const state = await untilEnded(run.done, signal);
+    const state = await valueOrWhenAborted(run.done, signal, 'ended' as const);
     if (state === 'ended') return problem('The dev login was stopped');
     if (state !== null) return signedIn(cutToApp(state, appUrl));
     return problem(
@@ -4326,7 +4288,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     designCheck(taskId) {
       getTask(db, taskId);
-      return { taskId, checks: latestTaskDesignChecks(db, taskId) };
+      return { checks: latestTaskDesignChecks(db, taskId) };
     },
     designCheckFile(checkId, part) {
       const check = getDesignCheck(db, checkId);

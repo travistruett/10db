@@ -1,6 +1,5 @@
 import {
   AnsweredFrom,
-  BatchState,
   CARD_ANSWERED_FROM,
   CARD_RELEASED_WORKSTREAMS,
   ReleasedWorkstreams,
@@ -16,6 +15,7 @@ import {
   type ProjectId,
   type TaskId,
   type WorkstreamId,
+  FINISHED_BATCH_STATES,
 } from '@10db/contracts';
 import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import * as schema from '../schema';
@@ -26,13 +26,6 @@ import type { DbReader } from './store';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
-
-/** A batch in one of these states never runs anything again, so its failed runs can't be retried. */
-const FINISHED_BATCH_STATES: readonly BatchState[] = [
-  BatchState.Shipped,
-  BatchState.Closed,
-  BatchState.Abandoned,
-];
 
 /** A half-open span of time in epoch milliseconds. */
 interface Span {

@@ -1,6 +1,5 @@
 import {
   InboxItemId,
-  NotFoundError,
   SessionId,
   ShapeId,
   SourceKind,
@@ -9,6 +8,7 @@ import {
   type PrincipleId,
   type ProvenanceDto,
   type SourceId,
+  orNull,
 } from '@10db/contracts';
 import {
   BUILDER_HANDLE,
@@ -30,15 +30,6 @@ type Ref = Record<string, unknown>;
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
-}
-
-function orNull<T>(read: () => T): T | null {
-  try {
-    return read();
-  } catch (error) {
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
 }
 
 interface Attribution {

@@ -16,23 +16,15 @@ import {
   setAppSetting,
 } from '@10db/db';
 import type { z } from 'zod';
-import type { Clock, Timer } from '../clock';
+import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
+import { createSyncSchedule } from '../sync-schedule';
 import { fetchAaModels } from './aa-client';
 import { aaSlugFor } from './slugs';
 
 /** A daily sync stays far inside the free tier's 100 requests a day. */
 const AA_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-/** The wait before the retry after one failure; each further failure in a row doubles it, up to the cap. */
-const AA_RETRY_BASE_MS = 15 * 60 * 1000;
-const AA_RETRY_CAP_MS = 6 * 60 * 60 * 1000;
-
-/** The wait before the retry that follows `failures` failures in a row. */
-function retryDelayMs(failures: number): number {
-  return Math.min(AA_RETRY_BASE_MS * 2 ** (failures - 1), AA_RETRY_CAP_MS);
-}
-
 /** The outcomes that keep the last good data and retry on the backoff. */
 const isFailure = (outcome: BenchmarkStatusDto['outcome']): boolean =>
   outcome === 'unauthorized' || outcome === 'rate_limited' || outcome === 'failed';
@@ -126,11 +118,6 @@ const majorOf = (version: string): string => version.split('.')[0] ?? version;
 
 export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
   const { state } = deps;
-  let running: Promise<BenchmarkStatusDto> | null = null;
-  let timer: Timer | null = null;
-  let active = false;
-  /** Failures in a row; the next wait grows with it and a good sync resets it. */
-  let failures = 0;
 
   /** The latest status this process computed, used when the database can't be read or written. */
   let remembered: StoredStatus = NEVER;
@@ -153,7 +140,7 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
     ...stored(),
     models: modelCount(),
     off: false,
-    syncing: running !== null,
+    syncing: schedule.syncing(),
     openRouter: noOpenRouterSync(),
   });
   /**
@@ -163,7 +150,6 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
   const record = (next: Partial<StoredStatus>): BenchmarkStatusDto => {
     const merged = { ...stored(), ...next };
     remembered = merged;
-    failures = isFailure(merged.outcome) ? failures + 1 : 0;
     try {
       state.write((ctx) => {
         setAppSetting(ctx, STATUS_KEY, merged);
@@ -174,7 +160,8 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
         'could not record the benchmark status',
       );
     }
-    rearm();
+    // Re-armed in the same step as the status it follows.
+    schedule.rearm(isFailure(merged.outcome));
     return {
       ...merged,
       models: modelCount(),
@@ -267,12 +254,12 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
     }
   }
 
-  const sync = (): Promise<BenchmarkStatusDto> => {
-    running ??= run().finally(() => {
-      running = null;
-    });
-    return running;
-  };
+  const schedule = createSyncSchedule({
+    clock: deps.clock,
+    logger: deps.logger,
+    intervalMs: AA_SYNC_INTERVAL_MS,
+    run,
+  });
 
   /** The offered models and efforts, in a stable order. */
   const offeredKey = (): string =>
@@ -292,7 +279,7 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
       const changed = getAppSetting(state.db, OFFERED_KEY) !== key;
       if (!opts.force && !changed && !(hasUnscored() && age >= AA_SYNC_INTERVAL_MS))
         return status();
-      const result = await sync();
+      const result = await schedule.sync();
       // With no key nothing was asked for, so the next change asks again once a key exists.
       if (result.outcome !== 'no_key')
         state.write((ctx) => {
@@ -308,46 +295,18 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
     }
   }
 
-  /** `sync` never rejects; the catch is a last guard so a daemon-wide unhandled rejection can't happen. */
-  const syncQuietly = (): Promise<void> =>
-    sync().then(
-      () => undefined,
-      (error: unknown) => {
-        deps.logger.error({ err: error instanceof Error ? error.name : 'error' }, 'sync failed');
-      },
-    );
-  const schedule = (ms: number): void => {
-    if (!active) return;
-    timer = deps.clock.setTimeout(() => {
-      void syncQuietly();
-    }, ms);
-  };
-
-  /** Called from `record`, so the timer is re-armed in the same step as the status it follows. */
-  const rearm = (): void => {
-    timer?.cancel();
-    timer = null;
-    schedule(failures === 0 ? AA_SYNC_INTERVAL_MS : retryDelayMs(failures));
-  };
-
   return {
     status,
-    sync,
+    sync: schedule.sync,
     syncForCatalogue,
     start() {
-      active = true;
       const last = stored();
       const age =
         last.lastSuccessAt === null
           ? Infinity
           : deps.clock.now().getTime() - Date.parse(last.lastSuccessAt);
-      if (isFailure(last.outcome) || age >= AA_SYNC_INTERVAL_MS) void syncQuietly();
-      else schedule(AA_SYNC_INTERVAL_MS - age);
+      schedule.start(isFailure(last.outcome) ? 0 : AA_SYNC_INTERVAL_MS - age);
     },
-    stop() {
-      active = false;
-      timer?.cancel();
-      timer = null;
-    },
+    stop: schedule.stop,
   };
 }

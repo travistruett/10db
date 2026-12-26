@@ -27,7 +27,7 @@ import {
   setWorkstreamNotice,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { starterWatchingSiblings } from '../../test/delivery-worlds';
 import { GITHUB_ORIGIN } from '../../test/fixtures';
@@ -40,10 +40,6 @@ const boot = () => createDeliveryHarness({}, { trigger: false });
 beforeEach(() => {
   h = boot();
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Closes this test's harness and boots a fresh one, for a row that needs its own repository. */
 function fresh(): void {
   h.close();

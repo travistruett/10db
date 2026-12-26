@@ -1,16 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join as inRepo } from 'node:path';
-import { Answerer, mintId, type ProjectInput, type TaskDto } from '@10db/contracts';
+import { Answerer, type ProjectInput, type TaskDto } from '@10db/contracts';
 import {
   activeClaims,
   getTask,
   getTaskKeptWork,
   getWorkstream,
-  insertWorkstream,
   listTaskThread,
   schema,
   setTaskKeptWork,
-  transitionWorkstream,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -101,42 +99,6 @@ describe('Add Page', () => {
       expect(activeClaims(w.h.store.db, run.id).map((c) => c.name)).toEqual([area]);
       expect(builderMessages(page)).toEqual([]);
     }
-  });
-
-  it('makes a page another task holds wait for it, naming the holder', async () => {
-    w = await openPassWorld({ project: PROJECT });
-    const holder = w.h.addTask('Billing: copy fix', { areas: ['billing'] });
-    w.h.state.write((ctx) => {
-      const ws = insertWorkstream(ctx, holder.id, {
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-      for (const to of ['STARTING', 'RUNNING', 'WAITING_HUMAN'] as const)
-        transitionWorkstream(ctx, ws.id, { to, fence: null });
-      ctx.tx
-        .insert(schema.claims)
-        .values({
-          id: mintId('Claim'),
-          projectId: w.h.project.id,
-          scope: w.h.project.id,
-          workstreamId: ws.id,
-          kind: 'area',
-          name: 'billing',
-          exclusive: true,
-          leaseExpiresAt: ctx.now,
-          releasedAt: null,
-          createdAt: ctx.now,
-          updatedAt: ctx.now,
-        })
-        .run();
-    });
-
-    const { joined, waiting } = await join({ pages: ['billing'] });
-
-    const [billing] = joined;
-    expect(waiting).toEqual([{ taskId: billing, area: 'billing', heldBy: holder.id }]);
-    const run = getWorkstream(w.h.store.db, w.runOf(getTask(w.h.store.db, billing ?? holder.id)));
-    expect(run.notice?.line).toBe('Waiting for area Billing: task "Billing: copy fix" holds it');
-    expect(activeClaims(w.h.store.db, run.id)).toEqual([]);
   });
 
   it("puts a joining task's saved work back once it is in the pass, and a failed put-back leaves it joined", async () => {

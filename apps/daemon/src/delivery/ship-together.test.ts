@@ -1,6 +1,6 @@
 import { JudgeDecision, JudgeOutcome, type BatchDto, type TaskId } from '@10db/contracts';
 import { listBatches, listJudgeCalls, listWorkstreams, patchProject } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { systemClock } from '../clock';
 import { createAutoStartNotices, flagFailedRun } from '../inbox';
@@ -14,10 +14,6 @@ import { shipTogetherOf, splitShipTogether } from './ship-together';
 import { openRouterReading } from '../../test/fake-noul-answers';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 describe('two Ready tasks the judge says ship together', () => {
   it.each([
     { split: 'queued', failed: false },

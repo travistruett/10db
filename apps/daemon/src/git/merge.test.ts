@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import { InvalidError } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { journal } from '../../test/drizzle-kit';
 import { createTempRepo, tempDir, type TempDir, gitIn, writeIn } from '../../test/fixtures';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { createGit, GitTrustError, type Git } from './index';
@@ -257,24 +258,6 @@ describe('mergeIntoBranch', () => {
     const GENERATED = ['packages/db/drizzle/'] as const;
     const RESOLVING: MergeResolve = { generated: GENERATED };
     const MARKING: MergeResolve = { generated: GENERATED, leaveMarkers: true };
-
-    /** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
-    const journal = (...tags: string[]): string =>
-      `${JSON.stringify(
-        {
-          version: '7',
-          dialect: 'sqlite',
-          entries: tags.map((tag, idx) => ({
-            idx,
-            version: '6',
-            when: idx,
-            tag,
-            breakpoints: true,
-          })),
-        },
-        null,
-        2,
-      )}\n`;
 
     /** Puts `files` in the history both branches share. */
     function seed(files: Record<string, string>): void {

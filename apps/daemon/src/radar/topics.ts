@@ -82,8 +82,6 @@ export interface RadarTopics {
    * on-release topic reads its feed instead, in the background, and runs only when a new release is out.
    */
   runScheduled(id: ResearchTopicId): void;
-  /** After a scheduled run threw: moves the topic's next time on so it cannot fire again at once. */
-  skipDue(id: ResearchTopicId): void;
 }
 
 export interface RadarTopicsDeps {
@@ -374,20 +372,6 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
         input: row.objective,
         projects: row.projects,
         topicId: id,
-      });
-    },
-
-    skipDue(id) {
-      const row = getResearchTopic(state.db, id);
-      if (row?.state !== TopicState.Active) return;
-      const { rhythm } = row;
-      const next = (
-        rhythm
-          ? nextDueAfterRun(rhythm, clock.now(), timeZone)
-          : new Date(clock.now().getTime() + 86_400_000)
-      ).toISOString();
-      state.write((ctx) => {
-        advanceResearchTopic(ctx, id, next);
       });
     },
 

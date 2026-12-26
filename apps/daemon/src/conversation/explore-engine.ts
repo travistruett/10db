@@ -148,7 +148,7 @@ export interface ExploreEngine {
    * Linear reporter's is left out: a run the drain cuts leaves its rows pending.
    */
   busy(): readonly ConversationId[];
-  /** A queue waits on a hold; Plan's view reads it for `waitingForUpdate`. */
+  /** A queue waits on a hold. */
   parked(id: ConversationId): boolean;
   /** Resolves once the conversation runs no turn and has no effect left to apply. */
   settled(id: ConversationId): Promise<void>;
@@ -689,12 +689,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             });
           });
         return;
-      // Stored or cleared when reduced; this engine stores no takeover or archive.
+      // Stored or cleared when reduced.
       case E.StorePartial:
       case E.DropPendingStart:
       case E.WithdrawCard:
-      case E.Archive:
-      case E.ArchiveAfterStop:
         return;
     }
   };
@@ -966,7 +964,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       const rt = runtimeOf(id);
       rt.retired = true;
       rt.parked = false;
-      reduce(rt, { type: 'archive', confirmed: true });
+      reduce(rt, { type: 'archive' });
       await settled(id);
       // A stop leaves its session warm; an archived conversation keeps none.
       if (rt.session !== null) reduce(rt, { type: 'idle_close' });

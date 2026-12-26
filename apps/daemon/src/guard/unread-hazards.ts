@@ -59,7 +59,7 @@ const FIXED_SCRIPTS: ReadonlySet<string> = new Set([
  * might take the next word, so the subcommand could be a different word), or a value flag is
  * followed by a word starting with `-` (pnpm may read that word as a flag, not as the value).
  */
-export function fixedPnpmCommand(line: readonly string[]): string[] | null {
+function fixedPnpmCommand(line: readonly string[]): string[] | null {
   let at = 1;
   while (at < line.length && (line[at] ?? '').startsWith('-')) {
     const flag = line[at] ?? '';

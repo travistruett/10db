@@ -105,7 +105,7 @@ function runtimeFor(
     },
     retire: () => Promise.resolve(null),
     takenStack: () => Promise.resolve(null),
-    resources: () => ({ apps: [], inUseBytes: 0, budgetBytes: 1, totalBytes: 1 }),
+    resources: () => ({ apps: [], inUseBytes: 0, budgetBytes: 1 }),
     stop: () => Promise.resolve(null),
   };
 }

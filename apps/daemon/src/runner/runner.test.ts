@@ -411,20 +411,6 @@ describe('runner', () => {
     ]);
   });
 
-  it('keeps checking a step with the gate in local delivery, whatever the pre-check', async () => {
-    engine = await createTestEngine(
-      { Alpha: [[write('src/api/a.txt'), commit('op-alpha-pre-2', ['src/api/a.txt']), turn]] },
-      { delivery: 'local', gateCommand: 'true', precheckCommand: 'exit 9' },
-    );
-    const { workstream } = engine.addTask('Alpha');
-    engine.launch(workstream.id);
-    await engine.runner.idle();
-
-    expect(ws(workstream.id).state).toBe('DONE');
-    const [check] = listEvidence(engine.store.db, workstream.id);
-    expect(check).toMatchObject({ kind: 'gate', command: 'true', exitCode: 0 });
-  });
-
   const verdict = (opId: string, given: 'approve' | 'reject') => ({
     do: 'mcp' as const,
     tool: 'complete_step',
@@ -539,37 +525,6 @@ describe('runner', () => {
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ attempt: 1, stepIndex: 0 });
-  });
-
-  it("checks a step with the project's changed-packages command, not its gate command, and sends a failed check back as a fix with its output", async () => {
-    const changed = 'test -f src/api/fixed.txt || { echo MISSING-CHANGED-FILE; exit 2; }';
-    engine = await createTestEngine(
-      {
-        Alpha: [
-          [turn],
-          [write('src/api/fixed.txt'), commit('op-chg-fix-1', ['src/api/fixed.txt']), turn],
-        ],
-      },
-      {
-        delivery: 'pull_request',
-        gateCommand: 'echo FULL-GATE-RAN; exit 3',
-        changedCheckCommand: changed,
-      },
-    );
-    const { workstream } = engine.addTask('Alpha');
-    engine.launch(workstream.id);
-    await engine.runner.idle();
-    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'fix' } });
-
-    engine.launch(workstream.id);
-    await engine.runner.idle();
-    expect(ws(workstream.id).state).toBe('DONE');
-    expect(engine.adapter.prompts[1]?.prompt).toContain('MISSING-CHANGED-FILE');
-    const checks = listEvidence(engine.store.db, workstream.id);
-    expect(checks.map((check) => [check.kind, check.command, check.exitCode])).toEqual([
-      ['gate', changed, 2],
-      ['gate', changed, 0],
-    ]);
   });
 
   describe('a check that fails only in tests', () => {

@@ -786,6 +786,15 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
           reason: 'The classifier judged this action dangerous',
         },
       ]);
+      expect(listJudgeCalls(engine.store.db, 10)).toMatchObject([
+        {
+          decision: 'crosses_limit',
+          model: 'claude-code-auto-mode',
+          answer: 'limit',
+          outcome: 'acted',
+          workstreamId: workstream.id,
+        },
+      ]);
     });
 
     // T4 call 9: one row per call, whichever channel reports it first.
@@ -1111,44 +1120,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       const { spec } = await start(RULES_FLOOR_ACCOUNT, {}, undefined, false);
       expect(spec.webSearch).toBe('disabled');
     });
-
-    it('an auto mode denial is a judge_calls row with the auto mode model', async () => {
-      const probe = sandboxProbe();
-      engine = await createTestEngine(
-        {
-          Alpha: [
-            [
-              {
-                do: 'judge_denied' as const,
-                toolName: 'Bash',
-                summary: 'npx vercel deploy --prod --yes',
-                reason: 'The classifier judged this action dangerous',
-                by: 'classifier' as const,
-              },
-              turn,
-            ],
-          ],
-        },
-        {},
-        { laneSandbox: probe.laneSandbox, codexLaneTempRoot: probe.codexLanes },
-        { account: { kind: 'claude_subscription', label: 'Plan' } },
-      );
-      engine.state.write((ctx) =>
-        patchAccount(ctx, engine.project.accountId, { expectedIdentity: 'me@example.com' }),
-      );
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      await engine.runner.idle();
-      expect(listJudgeCalls(engine.store.db, 10)).toMatchObject([
-        {
-          decision: 'crosses_limit',
-          model: 'claude-code-auto-mode',
-          answer: 'limit',
-          outcome: 'acted',
-          workstreamId: workstream.id,
-        },
-      ]);
-    });
   });
 
   /** A subscription session starts only on an account whose identity was confirmed. */
@@ -1253,12 +1224,19 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       });
     };
 
-    it('are stopped when the session ends, before its temp dir goes', async () => {
+    it.each([
+      { name: 'when the session ends, before its temp dir goes', startedAt: STARTED },
+      // One failed `ps` as the session started, as an overloaded Mac can give.
+      {
+        name: 'even when the session’s start time could not be read at `started`',
+        startedAt: null,
+      },
+    ])('are stopped $name', async ({ startedAt }) => {
       const probe = sandboxProbe(undefined, fakeProcesses());
       engine = await createTestEngine(
         { Alpha: [[turn]] },
         {},
-        { laneSandbox: probe.laneSandbox, identifyProcess: () => Promise.resolve(STARTED) },
+        { laneSandbox: probe.laneSandbox, identifyProcess: () => Promise.resolve(startedAt) },
       );
       reportPid();
       const { workstream } = engine.addTask('Alpha');
@@ -1268,23 +1246,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect(ws(workstream.id).state).toBe('DONE');
       expect(rows).toEqual([]);
       expect(readdirSync(probe.tmpRoot)).toEqual([]);
-    });
-
-    it('are stopped even when the session’s start time could not be read at `started`', async () => {
-      const probe = sandboxProbe(undefined, fakeProcesses());
-      engine = await createTestEngine(
-        { Alpha: [[turn]] },
-        {},
-        // One failed `ps` as the session started, as an overloaded Mac can give.
-        { laneSandbox: probe.laneSandbox, identifyProcess: () => Promise.resolve(null) },
-      );
-      reportPid();
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      await engine.runner.idle();
-
-      expect(ws(workstream.id).state).toBe('DONE');
-      expect(rows).toEqual([]);
     });
 
     it('logs a warning when the session’s processes cannot be watched, and again when they cannot be stopped', async () => {
@@ -1955,47 +1916,42 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
       });
 
-      it('stops a broken install with a card that says so, runs no gate and counts no attempt of the task’s code', async () => {
-        const order: string[] = [];
-        const restore = watchGates(order);
-        const note =
-          'The install in this copy is broken: 3 of 9 dependencies do not resolve (.: tsx)';
-        const { workstream } = await run(
-          () => [[write('src/api/a.txt'), commit('op-wt-base-6', ['src/api/a.txt']), turn]],
-          { baseUpdates: recordingBaseUpdates({ kind: 'install_broken', note }, order) },
-        ).finally(restore);
-        expect(order).not.toContain('gate spawned');
-        expect(ws(workstream.id)).toMatchObject({
-          state: 'FAILED',
+      it.each([
+        {
+          name: 'with a card that says so, runs no gate and counts no attempt of the task’s code',
+          opId: 'op-wt-base-6',
+          broken: 'The install in this copy is broken: 3 of 9 dependencies do not resolve (.: tsx)',
+          noPnpm: false,
           failureKind: 'install_broken',
-          attempt: 0,
-        });
-        expect(ws(workstream.id).failureReason).toContain(note);
-        expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
-        const cards = listInbox(engine.store.db, { states: ['OPEN'] });
-        expect(cards.map((card) => card.body)).toEqual([expect.stringContaining('(.: tsx)')]);
-      });
-
-      it('stops a broken install with no trustworthy pnpm under its own kind, so the failure line does not promise a Retry that installs', async () => {
+          inCard: '(.: tsx)',
+        },
+        {
+          // With no pnpm to run, the failure line must not promise a Retry that installs.
+          name: 'with no trustworthy pnpm under its own kind',
+          opId: 'op-wt-base-6b',
+          broken: 'The install in this copy is broken: no trustworthy pnpm was found',
+          noPnpm: true,
+          failureKind: 'no_pnpm',
+          inCard: 'no trustworthy pnpm was found',
+        },
+      ])('stops a broken install $name', async ({ opId, broken, noPnpm, failureKind, inCard }) => {
         const order: string[] = [];
         const restore = watchGates(order);
-        const note = 'The install in this copy is broken: no trustworthy pnpm was found';
         const { workstream } = await run(
-          () => [[write('src/api/a.txt'), commit('op-wt-base-6b', ['src/api/a.txt']), turn]],
+          () => [[write('src/api/a.txt'), commit(opId, ['src/api/a.txt']), turn]],
           {
             baseUpdates: recordingBaseUpdates(
-              { kind: 'install_broken', note, noPnpm: true },
+              { kind: 'install_broken', note: broken, ...(noPnpm ? { noPnpm } : {}) },
               order,
             ),
           },
         ).finally(restore);
         expect(order).not.toContain('gate spawned');
-        expect(ws(workstream.id)).toMatchObject({
-          state: 'FAILED',
-          failureKind: 'no_pnpm',
-          attempt: 0,
-        });
-        expect(ws(workstream.id).failureReason).toContain(note);
+        expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind, attempt: 0 });
+        expect(ws(workstream.id).failureReason).toContain(broken);
+        expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
+        const cards = listInbox(engine.store.db, { states: ['OPEN'] });
+        expect(cards.map((card) => card.body)).toEqual([expect.stringContaining(inCard)]);
       });
 
       it('counts a migration the base merge lost as a failed gate, so a fix session re-creates it, with no gate run', async () => {

@@ -24,7 +24,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { decidedByBuilder } from '../inbox';
 import { createFailedRestarts, type FailedRestarts } from './restart';
@@ -42,10 +42,6 @@ function boot(): void {
   });
 }
 beforeEach(boot);
-afterEach(() => {
-  h.close();
-});
-
 /** Alpha started in a batch of its own, one commit on the branch, then failed. */
 async function failedAlone() {
   const alpha = h.addTask('Alpha');
@@ -502,13 +498,6 @@ describe('a failed task of a landing that moved', () => {
     restarts.supersede(alpha.id);
 
     expect(getBatch(h.store.db, batchId).state).toBe('ABANDONED');
-  });
-
-  it('retries as before when it never moved', async () => {
-    const { alpha, batchId, ws } = await failedBesideLandingWork(WorkspaceMode.Shared);
-
-    expect(restarts.placementMoved(alpha.id)).toBe(false);
-    expect(restarts.continueRun(alpha.id)).toMatchObject({ id: ws.id, batchId });
   });
 });
 

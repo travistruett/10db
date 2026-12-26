@@ -6,6 +6,7 @@ import {
   type PassDto,
 } from '@10db/contracts';
 import { Button, Collapse, Group, Stack, Text } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { isRunning, useOnboarding } from '../../daemon/onboarding-queries';
 import { WorkItOut } from '../onboarding/work-it-out';
@@ -37,19 +38,7 @@ export function WorkItOutWait({
 }) {
   const run = useOnboarding(pass.projectId).data ?? null;
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const retry = async (): Promise<void> => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await onRetry();
-    } catch (error) {
-      setRefusal(error instanceof Error ? error.message : 'The daemon refused.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const job = useMutation({ mutationFn: (go: () => Promise<unknown>) => go() });
   const failed = run === null || run.state === OnboardingState.Failed;
   return (
     <Stack gap={4} data-work-it-out-wait>
@@ -58,7 +47,14 @@ export function WorkItOutWait({
           {workItOutWaitWords(run)}
         </Text>
         {failed ? (
-          <Button size="compact-xs" variant="default" loading={busy} onClick={() => void retry()}>
+          <Button
+            size="compact-xs"
+            variant="default"
+            loading={job.isPending}
+            onClick={() => {
+              job.mutate(onRetry);
+            }}
+          >
             Set Up Again
           </Button>
         ) : null}
@@ -72,9 +68,9 @@ export function WorkItOutWait({
           {open ? 'Hide App Setup' : isRunning(run?.state) ? 'Show App Setup' : 'Review'}
         </Button>
       </Group>
-      {refusal === null ? null : (
+      {job.error === null ? null : (
         <Text size="xs" c="red" role="alert">
-          {refusal}
+          {job.error.message}
         </Text>
       )}
       <Collapse expanded={open}>{open ? <WorkItOut projectId={pass.projectId} /> : null}</Collapse>

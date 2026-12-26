@@ -7,7 +7,7 @@ import {
   listWorkstreams,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { NOTICE_KEY } from './notices';
 
@@ -18,10 +18,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A landing group of the tasks, written as Convert writes it. */
 function landing(title: string, tasks: readonly TaskDto[]): void {
   h.state.write((w) =>
