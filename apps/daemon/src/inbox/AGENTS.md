@@ -262,8 +262,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - **Words of a card** (`card-words.ts` holds the limits and cuts; the ten commonest cards were worded first, the rest
   follow the same rules):
   1. A title is up to 70 characters: a question when one of the answers is yes to it, else a plain statement. It never
-     holds a task's or batch's title (the card's source line and its row name the work: `useCardWork` in the desktop
-     reads `detail.taskIds`, `detail.batchId`, or the run's task), a branch, a hash, a tool name with JSON, or a path
+     holds a task's or batch's title (the card's source line and its row name the work), a branch, a hash, a tool name with JSON, or a path
      past its last two parts (`lastParts`); the body keeps the whole path.
   2. `brief.happened` is one sentence of at most 140 characters (`fitSentence`) on every card that asks. It adds to the
      title and never repeats it, holds no unbounded text (a title, an error, a long path), and never ends in "…":
