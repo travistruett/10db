@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.16.0](https://github.com/travistruett/10db/compare/v0.15.2...v0.16.0) (2026-12-26)
+
+
+### Features
+
+* **desktop:** the phone does what the window does ([#1921](https://github.com/travistruett/10db/issues/1921)) ([e4d7330](https://github.com/travistruett/10db/commit/e4d7330c2cce1ee2f6f19b1415228ccb985dd7d0))
+
+
+### Bug Fixes
+
+* **desktop:** draw the menu bar icon at the size of its neighbours ([#1920](https://github.com/travistruett/10db/issues/1920)) ([c9e4ff2](https://github.com/travistruett/10db/commit/c9e4ff2d31bb18e8bd3e733e6de5a717ed29af2c))
+* **repo:** an install keeps one database backup a day for a week ([#1916](https://github.com/travistruett/10db/issues/1916)) ([bc1da2e](https://github.com/travistruett/10db/commit/bc1da2e2cd33cd89481a9bb3628e546485a861ef))
+
 ## [0.15.2](https://github.com/travistruett/10db/compare/v0.15.1...v0.15.2) (2026-12-26)
 
 
