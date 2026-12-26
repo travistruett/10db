@@ -4,6 +4,8 @@
  * connection the browser makes.
  */
 
+import { isEqualOrUnder } from '../sandbox';
+
 /** A browser's request target, read before any reading: a loopback port, or why not. */
 export type LaneTarget =
   | {
@@ -215,10 +217,6 @@ type Chain = readonly { readonly pid: number; readonly startedAt: string }[];
 
 function bare(address: string): string {
   return address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address;
-}
-
-function isEqualOrUnder(path: string, dir: string): boolean {
-  return path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
 }
 
 /**

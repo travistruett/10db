@@ -7,7 +7,7 @@ import { editPathOf, isEditTool } from './edit-path';
 import { hazardHit } from './hazards';
 import { judgeToolUse, type GuardInput, type GuardVerdict } from './judge';
 import { JudgedRule, judgedRuleApplies } from './judged-rules';
-import { foldPathCase, realPathOf, resolveInRepoReadings } from './paths';
+import { foldPathCase, joinedAsWritten, realPathReadings, resolveInRepoReadings } from './paths';
 import { laneReadOnlyWords } from './read-only';
 import { splitCommand, stripCommandPrefixes } from './shell-words';
 import { CLAUDE_TOOLS_REVIEWED } from './reviewed-tools';
@@ -356,12 +356,10 @@ function holdsEndlessFile(real: string): boolean {
 function isEndlessFile(path: string, cwd: string): boolean {
   if (holdsEndlessFile(posix.normalize(path))) return true;
   try {
-    const base = resolve(cwd);
-    return [
-      realPathOf(isAbsolute(path) ? path : `${base}${sep}${path}`),
-      realPathOf(resolve(base, path)),
-    ].some(holdsEndlessFile);
+    const { paths, complete } = realPathReadings(joinedAsWritten(resolve(cwd), path));
+    return !complete || paths.some(holdsEndlessFile);
   } catch {
+    // A relative `cwd` can't be resolved once the daemon's own directory is gone.
     return true;
   }
 }

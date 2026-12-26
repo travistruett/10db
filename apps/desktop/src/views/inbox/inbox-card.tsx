@@ -82,7 +82,7 @@ import {
   SendInsteadLink,
   SentNotice,
 } from './stakeholder-extras';
-import { copyPeople, StakeholderMode, stakeholderMode } from './route-line';
+import { copyRecipients, StakeholderMode, stakeholderMode } from './route-line';
 import { SettingsLink } from '../settings/settings-link';
 
 export interface InboxCardProps {
@@ -607,10 +607,10 @@ export function InboxCard({
           </Text>
         )}
         <StepLogLink item={item} />
-        <RouteLineRow item={item} people={people} mode={mode} />
+        <RouteLineRow item={item} people={people} mode={mode} teamId={slackTeam} />
         <SentNotice item={item} />
         {mode === StakeholderMode.Copy ? (
-          <ComposedMessage item={item} recipients={copyPeople(item, people)} />
+          <ComposedMessage item={item} recipients={copyRecipients(item, people, slackTeam)} />
         ) : null}
         {answeringMyself && item.send !== null ? (
           <SendInsteadLink

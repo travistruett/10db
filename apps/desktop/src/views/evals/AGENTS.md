@@ -112,7 +112,7 @@
   10db can't read); and "Evals call paid models and cost money.". The button reads "Run · up to $N" (whole dollars
   drop cents) when a live cap is held, else "Run". A refusal shows its reason and no Run (`docker_off` links to
   Settings › Allow Docker; `busy` with no running run means a stop command left by an interrupted run is still
-  going; `spend_unreadable` says try again or bill another account). Run posts the hash the window showed, the
+  going; `spend_unreadable` says try again or pick another account). Run posts the hash the window showed, the
   account only when it is a listed payer and the cap only for a live account; a `manifest_changed` 409 reloads the
   preview and says the window now
   shows what changed. Rows and the run read "Spent $x of $cap" while a live-spend run goes, and "Cost $x" or
@@ -130,7 +130,7 @@
   estimate, last result here; searchable past 40; at most 10 picks). Try starts with none picked; Find Cheapest preselects
   the known estimates under today's cheapest pass. Both ask for the most to spend, by default three times the latest
   run's cost to the next dollar (Try: one such run per picked model, at least three). The confirm window is the Run
-  window's parts (`Notes`, `REFUSAL_WORDS`, a refusal and no Start) over `GET .../live?models=a,b`, whose hash Start
+  window's parts (`Notes`, `EVAL_LIVE_REFUSAL_TEXT`, a refusal and no Start) over `GET .../live?models=a,b`, whose hash Start
   posts with the models in that order, and says "Estimated $x, cap $y; one run can cost more than its estimate." The sweep
   window shows a line a step (model, state in words, cost), spent of cap and Stop, and ends with the verdict and its
   reason in words. The drawer finds a running or recent sweep through `sweeps/latest` and offers it again as a button on

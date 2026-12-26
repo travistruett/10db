@@ -1,6 +1,7 @@
 import { GRANT_TARGET_MAX, type ProjectId, type TrustGrantDto } from '@10db/contracts';
 import { listTrustGrants, type DbReader } from '@10db/db';
 import { LIMITS } from './limits';
+import { escaped } from './quoted-value';
 
 /** The longest call that is kept as it is; a longer one needs the builder's note to say what to allow. */
 const QUOTED_CALL_MAX = 200;
@@ -20,13 +21,6 @@ function cut(text: string): string {
   const space = text.lastIndexOf(' ', GRANT_TARGET_MAX);
   return (space > 0 ? text.slice(0, space) : text.slice(0, GRANT_TARGET_MAX)).trim();
 }
-
-/** A character as the `\u` escapes of each UTF-16 unit, so one outside the BMP stays a whole pair. */
-const escaped = (char: string): string =>
-  Array.from(
-    { length: char.length },
-    (_, at) => `\\u${char.charCodeAt(at).toString(16).padStart(4, '0')}`,
-  ).join('');
 
 /**
  * What a grant allows: the builder's note on one line, or without one the call itself in quotes, named by its

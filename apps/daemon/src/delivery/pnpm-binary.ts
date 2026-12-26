@@ -1,16 +1,9 @@
 import { execFile } from 'node:child_process';
-import {
-  accessSync,
-  closeSync,
-  constants,
-  openSync,
-  readdirSync,
-  readSync,
-  realpathSync,
-} from 'node:fs';
+import { closeSync, openSync, readdirSync, readSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+import { executable } from '../git';
 import { newestVersion } from './node-range';
 
 const run = promisify(execFile);
@@ -28,15 +21,6 @@ export const VERSION_MANAGER_DIRS = [
   'fnm_multishells',
   'asdf',
 ];
-
-export function executable(path: string): boolean {
-  try {
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** A script (`#!`) needs an interpreter found through PATH, which a project's own config can steer. */
 function isScript(path: string): boolean {

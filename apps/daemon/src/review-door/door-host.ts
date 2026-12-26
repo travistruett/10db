@@ -59,6 +59,18 @@ const LedgerRecord = z.strictObject({
 });
 type LedgerRecord = z.infer<typeof LedgerRecord>;
 
+/** Puts `content` at `path` through the new file `next` beside it, which a failure removes. */
+async function replaceWith(next: string, path: string, content: string): Promise<void> {
+  try {
+    await writeFile(next, content, { mode: 0o600 });
+    await rename(next, path);
+  } catch (error) {
+    // The first error is the one to report.
+    await rm(next, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
 /** True while any process is in the group. */
 function groupAlive(pgid: number): boolean {
   try {
@@ -184,8 +196,7 @@ export function createDoorHost(deps: {
   async function writeLedger(record: LedgerRecord): Promise<void> {
     await mkdir(deps.ledgerDir, { recursive: true, mode: 0o700 });
     const next = `${ledger}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(next, JSON.stringify(record), { mode: 0o600 });
-    await rename(next, ledger);
+    await replaceWith(next, ledger, JSON.stringify(record));
   }
 
   /** The door reads only its folder: the picker's file goes in by rename, or a stale one is removed. */
@@ -395,8 +406,7 @@ export function createDoorHost(deps: {
         );
       run.requested = version;
       const next = join(deps.dir, `${TABLE_FILE}.${randomBytes(6).toString('hex')}.tmp`);
-      await writeFile(next, JSON.stringify(table), { mode: 0o600 });
-      await rename(next, join(deps.dir, TABLE_FILE));
+      await replaceWith(next, join(deps.dir, TABLE_FILE), JSON.stringify(table));
       const reportedNow = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
           run.waiters = run.waiters.filter((w) => w !== waiter);

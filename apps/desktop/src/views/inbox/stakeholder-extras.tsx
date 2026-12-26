@@ -28,7 +28,7 @@ import {
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { AskSomeone } from './ask-someone';
 import { plainMessage } from './plain-message';
-import { copyPeople, copyReason, routeLine, StakeholderMode } from './route-line';
+import { askedToCopy, copyReason, routeLine, StakeholderMode } from './route-line';
 import { TakeBackModal } from './take-back-modal';
 
 /** The route line of a card that is not showing a draft: why this person, and Change. */
@@ -36,22 +36,22 @@ export function RouteLineRow({
   item,
   people,
   mode,
+  teamId,
 }: {
   readonly item: InboxItemDto;
   readonly people: readonly PersonDto[];
   readonly mode: StakeholderMode;
+  /** The project's Slack workspace, `null` for Off. */
+  readonly teamId: string | null;
 }) {
   if (mode === StakeholderMode.None || mode === StakeholderMode.Unrouted) return null;
-  const line = routeLine(
-    item,
-    people,
-    mode === StakeholderMode.Copy ? copyPeople(item, people) : undefined,
-  );
+  const asked = mode === StakeholderMode.Copy ? askedToCopy(item, people, teamId) : [];
+  const line = routeLine(item, people, asked.length > 0 ? asked : undefined);
   return (
     <Group gap="xs">
       {line.pending ? <Loader size="xs" /> : null}
       <Text size="sm" c="dimmed">
-        {mode === StakeholderMode.Copy ? `${line.text} · chosen by you` : line.text}
+        {asked.length > 0 ? `${line.text} · chosen by you` : line.text}
       </Text>
       {mode === StakeholderMode.Copy ? (
         <AskSomeone item={item} people={people} label="Change" variant="subtle" />

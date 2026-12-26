@@ -297,7 +297,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('table', { name: 'Evals' }).getByText('plain').click();
-  await expect(liveDrawer).toContainText('10db does not know how this command runs yet');
+  await expect(liveDrawer).toContainText('This suite records no live run settings');
   await expect(liveDrawer.getByRole('button', { name: 'Assess', exact: true })).toBeVisible();
   await expect(liveDrawer.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');

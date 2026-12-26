@@ -2,10 +2,10 @@ import { execFile } from 'node:child_process';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
+import { executable } from '../git';
 import { newestVersion, nodeSatisfies } from './node-range';
 import type { NodePin } from './node-pin';
 import {
-  executable,
   installedVersions,
   miseDataDir,
   realpathOrSelf,

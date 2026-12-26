@@ -66,7 +66,12 @@ export {
 } from './trust-card';
 export { shellWord } from './shell-word';
 export { GitTrustError, GitTrustFailure } from './trust-error';
-export { firstExecutable, installCandidates, INSTALL_PREFIXES_TEXT } from './install-prefixes';
+export {
+  executable,
+  firstExecutable,
+  installCandidates,
+  INSTALL_PREFIXES_TEXT,
+} from './install-prefixes';
 export { GitVersionError, resolveGit } from './version';
 export {
   lockedOwner,

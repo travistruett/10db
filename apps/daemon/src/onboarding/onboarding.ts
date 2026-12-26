@@ -579,13 +579,16 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     tellEnded(projectId, current);
   }
 
-  /** The rows as a session's proof left them: each step it reached has that step's end and start. */
+  /**
+   * The rows as a session's failed proof left them: each step it reached has the proof's state. A row that
+   * already started keeps its start, so the time of a step the session fixed holds the session's own.
+   */
   const provedRows = (rows: readonly RecordRow[], updates: readonly RowUpdate[]): RecordRow[] =>
     updates.reduce<RecordRow[]>(
       (all, update) =>
         all.map((row) =>
           row.step === update.step
-            ? { ...row, state: update.state, startedAt: update.startedAt ?? row.startedAt }
+            ? { ...row, state: update.state, startedAt: row.startedAt ?? update.startedAt }
             : row,
         ),
       [...rows],

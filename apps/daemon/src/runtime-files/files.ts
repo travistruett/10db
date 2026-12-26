@@ -1,4 +1,13 @@
-import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { AGENT_SKILL_TOKEN_FILE } from '@10db/contracts';
 import { z } from 'zod';
@@ -15,10 +24,25 @@ export type RuntimeInfo = z.infer<typeof RuntimeInfo>;
 
 /** Write-then-rename, so a reader (the crash test, the desktop shell) never sees a half-written file. */
 function writeAtomically(path: string, content: string, mode: number): void {
-  const tmp = `${path}.${String(process.pid)}.tmp`;
-  writeFileSync(tmp, content, { mode });
-  chmodSync(tmp, mode);
-  renameSync(tmp, path);
+  const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+  // `wx` never follows a link or reuses a file someone else left at the name.
+  const fd = openSync(tmp, 'wx', mode);
+  try {
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(tmp, mode);
+    renameSync(tmp, path);
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // The first error is the one to report.
+    }
+    throw error;
+  }
 }
 
 /**
