@@ -1,4 +1,6 @@
 import {
+  AcceptanceDetail,
+  type AcceptanceCriterionResult,
   ASSUMED_OPTION_DETAIL,
   CARD_TYPE,
   CARD_WAITS_UNTIL,
@@ -65,6 +67,11 @@ export interface NightReportRunRows {
   readonly handoffCauses: readonly (string | null)[];
   readonly gates: readonly { at: string; durationMs: number; exitCode: number | null }[];
   readonly commitTimes: readonly string[];
+  /** Its acceptance rows, oldest first: what was read of each criterion, and whether it was the landing's read. */
+  readonly acceptance: readonly {
+    atLanding: boolean;
+    criteria: readonly AcceptanceCriterionResult[];
+  }[];
 }
 
 export interface NightReportBatch {
@@ -347,6 +354,7 @@ export function readNightReportInputs(
   const waits = new Map<string, NightReportRunRows['waits'][number][]>();
   const gates = new Map<string, NightReportRunRows['gates'][number][]>();
   const commits = new Map<string, string[]>();
+  const acceptance = new Map<string, NightReportRunRows['acceptance'][number][]>();
   const sessions = new Map<string, NightReportRunRows['sessions'][number][]>();
   const causes = new Map<string, (string | null)[]>();
   const batchOfRun = new Map<string, BatchId | null>(workstreams.map((w) => [w.id, w.batchId]));
@@ -419,6 +427,25 @@ export function readNightReportInputs(
       .where(inArray(schema.handoffs.workstreamId, part))
       .all())
       push(causes, h.id, h.cause);
+    for (const row of db
+      .select({ id: schema.evidence.workstreamId, detail: schema.evidence.detail })
+      .from(schema.evidence)
+      .where(
+        and(
+          eq(schema.evidence.kind, EvidenceKind.Acceptance),
+          inArray(schema.evidence.workstreamId, part),
+        ),
+      )
+      .orderBy(schema.evidence.id)
+      .all()) {
+      // A stored detail that does not parse says nothing, as every read of a run's evidence treats it.
+      const read = AcceptanceDetail.safeParse(row.detail).data;
+      if (read)
+        push(acceptance, row.id, {
+          atLanding: read.atLanding === true,
+          criteria: read.criteria,
+        });
+    }
     for (const landed of db
       .select({
         id: schema.evidence.workstreamId,
@@ -454,6 +481,7 @@ export function readNightReportInputs(
     handoffCauses: causes.get(w.id) ?? [],
     gates: gates.get(w.id) ?? [],
     commitTimes: commits.get(w.id) ?? [],
+    acceptance: acceptance.get(w.id) ?? [],
   }));
 
   const shippedAt = new Map<string, string>();

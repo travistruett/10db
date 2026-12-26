@@ -7,7 +7,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import type { NightReportInputs, NightReportRunRows } from '@10db/db';
-import { createRootResolver, judgeLanding, Landing } from './attribution';
+import { createRootResolver, judgeRunLanding, Landing } from './attribution';
 import { bindingConstraint } from './constraint';
 import { replayLanes, type LaneFigures } from './lanes';
 import { morningSections, type MorningSections } from './morning-sections';
@@ -26,11 +26,20 @@ export interface ComputedReport extends MorningSections {
 }
 
 const NOTES: string[] = [
-  "A pull request lands when it merges, and is verified when it auto-merged or its required checks passed; main's own CI after the merge is not read yet. A merge with no recorded merge time is counted in no night.",
+  "A pull request lands when it merges, and is verified when it auto-merged or its required checks passed and every target 10db times at landing was read and met; main's own CI after the merge is not read yet. A merge with no recorded merge time is counted in no night.",
   'Check failures caused by the base branch are not recorded yet, so they sit in "own or base".',
   "Plan share is the plan meter's share for lane sessions; the rest of a plan's use (the builder's own sessions) is unallocated and not shown. Codex records thread tokens only.",
   'A run records one wait at a time, so blocked time names the last wait the scheduler gave, not every blocker.',
 ];
+
+/** Which of a root's landings stands for it: the best first. */
+const LANDING_ORDER: Readonly<Record<Landing, number>> = {
+  [Landing.Verified]: 0,
+  [Landing.TargetUnread]: 1,
+  [Landing.TargetNotMet]: 2,
+  [Landing.Unverified]: 3,
+  [Landing.None]: 4,
+};
 
 const count = (map: ReadonlyMap<string, number>): { name: string; count: number }[] =>
   [...map]
@@ -135,14 +144,14 @@ export function computeNightReport(
     if (run.state !== WorkstreamState.Done || run.batchId === null) continue;
     const batch = batches.get(run.batchId);
     if (batch === undefined) continue;
-    const { landing, at } = judgeLanding(batch);
+    const { landing, at } = judgeRunLanding(batch, run);
     if (landing === Landing.None || at === null || !inWindow(at)) continue;
     const root = rootOf(run.taskId).root;
     if (root === null || root !== run.taskId) continue;
     const held = landings.get(root);
     const better =
       held === undefined ||
-      (held.landing !== Landing.Verified && landing === Landing.Verified) ||
+      LANDING_ORDER[landing] < LANDING_ORDER[held.landing] ||
       (held.landing === landing && at < held.at);
     if (better) landings.set(root, { landing, at });
   }
@@ -201,10 +210,9 @@ export function computeNightReport(
         codexTokens: figs.reduce((s, f) => s + f.codexTokens, 0),
       });
     }
-    const order = { verified: 0, unverified: 1, none: 2 } as const;
     roots.sort(
       (a, b) =>
-        order[a.landing] - order[b.landing] ||
+        LANDING_ORDER[a.landing] - LANDING_ORDER[b.landing] ||
         (a.landedAt ?? '').localeCompare(b.landedAt ?? '') ||
         b.sessions - a.sessions,
     );
@@ -249,6 +257,8 @@ export function computeNightReport(
       groups: groupOf(cohort),
       verifiedLandings: verified.length,
       unverifiedLandings: roots.filter((r) => r.landing === Landing.Unverified).length,
+      targetNotMetLandings: roots.filter((r) => r.landing === Landing.TargetNotMet).length,
+      targetUnreadLandings: roots.filter((r) => r.landing === Landing.TargetUnread).length,
       lead: { median: orNull(median(leads), round), p90: orNull(quantile(leads, 0.9), round) },
       loopFiledRuns,
       loopFiledRunsWithoutRoot,

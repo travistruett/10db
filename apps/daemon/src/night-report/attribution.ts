@@ -1,16 +1,27 @@
 import {
   BatchState,
+  AcceptanceVerdict,
+  OWNED_MEASURE_NOTE,
   PullRequestChecks,
   PullRequestState,
   RequiredChecksState,
   type TaskId,
 } from '@10db/contracts';
-import type { NightReportBatch, NightReportInputs } from '@10db/db';
+import type { NightReportBatch, NightReportInputs, NightReportRunRows } from '@10db/db';
 
 // Who a run's work is credited to, and whether a landing counts. Both are rules the night report's numbers rest
 // on, so they live apart from the sums.
 
-export const Landing = { Verified: 'verified', Unverified: 'unverified', None: 'none' } as const;
+export const Landing = {
+  Verified: 'verified',
+  /** Its check was green, but a target 10db times at landing was not met. */
+  TargetNotMet: 'target_not_met',
+  /** Its check was green, but a target 10db times at landing has no reading. */
+  TargetUnread: 'target_unread',
+  /** Its check on the landed change was not green. */
+  Unverified: 'unverified',
+  None: 'none',
+} as const;
 export type Landing = (typeof Landing)[keyof typeof Landing];
 
 export interface LandingJudgement {
@@ -52,6 +63,41 @@ export function judgeLanding(batch: NightReportBatch): LandingJudgement {
       ? batch.gateExitCode === 0
       : last.exitCode === 0 && last.command === first.command;
   return { landing: green ? Landing.Verified : Landing.Unverified, at: batch.shippedAt };
+}
+
+/**
+ * What a run's stored acceptance rows say of the targets 10db times at landing, or null when none is open. A
+ * target is a criterion a read before the landing left to 10db; its result is the newest row's, which is the
+ * landing's once the sweep wrote it. Nothing is measured here.
+ */
+function openTarget(rows: NightReportRunRows['acceptance']): Landing | null {
+  const owned = new Set(
+    rows
+      .filter((row) => !row.atLanding)
+      .flatMap((row) => row.criteria)
+      .filter((r) => r.note === OWNED_MEASURE_NOTE)
+      .map((r) => r.criterion),
+  );
+  const open = (rows.at(-1)?.criteria ?? []).filter(
+    (r) => owned.has(r.criterion) && r.verdict !== AcceptanceVerdict.Met,
+  );
+  if (open.length === 0) return null;
+  return open.some((r) => r.verdict === AcceptanceVerdict.NotMet)
+    ? Landing.TargetNotMet
+    : Landing.TargetUnread;
+}
+
+/**
+ * How one run's landing counts: its batch's (`judgeLanding`), and verified only when no target of its own is
+ * open (`decisions/2026-12-05-10db-measures-the-check-at-landing.md`).
+ */
+export function judgeRunLanding(
+  batch: NightReportBatch,
+  run: Pick<NightReportRunRows, 'acceptance'>,
+): LandingJudgement {
+  const judged = judgeLanding(batch);
+  if (judged.landing !== Landing.Verified) return judged;
+  return { ...judged, landing: openTarget(run.acceptance) ?? judged.landing };
 }
 
 // Titles the loop gives the tasks it files. A task carrying one without a recorded parent is still loop-filed.
