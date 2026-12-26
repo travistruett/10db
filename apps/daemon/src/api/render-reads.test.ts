@@ -10,9 +10,10 @@ import {
 import { type Action, ACTIONS, agentRequestRefusal, isGlobalMiddleware, Who } from './actions';
 import { createApp } from './app';
 import type { ApiServices } from './services';
-import { noSharing } from '../../test/api-stub';
+import { alwaysSupplied, noSharing } from '../../test/api-stub';
 
 const app = createApp({
+  ...alwaysSupplied,
   ...noSharing,
   startedAt: new Date(),
   allowedOrigins: [],

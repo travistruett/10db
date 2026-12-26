@@ -20,7 +20,7 @@ const startedAt = new Date('2026-10-13T12:00:00.000Z');
 
 import type { Tickets } from '../devices';
 import type { CredentialDeps } from './credential';
-import { noSharing, stubServices } from '../../test/api-stub';
+import { alwaysSupplied, noSharing, stubServices } from '../../test/api-stub';
 
 // A helper that never upgrades: it answers 426 so a test can tell the route was reached.
 const noUpgrade = defineWebSocketHelper(() => new Response(null, { status: 426 }));
@@ -32,6 +32,7 @@ function app(
   tickets: CredentialDeps['tickets'] & Pick<Tickets, 'issue'> = noSharing.tickets,
 ) {
   return createApp({
+    ...alwaysSupplied,
     ...noSharing,
     tickets,
     skillVersion,
@@ -273,6 +274,7 @@ describe('API', () => {
     const DEV_TOKEN = 'dev-ui-token-for-tests';
     const devApp = (devUiToken: string | null) =>
       createApp({
+        ...alwaysSupplied,
         ...noSharing,
         startedAt,
         allowedOrigins: ['http://localhost:1420'],

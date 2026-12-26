@@ -10,6 +10,7 @@ import {
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { apiClient } from '../../test/api-client';
+import { alwaysSupplied, anything } from '../../test/api-stub';
 import { Listener } from '../listeners';
 import { ACTIONS } from './actions';
 import { createApp, type ApiDeps } from './app';
@@ -144,12 +145,6 @@ const UI = 'ui-token-for-tests';
 const MAIN_PORT = 4317;
 const SHARE_HOST = 'mac.tail1234.ts.net:4319';
 
-/** A dependency that is always there: every call on it answers itself, so a handler runs on past it. */
-const anything: unknown = new Proxy(() => undefined, {
-  get: (_target, key) => (key === 'then' ? undefined : anything),
-  apply: () => anything,
-});
-
 /** The app alone, with every optional service present, so no route answers 501 before its body. */
 const app = createApp({
   startedAt: new Date(0),
@@ -169,18 +164,9 @@ const app = createApp({
   },
   // The stand-in answers every call there is, which no type can say.
   services: anything as ApiDeps['services'],
+  ...alwaysSupplied,
   ...(Object.fromEntries(
-    [
-      'remote',
-      'reviewRouter',
-      'routerSetup',
-      'reviewLinks',
-      'radar',
-      'taskRemoval',
-      'push',
-      'selfUpdate',
-      'screens',
-    ].map((name) => [name, anything]),
+    ['reviewRouter', 'routerSetup', 'reviewLinks'].map((name) => [name, anything]),
   ) as Partial<ApiDeps>),
   upgradeWebSocket: defineWebSocketHelper(() => new Response(null, { status: 426 })) as never,
   mcp: () => Promise.resolve(new Response()),

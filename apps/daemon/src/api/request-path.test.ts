@@ -18,7 +18,7 @@ import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { stubServices } from '../../test/api-stub';
+import { alwaysSupplied, stubServices } from '../../test/api-stub';
 import { ManualClock } from '../clock';
 import {
   createDeviceService,
@@ -119,6 +119,7 @@ beforeEach(() => {
   };
   makeApp = (upgrade) =>
     createApp({
+      ...alwaysSupplied,
       startedAt: new Date('2026-10-13T12:00:00.000Z'),
       allowedOrigins: ['http://localhost:1420'],
       token: UI,

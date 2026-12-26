@@ -24,6 +24,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { z } from 'zod';
 import { chatKeys } from './chat-queries';
 import { DaemonRequestError, readJson } from './client';
 import { useDaemon } from './provider';
@@ -179,8 +180,8 @@ export function useDeleteTopic(id: ResearchTopicId) {
   return useMutation({
     meta: { quiet: true },
     mutationFn: async () => {
-      const response = await client.radar.topics[':id'].$delete({ param: { id } });
-      if (!response.ok) await readJson(response, ResearchTopicDto);
+      // The answer is 204 with no body; a refusal throws with the daemon's message.
+      await readJson(await client.radar.topics[':id'].$delete({ param: { id } }), z.unknown());
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
