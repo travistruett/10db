@@ -5,6 +5,7 @@ import {
   type ChatId,
   type Effort,
   type ProjectId,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { ActionIcon, Anchor, Box, Button, Group, Splitter, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
@@ -41,7 +42,7 @@ import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
 import { DockedWorkChoice } from './docked-work-choice';
 import { RadarModelChip } from './radar-model-chip';
-import { useDiscussionEntries, WORKING } from './discussion-entries';
+import { useDiscussionEntries } from './discussion-entries';
 import { withSetup, type DiscussionAbout } from './discussion-setup';
 import classes from './discussion.module.css';
 
@@ -262,7 +263,7 @@ export function DiscussionAsk({
     readonly effort: Effort | null;
   } | null>(null);
   const patch = usePatchChat();
-  const working = conversation !== null && WORKING.has(conversation.state);
+  const working = conversation !== null && IN_TURN_STATES.has(conversation.state);
   const noun = about.kind;
   const asked = chat !== null && items.some((item) => item.kind === 'message');
   // A hidden thread leaves the box as it was before the first question, and a task's thread is in a tab of its own.

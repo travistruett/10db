@@ -13,6 +13,7 @@ import {
   type ProjectViewDto,
   type SecondOpinionId,
   type ToolCallView,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { Alert, Box, Button, Group, Text } from '@mantine/core';
 import { useClipboard, useElementSize } from '@mantine/hooks';
@@ -115,14 +116,6 @@ import { draftKey, sessionDrafts, useSessionDraft } from './session-drafts';
 /** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
 const CONTEXT_TIP = 'Past 70%, the next turn continues in a fresh session with a summary.';
-
-/** A turn is under way in these states. */
-const WORKING_STATES: ReadonlySet<string> = new Set([
-  'starting',
-  'running',
-  'waiting_card',
-  'stopping',
-]);
 
 export interface ChatTabProps {
   readonly chat: ChatDto;
@@ -359,7 +352,7 @@ export function ChatTab({
   const named = conversation.model ?? models.data?.default ?? null;
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const caps = conversation.capabilities;
-  const working = WORKING_STATES.has(conversation.state);
+  const working = IN_TURN_STATES.has(conversation.state);
   const removed = project === undefined;
   // A session with a plan always has the Planning switch, since its plan can still be read; one without gets it unless its conversation is sealed, its project was removed or the daemon is out of reach.
   const offersPlan =
@@ -519,7 +512,7 @@ export function ChatTab({
         kind: 'paused',
         resumes: conversation.pausedUntil === null ? null : clockTime(conversation.pausedUntil),
       });
-    else if (WORKING_STATES.has(was) && (now === 'idle_warm' || now === 'idle_cold')) {
+    else if (IN_TURN_STATES.has(was) && (now === 'idle_warm' || now === 'idle_cold')) {
       const reply = items.findLast((item) => item.kind === 'agent_message');
       say({
         kind: 'replied',

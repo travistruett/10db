@@ -9,6 +9,7 @@ import {
   type ProjectId,
   type Provider,
   type SessionId,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import type { ConversationItemRow, ConversationRow } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -49,12 +50,7 @@ export interface ExploreEngineDeps {
 const S = ConversationState;
 
 /** The states a turn is under way in: what an update drain waits for. */
-export const BUSY: ReadonlySet<ConversationState> = new Set([
-  S.Starting,
-  S.Running,
-  S.WaitingCard,
-  S.Stopping,
-]);
+export const BUSY = IN_TURN_STATES;
 
 /** What a state is, in the words a refused Send Now gives. */
 export function stateWords(state: ConversationState): string {
