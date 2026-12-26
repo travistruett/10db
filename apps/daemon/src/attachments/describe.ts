@@ -1,4 +1,4 @@
-import { TaskAttachmentKind } from '@10db/contracts';
+import { clipText, TaskAttachmentKind } from '@10db/contracts';
 
 // The one line a brief gives an attached file: what its text opens with, or what kind of file it is.
 
@@ -22,8 +22,7 @@ function firstLine(text: string): string | null {
       .replace(/^\s*(?:#{1,6}|[-*>]|\d+\.)\s+/, '')
       .replace(/\s+/g, ' ')
       .trim();
-    if (/[\p{L}\p{N}]/u.test(line))
-      return line.length > MAX_CHARS ? `${line.slice(0, MAX_CHARS - 1)}…` : line;
+    if (/[\p{L}\p{N}]/u.test(line)) return clipText(line, MAX_CHARS);
   }
   return null;
 }

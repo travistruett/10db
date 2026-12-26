@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   agentWordsOf,
   TaskAutoChange,
   ACTIVE_STATES,
@@ -818,7 +819,7 @@ export function insertRepeatFindingsTask(
     workspaceMode: placementFor(project, undefined),
     reason: null,
     // Cut by characters, so the title stays one line within its limit however long the source's is.
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
+    title: Title.parse(title.length > TITLE_MAX ? `${cutWhole(title, TITLE_MAX - 1)}…` : title),
     description: [
       `The task ${quoted} (${source.id}) shipped at the retry limit: the ${found.role} step still rejected the work. These findings are open:`,
       found.notes,
@@ -938,7 +939,7 @@ export function insertAcceptanceFollowUp(
   const round = nested ? ` (round ${String(depth + (unlinked ? 2 : 1))})` : '';
   // Cut the name, not the round, so the title keeps its round within the limit.
   const room = TITLE_MAX - ACCEPTANCE_TITLE_PREFIX.length - round.length;
-  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${named.slice(0, room - 1)}…` : named}${round}`;
+  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${cutWhole(named, room - 1)}…` : named}${round}`;
   const origin =
     original.id === source.id
       ? ''
@@ -987,7 +988,7 @@ export function insertWatchpointFollowUp(
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
+    title: Title.parse(title.length > TITLE_MAX ? `${cutWhole(title, TITLE_MAX - 1)}…` : title),
     description: `${input.note}\n\nAsked for after a look at ${what} in the task "${source.title}" (${source.id}).${closed}`,
     acceptanceCriteria: [`The note is answered: ${agentWordsOf(input.note)}`],
     areas: source.areas,

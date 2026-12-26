@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   EventType,
   FindingState,
   FindingVerdict,
@@ -300,7 +301,7 @@ export function saveResearchTopic(
 
 function nameFromObjective(objective: string): string {
   const flat = objective.replace(/\s+/g, ' ').trim();
-  return flat.length <= 60 ? flat : `${flat.slice(0, 57).trimEnd()}...`;
+  return flat.length <= 60 ? flat : `${cutWhole(flat, 57).trimEnd()}...`;
 }
 
 /** Pauses an active topic, or resumes a paused one to next run at `nextDueAt`. */

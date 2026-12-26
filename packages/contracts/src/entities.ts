@@ -1514,7 +1514,7 @@ export const Notice = z.object({
 export type Notice = z.infer<typeof Notice>;
 
 function cut(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  return text.length <= max ? text : `${cutWhole(text, max - 1)}…`;
 }
 
 /**

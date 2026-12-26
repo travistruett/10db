@@ -1,4 +1,5 @@
 import {
+  clipText,
   WorkstreamState,
   type NightReportDto,
   type NightReportProject,
@@ -113,9 +114,7 @@ function groupOf(
 
 function stoppedReason(reason: string | null): string {
   const text = (reason ?? 'no reason recorded').replace(/\s+/g, ' ').trim();
-  return text.length > STOPPED_REASON_LENGTH
-    ? `${text.slice(0, STOPPED_REASON_LENGTH - 1)}…`
-    : text;
+  return clipText(text, STOPPED_REASON_LENGTH);
 }
 
 /**

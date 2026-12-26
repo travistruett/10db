@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { InboxItemDto } from './entities';
+import { cutWhole, type InboxItemDto } from './entities';
 import { InboxItemId } from './ids';
 import { InboxKind, InboxState, SendState } from './states';
 import { PassCheckDetail } from './passes';
@@ -92,7 +92,7 @@ export function pushPayloadOfReturned(
   const words = RETURN_WORDS[send.returnedReason ?? 'timer'];
   const title = item.title.trim();
   const question =
-    title.length > RETURNED_TITLE_MAX ? `${title.slice(0, RETURNED_TITLE_MAX - 1)}…` : title;
+    title.length > RETURNED_TITLE_MAX ? `${cutWhole(title, RETURNED_TITLE_MAX - 1)}…` : title;
   const task = taskTitle?.trim() ?? '';
   const asked = question === '' ? '' : ` "${question}"`;
   const waiting = task === '' ? '' : `, holding up ${task}`;

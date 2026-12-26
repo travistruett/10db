@@ -1,5 +1,6 @@
 import type { ScreenKind } from '@10db/contracts';
 import {
+  clipText,
   Delivery,
   PassNoticeKind,
   PassPreview,
@@ -106,7 +107,7 @@ function previewOffer(load: RouteLoad, seq: number): string {
   const foot = '\n\nFix it so the page loads again.';
   const words = breakWords(load);
   const room = TASK_MESSAGE_MAX_CHARS - head.length - foot.length;
-  return `${head}${words.length <= room ? words : `${words.slice(0, room - 1)}…`}${foot}`;
+  return `${head}${clipText(words, room)}${foot}`;
 }
 
 export interface PreviewMarksDeps {

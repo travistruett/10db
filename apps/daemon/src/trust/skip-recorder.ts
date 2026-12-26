@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   Approval,
   approvalOf,
   SKIP_SUMMARY_MAX,
@@ -100,7 +101,7 @@ export function createSkipRecorder(
           toolName: skip.toolName,
           toolUseId: skip.toolUseId,
           callKey: skip.callKey,
-          summary: cut ? `${skip.summary.slice(0, SKIP_SUMMARY_MAX)}…` : skip.summary,
+          summary: cut ? `${cutWhole(skip.summary, SKIP_SUMMARY_MAX)}…` : skip.summary,
           summaryCut: cut,
           kind: skip.kind,
           limit: skip.limit,

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { fenceFor } from '@10db/contracts';
+import { fenceFor, clipText } from '@10db/contracts';
 
 /** The most lines of a failing job's log a fix task carries; the rest is in the log file. */
 const EXCERPT_LINES = 40;
@@ -76,7 +76,7 @@ export function ciFixCriterion(job: string): string {
 /** "Fix CI: <job> on <pull request title>", one line within the title limit. */
 export function ciFixTitle(job: string, pullRequestTitle: string): string {
   const title = `Fix CI: ${oneLine(job)} on ${oneLine(pullRequestTitle)}`;
-  return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+  return clipText(title, TITLE_MAX);
 }
 
 /**
