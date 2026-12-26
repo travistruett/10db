@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  AbandonStep,
   ConversationItemAuthor,
   ConversationItemKind,
   ConversationOwnerKind,
@@ -13,6 +14,8 @@ import {
   ToolCallStatus,
 } from '@10db/contracts';
 import {
+  abandonPassAndBatch,
+  findOpenPass,
   getPass,
   getTask,
   insertConversation,
@@ -22,6 +25,8 @@ import {
   passCopyFacts,
   patchPassCopy,
   schema,
+  setAbandonStep,
+  setTaskStatus,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, it } from 'vitest';
@@ -150,13 +155,17 @@ it("cuts an abandoned setup's teardown when its run is stopped, and leaves the c
   });
   // A teardown that ends only when it is killed.
   let teardowns = 0;
-  const cancelled: string[] = [];
+  const cancelled: { readonly lane: string; readonly pinned: string | null }[] = [];
   const setup = createCopySetupDrop({
     state: h.state,
     git: h.git,
     runner: {
-      cancel: (id) => {
-        cancelled.push(id);
+      cancel: (lane) => {
+        const passId = findOpenPass(h.store.db, h.project.id)?.id;
+        cancelled.push({
+          lane,
+          pinned: passId === undefined ? null : passCopyFacts(h.store.db, passId).teardownCommand,
+        });
         return Promise.resolve();
       },
     },
@@ -253,8 +262,9 @@ it("cuts an abandoned setup's teardown when its run is stopped, and leaves the c
   writeFileSync(written, 'services: {}\n');
 
   runs.start(pass.id);
-  // Ended before anything is awaited, so the lane a restart queued again is never launched.
-  expect(cancelled).toEqual([setupTask.lane]);
+  // Ended before anything is awaited, so the lane a restart queued again is never launched, and pinned
+  // before that, so a crash in between still leaves the teardown to run.
+  expect(cancelled).toEqual([{ lane: setupTask.lane, pinned: teardownCommand }]);
   await waitFor(() => teardowns === 1);
   let stopped = false;
   const stopping = runs.stop(pass.id).then(() => {
@@ -273,4 +283,15 @@ it("cuts an abandoned setup's teardown when its run is stopped, and leaves the c
   expect(existsSync(written)).toBe(false);
   expect(getPass(h.store.db, pass.id).copy.wait?.kind).toBe('work_it_out');
   expect(teardowns).toBe(1);
+
+  // A Discard recorded before the restart never runs the copy: its retire ends the session.
+  h.state.write((w) => {
+    setTaskStatus(w, setupTask.id, TaskStatus.Open);
+    patchPassCopy(w, pass.id, { state: PassCopyState.SettingUp });
+    setAbandonStep(w, pass.id, AbandonStep.Abandoning);
+    abandonPassAndBatch(w, pass.id);
+  });
+  await runs.retire(pass.id);
+  expect(cancelled.map((c) => c.lane)).toEqual([setupTask.lane, setupTask.lane]);
+  expect(getTask(h.store.db, setupTask.id).status).toBe(TaskStatus.Cancelled);
 });

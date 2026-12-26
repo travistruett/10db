@@ -149,14 +149,15 @@ export function createCopySetupDrop(deps: CopySetupDropDeps): CopySetupDrop {
   async function abandon(passId: PassId, signal: AbortSignal): Promise<void> {
     const pass = getPass(db, passId);
     const earlier = openCopySetupTasks(db, passId);
+    const teardowns = earlier.flatMap((taskId) => lastCleanTeardown(db, taskId) ?? []);
+    // Pinned first: a task once cancelled is not looked at again, so a crash after it would lose its teardown.
+    for (const command of teardowns) pinTeardown(passId, command, pass.startSha);
     // Every lane is ended before anything is awaited: a restart queued it again, and it must not launch.
     await Promise.all(earlier.map(dropTask));
-    for (const taskId of earlier) {
-      const left = lastCleanTeardown(db, taskId);
-      if (left === null) continue;
-      pinTeardown(passId, left, pass.startSha);
+    for (const command of teardowns) {
       // Stopped: what the pin holds runs when the copy is retired.
-      if (!signal.aborted) await runTeardown(passId, left, signal);
+      if (signal.aborted) return;
+      await runTeardown(passId, command, signal);
     }
     if (signal.aborted) return;
     const project = getProject(db, pass.projectId);

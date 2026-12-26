@@ -828,6 +828,11 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     stop,
     async retire(passId) {
       await stop(passId);
+      const pass = getPass(ctx.state.db, passId);
+      // A Discard recorded before a restart never ran the copy again: a setup session left in it ends here,
+      // already stopped, so its teardown is pinned and runs with the retire.
+      if (pass.state !== PassState.Open && pass.copy.state === PassCopyState.SettingUp)
+        await deps.setup.abandon(passId, AbortSignal.abort());
       await retirePassCopy(
         ctx,
         { apps: deps.apps, ...(deps.stopCaptures ? { stopCaptures: deps.stopCaptures } : {}) },

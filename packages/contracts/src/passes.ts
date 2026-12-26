@@ -92,8 +92,8 @@ export const PassCopyState = {
 export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
 
 /**
- * The step of making a copy ready that failed. `setup` is the setup session that works out how to start a
- * stack; `setup_action` is the setup action the repository's 10db.json names, run before the app.
+ * The step of making a copy ready that failed. `setup` is the clean-up of a copy an earlier release left
+ * mid-setup; `setup_action` is the setup action the repository's 10db.json names, run before the app.
  */
 export const PassCopyStep = {
   Cut: 'cut',
