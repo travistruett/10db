@@ -1,3 +1,5 @@
+import { isEqualOrUnder } from '../sandbox';
+
 /**
  * What a lane's browser may reach: only loopback servers the session itself started. Pure rules; the
  * readings they judge come from `port-owner.ts`, and `lane-proxy.ts` enforces the verdicts on every
@@ -215,10 +217,6 @@ type Chain = readonly { readonly pid: number; readonly startedAt: string }[];
 
 function bare(address: string): string {
   return address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address;
-}
-
-function isEqualOrUnder(path: string, dir: string): boolean {
-  return path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
 }
 
 /**
