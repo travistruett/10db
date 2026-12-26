@@ -2,6 +2,7 @@ import { counted } from '@10db/contracts';
 import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconLayoutSidebarRight, IconMessages } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { PLAN_PANEL_NAME } from './plan/plan-words';
 import classes from './session-strip.module.css';
 
@@ -23,12 +24,17 @@ export interface StripPlan {
   readonly pending?: boolean;
 }
 
-/** The one Plan Tasks switch: a quiet chip while off, "Planning" in the accent tone while on. */
+/**
+ * The one Plan Tasks switch: a quiet chip while off, "Planning" in the accent tone while on. The phone shows the plan
+ * on a page of its own, so there the chip names only the mode it switches.
+ */
 export function PlanChip({ open, onToggle, pending }: StripPlan) {
+  const { listFirst } = useFrameSlots();
   return (
     <Tooltip label={`${PLAN_PANEL_NAME} · ⇧Tab`}>
       <UnstyledButton
         className={classes['toggle']}
+        data-phone={listFirst ? '' : undefined}
         aria-pressed={open}
         aria-label={PLAN_PANEL_NAME}
         disabled={pending === true}
@@ -40,7 +46,7 @@ export function PlanChip({ open, onToggle, pending }: StripPlan) {
         ) : (
           <IconLayoutSidebarRight size={12} stroke={1.5} />
         )}
-        <span className={classes['label']}>{open ? 'Planning' : PLAN_PANEL_NAME}</span>
+        <span className={classes['label']}>{open || listFirst ? 'Planning' : PLAN_PANEL_NAME}</span>
       </UnstyledButton>
     </Tooltip>
   );
@@ -62,6 +68,7 @@ export function SessionStrip({
   changes,
   plan,
   secondOpinion,
+  step,
 }: {
   /** The project and its git state, in git's words (`sessionMeta`). */
   readonly place: string;
@@ -74,8 +81,24 @@ export function SessionStrip({
   readonly plan?: StripPlan;
   /** Asks another model; absent where the session can't (sealed, project removed). */
   readonly secondOpinion?: StripSecondOpinion;
+  /** The phone's git step, which the window has in its title row. */
+  readonly step?: ReactNode;
 }) {
+  const { listFirst } = useFrameSlots();
   const { totals } = changes ?? { totals: null };
+  if (listFirst)
+    return (
+      // The plan and the changes are pages of their own there, the agent shows in the model's name, and a second
+      // opinion is in the ⋯ menu, so what is left has room for a finger.
+      <Group gap={8} wrap="nowrap" className={classes['strip']} data-phone="">
+        <Text size="xs" c="dimmed" truncate title={place} className={classes['place']}>
+          {place}
+        </Text>
+        {context}
+        {plan === undefined ? null : <PlanChip {...plan} />}
+        {step}
+      </Group>
+    );
   return (
     <Group gap={12} wrap="nowrap" className={classes['strip']}>
       <Text size="xs" c="dimmed" truncate title={place} className={classes['place']}>

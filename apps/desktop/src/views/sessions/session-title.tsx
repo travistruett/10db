@@ -4,6 +4,7 @@ import { IconDots } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { usePatchChat } from '../../daemon/chat-queries';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
 import { AccessRefusal, ChatAccessControl } from './full-access';
@@ -116,6 +117,8 @@ export function SessionTitle({
   const { from } = chat;
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
+  // A phone's bar has room for the title and one or two controls, so there the terminal starts from the ⋯ menu.
+  const { listFirst } = useFrameSlots();
   const terminalOpen = offersTerminal && (askedHere || openingTerminal);
   return (
     <TitleRow
@@ -148,7 +151,7 @@ export function SessionTitle({
           />
           <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefusal} />
           {steps}
-          {offersTerminal ? (
+          {offersTerminal && (!listFirst || terminalOpen) ? (
             <TerminalButton
               chat={chat}
               conversation={conversation}
@@ -184,7 +187,14 @@ export function SessionTitle({
                           },
                         },
                       }),
-                  // Open in Terminal is the terminal button beside this menu, so the menu leaves it out.
+                  // In the window Open in Terminal is the button beside this menu, so the menu leaves it out.
+                  ...(listFirst && offersTerminal
+                    ? {
+                        onOpenInTerminal: () => {
+                          setAskedHere(true);
+                        },
+                      }
+                    : {}),
                 }}
               />
             </Menu.Dropdown>

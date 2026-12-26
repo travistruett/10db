@@ -36,6 +36,7 @@ export const SettingsSectionKey = {
   Models: 'models',
   Radar: 'radar',
   Lanes: 'lanes',
+  ThisDevice: 'this-device',
 } as const;
 export type SettingsSectionKey = (typeof SettingsSectionKey)[keyof typeof SettingsSectionKey];
 
@@ -96,6 +97,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // The key keeps the address the section had as Network Hosts, so an old link still lands here.
   section(SettingsSectionKey.NetworkHosts, Project, 'Agents', 'Sandbox'),
   section(SettingsSectionKey.Overview, App, null, 'Overview'),
+  section(SettingsSectionKey.ThisDevice, App, null, 'This Device'),
   section(SettingsSectionKey.Accounts, App, 'AI', 'Accounts'),
   section(SettingsSectionKey.Playbook, App, 'AI', 'Playbook'),
   section(SettingsSectionKey.Decisions, App, 'AI', 'Decisions'),

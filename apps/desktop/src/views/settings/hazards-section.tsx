@@ -1,7 +1,8 @@
 import { hazardScope, HazardScope, type ProjectDto, counted } from '@10db/contracts';
 import { Menu, Stack, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useLookAgainAtHazards } from '../../daemon/hazard-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
@@ -136,7 +137,7 @@ export function HazardsSection({ project }: { readonly project: ProjectDto }) {
       />
       <HazardLookStatus project={project} look={look} />
       <RaisedPanel>
-        <DataTable<Hazard>
+        <RecordTable<Hazard>
           aria-label="Hazards"
           records={project.hazards}
           columns={columns}

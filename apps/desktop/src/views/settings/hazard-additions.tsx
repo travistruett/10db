@@ -12,7 +12,8 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconArrowBackUp, IconChevronRight } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import {
   useHazardAssessment,
@@ -178,7 +179,7 @@ export function FoundByTendb({ project }: { readonly project: ProjectDto }) {
       </UnstyledButton>
       <Collapse expanded={opened}>
         <RaisedPanel>
-          <DataTable<HazardAdditionDto>
+          <RecordTable<HazardAdditionDto>
             aria-label="Found by 10db"
             records={additions}
             columns={columns}

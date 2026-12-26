@@ -135,3 +135,66 @@
   display: grid;
   place-items: center;
 }
+
+/* The phone's row: two lines, and nothing that waits for a hover. A finger that rests on it picks it up, so the
+   browser's own long-press menu and text selection stay out of the way. */
+.row[data-phone] {
+  height: auto;
+  min-height: 56px;
+  padding-block: 8px;
+  padding-right: 0;
+  -webkit-touch-callout: none;
+}
+
+.row[data-phone] .title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.row[data-phone][data-fold] .title {
+  flex: 1;
+}
+
+.line {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--mantine-color-dimmed);
+}
+
+.row[data-phone] .fold {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+}
+
+.row[data-phone] .end {
+  height: auto;
+}
+
+.row[data-phone] .mark {
+  display: grid !important;
+}
+
+.more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* The virtual list places every row at one height, so there a title keeps to one line. */
+.fixed .row[data-phone] {
+  height: 56px;
+}
+
+.fixed .row[data-phone] .title {
+  white-space: nowrap;
+}

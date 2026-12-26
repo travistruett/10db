@@ -55,6 +55,7 @@ export function TitleRow({
             ...(typeof meta === 'string' ? {} : { display: 'flex', alignItems: 'center' }),
           }}
           data-tauri-drag-region
+          data-title-meta=""
         >
           {meta}
         </Box>

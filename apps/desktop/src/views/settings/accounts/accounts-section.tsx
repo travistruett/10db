@@ -40,6 +40,7 @@ import { RaisedPanel } from '../../../shell/raised-panel';
 import { PageLoading, PageLoadingShape } from '../../../shell/page-loading';
 import { SettingsSectionKey } from '../sections';
 import { SettingsPageHeader } from '../settings-page';
+import { StackingTable } from '../../../shell/record-table';
 
 /** The same tones Overview's account rows use: ready works, anything missing needs the builder, archived is off. */
 const STATUS_TONE: Readonly<Record<AccountStatus, ConnectionTone>> = {
@@ -104,7 +105,7 @@ function AccountRow({
   const pause = useAccountPauses().data?.find((p) => p.accountId === account.id);
   return (
     <Table.Tr>
-      <Table.Td>
+      <Table.Td data-lead="">
         <Stack gap={2}>
           <Group gap="xs" wrap="nowrap">
             <RowMarkIcon mark={MARK_OF_KIND[account.kind]} />
@@ -141,7 +142,7 @@ function AccountRow({
           )}
         </Stack>
       </Table.Td>
-      <Table.Td>
+      <Table.Td data-label="Kind">
         <Text size="sm" style={NO_WRAP}>
           {ACCOUNT_KIND_LABEL[account.kind]}
         </Text>
@@ -149,28 +150,28 @@ function AccountRow({
           {harnessesOf(account.kind).length === 0 ? 'No harness yet' : harnessLine(account)}
         </Text>
       </Table.Td>
-      <Table.Td>
+      <Table.Td data-label="Used By">
         <Tooltip label={usedByText(usedBy)} multiline maw={320} withArrow>
           <Text size="sm" {...(usedBy.length === 0 ? { c: 'dimmed' } : {})} style={NO_WRAP}>
             {usedByCount(usedBy)}
           </Text>
         </Tooltip>
       </Table.Td>
-      <Table.Td>
+      <Table.Td data-label="Decisions">
         <Tooltip label={decisions.tooltip} multiline maw={320} withArrow>
           <Text size="sm" {...(runsDecisions(account.kind) ? {} : { c: 'dimmed' })} style={NO_WRAP}>
             {decisions.cell}
           </Text>
         </Tooltip>
       </Table.Td>
-      <Table.Td>
+      <Table.Td data-label="Status">
         {pause && status === AccountStatus.Ready ? (
           <ConnectionStatus tone={ConnectionTone.NeedsYou} label={REASON_LABEL[pause.reason]} />
         ) : (
           <ConnectionStatus tone={STATUS_TONE[status]} label={ACCOUNT_STATUS_LABEL[status]} />
         )}
       </Table.Td>
-      <Table.Td ta="right">
+      <Table.Td ta="right" data-label="This Month">
         <UsageCell account={account} />
       </Table.Td>
     </Table.Tr>
@@ -276,7 +277,7 @@ export function AccountsSection() {
       ) : null}
       {/* No column wraps: the table scrolls sideways before a name or status breaks. Usage sits right like any number. */}
       <RaisedPanel>
-        <Table.ScrollContainer minWidth={860}>
+        <StackingTable minWidth={860}>
           <Table aria-label="Accounts" verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
@@ -305,7 +306,7 @@ export function AccountsSection() {
               ))}
             </Table.Tbody>
           </Table>
-        </Table.ScrollContainer>
+        </StackingTable>
       </RaisedPanel>
       {archived.length > 0 ? <ArchivedList accounts={archived} /> : null}
       <AddAccountModal

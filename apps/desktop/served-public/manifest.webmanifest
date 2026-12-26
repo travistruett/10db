@@ -1,8 +1,9 @@
 {
   "name": "10db",
   "short_name": "10db",
-  "description": "What needs you in 10db, from your phone.",
-  "start_url": "/app/inbox",
+  "description": "10db, from your phone.",
+  "id": "/app/inbox",
+  "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",
   "background_color": "#103c48",

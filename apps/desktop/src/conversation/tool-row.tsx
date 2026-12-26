@@ -14,6 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { Elapsed } from './elapsed';
 import { ToolIcon } from './tool-words';
+import classes from './tool-row.module.css';
 
 const ICONS: Readonly<Record<ToolIcon, Icon>> = {
   [ToolIcon.Terminal]: IconTerminal2,
@@ -48,6 +49,7 @@ export interface ToolRowProps {
 /**
  * One 28 px row: the kind's icon (a blue dot while it runs), the verb, the target in mono, the meta
  * dimmed, and a chevron. The row is a button that opens what it holds; one with nothing to hold is plain text.
+ * Where the row is narrow (the phone), a meta that doesn't fit beside the target goes under it, whole.
  */
 export function ToolRow({
   icon,
@@ -67,7 +69,6 @@ export function ToolRow({
     <Group
       gap={8}
       wrap="nowrap"
-      h={wrap ? undefined : 28}
       mih={28}
       px={4}
       align={wrap ? 'flex-start' : 'center'}
@@ -80,34 +81,36 @@ export function ToolRow({
           <Glyph size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
         )}
       </Box>
-      <Text size="sm" style={wrap ? { minWidth: 0, overflowWrap: 'anywhere' } : { flex: 'none' }}>
-        {verb}
-      </Text>
-      {target !== null && (
-        <Text
-          size="sm"
-          ff="monospace"
-          {...(wrap ? {} : { truncate: 'end' as const })}
-          style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}
-        >
-          {target}
+      <div className={classes['words']} data-wrap={wrap || undefined}>
+        <Text size="sm" style={wrap ? { minWidth: 0, overflowWrap: 'anywhere' } : { flex: 'none' }}>
+          {verb}
         </Text>
-      )}
-      {target === null && <Box style={{ flex: 1 }} />}
-      {(meta !== null || since !== undefined) && (
-        // A refusal can run long: the meta gives up width after the target has, and ends in an ellipsis.
-        <Text
-          size="xs"
-          c="dimmed"
-          truncate="end"
-          {...(meta === null ? {} : { title: meta })}
-          style={{ flex: '0 1 auto', minWidth: 0 }}
-        >
-          {meta}
-          {meta !== null && since !== undefined ? ' · ' : null}
-          {since === undefined ? null : <Elapsed since={since} />}
-        </Text>
-      )}
+        {target !== null && (
+          <Text
+            size="sm"
+            ff="monospace"
+            {...(wrap ? {} : { truncate: 'end' as const })}
+            className={classes['target']}
+          >
+            {target}
+          </Text>
+        )}
+        {target === null && <Box style={{ flex: 1 }} />}
+        {(meta !== null || since !== undefined) && (
+          // A refusal can run long: the meta gives up width after the target has, and ends in an ellipsis.
+          <Text
+            size="xs"
+            c="dimmed"
+            truncate="end"
+            className={classes['meta']}
+            {...(meta === null ? {} : { title: meta })}
+          >
+            {meta}
+            {meta !== null && since !== undefined ? ' · ' : null}
+            {since === undefined ? null : <Elapsed since={since} />}
+          </Text>
+        )}
+      </div>
       {openable ? (
         <IconChevronRight
           size={14}
@@ -126,13 +129,7 @@ export function ToolRow({
   );
   if (!openable)
     return (
-      <Box
-        aria-label={name}
-        role="group"
-        h={wrap ? undefined : 28}
-        w="100%"
-        style={{ minWidth: 0 }}
-      >
+      <Box aria-label={name} role="group" className={classes['row']}>
         {line}
       </Box>
     );
@@ -141,9 +138,7 @@ export function ToolRow({
       aria-expanded={open}
       aria-label={name}
       onClick={onToggle}
-      h={28}
-      w="100%"
-      style={{ minWidth: 0, borderRadius: 'var(--mantine-radius-sm)' }}
+      className={classes['row']}
     >
       {line}
     </UnstyledButton>

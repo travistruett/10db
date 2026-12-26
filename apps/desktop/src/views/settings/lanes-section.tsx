@@ -36,13 +36,13 @@ function ArmRow({ arm }: { readonly arm: BandTrialArmView }) {
       label={ARM_LABEL[arm.arm]}
       description={`${ARM_NOTE[arm.arm]} ${percent(arm.share)} of new tasks.`}
     >
-      <Group justify="flex-end" gap="md" wrap="nowrap">
-        <Text size="xs" c="dimmed" ta="right">
+      <Group justify="flex-end" gap="xs">
+        <Text size="xs" c="dimmed" flex="1 1 200px">
           {`${tokens(arm.costPerTask)} after the crossing per finished task, first pass ${
             arm.firstPassRate === null ? 'none yet' : percent(arm.firstPassRate)
           } (${String(arm.crossed)} crossed)`}
         </Text>
-        <Badge variant="light" color={arm.verdict === 'harm' ? 'red' : 'gray'}>
+        <Badge variant="light" flex="none" color={arm.verdict === 'harm' ? 'red' : 'gray'}>
           {VERDICT_LABEL[arm.verdict]}
         </Badge>
       </Group>

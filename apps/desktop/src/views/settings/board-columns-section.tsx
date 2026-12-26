@@ -36,6 +36,7 @@ import { RaisedPanel } from '../../shell/raised-panel';
 import { SettingsPageHeader } from './settings-page';
 import { SettingsSectionKey } from './sections';
 import { ModalActions } from '../../shell/modal-actions';
+import { StackingTable } from '../../shell/record-table';
 
 const PLANNED = 'planned';
 
@@ -191,7 +192,7 @@ export function BoardColumnsSection({ project }: { readonly project: ProjectDto 
       {/* Your columns first, as on the board, then the state columns: listed so the order matches the
           board, but fixed, because their order is the order work moves in. */}
       <RaisedPanel>
-        <Table.ScrollContainer minWidth={520}>
+        <StackingTable minWidth={520}>
           <Table aria-label="Board columns" verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr>
@@ -234,7 +235,7 @@ export function BoardColumnsSection({ project }: { readonly project: ProjectDto 
                       </ActionIcon>
                     </Group>
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td data-lead="">
                     {renaming?.id === column.id ? (
                       <Group gap="xs">
                         <TextInput
@@ -261,7 +262,9 @@ export function BoardColumnsSection({ project }: { readonly project: ProjectDto 
                       </>
                     )}
                   </Table.Td>
-                  <Table.Td ta="right">{parkedIn(column.id)}</Table.Td>
+                  <Table.Td data-label="Tasks" ta="right">
+                    {parkedIn(column.id)}
+                  </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
                       <ActionIcon
@@ -291,19 +294,21 @@ export function BoardColumnsSection({ project }: { readonly project: ProjectDto 
               {SYSTEM_COLUMNS.map((status) => (
                 <Table.Tr key={status} c="dimmed">
                   <Table.Td />
-                  <Table.Td>
+                  <Table.Td data-lead="">
                     <Text size="sm">{SYSTEM_COLUMN_LABEL[status]}</Text>
                     <Text size="xs" c="dimmed">
                       {SYSTEM_HINT[status]}
                     </Text>
                   </Table.Td>
-                  <Table.Td ta="right">{inState(status)}</Table.Td>
+                  <Table.Td data-label="Tasks" ta="right">
+                    {inState(status)}
+                  </Table.Td>
                   <Table.Td />
                 </Table.Tr>
               ))}
             </Table.Tbody>
           </Table>
-        </Table.ScrollContainer>
+        </StackingTable>
       </RaisedPanel>
       {patch.error ? (
         <Alert color="red" title="Couldn't change the column">

@@ -1,6 +1,7 @@
 import { CloseButton, TextInput } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useRef } from 'react';
+import classes from './board-toolbar.module.css';
 
 /**
  * The Board's search over every column. ⌘F focuses it while the Board is shown (as the Inbox's search is),
@@ -36,7 +37,7 @@ export function BoardSearchField({
       aria-label="Search Tasks"
       placeholder="Search"
       maxLength={200}
-      w="clamp(96px, 16vw, 200px)"
+      className={classes['search']}
       leftSection={<IconSearch size={16} stroke={1.5} />}
       rightSection={
         value === '' ? null : (

@@ -1,4 +1,4 @@
-import { Loader, Text, Tooltip } from '@mantine/core';
+import { Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
@@ -6,6 +6,7 @@ import {
   IconAlertTriangle,
   IconCheck,
   IconChevronRight,
+  IconDots,
   IconGitPullRequest,
   IconInbox,
   IconLayoutKanban,
@@ -93,6 +94,15 @@ export interface SessionRowProps {
   readonly onClose: () => void;
   readonly onRename: () => void;
   readonly onContextMenu: (event: MouseEvent) => void;
+  /**
+   * The row as the phone draws it: tall enough for a finger, with a line under the title and its menu on a button.
+   * There is no pointer to hover it, so nothing about it waits for one.
+   */
+  readonly phone?: {
+    /** What the session is doing, or its agent, and when it last spoke. */
+    readonly line: string;
+    readonly onMenu: (at: { readonly x: number; readonly y: number }) => void;
+  };
 }
 
 /**
@@ -115,6 +125,7 @@ export function SessionRow({
   onClose,
   onRename,
   onContextMenu,
+  phone,
 }: SessionRowProps) {
   // dnd-kit's sortable handle is a bag of refs and listeners the compiler cannot analyze.
   'use no memo';
@@ -160,7 +171,7 @@ export function SessionRow({
       openDelay={500}
       withinPortal
       multiline
-      disabled={sortable.isDragging}
+      disabled={sortable.isDragging || phone !== undefined}
       position="right"
       label={
         <>
@@ -181,6 +192,7 @@ export function SessionRow({
         tabIndex={tabbable ? 0 : -1}
         className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
         data-selected={selected ? '' : undefined}
+        data-phone={phone === undefined ? undefined : ''}
         data-state={state?.mark ?? 'idle'}
         data-level={level}
         data-fold={fold === undefined ? undefined : fold.open ? 'open' : 'closed'}
@@ -214,6 +226,7 @@ export function SessionRow({
           }}
         >
           {title}
+          {phone === undefined ? null : <span className={classes['line']}>{phone.line}</span>}
         </span>
         {/* The arrow keys on the row are the keyboard's way to fold; this is the pointer's. */}
         {fold === undefined ? null : (
@@ -245,17 +258,31 @@ export function SessionRow({
               <MarkIcon mark={state.mark} />
             </span>
           )}
-          {/* Delete and the menu's Close are the keyboard's way; this is the pointer's. */}
-          <span
-            aria-hidden="true"
-            className={classes['close']}
-            onClick={(event) => {
-              event.stopPropagation();
-              onClose();
-            }}
-          >
-            <IconX size={12} stroke={1.5} />
-          </span>
+          {phone === undefined ? (
+            // Delete and the menu's Close are the keyboard's way; this is the pointer's.
+            <span
+              aria-hidden="true"
+              className={classes['close']}
+              onClick={(event) => {
+                event.stopPropagation();
+                onClose();
+              }}
+            >
+              <IconX size={12} stroke={1.5} />
+            </span>
+          ) : (
+            <UnstyledButton
+              aria-label={`Options for ${title}`}
+              className={classes['more']}
+              onClick={(event) => {
+                event.stopPropagation();
+                const at = event.currentTarget.getBoundingClientRect();
+                phone.onMenu({ x: at.right, y: at.bottom });
+              }}
+            >
+              <IconDots size={18} stroke={1.5} aria-hidden />
+            </UnstyledButton>
+          )}
         </span>
       </div>
     </Tooltip>

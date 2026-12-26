@@ -4,6 +4,7 @@ import { useHumanTouch } from '../../daemon/human-touch-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { figure } from './rigor-panel';
+import { StackingTable } from '../../shell/record-table';
 
 /** "Nov 3" for a `YYYY-MM-DD` UTC day, the way the daemon cut it. */
 function dayLabel(day: string): string {
@@ -40,23 +41,25 @@ const COLUMNS = [
 function DayRow({ day }: { readonly day: HumanTouchDayDto }) {
   return (
     <Table.Tr>
-      <Table.Td>{dayLabel(day.day)}</Table.Td>
-      <Table.Td>{day.permission}</Table.Td>
-      <Table.Td>{day.question}</Table.Td>
-      <Table.Td>{day.workstreamFailed}</Table.Td>
-      <Table.Td>{day.flag}</Table.Td>
-      <Table.Td>{day.proposal}</Table.Td>
-      <Table.Td>{day.review}</Table.Td>
-      <Table.Td>{day.check}</Table.Td>
-      <Table.Td>{day.plan}</Table.Td>
-      <Table.Td>{day.moveReport}</Table.Td>
-      <Table.Td>{day.acceptance}</Table.Td>
-      <Table.Td>{day.watchpoint}</Table.Td>
-      <Table.Td>{day.cards}</Table.Td>
-      <Table.Td>{figure(day.cardsPerTask)}</Table.Td>
-      <Table.Td>{day.fromRecords}</Table.Td>
-      <Table.Td>{`${String(Math.round(day.waitingMinutes))} min`}</Table.Td>
-      <Table.Td>{`${String(Math.round(day.failedMinutes))} min`}</Table.Td>
+      <Table.Td data-lead="">{dayLabel(day.day)}</Table.Td>
+      <Table.Td data-label={COLUMNS[1]}>{day.permission}</Table.Td>
+      <Table.Td data-label={COLUMNS[2]}>{day.question}</Table.Td>
+      <Table.Td data-label={COLUMNS[3]}>{day.workstreamFailed}</Table.Td>
+      <Table.Td data-label={COLUMNS[4]}>{day.flag}</Table.Td>
+      <Table.Td data-label={COLUMNS[5]}>{day.proposal}</Table.Td>
+      <Table.Td data-label={COLUMNS[6]}>{day.review}</Table.Td>
+      <Table.Td data-label={COLUMNS[7]}>{day.check}</Table.Td>
+      <Table.Td data-label={COLUMNS[8]}>{day.plan}</Table.Td>
+      <Table.Td data-label={COLUMNS[9]}>{day.moveReport}</Table.Td>
+      <Table.Td data-label={COLUMNS[10]}>{day.acceptance}</Table.Td>
+      <Table.Td data-label={COLUMNS[11]}>{day.watchpoint}</Table.Td>
+      <Table.Td data-label={COLUMNS[12]}>{day.cards}</Table.Td>
+      <Table.Td data-label={COLUMNS[13]}>{figure(day.cardsPerTask)}</Table.Td>
+      <Table.Td data-label={COLUMNS[14]}>{day.fromRecords}</Table.Td>
+      <Table.Td
+        data-label={COLUMNS[15]}
+      >{`${String(Math.round(day.waitingMinutes))} min`}</Table.Td>
+      <Table.Td data-label={COLUMNS[16]}>{`${String(Math.round(day.failedMinutes))} min`}</Table.Td>
     </Table.Tr>
   );
 }
@@ -93,7 +96,7 @@ export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId }
       ) : null}
       {touch.isSuccess ? (
         <RaisedPanel>
-          <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+          <StackingTable minWidth={TABLE_MIN_WIDTH}>
             <Table aria-label="How often a person was needed">
               <Table.Thead>
                 <Table.Tr>
@@ -108,7 +111,7 @@ export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId }
                 ))}
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>
+          </StackingTable>
         </RaisedPanel>
       ) : null}
     </Stack>

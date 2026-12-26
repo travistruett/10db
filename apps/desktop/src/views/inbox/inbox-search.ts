@@ -23,6 +23,12 @@ export type InboxSince = (typeof InboxSince)[keyof typeof InboxSince];
 
 const DAYS_BACK: Record<InboxSince, number> = { day: 0, week: 6, month: 29 };
 
+/**
+ * The history state of an entry that opens the Inbox on the row `rememberSelected` just named. A card has no address of
+ * its own, and the phone shows the bare address as its list.
+ */
+export const ON_CARD = { phoneList: false } as const;
+
 export interface InboxSearch {
   readonly state?: InboxTab;
   readonly q?: string;

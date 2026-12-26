@@ -16,6 +16,7 @@ import { RouteScope, routeRows, ruleInputs, type RouteRow } from './route-rows';
 import { SettingsSectionKey } from './sections';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { SettingsPageHeader } from './settings-page';
+import { StackingTable } from '../../shell/record-table';
 
 /** The table's column titles and widths, which its placeholder draws too while the routes load. */
 const ROUTE_COLUMNS = {
@@ -124,7 +125,7 @@ export function WhoAnswersSection({ project }: { readonly project: ProjectDto })
       ) : null}
       {rules.isSuccess && rows.length > 0 ? (
         <RaisedPanel>
-          <Table.ScrollContainer minWidth={ROUTES_MIN_WIDTH}>
+          <StackingTable minWidth={ROUTES_MIN_WIDTH}>
             <Table verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
@@ -158,10 +159,16 @@ export function WhoAnswersSection({ project }: { readonly project: ProjectDto })
                       setEditing(row);
                     }}
                   >
-                    <Table.Td>{row.scope}</Table.Td>
-                    <Table.Td>{subjectWords(row.scope, row.subject)}</Table.Td>
-                    <Table.Td>{row.categories.map(categoryWord).join(', ')}</Table.Td>
-                    <Table.Td>{row.people.join(', ')}</Table.Td>
+                    <Table.Td data-lead="">{row.scope}</Table.Td>
+                    <Table.Td data-label={ROUTE_COLUMNS.subject.title}>
+                      {subjectWords(row.scope, row.subject)}
+                    </Table.Td>
+                    <Table.Td data-label={ROUTE_COLUMNS.questions.title}>
+                      {row.categories.map(categoryWord).join(', ')}
+                    </Table.Td>
+                    <Table.Td data-label={ROUTE_COLUMNS.goesTo.title}>
+                      {row.people.join(', ')}
+                    </Table.Td>
                     <Table.Td ta="right">
                       <Group gap={4} justify="flex-end" wrap="nowrap">
                         <Tooltip label="Edit route">
@@ -202,13 +209,17 @@ export function WhoAnswersSection({ project }: { readonly project: ProjectDto })
                 <Table.Tr>
                   <Table.Td />
                   <Table.Td />
-                  <Table.Td c="dimmed">Everything not routed</Table.Td>
-                  <Table.Td c="dimmed">You</Table.Td>
+                  <Table.Td data-lead="" c="dimmed">
+                    Everything not routed
+                  </Table.Td>
+                  <Table.Td data-label={ROUTE_COLUMNS.goesTo.title} c="dimmed">
+                    You
+                  </Table.Td>
                   <Table.Td />
                 </Table.Tr>
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>
+          </StackingTable>
         </RaisedPanel>
       ) : null}
       {save.isError ? (

@@ -386,5 +386,11 @@ favors legibility and calm over decoration.
   right-aligned. A status is dimmed text after the
   name, never a pill, in a dense list. Violet marks a role's pick in Settings › Models; orange stays
   paused.
-- **Accessibility:** the builder is the only user, so accessibility and narrow windows are not work unless
-  they ask. jsx-a11y lint still runs; no axe checks are added, and an existing one that blocks a change may go.
+- **Phone widths:** every view works at 360 to 430 px, where the phone's app shows it
+  (`docs/architecture/decisions/2026-12-26-the-phone-does-what-the-window-does.md`). It lays itself out by its own width
+  with a container query, not by the window's. Words wrap and are never cut: there is no tooltip to say the rest. A
+  field goes under its label, a page's controls under its byline, and a table's row becomes a card (`RecordTable`, or
+  `StackingTable` for one written by hand). What only a finger changes (taller rows, a ⋯ that is always there, no
+  "drop it here") hangs on `useFrameSlots().listFirst` or `@media (hover: none)`.
+- **Accessibility:** the builder is the only user, so accessibility is not work unless they ask. jsx-a11y lint
+  still runs; no axe checks are added, and an existing one that blocks a change may go.

@@ -46,11 +46,11 @@ export function AccountPause({ account }: { readonly account: AccountDto }) {
   if (!pause) return null;
   return (
     <Stack gap={4}>
-      <Group gap="xs" wrap="nowrap" align="flex-start">
-        <Badge size="sm" variant="light" color="yellow">
+      <Group gap="xs" align="flex-start">
+        <Badge size="sm" variant="light" color="yellow" flex="none">
           Paused
         </Badge>
-        <Text size="xs" c="dimmed">
+        <Text size="xs" c="dimmed" flex="1 1 160px">
           {REASON_LABEL[pause.reason]} since {formatMoment(pause.since)}
           {endText(pause)}
         </Text>
@@ -58,6 +58,7 @@ export function AccountPause({ account }: { readonly account: AccountDto }) {
           <Button
             size="compact-xs"
             variant="default"
+            flex="none"
             aria-label={`Resume ${account.label}`}
             loading={resume.isPending}
             onClick={() => {

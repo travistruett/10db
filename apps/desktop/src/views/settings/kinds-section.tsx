@@ -1,6 +1,7 @@
 import type { KindDto } from '@10db/contracts';
 import { Button, Group, Stack, Text } from '@mantine/core';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useKinds } from '../../daemon/kind-queries';
 import { KindDrawer } from './kind-drawer';
@@ -140,7 +141,7 @@ export function KindsSection({ actions }: { readonly actions: KindsActions }) {
         </Text>
       ) : null}
       <RaisedPanel>
-        <DataTable<KindDto>
+        <RecordTable<KindDto>
           aria-label="Kinds"
           records={list}
           columns={columns}

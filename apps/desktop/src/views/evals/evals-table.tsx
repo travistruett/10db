@@ -1,6 +1,7 @@
 import { NewEvalOrigin, evalGapPath, type EvalGapDto, type EvalSuiteDto } from '@10db/contracts';
 import { Button, Code, Group, Stack, Text } from '@mantine/core';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { pagerProps, TABLE_PAGE_SIZES, usePaging } from '../../shell/table-pager';
 import { RaisedPanel } from '../../shell/raised-panel';
 import classes from './evals-table.module.css';
@@ -278,7 +279,7 @@ export function EvalsTable({
   const from = (page - 1) * paging.pageSize;
   return (
     <RaisedPanel>
-      <DataTable<EvalRow>
+      <RecordTable<EvalRow>
         aria-label="Evals"
         records={rows.slice(from, from + paging.pageSize)}
         columns={columns(onNewEval)}

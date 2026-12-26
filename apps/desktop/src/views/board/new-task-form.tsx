@@ -33,6 +33,7 @@ import { LandingField } from './landing-field';
 import { ModelSettingSelect } from '../settings/model-setting-select';
 import { EffortPinSelect } from './task-fields';
 import { TitleField, WhyField } from './task-words-fields';
+import { useFrameSlots } from '../../shell/frame-slots';
 
 const CRITERIA_PLACEHOLDER =
   'One per line, for example:\nSearch shows results in under a second with 10,000 tasks';
@@ -51,6 +52,7 @@ export interface NewTaskFormProps {
 }
 
 export function NewTaskForm({ project, tasks, onStatus, onCreated, initial }: NewTaskFormProps) {
+  const { listFirst } = useFrameSlots();
   const create = useCreateTask(project.id);
   const criteriaId = useId();
   const areasId = useId();
@@ -232,9 +234,11 @@ export function NewTaskForm({ project, tasks, onStatus, onCreated, initial }: Ne
                 >
                   Add Files
                 </Button>
-                <Text size="xs" c="dimmed">
-                  or drop or paste them anywhere
-                </Text>
+                {listFirst ? null : (
+                  <Text size="xs" c="dimmed">
+                    or drop or paste them anywhere
+                  </Text>
+                )}
               </Group>
             </Stack>
           </Box>

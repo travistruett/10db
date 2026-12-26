@@ -7,7 +7,8 @@ import {
   type RuleStatsDto,
 } from '@10db/contracts';
 import { Alert, Badge, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useProjects } from '../../daemon/queries';
 import { useRuleStats } from '../../daemon/rule-stats-queries';
@@ -82,7 +83,7 @@ export function RuleStatsTable() {
       </Group>
       {stats.isError ? <Alert color="red">{stats.error.message}</Alert> : null}
       <RaisedPanel>
-        <DataTable<RuleStatsDto>
+        <RecordTable<RuleStatsDto>
           aria-label="Rules"
           records={records}
           columns={COLUMNS}

@@ -2,7 +2,8 @@ import type { ChatDto, ProjectId, ProjectViewDto } from '@10db/contracts';
 import {
   closestCenter,
   DndContext,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -18,10 +19,13 @@ import {
   writeCollapsed,
 } from '../../shell/collapsed-projects';
 import { FolderGroup } from '../../shell/folder-group';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { Panel } from '../../shell/panel';
 import { PanelActions, PanelCreate } from '../../shell/panel-actions';
 import { PanelSearch } from '../../shell/panel-search';
 import { ProjectTile } from '../../shell/project-tile';
+import { useNow } from '../../shell/relative';
+import { shortAgo } from '../factory/short-ago';
 import { canOpenTerminal } from './can-open-terminal';
 import { canNest } from './nested';
 import {
@@ -44,6 +48,9 @@ export const VIRTUAL_FROM = 200;
 
 const ROW_HEIGHT = 30;
 const GROUP_HEIGHT = 28;
+/** The same on the phone, where a finger does the picking. */
+const PHONE_ROW_HEIGHT = 56;
+const PHONE_GROUP_HEIGHT = 40;
 
 type Item =
   | { readonly kind: 'group'; readonly projectId: ProjectId }
@@ -70,6 +77,8 @@ export interface SessionsPanelProps {
   /** A session a search found: closed and archived ones come back first. */
   readonly onOpenFound: (chat: ChatDto) => void;
 }
+
+const capitalized = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 /** The sessions of a project that is no longer in the list are grouped under these words, with no mark. */
 const REMOVED_PROJECT = 'Removed project';
@@ -110,6 +119,8 @@ function Found({
  */
 export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   const { projects, selectedKey, states, folded } = props;
+  const { listFirst: onPhone } = useFrameSlots();
+  const now = useNow();
   // A fresh tab has no row: the pane's New Session title and its open composer say where the builder is, and
   // New Session is the button above. A project with only a fresh tab has no group.
   const groups = props.groups.flatMap((g): PanelGroup[] => {
@@ -138,7 +149,11 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
       ? unfoldedRows(g.rows, folded, selectedKey)
       : g.rows.filter((r) => r.key === selectedKey);
   const scroller = useRef<HTMLDivElement | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    // A finger that moves at once scrolls the list; one that rests on a row picks it up.
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
 
   const nameOf = (id: ProjectId): string => projects.find((p) => p.id === id)?.name ?? '';
   // Until the project list has arrived a group's name is unknown, not removed.
@@ -159,7 +174,14 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   const virtualizer = useVirtualizer({
     count: virtual ? items.length : 0,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => (items[i]?.kind === 'group' ? GROUP_HEIGHT : ROW_HEIGHT),
+    estimateSize: (i) =>
+      items[i]?.kind === 'group'
+        ? onPhone
+          ? PHONE_GROUP_HEIGHT
+          : GROUP_HEIGHT
+        : onPhone
+          ? PHONE_ROW_HEIGHT
+          : ROW_HEIGHT,
     // Keyed by what each item is, so a fold that keeps the count still gives a header and a row their own sizes.
     getItemKey: (i) => {
       const item = items[i];
@@ -208,6 +230,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
             hidden.flatMap((r) => states.get(r.key) ?? []),
           );
     const label = row.chat.conversation.capabilities.label;
+    const at = row.chat.lastReplyAt ?? row.chat.lastActivityAt;
     return (
       <SessionRow
         key={row.key}
@@ -243,8 +266,22 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
         }}
         onContextMenu={(event) => {
           event.preventDefault();
-          setMenu({ row, x: event.clientX, y: event.clientY });
+          // A finger resting on the row picks it up; there its menu is on its button.
+          if (!onPhone) setMenu({ row, x: event.clientX, y: event.clientY });
         }}
+        {...(onPhone
+          ? {
+              phone: {
+                line: [
+                  state === undefined || state.spoken === '' ? label : capitalized(state.spoken),
+                  ...(at === null ? [] : [shortAgo(at, now)]),
+                ].join(' · '),
+                onMenu: ({ x, y }: { readonly x: number; readonly y: number }) => {
+                  setMenu({ row, x, y });
+                },
+              },
+            }
+          : {})}
       />
     );
   };
@@ -288,6 +325,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
     <div
       role="listbox"
       aria-label="Sessions"
+      className={classes['fixed']}
       style={{ height: virtualizer.getTotalSize(), position: 'relative', outline: 'none' }}
     >
       {virtualizer.getVirtualItems().map((v) => {
@@ -387,7 +425,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
         onClose={() => {
           setMenu(null);
         }}
-        position="bottom-start"
+        position={onPhone ? 'bottom-end' : 'bottom-start'}
         withinPortal
       >
         <Menu.Target>

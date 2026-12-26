@@ -26,4 +26,5 @@
   build:app`) for `GET /app/*` on the share listener: a file the build made, else `app.html` for an address with no
   extension, with the CSP (no inline script, `connect-src` the request's own Host over `wss`). The bundle carries it
   as `app/` beside `daemon.mjs` (`scripts/build.ts`); a run from source reads the desktop's `dist-app/`
-  (`resolveServedAppDir`). With no build the route answers 404.
+  (`resolveServedAppDir`). With no build the route answers 404. Text goes out gzipped; nothing between the daemon and
+  the phone compresses it.

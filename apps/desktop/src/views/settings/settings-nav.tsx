@@ -14,6 +14,7 @@ import {
   IconRadar2,
   IconDevices,
   IconDeviceDesktop,
+  IconDeviceMobile,
   IconDownload,
   IconGauge,
   IconKey,
@@ -38,6 +39,7 @@ import { hostsAvailable } from '../../hosts/host-store';
 import { SharingIcon } from '../../shell/sharing-indicator';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { useFindFocus } from '../../shell/use-find-focus';
 import { PanelSearch } from '../../shell/panel-search';
 import {
@@ -88,6 +90,7 @@ const SECTION_ICON: Readonly<Record<SettingsSectionKey, typeof IconSettings>> = 
   [SettingsSectionKey.Models]: IconCpu,
   [SettingsSectionKey.Radar]: IconRadar2,
   [SettingsSectionKey.Lanes]: IconRoute2,
+  [SettingsSectionKey.ThisDevice]: IconDeviceMobile,
 };
 
 const SCOPE_OPTIONS = [
@@ -99,16 +102,25 @@ function isScope(value: string): value is SettingsScope {
   return value === SettingsScope.Project || value === SettingsScope.App;
 }
 
+/** Only the app's shell keeps hosts, and only a phone is a device with settings of its own. */
+export function sectionOffered(key: SettingsSectionKey, onPhone: boolean): boolean {
+  if (key === SettingsSectionKey.Host) return hostsAvailable();
+  if (key === SettingsSectionKey.ThisDevice) return onPhone;
+  return true;
+}
+
 /** The scope's sections cut into runs that share a subhead, in order. */
-function subheadRuns(scope: SettingsScope): readonly {
+function subheadRuns(
+  scope: SettingsScope,
+  onPhone: boolean,
+): readonly {
   readonly subhead: string | null;
   readonly sections: readonly SettingsSection[];
 }[] {
   const runs: { subhead: string | null; sections: SettingsSection[] }[] = [];
   for (const s of SETTINGS_SECTIONS) {
     if (s.scope !== scope) continue;
-    // Only the app's shell keeps hosts; a browser build has none to show.
-    if (s.key === SettingsSectionKey.Host && !hostsAvailable()) continue;
+    if (!sectionOffered(s.key, onPhone)) continue;
     const last = runs.at(-1);
     if (last?.subhead === s.subhead) last.sections.push(s);
     else runs.push({ subhead: s.subhead, sections: [s] });
@@ -121,8 +133,10 @@ function SectionLinks({
   current,
 }: {
   readonly sections: readonly SettingsSection[];
-  readonly current: SettingsSectionKey;
+  readonly current: SettingsSectionKey | null;
 }) {
+  const { listFirst } = useFrameSlots();
+  const height = listFirst ? 46 : 30;
   return sections.map((s) => {
     const Icon = SECTION_ICON[s.key];
     return (
@@ -130,10 +144,12 @@ function SectionLinks({
         key={s.key}
         label={s.label}
         active={s.key === current}
-        h={30}
+        h={height}
         py={0}
-        styles={{ label: { fontSize: 13, lineHeight: '30px' } }}
-        leftSection={<Icon size={14} stroke={1.7} />}
+        styles={{
+          label: { fontSize: listFirst ? 15 : 13, lineHeight: `${String(height)}px` },
+        }}
+        leftSection={<Icon size={listFirst ? 18 : 14} stroke={1.7} />}
         renderRoot={(props) => (
           <Link {...props} to="/settings/$section" params={{ section: s.key }} />
         )}
@@ -149,7 +165,7 @@ function Subhead({
 }: {
   readonly subhead: string | null;
   readonly sections: readonly SettingsSection[];
-  readonly current: SettingsSectionKey;
+  readonly current: SettingsSectionKey | null;
 }) {
   const labelId = useId();
   if (subhead === null) return <SectionLinks sections={sections} current={current} />;
@@ -171,6 +187,7 @@ function Subhead({
 export function SettingsNav() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
+  const { listFirst } = useFrameSlots();
   const section = pathname.split('/')[2] ?? '';
   const current = isSettingsSectionKey(section) ? section : SettingsSectionKey.General;
   const scope = sectionByKey(current).scope;
@@ -179,10 +196,7 @@ export function SettingsNav() {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const open = useOpenHit();
-  const hits = useSettingsHits(
-    query,
-    (hit) => hit.section.key !== SettingsSectionKey.Host || hostsAvailable(),
-  );
+  const hits = useSettingsHits(query, (hit) => sectionOffered(hit.section.key, listFirst));
   const searching = query.trim() !== '';
   useFindFocus(input);
 
@@ -239,18 +253,21 @@ export function SettingsNav() {
                   ? SettingsSectionKey.General
                   : SettingsSectionKey.Overview,
             },
+            // On the phone the switch changes the list and opens no page.
+            ...(listFirst ? { replace: true, state: { phoneList: true } } : {}),
           });
         }}
       />
       {searching ? (
         <SettingsSearchResults hits={hits} active={active} onOpen={pick} />
       ) : (
-        subheadRuns(scope).map((run) => (
+        subheadRuns(scope, listFirst).map((run) => (
           <Subhead
             key={run.subhead ?? ''}
             subhead={run.subhead}
             sections={run.sections}
-            current={current}
+            // A list with no page beside it has no row to mark as the open one.
+            current={listFirst ? null : current}
           />
         ))
       )}

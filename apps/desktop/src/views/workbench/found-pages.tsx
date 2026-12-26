@@ -7,7 +7,7 @@ import {
 } from '@10db/contracts';
 import { ActionIcon, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { DataTable } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useWorkbenchSetup } from '../../daemon/pass-queries';
 import { RaisedPanel } from '../../shell/raised-panel';
@@ -89,7 +89,7 @@ export function FoundPages({
         </Button>
       </Group>
       <RaisedPanel>
-        <DataTable<PageRow>
+        <RecordTable<PageRow>
           aria-label="Pages found in the code"
           records={[...shown]}
           idAccessor="name"

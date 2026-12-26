@@ -3,7 +3,7 @@ import { Anchor, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useInbox } from '../../daemon/queries';
 import { hookReview } from '../inbox/hook-approval';
-import { InboxTab, rememberSelected } from '../inbox/inbox-search';
+import { InboxTab, ON_CARD, rememberSelected } from '../inbox/inbox-search';
 
 /**
  * Why the repo's hooks are not running, in a sandboxed chat's access card: the project's hook card is open in the
@@ -30,7 +30,7 @@ export function HooksOffNote({ projectId }: { readonly projectId: ProjectId }) {
         onClick={() => {
           // A single card's row is keyed by its id, so the Inbox opens on it.
           rememberSelected(InboxTab.Decisions, card.id);
-          void navigate({ to: '/inbox' });
+          void navigate({ to: '/inbox', state: ON_CARD });
         }}
       >
         Review Hooks

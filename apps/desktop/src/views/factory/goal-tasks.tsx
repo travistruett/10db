@@ -6,6 +6,7 @@ import { ContextGauge } from './context-gauge';
 import { RelativeTime } from './relative-time';
 import { StatusDot } from '../../shell/status-dot';
 import type { TaskRow } from './task-rows';
+import classes from './goal-tasks.module.css';
 
 /** A task's link: its drawer over the page the list is on, with the page's own search kept. */
 function drawerSearch(row: TaskRow) {
@@ -50,7 +51,7 @@ function TaskRowsLoading() {
 export function GoalTasks({ rows, loading, error }: GoalTasksProps) {
   const navigate = useNavigate();
   return (
-    <Stack gap={4}>
+    <Stack gap={4} className={classes['frame']}>
       <Text size="xs" c="dimmed" fw={600} tt="uppercase">
         Tasks
       </Text>
@@ -74,7 +75,7 @@ export function GoalTasks({ rows, loading, error }: GoalTasksProps) {
               gap="sm"
               wrap="nowrap"
               py={4}
-              style={{ cursor: 'pointer' }}
+              className={classes['row']}
               onClick={(event) => {
                 // The task's link and the pull request link act on their own.
                 if (event.target instanceof Element && event.target.closest('a, button')) return;
@@ -82,12 +83,12 @@ export function GoalTasks({ rows, loading, error }: GoalTasksProps) {
               }}
             >
               <StatusDot color={row.color} />
-              <Text size="sm" style={{ flex: 1, minWidth: 0 }} lineClamp={1}>
+              <Text size="sm" className={classes['title']}>
                 <Link to="." search={drawerSearch(row)}>
                   {row.label}
                 </Link>
               </Text>
-              <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
+              <Group gap="sm" wrap="nowrap" className={classes['facts']}>
                 <Tooltip label={row.detail} disabled={!row.detail} withArrow multiline maw={360}>
                   <Text size="sm" c={row.color === 'red' ? 'red' : 'dimmed'}>
                     {row.state}
@@ -100,7 +101,11 @@ export function GoalTasks({ rows, loading, error }: GoalTasksProps) {
                   </Badge>
                 ) : null}
                 {row.prUrl ? <PullRequestLink url={row.prUrl} /> : null}
-                <Box w={ACTIVITY_WIDTH} ta="right" c="dimmed">
+                <Box
+                  className={classes['when']}
+                  c="dimmed"
+                  __vars={{ '--activity-width': `${String(ACTIVITY_WIDTH)}px` }}
+                >
                   {row.activity === null ? null : <RelativeTime at={row.activity} />}
                 </Box>
               </Group>

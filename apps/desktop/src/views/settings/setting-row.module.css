@@ -1,3 +1,20 @@
+/* The row lays itself out by its own width: a card is as narrow in a split window as on the phone. */
+.frame {
+  container-type: inline-size;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xl);
+}
+
+.text {
+  flex: 1;
+  min-width: var(--setting-text-min-width);
+}
+
 .control {
   flex: 0 1 var(--setting-control-width);
   min-width: var(--setting-control-min-width);
@@ -8,4 +25,32 @@
 .control:has(input[role='switch']) {
   flex: none;
   min-width: 0;
+}
+
+/* Too narrow for the words and a field side by side: the field goes under them at the row's full width. A switch
+   alone stays beside its words, which give way to it. */
+@container (max-width: 520px) {
+  .text {
+    min-width: 0;
+  }
+
+  .row {
+    gap: var(--mantine-spacing-md);
+  }
+
+  .row:not(:has(> .control input[role='switch'])) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--mantine-spacing-xs);
+  }
+
+  .row:not(:has(> .control input[role='switch'])) > .control {
+    flex: none;
+    min-width: 0;
+  }
+
+  /* A control made of several parts ends the wide row; under the words it starts where they do. */
+  .row:not(:has(> .control input[role='switch'])) > .control > :global(.mantine-Group-root) {
+    justify-content: flex-start;
+  }
 }

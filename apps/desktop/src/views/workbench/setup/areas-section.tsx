@@ -20,7 +20,8 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../../shell/record-table';
 import { IconChevronRight } from '@tabler/icons-react';
 import { Fragment, useId, useState } from 'react';
 import { CountBadge } from '../../../shell/count-badge';
@@ -123,7 +124,7 @@ function PageTable({
     },
   ];
   return (
-    <DataTable<PageRow>
+    <RecordTable<PageRow>
       aria-label="Pages"
       records={[...pages]}
       columns={columns}

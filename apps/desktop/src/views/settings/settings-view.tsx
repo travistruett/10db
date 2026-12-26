@@ -1,9 +1,10 @@
 import { Stack } from '@mantine/core';
-import { useParams } from '@tanstack/react-router';
+import { Navigate, useParams } from '@tanstack/react-router';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../shell/content-width';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { Panel } from '../../shell/panel';
 import { useSelectedProject } from '../../shell/selected-project';
-import { SettingsNav } from './settings-nav';
+import { sectionOffered, SettingsNav } from './settings-nav';
 import { useFocusTarget } from './focus-target';
 import { SectionBody } from './section-body';
 import { SettingsDrafts } from './settings-drafts';
@@ -16,6 +17,18 @@ export function SettingsView() {
   const { project } = useSelectedProject();
   // `?focus=<section>` lands on the section's first control.
   const { ref } = useFocusTarget<HTMLDivElement>(key);
+  const { listFirst } = useFrameSlots();
+  // A link to a section this build has no page for, such as the window's Host on the phone.
+  if (!sectionOffered(key, listFirst))
+    return (
+      <Navigate
+        to="/settings/$section"
+        params={{
+          section: listFirst ? SettingsSectionKey.ThisDevice : SettingsSectionKey.General,
+        }}
+        replace
+      />
+    );
   return (
     <>
       <Panel section="settings" title="Settings">

@@ -26,7 +26,8 @@
 
 10db is a Mac app that runs Claude Code and Codex on your own repositories. You describe a goal. 10db plans it
 into tasks, builds each one in its own sandboxed copy, reviews and tests the work, and delivers commits or a
-pull request. Only the decisions that are yours reach you, in one inbox on your Mac or phone.
+pull request. Only the decisions that are yours reach you, in one inbox. Your phone does all of it too: chat with an
+agent, plan, file tasks and answer.
 
 It is free and open source, and runs on the Claude or ChatGPT plan you already pay for.
 

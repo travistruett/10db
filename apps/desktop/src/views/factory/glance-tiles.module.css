@@ -1,0 +1,6 @@
+/* Two across, the last of an odd number fills its row rather than leaving a hole beside it. */
+@container (max-width: 479px) {
+  .tiles > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}

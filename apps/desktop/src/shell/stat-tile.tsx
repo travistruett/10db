@@ -34,7 +34,7 @@ export function StatTile({
       </Group>
       <Group gap={6} mt={12} wrap="nowrap" align="center">
         {mark}
-        <Text size="xs" lh={1}>
+        <Text size="xs" lh={1.25} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
           {label}
         </Text>
       </Group>

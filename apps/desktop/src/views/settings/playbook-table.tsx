@@ -6,7 +6,8 @@ import {
   type Rigor,
 } from '@10db/contracts';
 import { Button, Group, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useEveryRigorPicks, useModels } from '../../daemon/model-queries';
 import { usePlaybook } from '../../daemon/playbook-queries';
@@ -131,7 +132,7 @@ export function PlaybookTable({
   return (
     <Stack gap="xs">
       <RaisedPanel>
-        <DataTable<PlaybookRowDto>
+        <RecordTable<PlaybookRowDto>
           aria-label="Playbook"
           records={ordered}
           columns={columns}

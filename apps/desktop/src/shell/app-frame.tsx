@@ -146,6 +146,7 @@ export function AppFrame({ children }: { readonly children: ReactNode }) {
     drawerHost,
     panelShown: layout.panel === 'column' || layout.panel === 'sheet',
     panelOverContent: layout.panel === 'sheet',
+    listFirst: false,
     showPanel,
     closeSheet,
     registerPanel,

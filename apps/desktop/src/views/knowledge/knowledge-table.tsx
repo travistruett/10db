@@ -1,11 +1,11 @@
 import type { PrincipleKind } from '@10db/contracts';
 import { Alert, Badge, Box, Group, Text, UnstyledButton } from '@mantine/core';
 import {
-  DataTable,
   useDataTableColumns,
   type DataTableColumn,
   type DataTableSortStatus,
 } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import type { ReactNode } from 'react';
 import { withColumnHeader } from '../../shell/column-header';
 import { columnChoices, ColumnsMenu, hiddenColumns, toggleColumn } from '../../shell/columns-menu';
@@ -148,7 +148,7 @@ export function KnowledgeTable<T>({
   });
   const rows = failure === null ? records : [];
   const table = (
-    <DataTable<T>
+    <RecordTable<T>
       aria-label={label}
       storeColumnsKey={storeKey}
       records={[...rows]}

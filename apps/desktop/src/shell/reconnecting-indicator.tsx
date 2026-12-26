@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { HostRef } from '../daemon/connection';
 import { useDaemonStatus } from '../daemon/provider';
 import { useRemoteHost } from '../hosts/remote-host';
+import { hostsAvailable } from '../hosts/host-store';
 import { UseThisMac } from '../hosts/use-this-mac';
 import { absoluteTime, fromNow, useNow } from './relative';
 import { StatusDot } from './status-dot';
@@ -86,7 +87,8 @@ function ReconnectingPill({
                 <Button size="xs" onClick={retry}>
                   Retry
                 </Button>
-                <UseThisMac size="xs" onError={setReason} />
+                {/* Only the app has a Mac of its own to go back to. */}
+                {hostsAvailable() ? <UseThisMac size="xs" onError={setReason} /> : null}
               </Group>
               {reason === null ? null : (
                 <Text size="xs" c="red">

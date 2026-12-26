@@ -117,11 +117,12 @@ export function NetworkHostsSection({ project }: { readonly project: ProjectDto 
                 add();
               }}
             >
-              <Group align="flex-start" gap="xs" wrap="nowrap">
+              <Group align="flex-start" gap="xs">
                 <TextInput
                   aria-label="Host"
                   placeholder="index.crates.io or *.crates.io"
                   w={260}
+                  style={{ flexGrow: 1 }}
                   value={host}
                   onChange={(e) => {
                     setHost(e.currentTarget.value);

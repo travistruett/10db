@@ -30,6 +30,7 @@ import { canChooseFolder } from '../../desktop/choose-folder';
 import { pickFilesOrFolders, readPickedFile } from '../../desktop/pick-files';
 import { BriefRow } from './brief-row';
 import { tooBig, useTaskAttachAdapter } from './task-attach';
+import { useFrameSlots } from '../../shell/frame-slots';
 
 // A task's Files: what the builder handed it. A file is copied, so every session reads it at `.10db/attachments/`;
 // a folder is linked and read where it is. 10db picks by what it is given, and never asks which. While the drawer
@@ -59,8 +60,9 @@ function AttachedChip({
   );
 }
 
-/** How files get here without the button, said where there are none yet. */
+/** How files get here without the button, said where there are none yet; a phone has nothing to drop. */
 const DROP_WORDS = 'Drop or paste them anywhere';
+const NO_FILES = 'None yet';
 
 const LINK_KIND = {
   [TaskLinkKind.File]: AttachKind.Other,
@@ -106,6 +108,7 @@ export function TaskAttachments({
   readonly onAttached?: () => void;
 }) {
   const files = useTaskAttachments(taskId);
+  const noFiles = useFrameSlots().listFirst ? NO_FILES : DROP_WORDS;
   const links = useTaskLinks(taskId);
   const adapterFor = useTaskAttachAdapter();
   const attach = useAttach(adapterFor(taskId), onAttached);
@@ -174,7 +177,7 @@ export function TaskAttachments({
     <>
       {empty ? (
         <Text size="sm" c="dimmed">
-          {DROP_WORDS}
+          {noFiles}
         </Text>
       ) : (
         <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
@@ -237,7 +240,7 @@ export function TaskAttachments({
             value={
               empty ? (
                 <Text span inherit c="dimmed">
-                  {DROP_WORDS}
+                  {noFiles}
                 </Text>
               ) : (
                 names

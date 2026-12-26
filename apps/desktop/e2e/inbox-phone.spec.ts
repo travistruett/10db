@@ -16,6 +16,7 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { openNewPlan } from './new-plan-session';
 import { runSeed } from './run-seed';
+import { Tasks } from './session-fixtures';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { fakeTauriShell, type TauriCall } from './tauri-window';
@@ -297,6 +298,72 @@ test("a card is answered from the phone's Inbox, and the Mac's list drops it", a
   await page.goto(inboxUrl('&kind=question'));
   await expect(page.getByText(stays).first()).toBeVisible();
   await expect(page.getByText(title)).toHaveCount(0);
+});
+
+test('the phone chats in a project it picks, plans there and files a task', async ({ request }) => {
+  const mobilePage = made(mobile, "the phone's page");
+  // The app opens on the sessions, and the places under them are out of the way once one is open.
+  await mobilePage.goto(new URL('/app/', mobilePage.url()).href);
+  await expect(mobilePage).toHaveURL(/\/app\/sessions$/);
+  const places = mobilePage.getByRole('navigation', { name: 'Places' });
+  const newSession = mobilePage.getByRole('button', { name: 'New Session', exact: true });
+  const send = mobilePage.getByRole('button', { name: 'Send', exact: true });
+  const message = mobilePage.getByRole('textbox', { name: 'Message' });
+  const pickProject = async () => {
+    await mobilePage.getByRole('combobox', { name: 'Project', exact: true }).click();
+    await mobilePage.getByRole('option', { name: PROJECT_NAME }).click();
+  };
+  await newSession.click();
+  await expect(places).toBeHidden();
+  await pickProject();
+  await message.fill('Name three fonts');
+  await send.click();
+  await expect(mobilePage.getByText('Inter, Söhne and Geist.')).toBeVisible();
+
+  // The phone's own Back goes to the list, where the session now is.
+  await mobilePage.goBack();
+  await expect(mobilePage).toHaveURL(/\/app\/sessions$/);
+  await expect(places).toBeVisible();
+
+  // A plan is talked through in Chat, read on a page of its own and accepted onto the Board.
+  await newSession.click();
+  await pickProject();
+  await mobilePage.getByRole('button', { name: 'Plan Tasks' }).click();
+  await message.fill('Make the cards denser. Thin out the scrollbars');
+  await send.click();
+  await expect(mobilePage.getByText(/^Noted \d+ things?\./)).toBeVisible();
+  await message.fill('propose it');
+  await send.click();
+  await mobilePage
+    .getByRole('radiogroup', { name: 'Session page' })
+    .getByText('Plan Tasks')
+    .click();
+  await expect(mobilePage.getByText('Board polish')).toBeVisible();
+  await mobilePage.getByRole('button', { name: 'Accept', exact: true }).click();
+  const accept = mobilePage.getByRole('dialog', { name: 'Accept Plan' });
+  await accept.getByRole('button', { name: 'Accept', exact: true }).click();
+  await accept.getByRole('button', { name: 'Done' }).click();
+  await expect(accept).toBeHidden();
+  const taskTitles = async () =>
+    Tasks.parse(
+      await (
+        await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
+          headers: auth,
+          maxRetries: 2,
+        })
+      ).json(),
+    ).map((task) => task.title);
+  await expect.poll(taskTitles).toContain('Compact card density');
+
+  // A task is filed on the Board of the project the bar names.
+  await mobilePage.getByRole('button', { name: 'Back', exact: true }).click();
+  await places.getByText('Board').click();
+  await mobilePage.getByRole('button', { name: 'New Task', exact: true }).click();
+  const newTask = mobilePage.getByRole('dialog', { name: 'New Task' });
+  await newTask.getByRole('textbox', { name: 'Title' }).fill('Say which fonts we use');
+  await newTask.getByRole('button', { name: 'Create Task' }).click();
+  await expect(newTask).toBeHidden();
+  await expect.poll(taskTitles).toContain('Say which fonts we use');
 });
 
 test("another Mac's window adds this one as its host by name and code, and every request then goes to the host", async ({

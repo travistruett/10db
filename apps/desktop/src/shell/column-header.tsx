@@ -9,6 +9,7 @@ import {
 } from '@tabler/icons-react';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import type { ReactNode } from 'react';
+import { cellAttributes } from './record-table';
 
 const DIRECTION_WORDS = { asc: 'ascending', desc: 'descending' } as const;
 
@@ -141,7 +142,17 @@ export function withColumnHeader<T>(
       alignEnd={column.textAlign === 'right'}
     />
   );
-  const drawn: DataTableColumn<T> = { ...column, title: header, sortable: false };
+  const own = column.customCellAttributes;
+  const drawn: DataTableColumn<T> = {
+    ...column,
+    title: header,
+    sortable: false,
+    // The title is no longer words, so the stacked row's name for the cell is kept here.
+    customCellAttributes: (record, index) => ({
+      ...cellAttributes(title),
+      ...own?.(record, index),
+    }),
+  };
   delete drawn.filter;
   delete drawn.filtering;
   delete drawn.filterPopoverProps;
