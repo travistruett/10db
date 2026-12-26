@@ -184,8 +184,6 @@ export type ChatPatchInput = z.infer<typeof ChatPatchInput>;
 export const ChatModelsDto = z.object({
   default: z.string().nullable(),
   offered: z.array(ShapeModelOption),
-  /** Whether the project's agent searches the web (`capabilities.webSearch`), for the fresh tab's words. */
-  webSearch: z.boolean(),
 });
 export type ChatModelsDto = z.infer<typeof ChatModelsDto>;
 

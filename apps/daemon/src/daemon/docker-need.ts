@@ -126,6 +126,26 @@ export async function originBaseCommit(
 }
 
 /**
+ * A reader of the files in `commit`, at most `maxBytes` of each: null for one that is absent, no plain file or
+ * unreadable.
+ */
+export function commitReader(
+  git: Git,
+  repoPath: string,
+  commit: string,
+  maxBytes: number,
+): ReadRepoFile {
+  return async (path) => {
+    try {
+      const file = await git.fileAt(repoPath, commit, path, maxBytes);
+      return file.kind === 'file' ? file.text : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
  * Whether the project's gate is seen to call Docker in `origin/<base>`, as the auto switch reads it
  * before a gate runs (`callsDocker`), its files read from the remote-tracking branch's commit only;
  * with no such branch only the command's own text, the builder's, counts. False with no gate and
@@ -150,16 +170,11 @@ export async function commandCallsDocker(
 ): Promise<boolean> {
   if (command === null) return false;
   const commit = await originBaseCommit(git, project.repoPath, project.baseBranch);
-  const read: ReadRepoFile = async (path) => {
-    // With no remote-tracking commit no file is read: only the command's own text counts.
-    if (commit === null) return null;
-    try {
-      const file = await git.fileAt(project.repoPath, commit, path, MAX_DOCKER_SCAN_BYTES);
-      return file.kind === 'file' ? file.text : null;
-    } catch {
-      return null;
-    }
-  };
+  // With no remote-tracking commit no file is read: only the command's own text counts.
+  const read: ReadRepoFile =
+    commit === null
+      ? () => Promise.resolve(null)
+      : commitReader(git, project.repoPath, commit, MAX_DOCKER_SCAN_BYTES);
   try {
     return await callsDocker(command, read);
   } catch {

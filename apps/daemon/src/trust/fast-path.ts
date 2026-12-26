@@ -10,6 +10,7 @@ import {
   plainCommandWords,
   readOnlyShellRefusal,
   realPathReadings,
+  isDirectory,
 } from '../guard';
 import { ChatToolName } from '@10db/contracts';
 import { Operands, readCallOf, type ReadCall } from './read-allowlist';
@@ -111,14 +112,6 @@ const from = (cwd: string, path: string): string => (isAbsolute(path) ? path : r
 function isRegularFile(path: string): boolean {
   try {
     return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
   } catch {
     return false;
   }

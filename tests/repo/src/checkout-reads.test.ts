@@ -145,7 +145,6 @@ const BY_PATH: Record<string, string> = {
   'session-setup/kind-skills.ts': `${BUILDER_HOME}: the SKILL.md of a builder skill a kind names`,
   'session-setup/skill-listing.ts': BUILDER_HOME,
   'session-setup/your-mcp-config.ts': BUILDER_HOME,
-  'sessions/before-text.ts': DESCRIPTOR_ONLY,
   'sessions/claude-onboarding.ts': BUILDER_HOME,
   'sessions/codex-home.ts': BUILDER_HOME,
   'sessions/fake-script.ts': FAKE,

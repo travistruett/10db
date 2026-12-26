@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   EQUALS_EXPANSION,
   foldPathCase,
+  isEditTool,
   parseShell,
   realPathOf,
   READ_COMMANDS,
@@ -13,7 +14,7 @@ import {
   stringField,
   stripCommandPrefixes,
 } from '../guard';
-import { isSandboxDomain } from '../sandbox';
+import { isEqualOrUnder, isSandboxDomain } from '../sandbox';
 import { mcpGrantCovers } from './mcp-server-rule';
 import { isLiteralSegment, plainSegments, type PlainSegment } from './plain-segments';
 import { runsOtherCommands, runsUnnamedProgram } from './runner-forms';
@@ -45,8 +46,6 @@ export function baseAllowedTools(
 
 /** The sandbox's ask to reach a host; a stored rule for it names the host. */
 const NETWORK_TOOL = 'SandboxNetworkAccess';
-/** Tools that write a file; a stored rule for one names the real path it may write. */
-const WRITE_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 /**
  * A read-only step drops the file-writing tools and the gate, and may run the read
@@ -78,7 +77,7 @@ export function allowedToolsFor(
     c ? [`Bash(${c})`] : [],
   );
   return [
-    ...base.filter((t) => !WRITE_TOOLS.has(t) && !gates.includes(t)),
+    ...base.filter((t) => !isEditTool(t) && !gates.includes(t)),
     ...[...READ_COMMANDS].map((c) => `Bash(${c}:*)`),
   ];
 }
@@ -299,12 +298,12 @@ export function matchPermissionRule(
       }
       if (pattern === null) {
         // With real paths in hand (a sandboxed lane) an unscoped file rule covers no path.
-        const fileTool = READ_TOOLS.has(req.toolName) || WRITE_TOOLS.has(req.toolName);
+        const fileTool = READ_TOOLS.has(req.toolName) || isEditTool(req.toolName);
         return !(paths !== undefined && fileTool);
       }
       const real = paths?.realPaths ?? [];
       return (
-        WRITE_TOOLS.has(req.toolName) &&
+        isEditTool(req.toolName) &&
         real.length === 1 &&
         foldPathCase(real[0] ?? '') === foldPathCase(pattern)
       );
@@ -357,17 +356,10 @@ export function storableRule(toolName: string, summary: string): StorableRule | 
   const reads = READ_TOOLS.has(toolName);
   // An absolute path is a sandboxed lane's summary; any other summary is the unscoped form a lane
   // without the sandbox has always had, which stores no pattern.
-  if ((reads || WRITE_TOOLS.has(toolName)) && isAbsolute(summary)) {
+  if ((reads || isEditTool(toolName)) && isAbsolute(summary)) {
     return GLOB_CHARACTER.test(summary)
       ? undefined
       : { toolName: reads ? 'Read' : toolName, pattern: summary };
   }
   return { toolName, pattern: null };
-}
-
-/** True when `path` is `root` or lies under it, spelled the way the file system folds case. */
-function isEqualOrUnder(path: string, root: string): boolean {
-  const p = foldPathCase(path);
-  const r = foldPathCase(root);
-  return p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`);
 }

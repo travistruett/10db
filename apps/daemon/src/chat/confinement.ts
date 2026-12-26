@@ -175,6 +175,26 @@ export interface ChatCall {
 }
 
 /**
+ * A call to one of 10db's own tools. `asksForJudged` is whether the builder is asked before a tool that pushes,
+ * opens or merges a pull request.
+ */
+function judgeOwnTool(call: ChatCall, asksForJudged: boolean): ShapeVerdict {
+  const own = call.toolName.slice(OWN_PREFIX.length);
+  // Every session has Plan's tools; who calls which is Plan's judge's (`report_finding` only from a reviewer).
+  if (PLAN_TOOLS.has(own))
+    return judgePlanTool({
+      toolName: call.toolName,
+      toolInput: call.input,
+      agentId: call.agentId,
+      agentType: call.agentType,
+    });
+  if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
+  if (JUDGED_CHAT_TOOLS.has(own) && asksForJudged)
+    return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
+  return ALLOW;
+}
+
+/**
  * The PreToolUse answer for a chat's call or its subagent's. A subagent of a chat is Claude Code's
  * own, so it reads and runs commands as the chat does.
  */
@@ -231,23 +251,10 @@ export function judgeChatCall(
     const unoffered = unofferedAgentModel(call.input, access);
     return unoffered === null ? ALLOW : deny(unoffered);
   }
-  if (call.toolName.startsWith(OWN_PREFIX)) {
-    const own = call.toolName.slice(OWN_PREFIX.length);
-    // Every session has Plan's tools; who calls which is Plan's judge's (`report_finding` only from a reviewer).
-    if (PLAN_TOOLS.has(own))
-      return judgePlanTool({
-        toolName: call.toolName,
-        toolInput: call.input,
-        agentId: call.agentId,
-        agentType: call.agentType,
-      });
-    if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
-    // Only 10db's judge settles these. Claude's auto mode lets a push, a pull request and a merge through unasked,
-    // so on it, and on the rules floor, the builder is asked.
-    if (JUDGED_CHAT_TOOLS.has(own) && access.judge !== JudgeKind.Tendb)
-      return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
-    return ALLOW;
-  }
+  // Only 10db's judge settles a push, a pull request or a merge. Claude's auto mode lets them through unasked,
+  // so on it, and on the rules floor, the builder is asked.
+  if (call.toolName.startsWith(OWN_PREFIX))
+    return judgeOwnTool(call, access.judge !== JudgeKind.Tendb);
   // A tool of an MCP server the session runs goes to the session's judge, as Plan's do.
   if (call.toolName.startsWith('mcp__')) return judgeShapeCall(asSession, access);
   return deny(`${call.toolName} is not a tool this chat uses.`);
@@ -274,19 +281,8 @@ export function judgeFullAccessCall(call: ChatCall, root: string, folder: ChatPl
     }
     return deny(CHAT_TURN_ENDED);
   }
-  if (call.toolName.startsWith(OWN_PREFIX)) {
-    const own = call.toolName.slice(OWN_PREFIX.length);
-    if (PLAN_TOOLS.has(own))
-      return judgePlanTool({
-        toolName: call.toolName,
-        toolInput: call.input,
-        agentId: call.agentId,
-        agentType: call.agentType,
-      });
-    if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
-    // Pushing, opening and merging a pull request go through 10db's own tools, so the builder is asked as
-    // it is on a chat whose judge doesn't settle them.
-    if (JUDGED_CHAT_TOOLS.has(own)) return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
-  }
+  // Pushing, opening and merging a pull request go through 10db's own tools, so the builder is asked as
+  // it is on a chat whose judge doesn't settle them.
+  if (call.toolName.startsWith(OWN_PREFIX)) return judgeOwnTool(call, true);
   return ALLOW;
 }

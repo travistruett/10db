@@ -1,4 +1,4 @@
-import { redirectionSpan } from './shell-words';
+import { withoutRedirections } from './shell-words';
 
 /**
  * Where the shell evaluates a word as arithmetic. Bash evaluates a bare identifier there as the
@@ -95,17 +95,6 @@ const valueOf = (word: string): string =>
 export function declaresInteger(head: string, words: readonly string[]): boolean {
   if (head === 'integer') return true;
   return DECLARING.has(head) && words.slice(1).some((word) => /^-[a-zA-Z]*i/.test(word));
-}
-
-/** The words without their redirections and the targets. */
-function withoutRedirections(words: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let at = 0; at < words.length;) {
-    const span = redirectionSpan(words, at);
-    if (span > 0) at += span;
-    else out.push(words[at++] ?? '');
-  }
-  return out;
 }
 
 /** The builtins that take `-n`, which makes a name refer to another variable. */

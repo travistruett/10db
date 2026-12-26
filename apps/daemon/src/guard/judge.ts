@@ -1,4 +1,4 @@
-import { lstatSync, statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import {
@@ -11,6 +11,7 @@ import {
   type JudgeKind,
   type LimitName,
 } from '@10db/contracts';
+import { isDirectory } from './path-probes';
 import { isOwnFile, isOwnToolResult, pathRefusal, type ProtectedPath } from './account-rules';
 import { commandForms, runCommandStarts, startsWithWords } from './command-forms';
 import { editPathOf, isEditTool } from './edit-path';
@@ -45,6 +46,7 @@ import {
   parseShell,
   hidesEnvCommand,
   redirectionSpan,
+  withoutRedirections,
   redirectionHidesCommand,
   stripCommandPrefixes,
   type ShellSegment,
@@ -336,14 +338,6 @@ function holdsGit(directory: string): boolean {
   }
 }
 
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Judges a plain directory followed by one wildcard segment (`dist/*`, `build/*.o`). Nothing is
  * listed or matched: the directory must be inside the repository and hold no `.git` entry, since
@@ -470,20 +464,6 @@ export function shellLines(words: readonly string[]): string[][] {
 }
 
 const DIRECTORY_CHANGES: ReadonlySet<string> = new Set(['cd', 'pushd', 'popd']);
-
-/**
- * The words with every redirection and its target dropped, so `pnpm 2>/dev/null add x` reads as
- * `pnpm add x`: the shell removes a redirection before it runs the command, wherever it stands.
- */
-export function withoutRedirections(words: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let i = 0; i < words.length;) {
-    const span = redirectionSpan(words, i);
-    if (span > 0) i += span;
-    else kept.push(words[i++] ?? '');
-  }
-  return kept;
-}
 
 /**
  * The readings of a command's words a matcher must try. The parser keeps no mark of a quoted word,

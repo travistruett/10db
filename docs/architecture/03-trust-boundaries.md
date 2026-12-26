@@ -690,11 +690,6 @@ Under the lane sandbox (**built**), the design column holds for a lane's Bash:
     each by its exact name and its own kind, never following or removing a link, and leaves the process ledgers for
     the reap that stops what they name. It then marks the root with its pid (`10db-daemon-<pid>`), and a daemon with
     another data dir that finds a live mark sweeps nothing, since that daemon's sessions may be running.
-  - **The system temp dirs.** Separately, the sweep of `/private/tmp` and `/private/var/tmp` removes what a daemon
-    that kept its files there left (§4.13): before any session or gate, it unlinks 10db's sealed files and ledgers
-    there unread (`sweepSystemTempFiles`); once the daemon listens, it removes its lane temp dirs there (`10db-` and six
-    characters) off the event loop (`sweepSystemTempDirs`). It marks nothing there, and a mark there counts only while
-    its pid runs a 10db daemon.
 - **Residuals:** an approved variable reaches the server and can leave through its tool results (§7) or to
   the hosts its approval names; a wildcard over a public suffix (`*.github.io`) opens every site under it; srt's
   proxy token is in the server's env, so a lane that rewrites the server's code can have a tool return it and,
@@ -1150,7 +1145,9 @@ not held (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md` §7.3).
 
 ### 4.17 Do It: a chat's work handed to a task
 
-Do It makes the chat's work a task in a separate copy, or a pass of one in Your folder (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md`
+Sessions no longer has Do It
+(`decisions/2026-11-17-a-session-on-a-new-branch-is-the-same-conversation-in-its-own-worktree.md`); a chat it sealed
+stays sealed. What follows is how it was held. Do It made the chat's work a task in a separate copy, or a pass of one in Your folder (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md`
 §7.3; decision `decisions/2026-11-16-do-it-hands-a-chat-to-a-task-or-a-pass-of-one.md`). The whole-project
 page of a pass of one is judged like any lane: the sandbox, the guard and the judge decide, not the page's breadth.
 The attempts it was reviewed against, with what stops each (rows continue the numbering of the chat's table in the

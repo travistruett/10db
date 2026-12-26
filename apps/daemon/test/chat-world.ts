@@ -239,7 +239,6 @@ export function chatWorld(
         { model: 'claude-sonnet-5-5', tier: null },
       ],
     }),
-    webSearchOf: () => adapter.capabilities(launched, null).webSearch,
     reopenBranch: (chatId) => work.reopen(chatId),
   });
   chatService = chat;

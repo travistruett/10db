@@ -26,12 +26,7 @@ import {
   type GateContainerEngine,
   type GateContainerWork,
 } from './gate-container-work';
-import {
-  endSessionContainers,
-  socketEngine,
-  type ContainerEngine,
-  type EngineContainer,
-} from './lane-containers';
+import { endSessionContainers, socketEngine, type EngineContainer } from './lane-containers';
 import { claudeProtectedPaths, SYSTEM_DOC_ROOTS, type FileAccessContext } from './file-access';
 import {
   sandboxMcpServers,
@@ -395,11 +390,6 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    */
   readonly worktreeRoot: string;
   /**
-   * The container engine behind a session's Docker sockets, which its end stops containers through;
-   * the engine's own sockets by default. Tests pass a fake.
-   */
-  readonly containers?: (sockets: readonly string[]) => ContainerEngine;
-  /**
    * The engine behind a session's Docker sockets as the end of its marked `docker compose exec` and
    * `run` commands reaches it (`stopGateContainerWork`); the engine's own sockets by default. Tests
    * pass a fake.
@@ -722,7 +712,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
         // copy, is stopped (never removed). One tied only to a folder others share is named in the
         // log, since the builder runs their own containers there; so is a compose stack in the
         // checkout, which the task's later steps reuse and a read-only step could not start again.
-        const engine = docker === null ? null : (deps.containers ?? socketEngine)(docker.sockets);
+        const engine = docker === null ? null : socketEngine(docker.sockets);
         const ownCopy =
           input.copyId != null ||
           isEqualOrUnder(checkout, deps.worktreeRoot) ||

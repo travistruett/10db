@@ -60,10 +60,8 @@
   (`kept-stream.ts`) writes a request body to a `.part` while hashing and counting it, stops past its limit and
   leaves no part on any failure.
 - A session's `background_tasks` report is kept by `openSession` in memory (never stored): `ExploreEngine.view` reads it from the open session, so it is empty with no session, and each report emits a `conversation.state` event with `backgroundTasks: true` for the screen to read the view again.
-- `ExploreEngine.seal` ends a conversation that Do It handed to a task (reducer event `do_it`): it closes the session
-  and ends its row, so the session's token reaches nothing and `onState(sealed)` gives the folder hold back. It
-  refuses first for a taken-over conversation and touches nothing. A message body may carry `purpose: 'brief'` (the
-  brief request, which digests skip), and a notice may carry `handedTo` (the task the chat became).
+- No event moves a conversation to `sealed`: only a stored row is in it. A message body may carry `purpose: 'brief'`
+  (the brief request, which digests skip), and a notice may carry `handedTo` (the task the chat became).
 - `openTerminal`, `handBack` and `terminalFailed` move a conversation to and from `taken_over` (the reducer's rows, `explore-state.ts`); a message sent while taken over is stored held, with `holdStarts` keeping its turn from starting until Hand Back parks it on the folder (`releaseStarts` if Hand Back fails).
 - A Linear reporter's conversation (`ConversationOwnerKind.Reporter`) and a Plan reviewer's (`ConversationOwnerKind.Reviewer`, `shape/AGENTS.md`), each registered like a chat's owner, are 10db's own errands: `busy()` and the warm cap leave them out (one predicate for both), so an update drain never waits on them and they never evict a builder's chat.
 - A conversation runs on the pair `accountOf` gives now. A session records its pair (`Session.pair`): a builder message to a warm session, a next turn (`NextTurn`) and the replay after a Stop compare it first, and on another pair the handle is stopped, the queued messages kept, and a fresh session starts from the digest. A start resumes the thread only when the session row that ran it (`getSessionOfConversationThread`) is on the same account and harness. What a start goes on from (its own thread, a copy of another conversation's, the digest, nothing) is one rule table, `start-from.ts`.

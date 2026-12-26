@@ -38,7 +38,7 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
     Docker switch (`daemon/auto-docker.ts`). Not covered: a start that both reuses a standing stack as it was and
     runs a container of its own, a copy that proves nothing, and a daemon whose gate has no sandbox, where nothing
     keeps a command from Docker.
-  - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`), except a
+  - `sweep` retires every journal a dead daemon left (`app-copy:`), except a
     share's that `isKeptShare` (`share-copy.ts`).
   - A share's copy holds what its reviewers did in the app, so it is the one made copy that outlives a daemon: its
     journal names the link and generation, and `ready` once its app came up. The next hold runs the app in it again,

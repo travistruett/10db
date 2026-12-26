@@ -21,8 +21,8 @@ start puts the work back.
 
 A deleted file is named as deleted, not copied.
 
-**The daemon writes and removes a checkout's files only through git.** `restoreFiles`, `restoreAllFiles`,
-`mergeFileBack` and `putBackFiles` hand every write and removal to `writeThroughGit`. It works as follows:
+**The daemon writes and removes a checkout's files only through git.** `restoreFiles`, `restoreAllFiles`
+and `putBackFiles` hand every write and removal to `writeThroughGit`. It works as follows:
 
 - It indexes the paths as they are on disk and checks each against the blob its caller read.
 - It runs `read-tree -m -u` from that tree to the target tree. Git checks every file before it writes one,

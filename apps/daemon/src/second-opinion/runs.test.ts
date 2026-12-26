@@ -196,7 +196,7 @@ function setup(changesOf = changesFor) {
   const opinions = createSecondOpinions({
     state,
     chat: {
-      models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }], webSearch: false }),
+      models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }] }),
       carryOn: () => undefined,
     },
     runs,
@@ -396,7 +396,7 @@ describe('a second opinion run', () => {
     const idle = createSecondOpinions({
       state: t.state,
       chat: {
-        models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }], webSearch: false }),
+        models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }] }),
         carryOn: () => undefined,
       },
       runs: { start: () => undefined, stop: () => Promise.resolve() },

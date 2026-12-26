@@ -13,12 +13,8 @@
   branch" card startup recovery raises. `failWith` in the shipper sets the second on every "not shipped" card,
   and the git refusal handler sets the third on the cards that offer Trust (a moved checkout, a changed
   origin).
-- **A cut that a restart cut short still names its tasks.** A worktree batch's workstreams are inserted with
-  its `CUTTING` row, so recovery reads them before deleting the row. A shared batch inserts its workstreams
-  only once the branch is cut, so its start records the task ids in the app setting `cutting_tasks.<batchId>`
-  in the same write as the `CUTTING` row (`delivery/cutting-tasks.ts`); the cut drops it when the batch opens
-  or is refused, and recovery when it deletes the row. An app setting, like the batch's `checkout_pin.<id>`,
-  rather than a column: no migration for a value that lives only while a cut runs.
+- **A cut that a restart cut short still names its tasks.** A batch's workstreams are inserted with its
+  `CUTTING` row, so recovery reads them before deleting the row.
 - **Who closes it.** The success path of the same action: the cut or join that opens the batch and inserts the
   tasks' workstreams (`resolveStartCards`), the transition to `SHIPPED` (`resolveShipCards`), and the checkout
   being trusted again (`onTrusted`, wired to `createCheckoutTrustedHandler`). A refused start's card closes only

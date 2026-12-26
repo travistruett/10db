@@ -54,7 +54,6 @@ import { copyLandingCards, migrateAfterLanding } from './copy-landing-cards';
 import { waitingForThisMac } from './restored-copies';
 import { finishCopyRetirement, retireCopy, tearsDown } from './copy-retire';
 import { parkFailedCopy } from './copy-stack-park';
-import { cuttingTasks, forgetCuttingTasks } from './cutting-tasks';
 import { forgetStartSiblings } from './start-siblings';
 import type { FolderHold } from '../folder-hold';
 import { returnCheckout } from './checkout-return';
@@ -109,7 +108,7 @@ const message = (error: unknown): string =>
  * batch whose checkout is missing or off its branch fails; a SHIPPING batch re-runs from step 0; a
  * finished shared batch's checkout is switched back as its end would have done; a finished batch's
  * worktree goes; the sweep removes worktrees no batch names; an OPEN batch whose work all settled
- * ships. Without `worktrees`, worktree removal and the sweep are skipped.
+ * ships.
  */
 export async function recoverBatches(deps: {
   readonly folderHold: FolderHold;
@@ -124,7 +123,7 @@ export async function recoverBatches(deps: {
   readonly starter: Pick<BatchStarter, 'recut'>;
   readonly logger: Logger;
   /** The delivery context worktree cleanup runs in, and this daemon's worktree root. */
-  readonly worktrees?: { readonly ctx: DeliveryContext; readonly root: string };
+  readonly worktrees: { readonly ctx: DeliveryContext; readonly root: string };
 }): Promise<BatchRecoveryReport> {
   const db = deps.state.db;
   const report: BatchRecoveryReport = {
@@ -201,14 +200,14 @@ export async function recoverBatches(deps: {
   for (const batch of listBatches(db, { states: [BatchState.Cutting] })) {
     // A pass's batch is cut by the pass's own recovery (`resumePassWork`), which makes its copy again.
     if (waiting.has(batch.id) || batch.passId != null || notHereYet(batch)) continue;
-    const left = deps.worktrees ? await removeCutWorktree(deps.worktrees.root, batch) : null;
+    const left = await removeCutWorktree(deps.worktrees.root, batch);
     if (left === null && (await cuttableAgain(batch))) {
       deps.starter.recut(batch.id);
       report.recut.push(batch.id);
       continue;
     }
     // Read before the delete, which detaches the batch's workstreams.
-    const taskIds = cuttingTasks(db, batch.id);
+    const taskIds = [...new Set(listWorkstreams(db, { batchId: batch.id }).map((w) => w.taskId))];
     const reason = 'the daemon restarted while cutting the branch';
     const card =
       left === null
@@ -223,7 +222,6 @@ export async function recoverBatches(deps: {
       const resolve = refuseResolve(w, batch.id, refusalReason(card));
       deleteCuttingBatch(w, batch.id, reason);
       deleteAppSetting(w, worktreePinKey(batch.id));
-      forgetCuttingTasks(w, batch.id);
       forgetStartSiblings(w, batch.id);
       // The row was the guard against making the same fix again, so the root stops fixing; the
       // pull request's CI-stop card has the Retry.
@@ -317,138 +315,131 @@ export async function recoverBatches(deps: {
     readonly batch: BatchDto;
     readonly landing: { readonly expected: string; readonly candidate: string } | null;
   }[] = [];
-  if (deps.worktrees) {
-    // 5. Finished batches whose path is still set: the removal and clear a crash cut short. A dirty
-    // ABANDONED worktree, or a finished one holding git-ignored files 10db didn't seed, is kept, with
-    // its card.
-    const removedPaths: string[] = [];
-    for (const batch of listLiveWorktrees(db)) {
+  // 5. Finished batches whose path is still set: the removal and clear a crash cut short. A dirty
+  // ABANDONED worktree, or a finished one holding git-ignored files 10db didn't seed, is kept, with
+  // its card.
+  const removedPaths: string[] = [];
+  for (const batch of listLiveWorktrees(db)) {
+    try {
+      // A copy with a teardown to run is retired in 5a.
+      const prCopy = getPullRequestCopy(db, batch.id);
+      if (isLocalCopy(db, batch.id) || (prCopy?.retiredAt === null && tearsDown(prCopy))) continue;
+      if (FINISHED.includes(batch.state)) await retireWorktree(deps.worktrees.ctx, batch.id);
+      else continue;
+    } catch (error) {
+      deps.logger.warn(
+        { batchId: batch.id, path: batch.worktreePath, err: message(error) },
+        'batch worktree not removed',
+      );
+      continue;
+    }
+    if (getBatch(db, batch.id).worktreePath !== null) continue;
+    report.retired.push(batch.id);
+    if (batch.worktreePath !== null) removedPaths.push(batch.worktreePath);
+    // One copy that can't be marked retired is tried again at the next start; the rest go on.
+    try {
+      if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
+        await finishCopyRetirement(deps.worktrees.ctx, batch.id, new AbortController().signal);
+    } catch (error) {
+      deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
+    }
+  }
+
+  // 5a. Finished copies not yet retired, local and pull-request ones: the retirement (a landed copy's
+  // migrate command, then its teardown, both of which may run long) is queued after the sweeps
+  // below, so startup never waits on it, shutdown stops it, and no sweep takes its scratch worktree
+  // for an orphan.
+  try {
+    for (const copy of listOpenLocalCopies(db)) {
+      const batch = getBatch(db, copy.batchId);
+      if (!FINISHED.includes(batch.state)) continue;
       try {
-        // A copy with a teardown to run is retired in 5a.
-        const prCopy = getPullRequestCopy(db, batch.id);
-        if (isLocalCopy(db, batch.id) || (prCopy?.retiredAt === null && tearsDown(prCopy)))
-          continue;
-        if (FINISHED.includes(batch.state)) await retireWorktree(deps.worktrees.ctx, batch.id);
-        else continue;
-      } catch (error) {
-        deps.logger.warn(
-          { batchId: batch.id, path: batch.worktreePath, err: message(error) },
-          'batch worktree not removed',
-        );
-        continue;
-      }
-      if (getBatch(db, batch.id).worktreePath !== null) continue;
-      report.retired.push(batch.id);
-      if (batch.worktreePath !== null) removedPaths.push(batch.worktreePath);
-      // One copy that can't be marked retired is tried again at the next start; the rest go on.
-      try {
-        if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
-          await finishCopyRetirement(deps.worktrees.ctx, batch.id, new AbortController().signal);
+        const landing =
+          batch.state === BatchState.Shipped &&
+          copy.step === CopyStep.Landed &&
+          copy.baseTip !== null &&
+          copy.candidate !== null
+            ? { expected: copy.baseTip, candidate: copy.candidate }
+            : null;
+        copiesToRetire.push({ batch, landing });
       } catch (error) {
         deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
       }
     }
-
-    // 5a. Finished copies not yet retired, local and pull-request ones: the retirement (a landed copy's
-    // migrate command, then its teardown, both of which may run long) is queued after the sweeps
-    // below, so startup never waits on it, shutdown stops it, and no sweep takes its scratch worktree
-    // for an orphan.
-    try {
-      for (const copy of listOpenLocalCopies(db)) {
-        const batch = getBatch(db, copy.batchId);
-        if (!FINISHED.includes(batch.state)) continue;
-        try {
-          const landing =
-            batch.state === BatchState.Shipped &&
-            copy.step === CopyStep.Landed &&
-            copy.baseTip !== null &&
-            copy.candidate !== null
-              ? { expected: copy.baseTip, candidate: copy.candidate }
-              : null;
-          copiesToRetire.push({ batch, landing });
-        } catch (error) {
-          deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
-        }
-      }
-      // A pull-request copy lands nothing: its retirement is its teardown and its worktree's. One
-      // with nothing to tear down was retired with its worktree in step 5.
-      for (const copy of listOpenPullRequestCopies(db)) {
-        const batch = getBatch(db, copy.batchId);
-        if (FINISHED.includes(batch.state) && (tearsDown(copy) || batch.worktreePath === null))
-          copiesToRetire.push({ batch, landing: null });
-      }
-    } catch (error) {
-      deps.logger.warn({ err: message(error) }, 'copies not listed for retirement');
+    // A pull-request copy lands nothing: its retirement is its teardown and its worktree's. One
+    // with nothing to tear down was retired with its worktree in step 5.
+    for (const copy of listOpenPullRequestCopies(db)) {
+      const batch = getBatch(db, copy.batchId);
+      if (FINISHED.includes(batch.state) && (tearsDown(copy) || batch.worktreePath === null))
+        copiesToRetire.push({ batch, landing: null });
     }
-
-    // 6. The sweep, after every removal above, so it only finds what no batch names.
-    report.swept.push(
-      ...(await sweepWorktrees({
-        state: deps.state,
-        git: deps.git,
-        inbox: deps.inbox,
-        root: deps.worktrees.root,
-        logger: deps.logger,
-        keptRoot: deps.worktrees.ctx.keptRoot,
-        merged: chatBranchMerged(deps.worktrees.ctx, new AbortController().signal),
-      })),
-    );
-
-    // Settings counts what steps 5 and 6 removed, without the space: measuring each folder first
-    // would hold every start.
-    recordCleanup(
-      deps.worktrees.ctx,
-      [...removedPaths, ...report.swept].map((name) => ({
-        kind: CleanupKind.Worktree,
-        name,
-        bytes: null,
-      })),
-    );
+  } catch (error) {
+    deps.logger.warn({ err: message(error) }, 'copies not listed for retirement');
   }
+
+  // 6. The sweep, after every removal above, so it only finds what no batch names.
+  report.swept.push(
+    ...(await sweepWorktrees({
+      state: deps.state,
+      git: deps.git,
+      inbox: deps.inbox,
+      root: deps.worktrees.root,
+      logger: deps.logger,
+      keptRoot: deps.worktrees.ctx.keptRoot,
+      merged: chatBranchMerged(deps.worktrees.ctx, new AbortController().signal),
+    })),
+  );
+
+  // Settings counts what steps 5 and 6 removed, without the space: measuring each folder first
+  // would hold every start.
+  recordCleanup(
+    deps.worktrees.ctx,
+    [...removedPaths, ...report.swept].map((name) => ({
+      kind: CleanupKind.Worktree,
+      name,
+      bytes: null,
+    })),
+  );
 
   // 6a. The scratch gate branches of passes, whose worktrees the sweep just removed, and the staged
   // CI logs of batches that are finished or gone, after step 1 deleted the rows it can't cut again.
-  if (deps.worktrees) {
-    await removeScratchLeftovers(deps.worktrees.ctx);
-    sweepStagedCiLogs(
-      deps.worktrees.ctx.worktreeRoot,
-      new Set(listBatches(db, { states: UNFINISHED_BATCH_STATES }).map((batch) => batch.id)),
-      deps.logger,
-    );
-  }
+  await removeScratchLeftovers(deps.worktrees.ctx);
+  sweepStagedCiLogs(
+    deps.worktrees.ctx.worktreeRoot,
+    new Set(listBatches(db, { states: UNFINISHED_BATCH_STATES }).map((batch) => batch.id)),
+    deps.logger,
+  );
 
   // 6b. Abandoned batches whose worktree is gone but whose branch was never settled get their branch
   // deleted, its tip kept first when it holds commits found nowhere else, after step 5 retired what it
   // could. Then one card for the 10db branches no batch names. The branches of merged pull requests go
   // in the pull request watch's first round, which reads gh. The lane branches of ended runs are
   // queued, so many of them delay nothing.
-  if (deps.worktrees) {
-    await settleAbandonedBranches(deps.worktrees.ctx);
-    await listStrayBranches(deps.worktrees.ctx);
-    const ctx = deps.worktrees.ctx;
-    for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
-    const first = inFirstSweep(db);
-    for (const { batch, landing } of copiesToRetire)
-      countWorktreeRemoval(ctx, batch, first, () => {
-        deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
-          if (landing !== null)
-            await migrateAfterLanding(
-              ctx,
-              batch,
-              getProject(db, batch.projectId),
-              landing.expected,
-              landing.candidate,
-              signal,
-            );
-          await retireCopy(ctx, batch.id, signal);
-        });
+  await settleAbandonedBranches(deps.worktrees.ctx);
+  await listStrayBranches(deps.worktrees.ctx);
+  const ctx = deps.worktrees.ctx;
+  for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
+  const first = inFirstSweep(db);
+  for (const { batch, landing } of copiesToRetire)
+    countWorktreeRemoval(ctx, batch, first, () => {
+      deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
+        if (landing !== null)
+          await migrateAfterLanding(
+            ctx,
+            batch,
+            getProject(db, batch.projectId),
+            landing.expected,
+            landing.candidate,
+            signal,
+          );
+        await retireCopy(ctx, batch.id, signal);
       });
-    // A FAILED copy whose containers are still up: the daemon stopped before it stopped them, or this
-    // recovery failed the batch.
-    for (const batch of listBatches(db, { states: [BatchState.Failed] })) {
-      if (batch.passId != null || batch.worktreePath === null) continue;
-      deps.jobs.run(jobKey(batch, JobQueue.Ship), () => parkFailedCopy(ctx, batch.id));
-    }
+    });
+  // A FAILED copy whose containers are still up: the daemon stopped before it stopped them, or this
+  // recovery failed the batch.
+  for (const batch of listBatches(db, { states: [BatchState.Failed] })) {
+    if (batch.passId != null || batch.worktreePath === null) continue;
+    deps.jobs.run(jobKey(batch, JobQueue.Ship), () => parkFailedCopy(ctx, batch.id));
   }
 
   // 7. OPEN batches whose work all settled ship.

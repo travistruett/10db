@@ -61,8 +61,8 @@ export function callSummary(
     : { text: whole, cut: false };
 }
 
-/** JSON with every object's keys sorted, so the same call always reads the same. */
-function canonical(value: unknown): unknown {
+/** JSON with every object's keys sorted, so the same call, or hook, always reads and hashes the same. */
+export function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (typeof value === 'object' && value !== null)
     return Object.fromEntries(

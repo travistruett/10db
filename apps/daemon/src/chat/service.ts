@@ -270,8 +270,6 @@ export interface ChatService {
    * `by` is who chose. An agent's isn't sent where the session has Full access by now, and the thread says so.
    */
   carryOn(chatId: ChatId, text: string, shown: string, by: Answerer): void;
-  /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
-  seal(chatId: ChatId): Promise<void>;
   /**
    * Waits for Your folder on the chat's behalf: each time it can be the chat's, its parked starters run. What
    * Hand Back does for the messages held while the chat was in the builder's terminal.
@@ -300,8 +298,6 @@ export interface ChatServiceDeps {
     projectId: ProjectId,
     accountId?: AccountId,
   ): { default: string | null; offered: readonly ShapeModelOption[] };
-  /** Whether the agent of the project's account searches the web (`capabilities.webSearch`). */
-  webSearchOf(projectId: ProjectId): boolean;
   /** Removes what the chat's second opinions read from; run when the chat is archived. */
   readonly dropContexts?: (chat: ChatRow) => Promise<void>;
   /** The takeover service, read when a chat is archived (it is made after this service). */
@@ -612,7 +608,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return {
         default: models.default,
         offered: [...models.offered],
-        webSearch: deps.webSearchOf(projectId),
       };
     },
 
@@ -746,11 +741,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         shown,
       );
       dispatch(getChat(state.db, chatId), chat.conversationId, FolderWhileHeld.Wait);
-    },
-
-    async seal(chatId) {
-      const chat = getChat(state.db, chatId);
-      await engine.seal(chat.conversationId);
     },
 
     parkForFolder(chatId) {

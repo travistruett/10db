@@ -4,7 +4,6 @@ import {
   constants,
   fstat,
   fstatSync,
-  lstatSync,
   openSync,
   read,
   readSync,
@@ -13,7 +12,7 @@ import {
 } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { foldPathCase } from '../guard';
+import { foldPathCase, isLink } from '../guard';
 import { LinkInPathError, openInRoot } from './open-in-root';
 import { errorCode } from '../error-code';
 
@@ -129,14 +128,6 @@ function linkMessage(realRoot: string, relative: string, refused: string): strin
       : `${refused}: ${part} is a link`;
   }
   return refused;
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** Refuses an opened file that is not a regular file of at most `maxBytes`. */

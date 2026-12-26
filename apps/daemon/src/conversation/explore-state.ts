@@ -22,8 +22,7 @@ export type ExploreEvent =
   /** The builder's terminal never opened after the chat was taken over. */
   | { readonly type: 'terminal_failed' }
   | { readonly type: 'daemon_restart' }
-  | { readonly type: 'archive' }
-  | { readonly type: 'do_it' };
+  | { readonly type: 'archive' };
 
 export interface ExploreFacts {
   /** The turn starters waiting in the queue. */
@@ -162,7 +161,6 @@ function sealed(event: ExploreEvent): ExploreOutcome {
     case 'hand_back':
     case 'terminal_failed':
     case 'daemon_restart':
-    case 'do_it':
       return to(S.Sealed);
   }
 }
@@ -295,25 +293,6 @@ export function reduceExplore(
         case S.PausedAccount:
         case S.EndedError:
           return stay;
-      }
-      return stay;
-    case 'do_it':
-      switch (state) {
-        case S.IdleWarm:
-          return to(S.Sealed, E.Close);
-        case S.Starting:
-          return to(S.Sealed, E.CancelStart);
-        case S.Running:
-        case S.Stopping:
-          return to(S.Sealed, E.StopHandle, E.StorePartial);
-        case S.WaitingCard:
-          return to(S.Sealed, E.WithdrawCard, E.StopHandle, E.StorePartial);
-        case S.TakenOver:
-          return refuse('Hand back first');
-        case S.IdleCold:
-        case S.PausedAccount:
-        case S.EndedError:
-          return to(S.Sealed);
       }
       return stay;
   }

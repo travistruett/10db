@@ -9,6 +9,7 @@ import type { Logger } from '../log';
 import { createChannel } from './channel';
 import type { QueryFn } from './claude-session';
 import { mcpToolPrefix } from './mcp-tool-names';
+import { isMissing } from '../error-code';
 
 /** How long a probe waits for the connectors to load before it answers with what it has. */
 export const CONNECTOR_PROBE_MS = 10_000;
@@ -117,15 +118,12 @@ export class ConnectorProbeRefusedError extends Error {
   }
 }
 
-const missing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
-
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
     return true;
   } catch (error) {
-    if (missing(error)) return false;
+    if (isMissing(error)) return false;
     throw error;
   }
 }
@@ -136,7 +134,7 @@ async function refuseLink(probeRoot: string): Promise<void> {
     if ((await lstat(probeRoot)).isSymbolicLink())
       throw new ConnectorProbeRefusedError('The connector probe folder is a link.');
   } catch (error) {
-    if (!missing(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
 }
 
@@ -172,7 +170,7 @@ export async function sweepConnectorProbeRoot(probeRoot: string): Promise<void> 
   try {
     names = await readdir(probeRoot);
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+    if (isMissing(error)) return;
     throw error;
   }
   for (const name of names) await rm(join(probeRoot, name), { recursive: true, force: true });

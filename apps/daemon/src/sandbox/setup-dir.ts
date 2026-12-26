@@ -8,13 +8,12 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
   type Dirent,
 } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { BUILDER_SKILLS_PLUGIN } from '@10db/contracts';
-import { foldPathCase } from '../guard';
+import { foldPathCase, isDirectory, realPathOrNull } from '../guard';
 import { COMMAND_SKILLS_DIR, writeCommandSkills, type CommandSource } from './codex-command-skills';
 import { carriedEntries, wrapPlugin } from './plugin-wrapper';
 import { isSandboxPath, SandboxProfileError } from './profile';
@@ -125,22 +124,6 @@ const COMMAND_SUFFIX = '.md';
 /** Past this, a plugin's command is not carried to Codex: the size 10db copies of a project file. */
 const COMMAND_MAX_BYTES = 256 * 1024;
 
-function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return null;
-  }
-}
-
 /** `~/…` for a path in the home, the path itself elsewhere. */
 function shown(path: string, home: string): string {
   return isEqualOrUnder(path, home) && path !== home ? `~/${relative(home, path)}` : path;
@@ -164,7 +147,7 @@ function linkTargetsIn(folder: string): string[] {
     for (const entry of entries) {
       const path = join(dir, entry.name);
       if (entry.isSymbolicLink()) {
-        const real = realOrNull(path);
+        const real = realPathOrNull(path);
         if (real !== null) targets.push(real);
       } else if (entry.isDirectory()) pending.push(path);
     }
@@ -198,7 +181,7 @@ function walkSecrets(
       // A `.env*` folder is a secret as a whole: it is denied, not walked.
       if (foldPathCase(entry.name).startsWith(SECRET_FILE_PREFIX)) {
         secrets.push(path);
-        const real = entry.isSymbolicLink() ? realOrNull(path) : null;
+        const real = entry.isSymbolicLink() ? realPathOrNull(path) : null;
         if (real !== null) secrets.push(real);
         if (entry.isDirectory()) secrets.push(...linkTargetsIn(path));
       } else if (foldPathCase(entry.name) === GIT_DIR && !entry.isSymbolicLink()) {
@@ -256,7 +239,7 @@ interface RootState {
  * root folder by folder.
  */
 function rootState(root: string, judge: SetupJudge): RootState | null {
-  const real = realOrNull(root);
+  const real = realPathOrNull(root);
   if (real === null) return null;
   const folderByFolder = { real, whole: false, closed: [] };
   // A root holding a checkout is refused for it; it may still open whole once that checkout is denied.
@@ -313,7 +296,7 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
   const skills: { skill: Skill; folder: string; fileDir: string }[] = [];
   for (const skill of input.skills) {
     const what = shown(skill.path, home);
-    const folder = realOrNull(skill.path);
+    const folder = realPathOrNull(skill.path);
     if (folder === null) {
       leftOut.push({ what, why: 'it leads nowhere' });
       continue;
@@ -340,7 +323,7 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
   }
   const plugins: KeptPlugin[] = [];
   for (const plugin of input.plugins) {
-    const real = existsSync(plugin.path) ? realOrNull(plugin.path) : null;
+    const real = existsSync(plugin.path) ? realPathOrNull(plugin.path) : null;
     if (real === null) {
       leftOut.push({ what: plugin.id, why: GONE });
       continue;
@@ -353,7 +336,7 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
       leftOut.push({ what: plugin.id, why });
       continue;
     }
-    const changes = isFolder(real) ? pluginChanges(real, carriedEntries(real)) : null;
+    const changes = isDirectory(real) ? pluginChanges(real, carriedEntries(real)) : null;
     if (changes === null) {
       leftOut.push({ what: plugin.id, why: TOO_MANY });
       continue;

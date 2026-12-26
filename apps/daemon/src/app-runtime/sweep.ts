@@ -1,10 +1,8 @@
-import { CopyId, CopyName, ProjectId, type ReviewLinkId } from '@10db/contracts';
-import { deleteAppSetting, listAppSettings } from '@10db/db';
-import { z } from 'zod';
+import type { CopyId, ReviewLinkId } from '@10db/contracts';
+import { listAppSettings } from '@10db/db';
 import {
   COPY_JOURNAL_PREFIX,
   CopyJournal,
-  TRY_PREFIX,
   forgetParked,
   wakeCopyStack,
   type DeliveryContext,
@@ -12,45 +10,12 @@ import {
 import { retireCut, type CutDeps } from './copy-cut';
 import { isKeptShare } from './share-copy';
 
-/** The command test's own journal, one per project, before the runtime made copies. */
-const LEGACY_PREFIX = 'try-copy:';
-const LegacyJournal = z.object({
-  copyId: CopyId,
-  copyName: CopyName,
-  branch: z.string().startsWith(TRY_PREFIX),
-  path: z.string(),
-  teardownCommand: z.string().nullable(),
-  port: z.number().int(),
-});
-
-interface Left {
-  readonly journal: CopyJournal;
-  /** The legacy key that also goes once the copy has, if the journal came from one. */
-  readonly legacyKey: string | null;
-}
-
-function journalled(delivery: DeliveryContext): Left[] {
-  const found: Left[] = [];
+function journalled(delivery: DeliveryContext): CopyJournal[] {
+  const found: CopyJournal[] = [];
   for (const { key, value } of listAppSettings(delivery.state.db, COPY_JOURNAL_PREFIX)) {
     const parsed = CopyJournal.safeParse(value);
-    if (parsed.success) found.push({ journal: parsed.data, legacyKey: null });
+    if (parsed.success) found.push(parsed.data);
     else delivery.logger.warn({ key }, 'a copy journal could not be read and was left');
-  }
-  for (const { key, value } of listAppSettings(delivery.state.db, LEGACY_PREFIX)) {
-    const projectId = ProjectId.safeParse(key.slice(LEGACY_PREFIX.length));
-    const parsed = LegacyJournal.safeParse(value);
-    if (projectId.success && parsed.success)
-      found.push({
-        journal: {
-          ...parsed.data,
-          projectId: projectId.data,
-          sha: null,
-          share: null,
-          standing: null,
-        },
-        legacyKey: key,
-      });
-    else delivery.logger.warn({ key }, 'a test copy journal could not be read and was left');
   }
   return found;
 }
@@ -60,12 +25,10 @@ export const shareJournals = (
   delivery: DeliveryContext,
   share: { readonly linkId: ReviewLinkId; readonly generation: number },
 ): CopyJournal[] =>
-  journalled(delivery)
-    .map(({ journal }) => journal)
-    .filter(
-      (journal) =>
-        journal.share?.linkId === share.linkId && journal.share.generation === share.generation,
-    );
+  journalled(delivery).filter(
+    (journal) =>
+      journal.share?.linkId === share.linkId && journal.share.generation === share.generation,
+  );
 
 /**
  * Retires a copy only its journal names: its containers are started so the teardown can reach them, the teardown
@@ -99,15 +62,11 @@ export async function sweepJournals(input: {
   readonly retire: (journal: CopyJournal) => ReturnType<typeof retireCut>;
 }): Promise<void> {
   const { delivery, signal } = input;
-  for (const { journal, legacyKey } of journalled(delivery)) {
+  for (const journal of journalled(delivery)) {
     if (signal.aborted) return;
     if (input.live(journal.copyId) || isKeptShare(delivery.state.db, journal)) continue;
     try {
-      const result = await input.retire(journal);
-      if (result === 'removed' && legacyKey !== null)
-        delivery.state.write((w) => {
-          deleteAppSetting(w, legacyKey);
-        });
+      await input.retire(journal);
     } catch (error) {
       delivery.logger.warn(
         { copyId: journal.copyId, err: error instanceof Error ? error.message : String(error) },

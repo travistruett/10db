@@ -1,12 +1,5 @@
 import { TaskId, WorkstreamId, WorkstreamState } from '@10db/contracts';
-import {
-  readAppSetting,
-  deleteAppSetting,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-  runHasEnded,
-} from '@10db/db';
+import { type DbReader, type WriteContext, runHasEnded, listSetting } from '@10db/db';
 import { z } from 'zod';
 
 /** The app setting that holds one record for each run a stall was acted on. */
@@ -24,22 +17,7 @@ export const StallRestart = z.object({
 });
 export type StallRestart = z.infer<typeof StallRestart>;
 
-/** Unset or unreadable reads as no records. */
-function readAll(db: DbReader): StallRestart[] {
-  return readAppSetting(db, STALL_RESTARTS_KEY, z.array(StallRestart), []);
-}
-
-function writeAll(w: WriteContext, records: readonly StallRestart[]): void {
-  if (records.length === 0) {
-    deleteAppSetting(w, STALL_RESTARTS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    STALL_RESTARTS_KEY,
-    records.map((record) => ({ ...record })),
-  );
-}
+const { read: readAll, write: writeAll } = listSetting(STALL_RESTARTS_KEY, StallRestart);
 
 export function readRestart(db: DbReader, id: WorkstreamId): StallRestart | null {
   return readAll(db).find((record) => record.workstreamId === id) ?? null;

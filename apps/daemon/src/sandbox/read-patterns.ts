@@ -1,5 +1,7 @@
-import { lstatSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
+
+import { isRealDirectory } from '../guard';
 
 /**
  * A name as a case-insensitive file system compares it, on every platform: Seatbelt is judged as
@@ -202,14 +204,6 @@ function entriesOf(dir: string): string[] {
     return readdirSync(dir);
   } catch {
     return [];
-  }
-}
-
-function isRealDirectory(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
   }
 }
 

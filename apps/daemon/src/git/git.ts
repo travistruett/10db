@@ -14,7 +14,7 @@ import { isUtf8 } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
 import { InvalidError } from '@10db/contracts';
-import { foldPathCase, realPathOf, resolveInRepo } from '../guard';
+import { foldPathCase, realPathOf, resolveInRepo, isRealDirectory } from '../guard';
 import { readRepoFileBytesIn, RepoConfigFileError } from '../sessions';
 import { createChatGit, type ChatGit } from './chat-git';
 import { bookkeepingEntryAt, leftOutOfCommits } from './claude-code-bookkeeping';
@@ -33,7 +33,7 @@ import {
 import { parseScopedConfig, type ConfigEntry } from './config-trust';
 import { hasConflictMarkers, resolveAddedLines } from './conflict-text';
 import { hooksFoldersOf } from './hooks-path';
-import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
+import { equalOrUnder, insideAny, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
   HISTORY_COMMIT_FORMAT,
@@ -990,18 +990,6 @@ export interface Git extends ChatGit {
     readonly key: string;
   }): Promise<string | null>;
   /**
-   * Brings `path` as commit `theirs` has it into the file on disk, by a three-way merge from its
-   * version in `base` (`merge-file`, which runs no driver), under the repo lock. `merged` when the file
-   * now holds both sides, or already did; `conflict` when they don't merge cleanly, a side is not a
-   * regular file, or the file changed while it merged, and then it is left as it is.
-   */
-  mergeFileBack(input: {
-    readonly repo: string;
-    readonly path: string;
-    readonly base: string;
-    readonly theirs: string;
-  }): Promise<'merged' | 'conflict'>;
-  /**
    * Brings each of `files` as commit `theirs` has it into the folder, all or nothing, under the repo
    * lock. A file already holding `theirs`' version, or whose three-way merge from `base` changes
    * nothing, is `present` and not written. A file still `asLeft` takes `theirs`' version whole (gone
@@ -1875,6 +1863,27 @@ export function createGit(opts: GitOptions = {}): Git {
       env: { ...site.env, GIT_ATTR_SOURCE: await emptyTree(site), ...run.env },
       config: [...NO_ATTRIBUTES, ...(run.config ?? [])],
     });
+  }
+
+  /**
+   * Moves `ref` from `from` to `to` by compare-and-swap; a null `from` makes it only if it is not
+   * there yet. False when git refuses the move; any other failure is thrown.
+   */
+  async function swapRef(
+    c: Pinned,
+    ref: string,
+    to: string,
+    from: string | null,
+    reason: string,
+  ): Promise<boolean> {
+    const old = from ?? '0'.repeat(to.length);
+    try {
+      await git(c, ['update-ref', '--no-deref', '-m', reason, ref, to, old]);
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error;
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -3083,20 +3092,8 @@ export function createGit(opts: GitOptions = {}): Git {
           input: `${input.message.trimEnd()}\n\n${input.trailer.key}: ${input.trailer.value}\n`,
         })
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: kept work',
-          input.ref,
-          sha,
-          held ?? '0'.repeat(sha.length),
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, input.ref, sha, held, '10db: kept work')))
         throw new KeptRefMovedError(input.ref, held, await revParse(c, `${input.ref}^{commit}`));
-      }
       return { sha, base: tip, made: true };
     });
   }
@@ -3359,20 +3356,8 @@ export function createGit(opts: GitOptions = {}): Git {
           input: `${input.message.trimEnd()}\n\n${key}: ${value}\n`,
         })
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: shared change',
-          input.ref,
-          sha,
-          held ?? '0'.repeat(sha.length),
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, input.ref, sha, held, '10db: shared change')))
         throw new KeptRefMovedError(input.ref, held, await revParse(c, `${input.ref}^{commit}`));
-      }
       return { sha, made: true, files };
     });
   }
@@ -3415,12 +3400,8 @@ export function createGit(opts: GitOptions = {}): Git {
           config: sign.config,
         })
       ).trim();
-      try {
-        await git(c, ['update-ref', '--no-deref', '-m', `10db: ${input.opId}`, ref, sha, tip]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, ref, sha, tip, `10db: ${input.opId}`)))
         throw input.willRetry === true ? new GitTrustError(c.real, raced) : refusal(c.real, raced);
-      }
       return { sha, alreadyLanded: false, indexStale: await followIndex(sha) };
     });
   }
@@ -3765,26 +3746,6 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
-  async function mergeFileBack(
-    input: Parameters<Git['mergeFileBack']>[0],
-  ): Promise<'merged' | 'conflict'> {
-    const path = checkPathName(input.path);
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      const before = (await blobsOnDisk(c, [path])).get(path) ?? null;
-      const done = await mergeOnDisk(c, path, input.base, input.theirs);
-      if (done === 'same') return 'merged';
-      if (done === null) return 'conflict';
-      // The builder's editor is not under the lock: a file written while it merged is left.
-      const written = await writeThroughGit(
-        c,
-        [{ path, entry: { mode: null, oid: await blobOf(c, done.merged) } }],
-        new Map([[path, before]]),
-      );
-      return written ? 'merged' : 'conflict';
-    });
-  }
-
   async function putBackFiles(
     input: Parameters<Git['putBackFiles']>[0],
   ): Promise<PutBackFilesResult> {
@@ -3926,20 +3887,8 @@ export function createGit(opts: GitOptions = {}): Git {
           input: 'Kept work not yet back in the folder\n',
         })
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: kept work narrowed',
-          ref,
-          sha,
-          kept.sha,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, ref, sha, kept.sha, '10db: kept work narrowed')))
         throw new KeptRefMovedError(ref, kept.sha, await revParse(c, `${ref}^{commit}`));
-      }
       return sha;
     });
   }
@@ -4364,21 +4313,17 @@ export function createGit(opts: GitOptions = {}): Git {
       const paths = await writtenBy(c, input.expected, input.candidate);
       const { treeOf, matches } = await readWritten(c, paths);
       if (!matches(await treeOf(input.candidate))) return 'raced';
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: land local copy',
+      if (
+        !(await swapRef(
+          c,
           `refs/heads/${input.branch}`,
           input.candidate,
           input.expected,
-        ]);
-        return 'promoted';
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+          '10db: land local copy',
+        ))
+      )
         return 'raced';
-      }
+      return 'promoted';
     });
   }
 
@@ -4517,13 +4462,9 @@ export function createGit(opts: GitOptions = {}): Git {
           config: sign.config,
         })
       ).trim();
-      try {
-        // Compare and swap on the branch itself, never through HEAD or a symbolic ref.
-        await git(c, ['update-ref', '--no-deref', '-m', `10db: ${input.opId}`, ref, sha, tip]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      // Compare and swap on the branch itself, never through HEAD or a symbolic ref.
+      if (!(await swapRef(c, ref, sha, tip, `10db: ${input.opId}`)))
         throw refusal(real, { kind: GitTrustFailure.Ref, ref, reason: 'raced' });
-      }
       if ((await currentBranch(c)) === input.branch) {
         // The checkout's own index follows the commit, so the builder's git status shows the
         // committed paths as committed. Another git holding index.lock just leaves it stale.
@@ -4590,21 +4531,9 @@ export function createGit(opts: GitOptions = {}): Git {
           config: sign.config,
         })
       ).trim();
-      try {
-        // Compare and swap: a branch made or moved meanwhile is refused.
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          `10db: ${input.opId}`,
-          ref,
-          sha,
-          held ?? '0'.repeat(sha.length),
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      // Compare and swap: a branch made or moved meanwhile is refused.
+      if (!(await swapRef(c, ref, sha, held, `10db: ${input.opId}`)))
         throw refusal(real, { kind: GitTrustFailure.Ref, ref, reason: 'raced' });
-      }
       return { sha, alreadyCommitted: false };
     });
   }
@@ -4625,7 +4554,7 @@ export function createGit(opts: GitOptions = {}): Git {
     for (const dir of new Set([dirs.gitDir, dirs.commonDir])) {
       if (kept.includes(dir)) continue;
       if (samePath(dir, join(real, '.git'))) continue;
-      if (dotGits.some((dotGit) => isPlainDirectory(dotGit) && surelyInside(dir, dotGit))) continue;
+      if (dotGits.some((dotGit) => isRealDirectory(dotGit) && surelyInside(dir, dotGit))) continue;
       if (insideAny(dir, laneWritableRoots(real))) return dir;
     }
     return null;
@@ -4850,20 +4779,8 @@ export function createGit(opts: GitOptions = {}): Git {
     target: string,
     found: string | null,
   ): Promise<SwitchBack> {
-    try {
-      await git(c, [
-        'update-ref',
-        '--no-deref',
-        '-m',
-        `10db: move to ${target}`,
-        ref,
-        target,
-        from,
-      ]);
-    } catch (error) {
-      if (!(error instanceof GitError)) throw error;
+    if (!(await swapRef(c, ref, target, from, `10db: move to ${target}`)))
       return { kind: 'moved', found };
-    }
     return { kind: 'switched' };
   }
 
@@ -4945,20 +4862,8 @@ export function createGit(opts: GitOptions = {}): Git {
           },
         )
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: merge keeping its tree',
-          ref,
-          sha,
-          tip,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, ref, sha, tip, '10db: merge keeping its tree')))
         throw refusal(c.real, { kind: GitTrustFailure.Ref, ref, reason: 'raced' });
-      }
       return { kind: 'merged', sha };
     });
   }
@@ -5147,7 +5052,7 @@ export function createGit(opts: GitOptions = {}): Git {
     const root = scope.root;
     if (!root) throw new WorktreeNotOursError(path, 'no worktree root is configured');
     const target = withRealParent(path);
-    if (!isPlainDirectory(target))
+    if (!isRealDirectory(target))
       throw new WorktreeNotOursError(path, 'it is not a worktree directory');
     if (!surelyInside(target, root) || samePath(target, realisticPath(root)))
       throw new WorktreeNotOursError(path, `it is not under ${scope.rootName}`);
@@ -5796,7 +5701,6 @@ export function createGit(opts: GitOptions = {}): Git {
     lastChangeTrailer,
     moveKeptRef,
     narrowKeptRef,
-    mergeFileBack,
     putBackFiles,
     pointHeadAt,
     refreshIndex,

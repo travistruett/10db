@@ -37,7 +37,7 @@ import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
 import { engines, withProfile } from '../../test/profile-stack';
-import { COPY_JOURNAL_PREFIX } from './copy-journal';
+import { COPY_JOURNAL_PREFIX, copyJournalKey } from './copy-journal';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { runtimeAppFor } from '../lane-browser';
 import type { StackContainer } from '../sandbox';
@@ -235,7 +235,7 @@ describe('the app runtime over real worktrees', () => {
     runtime.resume(shared.copyId);
     await runtime.retire(ofFirst);
 
-    // A test copy an older daemon left, under its project's own journal key, is torn down and removed.
+    // A copy a daemon that stopped left journalled is torn down and removed.
     const leftId = CopyId.parse('abcdef012345');
     const leftBranch = '10db/try-012345';
     const leftPath = worktreePathFor(madeWorktreeRoot(h.worktreeRoot), h.project, leftBranch);
@@ -251,11 +251,13 @@ describe('the app runtime over real worktrees', () => {
       'HEAD',
     );
     h.store.write((w) => {
-      setAppSetting(w, `try-copy:${h.project.id}`, {
+      setAppSetting(w, copyJournalKey(leftId), {
         copyId: leftId,
         copyName: 'left-copy',
+        projectId: h.project.id,
         branch: leftBranch,
         path: leftPath,
+        sha: null,
         teardownCommand: `printf %s "$TENDB_COPY_ID" > '${torn}'`,
         port: 9100,
       });

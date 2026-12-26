@@ -38,6 +38,7 @@ import {
   transitionWorkstream,
   type DbReader,
   type WorkstreamRow,
+  type WriteContext,
 } from '@10db/db';
 import {
   batchCardFields,
@@ -116,6 +117,30 @@ const KEEP_STATE = new Set<string>([S.Queued, S.Held, S.PausedLimit]);
 /** The most dirty files one recovery event records. */
 const MAX_DIRTY_FILES = 200;
 
+/** The run's open plan or check card, raised again only when it has none, so a live card keeps its body. */
+function keptOrRaisedCard(
+  ctx: WriteContext,
+  kind: 'plan_approval' | 'builder_review',
+  row: WorkstreamRow,
+  projectId: ProjectId,
+  facts: Awaited<ReturnType<typeof readCheckFacts>> | null,
+) {
+  if (kind === 'plan_approval')
+    return (
+      livePlanCard(ctx.tx, row.id) ??
+      raisePlanApproval(ctx, { workstreamId: row.id, projectId, plan: planOf(row) })
+    );
+  return (
+    liveCheckCard(ctx.tx, row.id) ??
+    raiseBuilderCheck(ctx, {
+      workstreamId: row.id,
+      projectId,
+      ...(facts ?? unreadCheckFacts(row)),
+      evalLines: coverageLinesOf(ctx.tx, row.id),
+    })
+  );
+}
+
 /** What each run in WAITING_HUMAN becomes at start: the question card it waits on, or the check or plan card it holds. */
 async function upgradeWaitingRun(
   opts: {
@@ -170,25 +195,8 @@ async function upgradeWaitingRun(
           providerSessionId: via,
         };
       }
-      if (kind === 'builder_review') {
-        const card =
-          liveCheckCard(ctx.tx, row.id) ??
-          raiseBuilderCheck(ctx, {
-            workstreamId: row.id,
-            projectId,
-            ...(facts ?? unreadCheckFacts(row)),
-            evalLines: coverageLinesOf(ctx.tx, row.id),
-          });
-        return { kind: 'builder_review', inboxId: card.id };
-      }
-      const card =
-        livePlanCard(ctx.tx, row.id) ??
-        raisePlanApproval(ctx, {
-          workstreamId: row.id,
-          projectId,
-          plan: planOf(row),
-        });
-      return { kind: 'plan_approval', inboxId: card.id };
+      const card = kind === 'builder_review' ? 'builder_review' : 'plan_approval';
+      return { kind: card, inboxId: keptOrRaisedCard(ctx, card, row, projectId, facts).id };
     })();
     // Claims are yielded below, awaited, so recovery returns with them settled.
     holdOnBranch(opts, ctx, row.id, null, {
@@ -348,48 +356,29 @@ export async function recoverOnStartup(opts: {
       report.parked.push(ws.id);
       continue;
     }
-    // A run held for the builder's approval of its plan keeps its card the same way, charged no attempt.
-    if (row.state === S.Held && row.nextAction.kind === 'plan_approval') {
+    // A run held for the builder's approval of its plan, or check of work no gate read, keeps its card the same
+    // way: raised again when it was closed some other way, so the work is never stranded. Git is read only when
+    // it has to be.
+    if (
+      row.state === S.Held &&
+      (row.nextAction.kind === 'plan_approval' || row.nextAction.kind === 'builder_review')
+    ) {
+      const kind = row.nextAction.kind;
+      const facts =
+        kind === 'builder_review' && !liveCheckCard(db, ws.id)
+          ? await readCheckFacts(opts.git, db, row)
+          : null;
       const card = opts.state.write((ctx) => {
-        const kept =
-          livePlanCard(ctx.tx, ws.id) ??
-          raisePlanApproval(ctx, {
-            workstreamId: ws.id,
-            projectId: project.id,
-            plan: planOf(row),
-          });
-        patchWorkstream(ctx, ws.id, null, {
-          nextAction: { kind: 'plan_approval', inboxId: kept.id },
-        });
+        const kept = keptOrRaisedCard(ctx, kind, row, project.id, facts);
+        patchWorkstream(ctx, ws.id, null, { nextAction: { kind, inboxId: kept.id } });
         return kept;
       });
       opts.logger.info(
         { workstreamId: ws.id, inboxId: card.id },
-        'still waiting for the builder to approve the plan',
+        kind === 'plan_approval'
+          ? 'still waiting for the builder to approve the plan'
+          : 'still waiting for the builder',
       );
-      await yieldClaimsWhileWaiting(opts, ws.id, card.id).catch(() => false);
-      report.parked.push(ws.id);
-      continue;
-    }
-    // A run held for the builder's check of work no gate read keeps its card the same way: raised again when it
-    // was closed some other way, so the work is never stranded. Git is read only when it has to be.
-    if (row.state === S.Held && row.nextAction.kind === 'builder_review') {
-      const facts = liveCheckCard(db, ws.id) ? null : await readCheckFacts(opts.git, db, row);
-      const card = opts.state.write((ctx) => {
-        const kept =
-          liveCheckCard(ctx.tx, ws.id) ??
-          raiseBuilderCheck(ctx, {
-            workstreamId: ws.id,
-            projectId: project.id,
-            ...(facts ?? unreadCheckFacts(row)),
-            evalLines: coverageLinesOf(ctx.tx, ws.id),
-          });
-        patchWorkstream(ctx, ws.id, null, {
-          nextAction: { kind: 'builder_review', inboxId: kept.id },
-        });
-        return kept;
-      });
-      opts.logger.info({ workstreamId: ws.id, inboxId: card.id }, 'still waiting for the builder');
       await yieldClaimsWhileWaiting(opts, ws.id, card.id).catch(() => false);
       report.parked.push(ws.id);
       continue;

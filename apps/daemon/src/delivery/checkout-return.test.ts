@@ -73,7 +73,7 @@ function endedWhileDown(batch: BatchDto, end: End): void {
   });
 }
 
-const recover = () => recoverOn(h, { worktrees: false });
+const recover = () => recoverOn(h);
 
 /** A chat of the project the builder has taken to the terminal; returns its conversation. */
 function inTheTerminal() {

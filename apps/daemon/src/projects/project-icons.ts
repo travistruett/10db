@@ -11,6 +11,7 @@ import { countProjectsWithIcon, getProject, setProjectIcon } from '@10db/db';
 import { keepPicture, keptPicturePath } from '../conversation';
 import type { StateStore } from '../events';
 import { checkProjectIcon } from './project-icon';
+import { isMissing } from '../error-code';
 
 /** Projects' icons, kept in the data directory under their hash and shared by projects with the same one. */
 export interface ProjectIcons {
@@ -24,9 +25,6 @@ export interface ProjectIcons {
     readonly mediaType: TaskPictureKind;
   };
 }
-
-const isMissingFile = (error: unknown) =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 export function createProjectIcons(deps: {
   readonly dataDir: string;
@@ -65,7 +63,7 @@ export function createProjectIcons(deps: {
         return { bytes: readFileSync(pathOf(icon)), mediaType: icon.mediaType };
       } catch (error) {
         // An icon removed from the data directory by hand is gone, not a fault of the daemon.
-        if (isMissingFile(error)) throw new NotFoundError('project icon', projectId);
+        if (isMissing(error)) throw new NotFoundError('project icon', projectId);
         throw error;
       }
     },
