@@ -3,17 +3,24 @@ import { Button, Code, CopyButton, Group, Stack, Switch, Text } from '@mantine/c
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { openAtLoginAvailable, readOpenAtLogin, setOpenAtLogin } from '../../desktop/open-at-login';
 import { usePowerFacts, useSetStayReachable } from '../../daemon/sharing-queries';
+import { useHostIsRemote, useRemoteHost } from '../../hosts/remote-host';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const OPEN_AT_LOGIN_KEY = ['open-at-login'] as const;
 const AUTORESTART_COMMAND = 'sudo pmset -a autorestart 1';
+
+/** Whether this window has Open at Login: its shell's login item is this Mac's, never the one of another Mac it shows. */
+export function useOpenAtLoginOffered(): boolean {
+  const remote = useHostIsRemote();
+  return openAtLoginAvailable() && !remote;
+}
 
 /** The shell's login item, read only where the installed app has one. */
 export function useOpenAtLogin() {
   return useQuery({
     queryKey: OPEN_AT_LOGIN_KEY,
     queryFn: readOpenAtLogin,
-    enabled: openAtLoginAvailable(),
+    enabled: useOpenAtLoginOffered(),
   });
 }
 
@@ -54,6 +61,7 @@ function OpenAtLoginRow() {
 }
 
 function StayReachableRow({ status }: { readonly status: SharingStatusDto }) {
+  const host = useRemoteHost();
   const set = useSetStayReachable();
   return (
     <SettingRow
@@ -61,7 +69,7 @@ function StayReachableRow({ status }: { readonly status: SharingStatusDto }) {
       description={
         set.isError
           ? set.error.message
-          : 'While sharing is on, keeps this Mac awake so your devices can reach it, even with no task running.'
+          : `While sharing is on, keeps ${host === null ? 'this Mac' : host.name} awake so your devices can reach it, even with no task running.`
       }
       help="Off until you turn it on, so a laptop that shares for the phone doesn't stay awake on battery. It holds the Mac awake whatever Settings › Keep-Awake says, and only while sharing is on."
     >
@@ -81,9 +89,10 @@ function StayReachableRow({ status }: { readonly status: SharingStatusDto }) {
 
 /** Open at Login and Stay Reachable, settable before Share. */
 export function StayOnCard({ status }: { readonly status: SharingStatusDto }) {
+  const openAtLogin = useOpenAtLoginOffered();
   return (
     <SettingsCard title="Keep This Mac Reachable">
-      {openAtLoginAvailable() ? <OpenAtLoginRow /> : null}
+      {openAtLogin ? <OpenAtLoginRow /> : null}
       <StayReachableRow status={status} />
     </SettingsCard>
   );
@@ -100,6 +109,7 @@ function Fact({ children }: { readonly children: string }) {
 const UNREADABLE = "10db couldn't read this.";
 
 function RestartRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
+  const host = useRemoteHost();
   const on = facts?.restartsAfterPowerFailure;
   return (
     <SettingRow
@@ -129,7 +139,7 @@ function RestartRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
               </CopyButton>
             </Group>
             <Text size="xs" c="dimmed">
-              Run it once in Terminal to turn it on. 10db never runs sudo.
+              {`Run it once in Terminal${host === null ? '' : ` on ${host.name}`} to turn it on. 10db never runs sudo.`}
             </Text>
           </Stack>
         ) : undefined

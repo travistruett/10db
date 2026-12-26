@@ -106,8 +106,9 @@ redeploys and keeps the keys; it prints no setup key then.
 In 10db, open **Settings › Remote Access › Review Links** and press **Set Up Review Links**, then **Connect
 Cloudflare**. Tick the account the router is in, press **Review permissions**, then **Authorize**. 10db finds the
 router, connects this Mac and tests it. The Mac gets its own tunnel and keeps its three secrets (the control token, the tunnel's
-token and the door key) in the login Keychain under `10db`. Connect, Test and Disconnect work only in the 10db
-window on the Mac itself, not from a paired phone or another Mac's window.
+token and the door key) in the login Keychain under `10db`. The sign-in works only in the 10db
+window on the Mac itself, since Cloudflare comes back to that Mac. Test, Disconnect and connecting with an address and a
+setup key work from a paired phone or another Mac's window too.
 
 To connect without signing in, such as to a router someone else runs, choose **I have an address and a setup key** in
 the same window. The key is the one the script printed, until someone sets a Mac up by signing in, which replaces it.

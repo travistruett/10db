@@ -159,7 +159,7 @@ export function DevicesSection() {
           });
         }}
       >
-        {`${revoking?.label ?? 'This device'} loses access to ${host === null ? "this Mac's" : `${host.name}'s`} 10db at once. It can pair again with a new code.`}
+        {`${revoking?.label ?? 'This device'} loses access to ${host === null ? "this Mac's" : `${host.name}'s`} 10db at once. It can pair again with a new code. If you lost it, also look for a device here, or a link or link service in Remote Access, that you didn't add.`}
       </ConfirmModal>
     </Stack>
   );

@@ -7,10 +7,11 @@ import { readJson } from '../../daemon/client';
 import { useDaemon } from '../../daemon/provider';
 import { reviewRouterKeys, useReviewRouter } from '../../daemon/review-link-queries';
 import { isRunning, useRouterSetup } from '../../daemon/router-setup-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { ReviewLinksSetup } from './review-links-setup';
-import { refusalWords, TestResult, useRoadTest } from './review-road-test';
+import { TestResult, useRoadTest } from './review-road-test';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const TITLE = 'Review Links';
@@ -58,6 +59,7 @@ function NotConnected({
   readonly refusal: string | null;
   readonly onSetUp: () => void;
 }) {
+  const host = useRemoteHost();
   const step = useRouterSetup().data?.step;
   const running = step !== undefined && isRunning(step);
   return (
@@ -68,7 +70,9 @@ function NotConnected({
           running
             ? 'Open the setup to see what is left.'
             : (refusal ??
-              'It takes one sign-in to Cloudflare. The setup shows what you need before anything starts.')
+              (host === null
+                ? 'It takes one sign-in to Cloudflare. The setup shows what you need before anything starts.'
+                : `It takes one sign-in to Cloudflare, in 10db on ${host.name}. With an address and a setup key, connect from here.`))
         }
       >
         <Group justify="flex-end">
@@ -79,7 +83,13 @@ function NotConnected({
   );
 }
 
+/** Which router links go through, on the card itself: one the builder didn't set up has to be seen without asking. */
+function routerHost(address: string | null): string {
+  return address === null ? 'your link service' : address.replace(/^https:\/\//, '');
+}
+
 function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
+  const host = useRemoteHost();
   const test = useRoadTest();
   const disconnect = useDisconnect();
   const navigate = useNavigate();
@@ -94,7 +104,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           label={works ? 'Ready to share' : 'Links may not open'}
           description={
             works
-              ? 'Open a page in the UI Workbench and choose Share for Review.'
+              ? `Open a page in the UI Workbench and choose Share for Review. Links go through ${routerHost(status.address)}.`
               : 'Open Details to see what is wrong and test it again.'
           }
           below={
@@ -164,7 +174,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
                 </Text>
               ) : test.isError ? (
                 <Text size="xs" c="red">
-                  {refusalWords(test.error)}
+                  {test.error.message}
                 </Text>
               ) : result === null ? null : (
                 <TestResult result={result} />
@@ -196,11 +206,11 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
       </SettingsCard>
       <ConfirmModal
         opened={asking}
-        title="Disconnect This Mac?"
+        title={host === null ? 'Disconnect This Mac?' : `Disconnect ${host.name}?`}
         confirmLabel="Disconnect"
         destructive
         loading={disconnect.isPending}
-        error={disconnect.isError ? refusalWords(disconnect.error) : null}
+        error={disconnect.isError ? disconnect.error.message : null}
         onCancel={() => {
           setAsking(false);
         }}
@@ -212,8 +222,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           });
         }}
       >
-        Your link service deletes this Mac's tunnel, and 10db removes its secrets from the Keychain.
-        Review links stop working until you connect again.
+        {`Your link service deletes ${host === null ? "this Mac's" : `${host.name}'s`} tunnel, and 10db removes its secrets from the Keychain. Review links stop working until you connect again.`}
       </ConfirmModal>
     </>
   );
@@ -221,7 +230,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
 
 /**
  * Settings › Remote Access › Review Links: Set Up Review Links, then whether links work, with Test and
- * Disconnect under Details. The writes are the 10db window's alone, so a 403 says where to set it up from.
+ * Disconnect under Details.
  */
 export function ReviewLinksCard() {
   const router = useReviewRouter();

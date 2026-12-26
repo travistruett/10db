@@ -1104,17 +1104,23 @@ inside a fenced block labelled as data, when the builder presses Send or Make Ta
 **Protected reads.** `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are protected reads of
 every sandbox (`sandbox/protected-reads.ts`); the door's own run opens its folder past the read that names it.
 
-**Routes only this Mac may call.** `POST /review-router/connect`, `POST /review-router/test` and
-`DELETE /review-router` refuse every principal but `this_mac`: a paired device's token passes the share
-listener's API row and is refused there (`api/request-path.test.ts`, row 6). `GET /review-router` reads status
-only. No MCP, builder-bridge or lane route reaches them.
+**Routes only this Mac may call.** `GET`, `POST` and `DELETE /review-router/setup` (Cloudflare sends the sign-in back to
+a localhost address), `POST /sharing/certificate` and `POST /sharing/connect` refuse every principal but `this_mac`: a
+paired device's token passes the share listener's API row and is refused there (`api/request-path.test.ts`, row 6).
 
-**Routes only the builder's clients may call.** `POST`, `GET` and `DELETE /review-links` pass `this_mac` and
-`device` and refuse the dev-UI and render tokens (`api/request-path.test.ts`); no MCP, builder-bridge or lane
-route makes, starts over or revokes a link, since a link lets someone outside use the builder's app.
+**Routes only the builder's clients may call.** `POST /review-router/connect`, `POST /review-router/test`,
+`DELETE /review-router`, `PUT /sharing/stay-reachable`, and `POST`, `GET` and `DELETE /review-links` pass `this_mac` and
+`device` and refuse the dev-UI, render and agents' tokens and an MCP session's (`api/request-path.test.ts`); no MCP,
+builder-bridge or lane route makes, starts over or revokes a link, since a link lets someone outside use the builder's
+app. `GET /review-router` reads status only.
+
+**A lost, unlocked phone** can connect this Mac to a router of the thief's, once none is connected or after disconnecting
+the builder's. That router then sees the previews of links made after, and can sign requests to the apps those links name.
+It is less than the phone's token already allows, a session with Full access (§4.16), but revoking the phone doesn't undo
+it (`decisions/2026-12-26-a-paired-device-connects-review-links-and-keeps-the-mac-awake.md`).
 
 **Known and accepted.** Port 7844 is open to any host, so a device that listens there on any network the Mac is
-on is reachable by a tunnel repointed from Cloudflare's side; the follow-up is a forwarder outside the sandbox.
+on is reachable by a tunnel repointed, from Cloudflare's side or by a paired device's Connect; the follow-up is a forwarder outside the sandbox.
 No WebSockets through the door (`decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`).
 A router or Cloudflare account that is broken into can read live previews and sign requests that reach only the
 apps a live link names. **Loopback, the narrowed claim:** a link needs Allow loopback, so its app, like the page's

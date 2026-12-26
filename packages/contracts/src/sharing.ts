@@ -70,7 +70,7 @@ export const PutSharingBody = z.object({
 });
 export type PutSharingBody = z.infer<typeof PutSharingBody>;
 
-/** `PUT /sharing/stay-reachable`, from the window on this Mac only. */
+/** `PUT /sharing/stay-reachable`. */
 export const StayReachableBody = z.object({ enabled: z.boolean() });
 export type StayReachableBody = z.infer<typeof StayReachableBody>;
 

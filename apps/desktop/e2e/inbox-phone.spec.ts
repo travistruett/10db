@@ -366,6 +366,42 @@ test('the phone chats in a project it picks, plans there and files a task', asyn
   await expect.poll(taskTitles).toContain('Say which fonts we use');
 });
 
+test("the phone changes the Mac's own settings, and is told where to sign in to Cloudflare", async ({
+  request,
+}) => {
+  const mobilePage = made(mobile, "the phone's page");
+  await mobilePage.goto(new URL('/app/settings/remote-access', mobilePage.url()).href);
+  await expect(
+    mobilePage.getByText(/Stop Sharing and the port are set in 10db there/),
+  ).toBeVisible();
+  const staysReachable = async () =>
+    z
+      .looseObject({ stayReachable: z.boolean() })
+      .parse(
+        await (await request.get(`${daemonUrl}/sharing`, { headers: auth, maxRetries: 2 })).json(),
+      ).stayReachable;
+  const stay = mobilePage.getByRole('switch', { name: 'Stay Reachable' });
+  await expect(stay).not.toBeChecked();
+  await stay.click();
+  await expect(stay).toBeChecked();
+  await expect.poll(staysReachable).toBe(true);
+  await stay.click();
+  await expect.poll(staysReachable).toBe(false);
+
+  // The sign-in can't finish here, so the setup offers the address and key alone, and the daemon takes them: nothing
+  // answers at this address, and the words are the Mac's.
+  await mobilePage.getByRole('button', { name: 'Set Up Review Links' }).click();
+  const setup = mobilePage.getByRole('dialog', { name: 'Set Up Review Links' });
+  await expect(setup.getByText(/^Sign in to Cloudflare in 10db on /)).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Connect Cloudflare' })).toHaveCount(0);
+  await setup.getByRole('textbox', { name: 'Address' }).fill('ftp://router.example');
+  await setup.getByLabel('Setup Key').fill('setup-key');
+  await setup.getByRole('button', { name: 'Connect This Mac' }).click();
+  await expect(setup.getByText(/router's https address/)).toBeVisible();
+  await setup.getByRole('button', { name: 'Close' }).click();
+  await expect(setup).toBeHidden();
+});
+
 test("another Mac's window adds this one as its host by name and code, and every request then goes to the host", async ({
   page,
   request,
@@ -647,9 +683,21 @@ test('what works only on the host says so and offers the host’s way: New Proje
   expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(
     true,
   );
-  // Remote Access is the host's own: one line, and no switch that would cut this window off.
+  // Remote Access has the host's settings, and neither Stop Sharing, which would cut this window off, nor this
+  // laptop's own login item.
   await laptop.goto('/settings/remote-access');
-  await expect(laptop.getByText(/^Remote Access is set on mac itself/)).toBeVisible();
+  await expect(
+    laptop.getByText(/^These are mac's settings\. Stop Sharing and the port are set in 10db there/),
+  ).toBeVisible();
+  await expect(laptop.getByRole('switch', { name: 'Stay Reachable' })).toBeVisible();
+  await expect(laptop.getByRole('switch', { name: 'Open at Login' })).toHaveCount(0);
+  const loginItemCalls = await laptop.evaluate(() =>
+    (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls.filter((call) =>
+      call.cmd.startsWith('plugin:autostart'),
+    ),
+  );
+  expect(loginItemCalls).toEqual([]);
+  await expect(laptop.getByRole('button', { name: 'Stop Sharing' })).toHaveCount(0);
   await shot(testInfo, 'remote-access-on-host');
   await laptop.goto('/settings/capacity');
   await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();

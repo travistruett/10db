@@ -159,11 +159,15 @@ and loads none of the project's settings or hooks into it.
 - **No open ports by default.** 10db listens only on `127.0.0.1`, so nothing off your Mac can reach it.
 - **Sharing your Mac is off until you turn it on.** Share this Mac puts 10db on your Tailscale network
   through `tailscale serve`: HTTPS, your tailnet only, never the public internet. Only paired devices get in,
-  each with its own token. **A paired device can do what the 10db window can**, except connect review
-  links, and it can pair another device. **A device token doesn't expire**; it works until you revoke the
-  device, which closes its connections at once. A laptop keeps its token in the login Keychain; a phone keeps
-  it in the browser's storage for the 10db page. Treat a paired phone as a key to 10db, and revoke it if you
-  lose it.
+  each with its own token. **A paired device can do what the 10db window can**, running commands on your Mac
+  included, and it can pair another device. Three things stay with the window on the Mac: the Cloudflare sign-in that
+  sets up review links, getting the Mac's certificate and turning Tailscale on. **A device token doesn't expire**; it
+  works until you revoke the device, which closes its connections at once. A laptop keeps its token in the login
+  Keychain; a phone keeps it in the browser's storage for the 10db page.
+- **Treat a paired phone as a key to 10db, and revoke it if you lose it** (Settings › Devices). Revoking doesn't undo
+  what it did, so look for three more things: a device you don't know in Devices, a link you didn't make in
+  Settings › Remote Access, and, under Review Links there, a link service that isn't yours. Remove, revoke or
+  disconnect what you find.
 - **Phone notifications** carry only a card's kind and a short headline, never its body, options or paths,
   because a lock screen is public. 10db posts them only to the browsers' own push services (Google,
   Mozilla, Apple, Microsoft), never to an address a device names.
@@ -189,7 +193,8 @@ What to know:
   `localhost`, your dev database included. Give copies data of their own.
 - **Port 7844 is open to any host.** The tunnel runs in its own sandbox, but Seatbelt can't name Cloudflare's
   servers, so its outbound port 7844 is open to any address. A device listening on 7844 on a network your Mac
-  is on could be reached by a tunnel someone repointed from Cloudflare's side. A forwarder that closes this is
+  is on could be reached by a tunnel someone repointed, from Cloudflare's side or by connecting your Mac to a link
+  service of theirs with a paired device. A forwarder that closes this is
   designed, not built.
 - **A link lasts at most 30 days.** Its address is kept in 10db's database so you can copy it again, so a
   copied database or backup holds working links until they expire. New Link and End All kill one at once.

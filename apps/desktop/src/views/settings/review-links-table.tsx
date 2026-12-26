@@ -19,6 +19,7 @@ import {
   useRevokeAll,
 } from '../../daemon/review-link-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
+import { StackingTable } from '../../shell/record-table';
 import { fromNow, useNow } from '../../shell/relative';
 import { snapshotLabel } from '../workbench/review-snapshot';
 import { START_OVER_ASK } from '../workbench/start-over-ask';
@@ -33,6 +34,9 @@ function listed(link: ReviewLinkDto): boolean {
   if (link.state === ReviewLinkState.Failed) return false;
   return link.state !== ReviewLinkState.Ended || link.routerToldAt === null;
 }
+
+/** Under this the columns would be cut off, so the table scrolls sideways, and on the phone its rows are cards. */
+const LINKS_MIN_WIDTH = 600;
 
 /** What End All ends: the links still serving or being made. */
 function endable(link: ReviewLinkDto): boolean {
@@ -237,87 +241,89 @@ export function ReviewLinksTable() {
             Review.
           </Text>
         ) : (
-          <Table verticalSpacing="sm" horizontalSpacing="md">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Reviewer</Table.Th>
-                <Table.Th>Page</Table.Th>
-                <Table.Th>State</Table.Th>
-                <Table.Th>Notes</Table.Th>
-                <Table.Th>Expires</Table.Th>
-                <Table.Th w={40} />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {rows.map((link) => {
-                const state = stateOf(link);
-                const mine = note?.id === link.id ? note : null;
-                const project = projects?.find((p) => p.id === link.projectId);
-                return (
-                  <Table.Tr key={link.id}>
-                    <Table.Td>
-                      <Text size="sm">{link.name}</Text>
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm">{link.pageLabel}</Text>
-                      <Text size="xs" c="dimmed">
-                        {snapshotLabel(link)}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {`${project?.name ?? 'Project'} · ${link.route}`}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td maw={280}>
-                      <ConnectionStatus tone={state.tone} label={state.line} />
-                      {mine === null ? null : (
-                        <Text size="xs" c={mine.failed ? 'red' : 'dimmed'}>
-                          {mine.text}
+          <StackingTable minWidth={LINKS_MIN_WIDTH}>
+            <Table verticalSpacing="sm" horizontalSpacing="md">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Reviewer</Table.Th>
+                  <Table.Th>Page</Table.Th>
+                  <Table.Th>State</Table.Th>
+                  <Table.Th>Notes</Table.Th>
+                  <Table.Th>Expires</Table.Th>
+                  <Table.Th w={40} />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {rows.map((link) => {
+                  const state = stateOf(link);
+                  const mine = note?.id === link.id ? note : null;
+                  const project = projects?.find((p) => p.id === link.projectId);
+                  return (
+                    <Table.Tr key={link.id}>
+                      <Table.Td data-lead="">
+                        <Text size="sm">{link.name}</Text>
+                      </Table.Td>
+                      <Table.Td data-label="Page">
+                        <Text size="sm">{link.pageLabel}</Text>
+                        <Text size="xs" c="dimmed">
+                          {snapshotLabel(link)}
                         </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      {link.openNotes === 0 ? (
-                        <Text size="sm" c="dimmed">
-                          None
+                        <Text size="xs" c="dimmed">
+                          {`${project?.name ?? 'Project'} · ${link.route}`}
                         </Text>
-                      ) : (
-                        <Anchor
-                          size="sm"
-                          renderRoot={(props) => (
-                            <Link
-                              {...props}
-                              to="/inbox"
-                              search={{ kind: InboxKind.Feedback, project: link.projectId }}
-                            />
-                          )}
-                        >
-                          {`${String(link.openNotes)} in the Inbox`}
-                        </Anchor>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm">{fromNow(link.expiresAt, now)}</Text>
-                    </Table.Td>
-                    <Table.Td>
-                      {link.state === ReviewLinkState.Ended ? null : (
-                        <LinkMenu
-                          link={link}
-                          now={now}
-                          onCopy={() => void copy(link)}
-                          onAct={(action) => {
-                            run(link, action);
-                          }}
-                          onAsk={(action) => {
-                            setAsking({ link, action });
-                          }}
-                        />
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
+                      </Table.Td>
+                      <Table.Td maw={280} data-label="State">
+                        <ConnectionStatus tone={state.tone} label={state.line} />
+                        {mine === null ? null : (
+                          <Text size="xs" c={mine.failed ? 'red' : 'dimmed'}>
+                            {mine.text}
+                          </Text>
+                        )}
+                      </Table.Td>
+                      <Table.Td data-label="Notes">
+                        {link.openNotes === 0 ? (
+                          <Text size="sm" c="dimmed">
+                            None
+                          </Text>
+                        ) : (
+                          <Anchor
+                            size="sm"
+                            renderRoot={(props) => (
+                              <Link
+                                {...props}
+                                to="/inbox"
+                                search={{ kind: InboxKind.Feedback, project: link.projectId }}
+                              />
+                            )}
+                          >
+                            {`${String(link.openNotes)} in the Inbox`}
+                          </Anchor>
+                        )}
+                      </Table.Td>
+                      <Table.Td data-label="Expires">
+                        <Text size="sm">{fromNow(link.expiresAt, now)}</Text>
+                      </Table.Td>
+                      <Table.Td>
+                        {link.state === ReviewLinkState.Ended ? null : (
+                          <LinkMenu
+                            link={link}
+                            now={now}
+                            onCopy={() => void copy(link)}
+                            onAct={(action) => {
+                              run(link, action);
+                            }}
+                            onAsk={(action) => {
+                              setAsking({ link, action });
+                            }}
+                          />
+                        )}
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          </StackingTable>
         )}
       </Paper>
       <ConfirmModal

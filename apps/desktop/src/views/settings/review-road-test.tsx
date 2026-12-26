@@ -1,7 +1,7 @@
 import { ReviewRoadFailure, ReviewRoadTestDto, ReviewRoadWarning } from '@10db/contracts';
 import { Anchor, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { DaemonRequestError, readJson } from '../../daemon/client';
+import { readJson } from '../../daemon/client';
 import { useDaemon } from '../../daemon/provider';
 import { reviewRouterKeys } from '../../daemon/review-link-queries';
 import { openSignInPage } from '../../desktop/tauri';
@@ -11,13 +11,6 @@ import { showPageNotOpened } from '../../shell/page-not-opened';
 export const STEPS_GUIDE =
   'https://github.com/travistruett/10db/blob/main/docs/review-router-setup.md';
 const TOKEN_STEP = `${STEPS_GUIDE}#4-the-narrow-token-for-the-router-make-it-before-the-deploy`;
-
-/** The daemon's words for a refusal; a 403 is a window that isn't this Mac's. */
-export function refusalWords(error: Error): string {
-  return error instanceof DaemonRequestError && error.status === 403
-    ? 'Set this up from the 10db window on the Mac that runs 10db.'
-    : error.message;
-}
 
 /** Sends one signed request from the router through the tunnel to this Mac. */
 export function useRoadTest() {
