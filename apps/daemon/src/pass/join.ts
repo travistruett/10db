@@ -107,9 +107,8 @@ export async function joinPass(
           const ids = [...tasks.map((t) => t.id), ...made];
           joinPassRows(w, passId, ids);
           markTasksMadeByPass(w, passId, made);
-          const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
           const all = ids.map((id) => getTask(w.tx, id));
-          const waiting = startPassTasks(w, project, pass.id, pass.batchId, all, leaseExpiresAt);
+          const waiting = startPassTasks(w, project, pass.id, pass.batchId, all);
           return { joined: ids, waiting };
         });
       } catch (error) {

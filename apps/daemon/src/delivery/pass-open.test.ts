@@ -84,7 +84,7 @@ const PAGES: Partial<ProjectInput> = {
 let h: DeliveryHarness;
 /** A put-back that puts nothing back: the tasks these tests open have no kept work. */
 const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
-const LEASE = { leaseMs: 60_000, putBack: nothingKept };
+const LEASE = { putBack: nothingKept };
 
 function harness(project: Partial<ProjectInput> = {}, trigger = true): DeliveryHarness {
   h = createDeliveryHarness({ ...PAGES, ...project }, { trigger });
@@ -209,8 +209,6 @@ describe('opening a pass', () => {
           workstreamId: ws.id,
           kind: 'area',
           name: 'people',
-          exclusive: true,
-          leaseExpiresAt: w.now,
           releasedAt: null,
           createdAt: w.now,
           updatedAt: w.now,

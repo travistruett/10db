@@ -873,7 +873,6 @@ export async function createTestEngine(
           projectId: row.projectId,
           workstreamId: id,
           requests: claimRequestsForTask(task, getProject(ctx.tx, row.projectId)),
-          leaseExpiresAt: lease,
         });
         if (!claims.ok) throw new Error(`claim conflict on ${claims.conflict.name}`);
         const f = acquireLease(ctx, id, 'test-daemon', lease);

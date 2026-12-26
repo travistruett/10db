@@ -181,7 +181,7 @@ export async function openPassWorld(
           ...(boardPeople === null ? { pages: ['people'] } : {}),
           ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
         },
-        { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
+        { putBack: opts.putBack ?? nothingKept },
         copies,
       ),
     ),
@@ -361,7 +361,7 @@ export async function openWholeProjectWorld(
       openPass(
         h.ctx,
         { projectId: h.project.id, name: 'Knock it out', taskIds: [], pages: ['settings'] },
-        { leaseMs: 60_000, putBack: nothingKept },
+        { putBack: nothingKept },
         copies,
       ),
     ),

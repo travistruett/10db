@@ -81,7 +81,6 @@ async function world(crash: { at: Crash }, { commit } = { commit: true }) {
         projectId: project.id,
         workstreamId: ws.id,
         requests: claimRequestsForTask(task, project),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!claimed.ok) throw new Error('the claim was refused');
       transitionWorkstream(ctx, ws.id, { to: WorkstreamState.Starting, fence: null });
@@ -355,7 +354,6 @@ describe('parking a lane run in Your folder', () => {
         projectId: h.project.id,
         workstreamId: working,
         requests: [{ kind: ClaimKind.Area, name: 'ui' }],
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!claimed.ok) throw new Error('the claim was refused');
       transitionWorkstream(ctx, working, { to: WorkstreamState.Starting, fence: null });

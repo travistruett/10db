@@ -332,7 +332,7 @@ describe('Finish', () => {
           w.opened.pass.id,
           { pages: [], taskIds: [w.people.id], firstMessage: null },
           Answerer.Builder,
-          { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
+          { putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read('src/people/page.tsx'), name).toBe('People: UI work work\n');
 

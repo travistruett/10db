@@ -194,7 +194,7 @@ describe('the check after each turn', () => {
       passId(),
       { pages: ['billing', 'admin'], taskIds: [], firstMessage: null },
       Answerer.Builder,
-      { leaseMs: 60_000, putBack: nothingKept },
+      { putBack: nothingKept },
     );
     const pageOf = (area: string): TaskDto => {
       const task = listPassTasks(w.h.store.db, passId()).find((t) => t.areas.includes(area));

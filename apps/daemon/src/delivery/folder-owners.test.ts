@@ -46,7 +46,6 @@ describe('folderOwners', () => {
           projectId: project.id,
           workstreamId: ws.id,
           requests: claims,
-          leaseExpiresAt: '2999-01-01T00:00:00.000Z',
         });
         if (!got.ok) throw new Error(`claim conflict on ${got.conflict.name}`);
         for (const to of [WorkstreamState.Starting, WorkstreamState.Running])

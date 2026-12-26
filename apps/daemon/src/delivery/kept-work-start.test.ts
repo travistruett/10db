@@ -75,7 +75,6 @@ function holdAreas(ctx: WriteContext, run: WorkstreamDto, task: TaskDto): void {
     projectId: run.projectId,
     workstreamId: run.id,
     requests: claimRequestsForTask(getTask(ctx.tx, task.id), getProject(ctx.tx, run.projectId)),
-    leaseExpiresAt: '2999-01-01T00:00:00.000Z',
   });
   if (!claimed.ok) throw new Error('the run could not claim its areas');
 }
@@ -364,7 +363,6 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
             projectId: run.projectId,
             workstreamId: run.id,
             requests: [{ kind: ClaimKind.Area, name: 'ui' }],
-            leaseExpiresAt: '2999-01-01T00:00:00.000Z',
           });
         });
         await putBackAtStart(h.ctx, run.id, new AbortController().signal);

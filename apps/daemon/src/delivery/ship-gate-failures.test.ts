@@ -134,7 +134,7 @@ describe('a shipping gate that fails', () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Polish pages', taskIds: [settings.id] },
-      { leaseMs: 60_000, putBack: nothingKept },
+      { putBack: nothingKept },
     );
     const batchId = opened.batch.id;
     const copy = copyFolderOf(h.ctx, opened);

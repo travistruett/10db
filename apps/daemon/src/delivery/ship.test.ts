@@ -909,7 +909,6 @@ describe('Ship anyway, Retry and Abandon', () => {
         projectId: h.project.id,
         workstreamId: beta.id,
         requests: claimRequestsForTask(getTask(c.tx, beta.taskId), h.project),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       }),
     );
     h.settle(beta.id, 'RUNNING');

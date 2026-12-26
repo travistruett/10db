@@ -533,7 +533,7 @@ function heldNow(a: Asking): AcquireResult | null {
 }
 
 /**
- * One try, in one write: the claim shares the workstream's lease, which the scheduler's heartbeat renews.
+ * One try, in one write: the claim is the workstream's until a write releases it.
  * A claim held by a task queued behind another is taken in the same write, but only while that task can't
  * run: a pair's record queues it, its row is `Queued`, it holds no lease and it is not a lane run (the
  * scheduler parks a lane run, which puts its files out first). The asker may be the task it is queued behind
@@ -553,7 +553,6 @@ function tryAcquire(a: Asking): {
       projectId: a.projectId,
       workstreamId: me,
       requests: [{ kind: a.kind, name: a.name }],
-      leaseExpiresAt: row.leaseExpiresAt ?? ctx.now,
       copyHazards: copyHazardNames(getProject(ctx.tx, a.projectId)),
       ...(areaScope ? { areaScope } : {}),
     };

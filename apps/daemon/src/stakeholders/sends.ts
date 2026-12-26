@@ -293,9 +293,8 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
       const card = getInboxItem(state.db, inboxItemId);
       if (card.state !== InboxState.Open) {
         // The card closed before anything was posted: there is nothing to open and nothing to say.
-        const reason = closeReasonOf(card, true) ?? 'cancelled';
         state.write((ctx) => {
-          closeSend(ctx, sendId, reason);
+          closeSend(ctx, sendId);
         });
         return;
       }
@@ -546,7 +545,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
         );
         return { teamId: live.teamId, reason: 'taken_back' as const };
       }
-      closeSend(ctx, sendId, reason);
+      closeSend(ctx, sendId);
       return { teamId: live.teamId, reason };
     });
     const slackClient = clientOf(closed?.teamId ?? null);
@@ -687,7 +686,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
       state.write((ctx) => {
         giveToBuilder(ctx, cardId);
         overrideRouteCalls(ctx, cardId);
-        if (found.state === 'draft') closeSend(ctx, found.id, 'taken_back');
+        if (found.state === 'draft') closeSend(ctx, found.id);
       });
       // A post still in flight is closed, and the line said, once it lands (`landed`).
       if (found.state === 'sent')
@@ -819,10 +818,8 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
             );
           } else if (getInboxItem(state.db, send.inboxItemId).state !== InboxState.Open) {
             // The card closed while the post was in flight and nothing landed: there is nothing to post.
-            const card = getInboxItem(state.db, send.inboxItemId);
-            const reason = closeReasonOf(card, true) ?? 'cancelled';
             state.write((ctx) => {
-              closeSend(ctx, pending.id, reason);
+              closeSend(ctx, pending.id);
             });
           } else {
             await postMessage(
@@ -851,8 +848,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
         if (reason === null) return;
         state.write((ctx) => {
           const live = sendForCard(ctx.tx, card.id);
-          if (live?.id === found.id && live.state === 'draft')
-            closeSend(ctx, found.id, reason === 'builder' ? 'builder' : 'cancelled');
+          if (live?.id === found.id && live.state === 'draft') closeSend(ctx, found.id);
         });
         return;
       }

@@ -377,7 +377,6 @@ async function seedSession(
       projectId: seeded.project.id,
       workstreamId: seeded.workstream.id,
       requests: areas.map((name) => ({ kind: 'area' as const, name })),
-      leaseExpiresAt: ctx.now,
       ...(seeded.areaScope ? { areaScope: seeded.areaScope } : {}),
     });
     patchWorkstream(ctx, seeded.workstream.id, null, {
@@ -749,7 +748,6 @@ describe('edits left behind in a shared checkout', () => {
         projectId: alpha.project.id,
         workstreamId: alpha.workstream.id,
         requests: [{ kind: 'area', name: 'web' }],
-        leaseExpiresAt: ctx.now,
       });
     });
     expect(takenFrom(state.db, alpha.workstream.id).map((record) => record.to)).toEqual([

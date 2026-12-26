@@ -215,7 +215,7 @@ describe('abandonPass', () => {
     const opened = await openPass(
       w.h.ctx,
       { projectId: w.h.project.id, name: 'Again', taskIds: [next.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }) },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }) },
     );
     expect(opened.pass.state).toBe(PassState.Open);
   });
@@ -581,7 +581,7 @@ describe('abandonPass', () => {
           w.opened.pass.id,
           { pages: [], taskIds: [w.settings.id], firstMessage: null },
           Answerer.Builder,
-          { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
+          { putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read('src/settings/page.tsx'), name).toBe('settings, the turn\n');
 

@@ -121,7 +121,7 @@ describe("a pass's copy is ready once its app answers", () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
     );
     await waitFor(
       () => getPass(h.store.db, opened.pass.id).copy.state === PassCopyState.NeedsLocalhost,
@@ -178,7 +178,7 @@ describe("a pass's copy is ready once its app answers", () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
     );
     const passId = opened.pass.id;
     const verdictOf = () => getPass(h.store.db, passId).copy.verdict;
@@ -252,7 +252,7 @@ describe("a pass's copy is ready once its app answers", () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
     );
     const passId = opened.pass.id;
     // The start was refused, so the copy failed at the app with the sentence.

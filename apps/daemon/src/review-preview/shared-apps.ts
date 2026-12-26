@@ -429,7 +429,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     if (link !== null) {
       const { repoPath } = getProject(deps.state.db, link.projectId);
       await deps.git.deleteKeptRef(repoPath, reviewRef(share.linkId, share.number));
-      write(share, { state: ReviewGenerationState.Ended, endedAt: deps.state.now() });
+      write(share, { state: ReviewGenerationState.Ended });
     }
     shares.delete(keyOf(share.linkId, share.number));
   }

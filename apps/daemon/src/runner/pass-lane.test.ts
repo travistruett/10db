@@ -513,7 +513,6 @@ describe('a message to a page whose sign-off waits', () => {
         projectId: engine.project.id,
         workstreamId: id,
         requests: [{ kind: 'area', name: 'src' }],
-        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
       });
       const claim = held.ok ? held.claims.find((c) => c.name === 'src') : undefined;
       if (!claim) throw new Error('src was not claimed');
@@ -936,7 +935,6 @@ describe('the guard of a pass lane', () => {
     );
     const startSha = git('rev-parse', 'HEAD');
     git('switch', '-q', '-c', PASS_BRANCH);
-    const lease = new Date(Date.now() + 60_000).toISOString();
     const ids = engine.state.write((ctx) => {
       const settings = insertTask(ctx, engine.project.id, {
         title: PAGE_TITLE,
@@ -960,14 +958,12 @@ describe('the guard of a pass lane', () => {
         projectId: engine.project.id,
         workstreamId: theirs.id,
         requests: [{ kind: 'area', name: 'people' }],
-        leaseExpiresAt: lease,
       });
       // This page's agent holds the shared area, as request_claim grants it for a turn.
       acquireClaims(ctx, {
         projectId: engine.project.id,
         workstreamId: mine.id,
         requests: [{ kind: 'area', name: 'src' }],
-        leaseExpiresAt: lease,
       });
       insertBuilderMessage(ctx, settings.id, { body: 'Make the form tidy', files: [] });
       return { mine: mine.id };

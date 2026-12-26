@@ -60,7 +60,6 @@ describe('keepTurnWork', () => {
         projectId: h.project.id,
         workstreamId: runOf(settings),
         requests: claimRequestsForTask(settings, getProject(c.tx, h.project.id)),
-        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
       }),
     );
     write('pnpm-lock.yaml', 'lock: 2\n');
@@ -129,7 +128,6 @@ describe('keepTurnWork', () => {
         projectId: h.project.id,
         workstreamId,
         requests: claimRequestsForTask(settings, getProject(c.tx, h.project.id)),
-        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
       }),
     );
     write('pnpm-lock.yaml', 'lock: 2\n');
@@ -176,7 +174,6 @@ describe('keepTurnWork in a pass of one', () => {
           projectId: world.project.id,
           workstreamId: one.runOf(task),
           requests: [{ kind: 'hazard', name: 'deps' }],
-          leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
         }),
       );
       const again = await keepTurnWork(one.deps, { workstreamId: one.runOf(task), turnId: null });

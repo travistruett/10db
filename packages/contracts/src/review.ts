@@ -408,9 +408,6 @@ export const ReviewGenerationState = {
 export type ReviewGenerationState =
   (typeof ReviewGenerationState)[keyof typeof ReviewGenerationState];
 
-export const ReviewLinkMode = { Builder: 'builder', Triage: 'triage' } as const;
-export type ReviewLinkMode = (typeof ReviewLinkMode)[keyof typeof ReviewLinkMode];
-
 /**
  * How a project's guest build is previewed (§3.4). A field it leaves out takes its default, so a project
  * that declares nothing gets `framing: rewrite`: the door lets the shell frame the build.
@@ -481,7 +478,6 @@ export const ReviewLinkDto = z.strictObject({
   label: ReviewLabel,
   state: z.enum(ReviewLinkState),
   failure: z.string().nullable(),
-  following: z.boolean(),
   /** A later turn has settled for this page in this pass. A hand edit need not have a turn. */
   hasLaterTurns: z.boolean().optional(),
   liveGeneration: z.int().positive().nullable(),
