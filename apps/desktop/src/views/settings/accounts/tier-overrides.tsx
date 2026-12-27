@@ -2,7 +2,13 @@ import { type AccountId, type ModelRowDto, MODEL_TIERS, type ModelTier } from '@
 import { Select, Stack, Text } from '@mantine/core';
 import { useModelOffers, useModels } from '../../../daemon/model-queries';
 import { TIER_LABEL } from '../model-labels';
-import { modelLabel, offeredModelGroups, unlistedLabel } from '../model-setting-options';
+import { ModelOptionLine } from '../model-option-line';
+import {
+  isOlderModel,
+  modelLabel,
+  offeredModelGroups,
+  unlistedLabel,
+} from '../model-setting-options';
 import type { AccountFormValues } from './account-form-values';
 
 /** The select value of a tier left to 10db. A model's value carries a prefix, so no model ID can equal it. */
@@ -53,6 +59,13 @@ function TierSelect({
       data={[{ value: AUTOMATIC, label: 'Automatic' }, ...groups, ...unlisted]}
       value={current === '' ? AUTOMATIC : `${MODEL_PREFIX}${current}`}
       allowDeselect={false}
+      renderOption={({ option, checked }) => (
+        <ModelOptionLine
+          label={option.label}
+          older={isOlderModel(models.find((m) => `${MODEL_PREFIX}${m.model}` === option.value))}
+          checked={checked}
+        />
+      )}
       onChange={(value) => {
         if (value === null) return;
         onChange(value.startsWith(MODEL_PREFIX) ? value.slice(MODEL_PREFIX.length) : '');

@@ -430,7 +430,8 @@ export function FreshTab({
         {documentPicker}
         {chips}
         {tab.parent !== null ? null : (
-          <Group justify="flex-end" mt={4}>
+          // The chip's overhang (`.toggle`) is given back, so its fill ends at the starters' edge while it is on.
+          <Group justify="flex-end" mt="md" pr={6}>
             <PlanChip open={tab.plan} onToggle={switchPlan} pending={chosen} />
           </Group>
         )}

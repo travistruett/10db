@@ -3,6 +3,7 @@ import { Button, Group, Menu, Text, Tooltip } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useModels } from '../daemon/model-queries';
+import { isOlderModel } from '../views/settings/model-setting-options';
 import {
   chipLabel,
   effortLabel,
@@ -89,7 +90,12 @@ export function ModelMenuItems({
     if (next !== effort) onPick(picked, next);
   };
   const item = (model: string) => (
-    <Menu.RadioItem closeMenuOnClick key={model} value={model}>
+    <Menu.RadioItem
+      closeMenuOnClick
+      key={model}
+      value={model}
+      {...(isOlderModel(rows.get(model)) ? { c: 'dimmed' } : {})}
+    >
       {model === defaultModel ? `${nameOf(model, rows)} (default)` : nameOf(model, rows)}
     </Menu.RadioItem>
   );

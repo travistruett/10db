@@ -77,7 +77,13 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const navigate = useNavigate();
   // On the phone the list is a page of its own: nothing is picked, opened or moved to for the builder.
   const { listFirst } = useFrameSlots();
-  const [fresh, setFresh] = useState<readonly FreshTabState[]>(readFreshTabs);
+  // Sessions opens a kept tab plain, with its Planning switch off, unless the address asks for that tab (⌘⇧N, New
+  // Goal) or it holds words or files the builder began planning with.
+  const [fresh, setFresh] = useState<readonly FreshTabState[]>(() =>
+    readFreshTabs().map((tab) =>
+      tab.id === search.fresh || freshHolds(tab.id) ? tab : { ...tab, plan: false },
+    ),
+  );
   // The fresh tabs this screen has let go, which the storage still holds until its next write.
   const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
   // The fresh tabs the builder closed, which a session still being made from one must find when it is done.

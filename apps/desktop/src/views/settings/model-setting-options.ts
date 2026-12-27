@@ -95,19 +95,13 @@ function isOffered(model: ModelRowDto, accountIds: readonly AccountId[] | null):
   return model.availableOn.some((id) => accountIds === null || accountIds.includes(id));
 }
 
-/** How a model reads in a list: its name, with a replaced or Unknown one marked. */
-export const modelLabel = (model: ModelRowDto): string => {
-  switch (model.status) {
-    case ModelStatus.Unknown:
-      return `${model.name} (Unknown)`;
-    case ModelStatus.Superseded:
-      return `${model.name} (superseded)`;
-    case ModelStatus.Current:
-    case ModelStatus.Retired:
-    case ModelStatus.NotRunnable:
-      return model.name;
-  }
-};
+/** How a model reads in a list: its name, with an Unknown one marked. A replaced one is dim (`isOlderModel`). */
+export const modelLabel = (model: ModelRowDto): string =>
+  model.status === ModelStatus.Unknown ? `${model.name} (Unknown)` : model.name;
+
+/** Whether a newer model has replaced this one, which lists draw dim. */
+export const isOlderModel = (model: ModelRowDto | undefined): boolean =>
+  model?.status === ModelStatus.Superseded;
 
 /** The heading of a tier's models in a list; models the catalogue does not rank go under "Unknown tier". */
 export const tierGroupLabel = (tier: ModelTier | null): string =>
@@ -141,7 +135,6 @@ export function unlistedLabel(
   loading: boolean,
 ): string {
   if (loading) return model;
-  if (row?.status === ModelStatus.Superseded) return `${row.name} (superseded)`;
   if (row?.status === ModelStatus.NotRunnable) return `${row.name} (not runnable)`;
   return `${row?.name ?? model} (not offered)`;
 }

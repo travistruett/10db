@@ -32,7 +32,7 @@ import { useSelectedProject } from '../../shell/selected-project';
 import { CancelRunModal } from '../board/cancel-run-modal';
 import { ProjectTaskDrawer } from '../board/project-task-drawer';
 import { canCloseRun, canRetryRun } from '../board/task-state';
-import { useNewPlan } from '../sessions/start-fresh-tab';
+import { useNewSession } from '../sessions/start-fresh-tab';
 import { InboxTab, ON_CARD, rememberSelected } from '../inbox/inbox-search';
 import { OpenRowKind, type OpenRow } from '../inbox/inbox-row-item';
 import { useOpenInboxCount } from '../inbox/inbox-count';
@@ -65,7 +65,7 @@ export function FactoryOverview({
   const here = useNavigate({ from: '/factory' });
   // The run the builder is being asked to confirm cancelling, from the open task's drawer.
   const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
-  const newPlan = useNewPlan();
+  const newSession = useNewSession({ plan: false });
   const shown = filter === null ? projects : projects.filter((p) => p.id === filter);
   const runs = useWorkstreams({ active: false });
   const passesRead = useQuery(livePassesOptions(client));
@@ -182,7 +182,7 @@ export function FactoryOverview({
       <EmptyState
         icon={IconBuildingFactory2}
         title="Nothing is running"
-        action={{ label: 'New Session', icon: IconPlus, onClick: newPlan }}
+        action={{ label: 'New Session', icon: IconPlus, onClick: newSession }}
       >
         Start a ready task from the Board, or plan new work in a session.
       </EmptyState>
