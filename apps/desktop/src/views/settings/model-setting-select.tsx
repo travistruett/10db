@@ -1,8 +1,10 @@
 import type { AccountId, ModelSetting } from '@10db/contracts';
 import { Select, type ComboboxProps } from '@mantine/core';
 import { useModels } from '../../daemon/model-queries';
+import { ModelOptionLine } from './model-option-line';
 import {
   CURRENT_SETTING_GROUP,
+  isOlderModel,
   NO_SETTING,
   settingChoices,
   settingValue,
@@ -65,6 +67,14 @@ export function ModelSettingSelect(props: ModelSettingSelectProps) {
       data={groups}
       value={shown}
       allowDeselect={false}
+      renderOption={({ option, checked }) => {
+        const setting = settings.get(option.value);
+        const row =
+          setting?.kind === 'model'
+            ? models.data?.find((m) => m.model === setting.model)
+            : undefined;
+        return <ModelOptionLine label={option.label} older={isOlderModel(row)} checked={checked} />;
+      }}
       {...(props.comboboxProps === undefined ? {} : { comboboxProps: props.comboboxProps })}
       onChange={choose}
     />

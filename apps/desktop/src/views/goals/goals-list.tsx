@@ -35,7 +35,7 @@ import { StackedBar } from '../factory/stacked-bar';
 import { StatusDot } from '../../shell/status-dot';
 import { sortRows, type Comparators } from '../knowledge/knowledge-sort';
 import { KnowledgeTable, ACTIONS_COLUMN, ActionsCell } from '../knowledge/knowledge-table';
-import { useNewPlan } from '../sessions/start-fresh-tab';
+import { useNewSession } from '../sessions/start-fresh-tab';
 import { NextAction, nextStep } from './goal-next-step';
 
 const ACTION_LABEL: Readonly<Record<NextAction, string>> = {
@@ -80,7 +80,7 @@ export interface GoalsListProps {
  * objective and the session a goal was planned in are in the title's hover card.
  */
 export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
-  const newPlan = useNewPlan();
+  const newPlan = useNewSession({ plan: true });
   const navigate = useNavigate();
   const [shelf, setShelf] = useState<GoalShelf>(GoalShelf.Open);
   const [sort, setSort] = useState<DataTableSortStatus<GoalSummaryDto>>(BY_STATUS);
