@@ -1,6 +1,7 @@
 # The phone does what the window does
 
 - **Date:** 2026-12-26
+- **Amended by:** `decisions/2026-12-26-a-paired-device-connects-review-links-and-keeps-the-mac-awake.md`, for the routes the daemon keeps to this Mac
 
 ## Decision
 

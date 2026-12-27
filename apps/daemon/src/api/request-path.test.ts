@@ -31,7 +31,7 @@ import {
 } from '../devices';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
-import { createScreenBroker, renderMayRead } from '../screens';
+import { createScreenBroker, devUiMayRead, renderMayRead } from '../screens';
 import { createSharingService, startShareListener } from '../sharing';
 import { createApp } from './app';
 import { Listener, type ListenerAllowlists } from '../listeners';
@@ -41,6 +41,7 @@ const UI = 'ui-token-for-tests';
 const DEV_UI = 'dev-ui-token-for-tests';
 const RENDER = 'render-token-for-tests';
 const MCP_SESSION = 'mcp-session-token-for-tests';
+const AGENT_SKILL = 'agent-skill-token-for-tests';
 const FQDN = 'mac.tail1234.ts.net';
 const SHARE_PORT = 4319;
 const MAIN_PORT = 4317;
@@ -123,7 +124,8 @@ beforeEach(() => {
       startedAt: new Date('2026-10-13T12:00:00.000Z'),
       allowedOrigins: ['http://localhost:1420'],
       token: UI,
-      devUi: { token: DEV_UI, mayRead: () => false },
+      agentSkillToken: AGENT_SKILL,
+      devUi: { token: DEV_UI, mayRead: devUiMayRead },
       screens: {
         claim: (signal, ask) => {
           claims += 1;
@@ -209,6 +211,27 @@ const reviewLinkInit = (
     : {}),
 });
 
+/** This Mac's settings a paired device changes too; the test app has no router, so its routes answer 501. */
+const DEVICE_SETTING_ROUTES = [
+  ['PUT', '/sharing/stay-reachable', { enabled: true }, 200],
+  [
+    'POST',
+    '/review-router/connect',
+    { address: 'https://router.example', setupKey: 'setup-key' },
+    501,
+  ],
+  ['POST', '/review-router/test', null, 501],
+  ['DELETE', '/review-router', null, 501],
+] as const;
+/** What stays this Mac's own: a sign-in that comes back to its localhost, and what runs Tailscale's CLI on it. */
+const THIS_MAC_ROUTES = [
+  ['GET', '/review-router/setup'],
+  ['POST', '/review-router/setup'],
+  ['DELETE', '/review-router/setup'],
+  ['POST', '/sharing/connect'],
+  ['POST', '/sharing/certificate'],
+] as const;
+
 interface Row {
   readonly row: string;
   readonly status: number;
@@ -238,7 +261,7 @@ const rows = (): Row[] => [
   {
     row: '1 main: the dev-UI token is known, so its read limit answers',
     status: 403,
-    run: () => call(Listener.Main, '/projects', { headers: { ...mainHost, ...bearer(DEV_UI) } }),
+    run: () => call(Listener.Main, '/system', { headers: { ...mainHost, ...bearer(DEV_UI) } }),
   },
   {
     row: '2 main: a device token',
@@ -294,41 +317,65 @@ const rows = (): Row[] => [
         headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
       }),
   },
-  {
-    row: '6 share: a device token may not turn on Tailscale, which runs a command on the Mac',
-    status: 403,
-    run: async () =>
-      call(Listener.Share, '/sharing/connect', {
-        method: 'POST',
-        headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
-      }),
-  },
-  ...(
-    [
-      ['POST', '/review-router/connect'],
-      ['POST', '/review-router/test'],
-      ['DELETE', '/review-router'],
-      ['GET', '/review-router/setup'],
-      ['POST', '/review-router/setup'],
-      ['DELETE', '/review-router/setup'],
-    ] as const
-  ).map(([method, path]): Row => ({
-    row: `6 share: a device token may not ${method} ${path}, which hands a router this Mac's previews`,
+  ...THIS_MAC_ROUTES.map(([method, path]): Row => ({
+    row: `6 share: a device token may not ${method} ${path}`,
     status: 403,
     run: async () =>
       call(Listener.Share, path, {
         method,
-        headers: {
-          ...shareHost,
-          ...bearer((await pair()).token),
-          Origin: PHONE,
-          'Content-Type': 'application/json',
-        },
-        ...(method === 'GET'
-          ? {}
-          : { body: JSON.stringify({ address: 'https://router.example', setupKey: 'key' }) }),
+        headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
       }),
   })),
+  ...DEVICE_SETTING_ROUTES.flatMap(([method, path, body, status]): Row[] => {
+    const send = (
+      listener: Listener,
+      headers: Record<string, string>,
+    ): Response | Promise<Response> =>
+      call(listener, path, {
+        method,
+        headers: {
+          ...(listener === Listener.Share ? shareHost : mainHost),
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        ...(body === null ? {} : { body: JSON.stringify(body) }),
+      });
+    const refusedOnMain = [
+      ['the dev-UI token', bearer(DEV_UI), 403],
+      ['a render token', bearer(RENDER), 403],
+      ["the agents' token", bearer(AGENT_SKILL), 403],
+      ["the UI token without the builder's header", { Authorization: `Bearer ${UI}` }, 403],
+      ['an MCP session token', bearer(MCP_SESSION), 401],
+    ] as const;
+    return [
+      {
+        row: `1 main: the UI token passes ${method} ${path}`,
+        status,
+        run: () => send(Listener.Main, { ...bearer(UI), Origin: 'http://localhost:1420' }),
+      },
+      {
+        row: `6 share: a device token passes ${method} ${path}`,
+        status,
+        run: async () => send(Listener.Share, { ...bearer((await pair()).token), Origin: PHONE }),
+      },
+      {
+        row: `6 share: a device token without the builder's header gets no ${method} ${path}`,
+        status: 403,
+        run: async () => send(Listener.Share, { Authorization: `Bearer ${(await pair()).token}` }),
+      },
+      {
+        row: `6 share: a device's frame drawing a screen gets no ${method} ${path}`,
+        status: 403,
+        run: async () =>
+          send(Listener.Share, { ...bearer((await pair()).token), [SCREEN_READ_HEADER]: '1' }),
+      },
+      ...refusedOnMain.map(([name, headers, refused]): Row => ({
+        row: `1 main: ${name} gets no ${method} ${path}`,
+        status: refused,
+        run: () => send(Listener.Main, headers),
+      })),
+    ];
+  }),
   // A link sends a build of the builder's work out: no token code an agent may edit holds reaches one.
   ...REVIEW_LINK_ROUTES.flatMap(([method, path, named]) =>
     (
@@ -366,15 +413,6 @@ const rows = (): Row[] => [
     },
   ]),
   {
-    row: '6 share: a device token may not get a certificate, which runs tailscale cert on the Mac',
-    status: 403,
-    run: async () =>
-      call(Listener.Share, '/sharing/certificate', {
-        method: 'POST',
-        headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
-      }),
-  },
-  {
     row: '1 main: the UI token reaches Turn on Tailscale (no CLI here, so the service refuses)',
     status: 409,
     run: () =>
@@ -387,6 +425,7 @@ const rows = (): Row[] => [
     ['the UI token', UI],
     ['the dev-UI token', DEV_UI],
     ['a render token', RENDER],
+    ["the agents' token", AGENT_SKILL],
     ['an MCP session token', MCP_SESSION],
   ].map(([name, token]): Row => ({
     row: `7 share: ${String(name)}`,

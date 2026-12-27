@@ -10,9 +10,9 @@ import { useAccounts } from '../../daemon/account-queries';
 import { useAdmission } from '../../daemon/admission-queries';
 import { useGithubStatus } from '../../daemon/github-queries';
 import { usePowerFacts } from '../../daemon/sharing-queries';
-import { openAtLoginAvailable } from '../../desktop/open-at-login';
+import { useMacName, useRemoteHost } from '../../hosts/remote-host';
 import { AccountStatus, accountStatus } from './accounts/account-status';
-import { useOpenAtLogin } from './host-power-cards';
+import { useOpenAtLogin, useOpenAtLoginOffered } from './host-power-cards';
 import { SettingsSectionKey } from './sections';
 import { SettingsCard } from './setting-row';
 import { SettingsLink } from './settings-link';
@@ -21,8 +21,11 @@ const UNREADABLE = "10db couldn't read this.";
 /** The daemon's disk floor is in decimal gigabytes. */
 const GB = 1_000_000_000;
 
-/** A row passes, needs the builder, or couldn't be read; only a pass counts toward Ready. */
-const Check = { Pass: 'pass', Fail: 'fail', Unread: 'unread' } as const;
+/**
+ * A row passes, needs the builder, or couldn't be read; only a pass counts toward Ready. `OnHost` is one a paired
+ * device can never read, so it is left out of the count and named beside it.
+ */
+const Check = { Pass: 'pass', Fail: 'fail', Unread: 'unread', OnHost: 'on-host' } as const;
 type Check = (typeof Check)[keyof typeof Check];
 
 interface HostRow {
@@ -43,6 +46,8 @@ function Mark({ check }: { readonly check: Check }) {
       return (
         <IconQuestionMark size={18} color="var(--mantine-color-yellow-6)" aria-label="Unread" />
       );
+    case Check.OnHost:
+      return <IconQuestionMark size={18} color="var(--mantine-color-dimmed)" aria-label="Unread" />;
   }
 }
 
@@ -86,7 +91,11 @@ const unread = (title: string, reading: boolean, fix?: HostRow['fix']): HostRow 
 const GITHUB = 'GitHub signed in';
 
 /** An unreachable GitHub is unread, never signed out (`GithubState`). */
-function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>): HostRow {
+function githubRowOf(
+  status: GithubStatusDto,
+  mac: string,
+  fix: NonNullable<HostRow['fix']>,
+): HostRow {
   switch (status.state) {
     case GithubState.SignedIn:
       return {
@@ -98,14 +107,14 @@ function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>):
       return {
         title: GITHUB,
         check: Check.Fail,
-        line: 'Pull requests and CI checks need gh signed in on this Mac.',
+        line: `Pull requests and CI checks need gh signed in on ${mac}.`,
         fix,
       };
     case GithubState.NotInstalled:
       return {
         title: GITHUB,
         check: Check.Fail,
-        line: "gh isn't installed on this Mac; pull requests and CI checks need it.",
+        line: `gh isn't installed on ${mac}; pull requests and CI checks need it.`,
         fix,
       };
     case GithubState.Unreachable:
@@ -114,6 +123,9 @@ function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>):
 }
 
 function useHostRows(status: SharingStatusDto): HostRow[] {
+  const host = useRemoteHost();
+  const mac = useMacName();
+  const loginOffered = useOpenAtLoginOffered();
   const login = useOpenAtLogin();
   const power = usePowerFacts();
   const github = useGithubStatus();
@@ -128,20 +140,29 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
       ? {
           title: 'Shared on your tailnet',
           check: Check.Pass,
-          line: status.url ?? 'Ready: your devices can reach this Mac.',
+          line: status.url ?? `Ready: your devices can reach ${mac}.`,
         }
       : {
           title: 'Shared on your tailnet',
           check: Check.Fail,
-          // No steps means no Tailscale CLI.
+          // No steps means no Tailscale CLI. A paired device's page has no checklist.
           line:
-            status.steps.length === 0
-              ? "Tailscale isn't installed on this Mac; get it above."
-              : 'Finish the checklist above.',
+            host !== null
+              ? `Open Remote Access in 10db on ${host.name} to see what stopped it.`
+              : status.steps.length === 0
+                ? "Tailscale isn't installed on this Mac; get it above."
+                : 'Finish the checklist above.',
         };
 
-  const openAtLogin: HostRow = !openAtLoginAvailable()
-    ? { title: 'Open at Login', check: Check.Unread, line: 'Set in the installed 10db app.' }
+  const openAtLogin: HostRow = !loginOffered
+    ? {
+        title: 'Open at Login',
+        check: host === null ? Check.Unread : Check.OnHost,
+        line:
+          host === null
+            ? 'Set in the installed 10db app.'
+            : `Only 10db on ${host.name} can read and set this.`,
+      }
     : login.data === undefined
       ? unread('Open at Login', login.isPending)
       : login.data
@@ -149,7 +170,7 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
         : { title: 'Open at Login', check: Check.Fail, line: 'Turn on Open at Login below.' };
 
   const reachable: HostRow = status.stayReachable
-    ? { title: 'Stay Reachable', check: Check.Pass, line: 'This Mac stays awake while shared.' }
+    ? { title: 'Stay Reachable', check: Check.Pass, line: 'Stays awake while shared.' }
     : { title: 'Stay Reachable', check: Check.Fail, line: 'Turn on Stay Reachable below.' };
 
   const restart = power.data?.restartsAfterPowerFailure;
@@ -160,27 +181,27 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
         ? {
             title: 'Restarts after a power failure',
             check: Check.Unread,
-            line: "10db couldn't read this Mac's restart setting.",
+            line: `10db couldn't read ${mac}'s restart setting.`,
           }
         : restart === false
           ? {
               title: 'Restarts after a power failure',
               check: Check.Fail,
-              line: 'Run the command under After a Restart or a Power Cut, once, in Terminal.',
+              line: `Run the command under After a Restart or a Power Cut, once, in Terminal${host === null ? '' : ` on ${host.name}`}.`,
             }
           : {
               title: 'Restarts after a power failure',
               check: Check.Pass,
               line:
                 restart === true
-                  ? 'This Mac starts again when the power comes back.'
-                  : 'This Mac has no such setting. A laptop has none.',
+                  ? 'Starts again when the power comes back.'
+                  : 'Nothing to set. A laptop has no such setting.',
             };
 
   const githubRow: HostRow =
     github.data === undefined
       ? unread('GitHub signed in', github.isPending, integrations)
-      : githubRowOf(github.data, integrations);
+      : githubRowOf(github.data, mac, integrations);
 
   const ready = accounts.data?.filter((a) => accountStatus(a) === AccountStatus.Ready).length;
   const account: HostRow =
@@ -215,14 +236,15 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
 }
 
 function FileVaultLine() {
+  const mac = useMacName();
   const power = usePowerFacts();
   const on = power.data?.fileVault;
   if (on === undefined || on === null) return null;
   return (
     <Text size="xs" c="dimmed" px="md" py="sm">
       {on
-        ? 'FileVault is on: after a restart this Mac waits at the login screen until someone signs in. That is your choice; see After a Restart or a Power Cut.'
-        : 'FileVault is off: this Mac can sign in by itself after a restart, if automatic login is on.'}
+        ? `FileVault is on: after a restart ${mac} waits at the login screen until someone signs in. That is your choice; see After a Restart or a Power Cut.`
+        : `FileVault is off: ${mac} can sign in by itself after a restart, if automatic login is on.`}
     </Text>
   );
 }
@@ -232,15 +254,18 @@ function FileVaultLine() {
  * meaning. Every row is a reading another card or page owns; one that can't be read counts as not passing.
  */
 export function AlwaysOnHostCard({ status }: { readonly status: SharingStatusDto }) {
+  const host = useRemoteHost();
   const rows = useHostRows(status);
-  const left = rows.filter((row) => row.check !== Check.Pass).length;
+  const left = rows.filter((row) => row.check !== Check.Pass && row.check !== Check.OnHost).length;
   return (
     <Box role="group" aria-label="Always-On Host">
       <SettingsCard
         title="Always-On Host"
         description={
           left === 0
-            ? 'Ready to host all day'
+            ? host === null
+              ? 'Ready to host all day'
+              : `Ready to host all day, if Open at Login is on in 10db on ${host.name}`
             : left === 1
               ? '1 thing left'
               : `${String(left)} things left`

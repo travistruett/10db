@@ -34,8 +34,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
-- `router-setup.ts` (`createRouterSetup`; routes `/review-router/setup`, `this_mac` alone, the read included: it answers
-  the sign-in's address) is Set Up Review Links: `cloudflare-sign-in.ts` (OAuth with PKCE, back to
+- `router-setup.ts` (`createRouterSetup`; routes `/review-router/setup`, `this_mac` alone, since the sign-in comes back to
+  this Mac's localhost; the read included, as it answers the sign-in's address) is Set Up Review Links: `cloudflare-sign-in.ts` (OAuth with PKCE, back to
   `127.0.0.1:41976`), `cloudflare-account.ts` (finds the router, sets its key), then `connect` with `keyJustSet`, which tries a refused
   key again for a minute while it spreads, and a Test. The access token is in memory only: every way out revokes it, before
   the router hears anything. A failure carries Cloudflare's status and code, never its body
@@ -146,5 +146,6 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and the
   app it serves). `/review-links` passes only `this_mac` and `device`. `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
   protected reads (`sandbox/protected-reads.ts`). `POST /review-router/connect`, `POST /review-router/test` and
-  `DELETE /review-router` refuse every principal but `this_mac`. The daemon holds no Cloudflare API token
+  `DELETE /review-router` do too; only the sign-in, `/review-router/setup`, is `this_mac`'s alone
+  (`docs/architecture/decisions/2026-12-26-a-paired-device-connects-review-links-and-keeps-the-mac-awake.md`). The daemon holds no Cloudflare API token
   (`docs/architecture/03-trust-boundaries.md` §4.15).

@@ -48,12 +48,14 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
 
 ## Remote Access, Devices and Host
 
-- A remote window (`useRemoteHost()`) names the host (`HOST_BYLINES`, Capacity, Devices); Remote Access is one line
-  there: it is set on the host.
+- A remote window and the phone (`useRemoteHost()`) name the host (`HOST_BYLINES`, Capacity, Devices). Remote Access there
+  is the host's cards and Review Links under one line, with no steps, Stop Sharing or port, which would cut the device off.
+  A control the daemon refuses a paired device is never drawn there: Get Certificate, Turn on Tailscale and the Cloudflare
+  sign-in (`review-links-setup.tsx` says where to do it and takes an address and key; `useRouterSetup` isn't read).
 - `remote-access-section.tsx` draws `GET /sharing`: no steps means no Tailscale CLI (an `EmptyState` with Get
   Tailscale and the guide, `remote-access-guide.tsx`); else the checklist, or once Ready the address. It polls every 10 s and follows `sharing.changed`.
-- `host-power-cards.tsx`, in every state, no Tailscale included: Open at Login (installed app only,
-  `openAtLoginAvailable()`), Stay Reachable, and After a Restart or a Power Cut (`GET /sharing/power`). Keep-Awake
+- `host-power-cards.tsx`, in every state, no Tailscale included: Open at Login (installed app only, and
+  never in a remote window, whose login item is its own Mac's: `useOpenAtLoginOffered`), Stay Reachable, and After a Restart or a Power Cut (`GET /sharing/power`). Keep-Awake
   names Stay Reachable when `reachable`. `always-on-host-card.tsx`, above them, has seven rows read from other
   queries: an unread row counts as left, a null restart passes unless `restartUnreadable`, and FileVault is a line, not a row. The
   guide's scope names `docs/moving-a-project-to-another-mac.md`.

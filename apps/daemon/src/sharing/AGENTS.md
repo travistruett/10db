@@ -40,11 +40,11 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   (`SharingRefusedError`, 409). The route runs a command on the Mac, so it takes only the window's UI token: a paired
   device passes the share listener's API row in the auth matrix and is refused in the route (403).
 - **Stay Reachable** (`sharing.stayReachable`, off until turned on) is set by `PUT /sharing/stay-reachable`, which
-  takes only the window's UI token, as `connect` does. While it and `sharing.enabled` are both on, keep-awake holds
+  takes the window's UI token or a paired device's. While it and `sharing.enabled` are both on, keep-awake holds
   `caffeinate -i` whatever its mode (`reachable` in `start.ts`); every Share, Stop and Stay Reachable change publishes
   `sharing.changed`, and `start.ts` refreshes keep-awake on it.
-- `PUT /sharing` (Share and Stop) takes a device's token too. A remote window hides the switch (Remote Access is
-  set on the host itself), and the phone's own page calls nothing there, so the route doesn't refuse one.
+- `PUT /sharing` (Share and Stop) takes a device's token too. A remote window and the phone hide the switch, since it
+  would cut them off, and the route doesn't refuse one.
   `POST /sharing/certificate` runs `tailscale cert` on the Mac, so it refuses a device (403), as `connect` does.
 - `power-facts.ts` answers `GET /sharing/power`: `/usr/bin/fdesetup status` and `/usr/bin/pmset -g`, run with
   `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. FileVault's null means unreadable. A null

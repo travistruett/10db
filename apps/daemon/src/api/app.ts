@@ -501,7 +501,7 @@ const deviceOnly = {
   error: 'conflict',
   message: 'This is for a paired device: the 10db window has none',
 } as const;
-/** What a route that acts on the Mac itself says to any token but the 10db window's. */
+/** What a route that only this Mac's own window can use says to a paired device. */
 const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
@@ -1895,29 +1895,26 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value) => PutSharingBody.parse(value)),
       async (c) => c.json(await deps.remote.sharing.set(c.req.valid('json'))),
     )
-    // Runs Tailscale's cert on the Mac, so only the 10db window may, as with connect below.
+    // Runs Tailscale's cert on the Mac. A device that reaches this Mac has its certificate already, so only the 10db
+    // window may, as with connect below.
     .post('/sharing/certificate', async (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return c.json(await deps.remote.sharing.requestCertificate());
     })
-    // Runs a command on the Mac, so only the 10db window may: a paired device's token passes the share listener's
-    // API row, and is refused here.
+    // Turns Tailscale on, which a device that reaches this Mac over it never needs: its token passes the share
+    // listener's API row, and is refused here.
     .post('/sharing/connect', async (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return c.json(await deps.remote.sharing.connect());
     })
-    // Keeps the Mac awake, a setting of the Mac itself, so only the 10db window on it may change it.
     .put(
       '/sharing/stay-reachable',
       validator('json', (value) => StayReachableBody.parse(value)),
-      (c) => {
-        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-        return c.json(deps.remote.sharing.setStayReachable(c.req.valid('json')));
-      },
+      (c) => c.json(deps.remote.sharing.setStayReachable(c.req.valid('json'))),
     )
     .get('/sharing/power', async (c) => c.json(await deps.remote.sharing.power()))
-    // This Mac's review router. Connecting hands a router the means to reach this Mac's previews, so the three writes
-    // are the 10db window's alone: a paired device's token passes the share listener's API row, and is refused here.
+    // This Mac's review router. Connecting hands a router the means to reach this Mac's previews, so the writes are the
+    // builder's alone, from the 10db window or a paired device: the middleware above refuses every other caller.
     .get('/review-router', (c) =>
       deps.reviewRouter
         ? c.json(deps.reviewRouter.status())
@@ -1925,30 +1922,24 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/review-router/connect',
-      async (c, next) => {
-        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-        await next();
-        return undefined;
-      },
       validator('json', (value) => ConnectReviewRouterBody.parse(value)),
       async (c) =>
         deps.reviewRouter
           ? c.json(await deps.reviewRouter.connect(c.req.valid('json')))
           : c.json({ error: 'not_implemented' }, 501),
     )
-    .post('/review-router/test', async (c) => {
-      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.reviewRouter
+    .post('/review-router/test', async (c) =>
+      deps.reviewRouter
         ? c.json(await deps.reviewRouter.test())
-        : c.json({ error: 'not_implemented' }, 501);
-    })
-    .delete('/review-router', async (c) => {
-      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.reviewRouter
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .delete('/review-router', async (c) =>
+      deps.reviewRouter
         ? c.json(await deps.reviewRouter.disconnect())
-        : c.json({ error: 'not_implemented' }, 501);
-    })
-    // Its sign-in is the 10db window's alone too, the read included: the address it answers names the sign-in under way.
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    // Its sign-in is this Mac's window's alone: Cloudflare sends the browser back to a localhost address, which on a
+    // paired device is the device. The read too, since the address it answers names the sign-in under way.
     .get('/review-router/setup', (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return deps.routerSetup
