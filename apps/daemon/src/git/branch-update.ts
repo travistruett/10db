@@ -1,9 +1,11 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ConflictError, InvalidError } from '@10db/contracts';
+import { z } from 'zod';
 import type { BeforeWrite, ChatGitContext, ChatSite } from './chat-git';
 import { hasConflictMarkers } from './conflict-text';
 import { refuseFilters } from './filter-refusal';
+import { leftOnDisk } from './left-on-disk';
 import { GitError } from './run';
 import { secretRefusal, secretsAmong } from './secret-paths';
 
@@ -15,8 +17,20 @@ import { secretRefusal, secretsAmong } from './secret-paths';
  * `git/`, no attributes are read, so no merge driver, filter or hook runs.
  */
 
-/** In the git dir, where no session can write: the commit an update of ours is merging. */
+/** In the git dir, where no session can write: the update of ours that waits there. */
 const UPDATE_FILE = '10db-update';
+
+const CommitId = z.string().regex(/^[0-9a-f]{40,64}$/);
+
+const UpdateNote = z.object({
+  /** The commit the update is merging. */
+  from: CommitId,
+  /** The `MERGE_HEAD` git wrote for it, which tells it from a merge of the same commit someone started later. */
+  mergeHead: z.object({ inode: z.number(), writtenMs: z.number() }),
+  /** What the merge left on disk at each path it could not settle. */
+  conflicts: z.array(z.object({ path: z.string(), left: z.string() })),
+});
+type UpdateNote = z.infer<typeof UpdateNote>;
 
 export type BranchUpdate =
   | { readonly kind: 'up_to_date'; readonly from: string }
@@ -43,7 +57,28 @@ const nul = (out: string): string[] => out.split('\0').filter(Boolean);
 /** The commit a half-done merge in the worktree is bringing in; null with no merge under way. */
 export function mergingIn(gitDir: string): string | null {
   try {
-    return readFileSync(join(gitDir, 'MERGE_HEAD'), 'utf8').trim().split('\n')[0] ?? null;
+    const [first] = readFileSync(join(gitDir, 'MERGE_HEAD'), 'utf8').split('\n');
+    return CommitId.safeParse(first?.trim()).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeHeadFile(gitDir: string): UpdateNote['mergeHead'] {
+  const { ino, mtimeMs } = statSync(join(gitDir, 'MERGE_HEAD'));
+  return { inode: ino, writtenMs: mtimeMs };
+}
+
+/** The update of ours that waits in the worktree; null with no merge under way, or one someone else started. */
+function waitingUpdate(gitDir: string): UpdateNote | null {
+  try {
+    const note = UpdateNote.parse(JSON.parse(readFileSync(join(gitDir, UPDATE_FILE), 'utf8')));
+    const now = mergeHeadFile(gitDir);
+    return mergingIn(gitDir) === note.from &&
+      now.inode === note.mergeHead.inode &&
+      now.writtenMs === note.mergeHead.writtenMs
+      ? note
+      : null;
   } catch {
     return null;
   }
@@ -63,6 +98,32 @@ export function createBranchUpdate<C extends ChatSite>(
         `This session's worktree is on ${found ?? 'no branch'}, not ${branch}, so nothing was merged.`,
       );
     return c;
+  }
+
+  /**
+   * The paths git left unmerged, by the names it gave them on disk, and what lies at each. One with nothing there
+   * (where a file renamed two ways came from) leaves nothing to settle.
+   */
+  async function conflictsLeft(c: C, from: string): Promise<UpdateNote['conflicts']> {
+    const entries = nul(await ctx.git(c, ['ls-files', '--unmerged', '-z']));
+    const paths = new Set(entries.map((entry) => entry.slice(entry.indexOf('\t') + 1)));
+    const conflicts: UpdateNote['conflicts'] = [];
+    for (const path of paths) {
+      const { left } = await leftOnDisk(join(c.real, path), from);
+      if (left !== null) conflicts.push({ path, left });
+    }
+    return conflicts;
+  }
+
+  /** Whether the file shows both sides of a conflict that no side's own version of it holds. */
+  async function showsBothSides(c: C, path: string, from: string): Promise<boolean> {
+    const text = ctx.textOnDisk(c, path);
+    return (
+      text !== null &&
+      hasConflictMarkers(text) &&
+      !(await ctx.holdsMarkers(c, `HEAD:${path}`)) &&
+      !(await ctx.holdsMarkers(c, `${from}:${path}`))
+    );
   }
 
   /** Runs the merge that conflicts, leaving its files and its state for the session. */
@@ -87,38 +148,33 @@ export function createBranchUpdate<C extends ChatSite>(
           `Files git does not track lie where the merge writes, so nothing was merged: ${listed(inTheWay)}.`,
         );
       await input.beforeWrite?.();
-      const note = join(ctx.gitDir(c), UPDATE_FILE);
-      writeFileSync(note, `${from}\n`);
-      try {
-        await ctx.git(
-          c,
-          [
-            'merge',
-            '--no-ff',
-            '--no-commit',
-            '--no-squash',
-            '--no-stat',
-            '--no-autostash',
-            '--no-verify-signatures',
-            '--strategy=ort',
-            '-m',
-            input.message,
-            from,
-          ],
-          {
-            answerExitCodes: [1],
-            config: ['-c', 'rerere.enabled=false', '-c', 'merge.conflictStyle=zdiff3'],
-          },
-        );
-      } catch (error) {
-        if (mergingIn(ctx.gitDir(c)) !== from) rmSync(note, { force: true });
-        throw error;
-      }
-      if (mergingIn(ctx.gitDir(c)) !== from) {
-        rmSync(note, { force: true });
+      await ctx.git(
+        c,
+        [
+          'merge',
+          '--no-ff',
+          '--no-commit',
+          '--no-squash',
+          '--no-stat',
+          '--no-autostash',
+          '--no-verify-signatures',
+          '--strategy=ort',
+          '-m',
+          input.message,
+          from,
+        ],
+        {
+          answerExitCodes: [1],
+          config: ['-c', 'rerere.enabled=false', '-c', 'merge.conflictStyle=zdiff3'],
+        },
+      );
+      const gitDir = ctx.gitDir(c);
+      if (mergingIn(gitDir) !== from)
         throw new InvalidError('Git did not start the merge, so the branch is as it was.');
-      }
-      return { kind: 'conflicts', from, paths: merged.conflicted };
+      const conflicts = await conflictsLeft(c, from);
+      const note: UpdateNote = { from, mergeHead: mergeHeadFile(gitDir), conflicts };
+      writeFileSync(join(gitDir, UPDATE_FILE), JSON.stringify(note));
+      return { kind: 'conflicts', from, paths: conflicts.map(({ path }) => path) };
     });
   }
 
@@ -155,12 +211,11 @@ export function createBranchUpdate<C extends ChatSite>(
     ): Promise<void> {
       return ctx.lock(repo, async () => {
         const c = await ctx.pinned(repo);
-        const from = mergingIn(ctx.gitDir(c));
-        if (from === null) throw new ConflictError('No merge is under way, so nothing was undone.');
-        const note = join(ctx.gitDir(c), UPDATE_FILE);
-        const ours = readNote(note);
+        const gitDir = ctx.gitDir(c);
+        if (mergingIn(gitDir) === null)
+          throw new ConflictError('No merge is under way, so nothing was undone.');
         // A merge someone else started may have begun with uncommitted work a reset would lose.
-        if (ours !== from || (await ctx.currentBranch(c)) !== input.branch)
+        if (waitingUpdate(gitDir) === null || (await ctx.currentBranch(c)) !== input.branch)
           throw new ConflictError(
             'The merge under way was not started by update_branch, so only the builder can call it off, with git merge --abort in a terminal.',
           );
@@ -168,39 +223,47 @@ export function createBranchUpdate<C extends ChatSite>(
         await ctx.git(c, ['reset', '--hard', '--quiet', 'HEAD'], {
           config: ['-c', 'submodule.recurse=false'],
         });
-        rmSync(note, { force: true });
+        rmSync(join(gitDir, UPDATE_FILE), { force: true });
       });
     },
 
+    /** The commit an update of ours that waits in the worktree is merging; null when none waits. */
+    waiting: (c: C): string | null => waitingUpdate(ctx.gitDir(c))?.from ?? null,
+
     /**
-     * Commits the merge under way as the session left it, under the lock the caller holds. A file that still shows
-     * both sides stops it, unless a side's own version of the file has such lines.
+     * Commits the update that waits as the session left it, under the lock the caller holds. Git's own word on what
+     * is unresolved is the index, which no session can write, so each conflicted path is judged by what lies there:
+     * one that still shows both sides stops it, and so does one the session never touched, unless `keep` names it.
      */
     async concludeMerge(
       c: C,
-      from: string,
       input: {
         readonly repo: string;
         readonly message: string;
+        /** Conflicted paths that are right exactly as the merge left them. */
+        readonly keep: readonly string[];
         readonly secretFiles: readonly string[];
         readonly beforeWrite?: BeforeWrite | undefined;
       },
-    ): Promise<{ readonly sha: string }> {
-      const { conflicted } = await ctx.mergeTree(c, 'HEAD', from);
+    ): Promise<{ readonly sha: string; readonly merged: string }> {
+      const update = waitingUpdate(ctx.gitDir(c));
+      if (update === null)
+        throw new ConflictError('No update waits here, so nothing was committed.');
+      const { from } = update;
       const open: string[] = [];
-      for (const path of conflicted) {
-        const text = ctx.textOnDisk(c, path);
-        if (text === null || !hasConflictMarkers(text)) continue;
-        if (
-          (await ctx.holdsMarkers(c, `HEAD:${path}`)) ||
-          (await ctx.holdsMarkers(c, `${from}:${path}`))
-        )
-          continue;
-        open.push(path);
+      const untouched: string[] = [];
+      for (const { path, left } of update.conflicts) {
+        const now = await leftOnDisk(join(c.real, path), from);
+        if (now.marked || (await showsBothSides(c, path, from))) open.push(path);
+        else if (now.left === left && !input.keep.includes(path)) untouched.push(path);
       }
       if (open.length > 0)
         throw new ConflictError(
           `These files still hold conflict markers, so nothing was committed: ${listed(open)}.`,
+        );
+      if (untouched.length > 0)
+        throw new ConflictError(
+          `These conflicted files are exactly as the merge left them, so nothing was committed: ${listed(untouched)}. Edit or delete each one, or name it in keep if it is right as it stands.`,
         );
       // What the merge itself brought is staged already; only what differs from that is the session's to add.
       const quiet = { config: ['-c', 'diff.ignoreSubmodules=dirty'] };
@@ -236,15 +299,7 @@ export function createBranchUpdate<C extends ChatSite>(
       rmSync(join(ctx.gitDir(c), UPDATE_FILE), { force: true });
       const sha = await ctx.revParse(c, 'HEAD^{commit}');
       if (sha === null) throw new InvalidError('The commit left HEAD without a commit');
-      return { sha };
+      return { sha, merged: from };
     },
   };
-}
-
-function readNote(path: string): string | null {
-  try {
-    return readFileSync(path, 'utf8').trim();
-  } catch {
-    return null;
-  }
 }

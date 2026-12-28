@@ -49,7 +49,7 @@ const GIT_DESCRIPTIONS: Readonly<Record<string, string>> = {
   cancel_update:
     'Call off a merge update_branch left with conflicts: the branch and its files go back to how they were before it, and what was done to resolve it is lost.',
   commit_changes:
-    "Commit changes in Your folder with the builder's identity. With paths, only those files are committed (other staged files stay staged); with none, everything that changed is. Git hooks do not run here, and the message is taken as text. While a merge from update_branch waits, it commits that merge whole: name no paths. Commit only when the builder asks.",
+    "Commit changes in Your folder with the builder's identity. With paths, only those files are committed (other staged files stay staged); with none, everything that changed is. Git hooks do not run here, and the message is taken as text. While a merge from update_branch waits, it commits that merge whole: name no paths, and name in keep each conflicted file that is right exactly as the merge left it. Commit only when the builder asks.",
   push_branch:
     "Push the current branch to origin under its own name. Never forced; a branch that moved on the remote is reported, not overwritten. 10db's branches (10db/…) are refused. A judge sees each call; push only when the builder asks.",
   open_pull_request:

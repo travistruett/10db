@@ -57,16 +57,22 @@ export function gitSteps(deps: GitStepsDeps) {
       input: {
         readonly message: string;
         readonly paths?: readonly string[];
-        /** Whether a merge under way is what the call commits. */
-        readonly concludesMerge?: boolean;
+        /** Whether an update that waits is what the call commits, and the conflicted files it keeps as they are. */
+        readonly finishesUpdate?: { readonly keep: readonly string[] };
       },
-    ): Promise<{ readonly sha: string }> {
+    ): Promise<{ readonly sha: string; readonly merged?: string }> {
       const paths = input.paths?.map((p) => insideFolder(site.repo, p));
       return deps.git.commitInFolder(site.repo, {
         message: input.message,
         secretFiles: await deps.secretFilesOf(site.repo),
         beforeWrite: site.beforeWrite,
-        ...(input.concludesMerge === true ? { concludesMerge: true } : {}),
+        ...(input.finishesUpdate === undefined
+          ? {}
+          : {
+              finishesUpdate: {
+                keep: input.finishesUpdate.keep.map((p) => insideFolder(site.repo, p)),
+              },
+            }),
         ...(paths === undefined ? {} : { paths }),
       });
     },

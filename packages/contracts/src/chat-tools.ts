@@ -154,6 +154,13 @@ export const ChatToolInputs = {
   [ChatToolName.CommitChanges]: z.object({
     message: z.string().trim().min(1).max(20_000),
     paths: z.array(z.string().min(1).max(1024)).min(1).max(500).optional(),
+    keep: z
+      .array(z.string().min(1).max(1024))
+      .max(500)
+      .optional()
+      .describe(
+        "Only to finish update_branch's merge: the conflicted files that are right exactly as the merge left them.",
+      ),
   }),
   [ChatToolName.PushBranch]: z.object({}),
   [ChatToolName.OpenPullRequest]: z.object({

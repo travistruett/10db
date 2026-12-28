@@ -129,10 +129,17 @@ export interface ChatGit {
       /** The session's secret files, absolute; with every `.env*` file but a template, a commit holding one is refused. */
       readonly secretFiles?: readonly string[];
       readonly beforeWrite?: BeforeWrite;
-      /** Whether a merge under way is what the call commits, whole; without it a merge refuses the call. */
-      readonly concludesMerge?: boolean;
+      /**
+       * An update that waits with conflicts is what the call commits, whole, with the conflicted files that are
+       * right as the merge left them named in `keep`. Absent, any merge under way refuses the call.
+       */
+      readonly finishesUpdate?: { readonly keep: readonly string[] };
     },
-  ): Promise<{ readonly sha: string }>;
+  ): Promise<{
+    readonly sha: string;
+    /** The commit a finished update brought in. */
+    readonly merged?: string;
+  }>;
   /** Brings a commit into the checked-out branch; one that conflicts waits in the files for `commitInFolder`. */
   updateBranch(repo: string, input: BranchUpdateInput): Promise<BranchUpdate>;
   /** Takes back an update that waits with conflicts: the branch and its files are as it found them. */
@@ -312,15 +319,15 @@ export function createChatGit<C extends ChatSite>(ctx: ChatGitContext<C>): ChatG
       const named = input.paths?.map(inFolder);
       return await ctx.lock(repo, async () => {
         const c = await ctx.pinned(repo);
-        const merging = input.concludesMerge === true ? mergingIn(ctx.gitDir(c)) : null;
-        if (merging !== null) {
+        if (input.finishesUpdate !== undefined && update.waiting(c) !== null) {
           if (named !== undefined)
             throw new InvalidError(
               'A merge is under way, and it is committed whole: name no paths, or call it off with cancel_update.',
             );
-          return update.concludeMerge(c, merging, {
+          return update.concludeMerge(c, {
             repo,
             message,
+            keep: input.finishesUpdate.keep.map(inFolder),
             secretFiles: input.secretFiles ?? [],
             beforeWrite: input.beforeWrite,
           });

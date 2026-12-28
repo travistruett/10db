@@ -31,7 +31,6 @@ export interface ChatGitToolsDeps {
     | 'fetch'
     | 'updateBranch'
     | 'cancelUpdate'
-    | 'mergeUnderWay'
     | 'commitInFolder'
     | 'push'
     | 'head'
@@ -191,7 +190,7 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
         return {
           done: false,
           conflicts: result.paths,
-          note: `Nothing is committed yet. Resolve each file: edit out the conflict markers, or delete a file that should go (git status says which side deleted one). Then call commit_changes with no paths to finish the merge, or cancel_update to put ${branch} back as it was.`,
+          note: `Nothing is committed yet. Resolve each file: edit out the conflict markers, or delete a file that should go (git status says which side deleted one). Then call commit_changes with no paths to finish the merge, or cancel_update to put ${branch} back as it was. A file you leave exactly as the merge put it, such as a picture, which holds ${branch}'s version, is refused unless you name it in keep.`,
         };
       deps.recordBase(chatId, result.from);
       return result.kind === 'up_to_date'
@@ -238,15 +237,15 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
     [ChatToolName.CommitChanges]: async (args: unknown) => {
       const input = ChatToolInputs.commit_changes.parse(args);
       const { repo, sharedWith } = await holding();
-      // A merge in the session's own worktree is its to finish; one in the checkout is the builder's.
-      const merging =
-        deps.placeOf(chatId).place === WorkPlace.Branch ? await deps.git.mergeUnderWay(repo) : null;
-      const { sha } = await steps.commit(siteOf(repo), {
+      const { sha, merged } = await steps.commit(siteOf(repo), {
         message: input.message,
-        concludesMerge: merging !== null,
+        // An update in the session's own worktree is its to finish; a merge in the checkout is the builder's.
+        ...(deps.placeOf(chatId).place === WorkPlace.Branch
+          ? { finishesUpdate: { keep: input.keep ?? [] } }
+          : {}),
         ...(input.paths === undefined ? {} : { paths: input.paths }),
       });
-      if (merging !== null) deps.recordBase(chatId, merging);
+      if (merged !== undefined) deps.recordBase(chatId, merged);
       return {
         done: true,
         sha,
