@@ -243,7 +243,14 @@ export function portVerdict(input: {
   if (listeners === 'unread') {
     return { kind: 'refused', why: `the listeners on ${String(port)} could not be read` };
   }
-  if (listeners.length === 0) return { kind: 'refused', why: `nothing listens on ${String(port)}` };
+  // A contained chat with the switch off: its server cannot bind, so the switch is why, listening or not.
+  const chatLoopbackOff =
+    session.chat === true && !session.loopback && session.anyLoopback !== true;
+  if (listeners.length === 0) {
+    return chatLoopbackOff
+      ? loopbackOffRefusal(port)
+      : { kind: 'refused', why: `nothing listens on ${String(port)}` };
+  }
 
   if (session.anyLoopback === true) {
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
@@ -415,12 +422,7 @@ export function portVerdict(input: {
       };
     }
   }
-  if (session.chat === true && !session.loopback) {
-    return {
-      kind: 'refused',
-      why: `${String(port)} is out of reach while this project's Allow localhost is off (Settings › Sandbox)`,
-    };
-  }
+  if (chatLoopbackOff) return loopbackOffRefusal(port);
   return { kind: 'refused', why: `${String(port)} is not a server this ${whose} started` };
 }
 
@@ -440,6 +442,13 @@ function isInsideCopy(dir: string | null, session: PortSession): boolean {
     (isEqualOrUnder(dir, session.copy) || isEqualOrUnder(dir, session.tempDir)) &&
     !session.registeredCheckouts.some((checkout) => isEqualOrUnder(dir, checkout))
   );
+}
+
+function loopbackOffRefusal(port: number): PortVerdict {
+  return {
+    kind: 'refused',
+    why: `${String(port)} is out of reach while this project's Allow localhost is off (Settings › Sandbox)`,
+  };
 }
 
 function sharedRefusal(port: number, whose: 'chat' | 'lane'): PortVerdict {

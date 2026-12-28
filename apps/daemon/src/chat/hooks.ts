@@ -114,6 +114,7 @@ import {
 } from '../trust';
 import { digestText, type AttachedFileLines } from './brief';
 import {
+  FULL_ACCESS_JUDGED_BROWSER_TOOLS,
   judgeChatCall,
   judgeFullAccessCall,
   outsideSandboxRefusal,
@@ -211,10 +212,12 @@ const PLAN_MCP_TOOLS: readonly string[] = Object.values(ShapeToolName).map(
 /**
  * A chat's tools by whether it has a sandbox to run commands in. The web tools stay out of
  * `allowedTools`: an allow rule would approve a call before auto mode's classifier sees it, and with
- * no judge the hook refuses them.
+ * no judge the hook refuses them. `anyLoopback` is a Full access chat, whose browser reaches any server on
+ * this Mac: the tools that can change one stay out too.
  */
 export function chatProfile(
   sandboxed: boolean,
+  anyLoopback = false,
 ): Omit<ExploreProfile, 'kind' | 'systemPrompt' | 'judge'> {
   return {
     tools: [
@@ -230,8 +233,11 @@ export function chatProfile(
       'Glob',
       'Skill',
       ...CHAT_MCP_TOOLS.filter((tool) => !JUDGED_CHAT_TOOLS.has(tool.slice('mcp__10db__'.length))),
-      // The browser reaches only this Mac, so it never asks.
-      ...BROWSER_MCP_TOOLS,
+      // A contained chat's browser reaches only what the chat started, so it never asks.
+      ...BROWSER_MCP_TOOLS.filter(
+        (tool) =>
+          !anyLoopback || !FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(tool.slice('mcp__10db__'.length)),
+      ),
       // Plan's tools never ask, and every session has them: the confinement judges who calls which, and a
       // session started before its plan could not gain them later.
       ...PLAN_MCP_TOOLS,
@@ -1138,7 +1144,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
                   }`,
-            ...chatProfile(full !== null || fullOwn || ready?.commands !== undefined),
+            ...chatProfile(
+              full !== null || fullOwn || ready?.commands !== undefined,
+              full !== null || fullOwn,
+            ),
             ...(plan === undefined
               ? {}
               : {
@@ -1251,6 +1260,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       secretFiles: access.secretFiles ?? [],
                       preExisting: [],
                       setupReads: access.setupReads ?? [],
+                      // Codex's Full access chat is the one of the two that 10db's judge watches.
+                      ...(fullOwn ? { judgedOwnTools: FULL_ACCESS_JUDGED_BROWSER_TOOLS } : {}),
                     },
                     policy: policy ?? policyOf(null),
                     allowLines: () => projectGrantLines(state.db, project.id),

@@ -12,7 +12,8 @@ conversation and shows in its thread.
   localhost switch on, or a Compose stack from its copy or temp dir.
 - **A Full access chat** reaches any server on this Mac's loopback, whoever started it, never 10db's own port
   or a browser's proxy. Its browser takes no uploads: there is no file-read context to hold an upload to, and
-  the chat's shell can do it.
+  the chat's shell can do it. Opening a page and acting on one go to its judge (Claude's own mode, or 10db's
+  judge on Codex), as the same request from its shell would.
 - Nothing off this Mac is reachable for either.
 - Without a browser to lend, or when a picture can't be taken, each tool answers one sentence saying why.
 - The browser closes when the chat's session ends, before its sandbox goes.
@@ -35,6 +36,9 @@ The pictures are conversation files, not task screens: a chat has no task.
 
 ## Limits
 
+- A Full access chat on a model without auto mode asks the builder before it opens or acts on a page, as it
+  does for any tool.
+- 10db's judge reads `browser_act`'s ref and action, not the page they act on.
 - A chat's commands stop when its turn ends, so the app is started and pictured in one turn.
 - A Claude chat on a model without auto mode refuses background commands, as before, so it may not be able to
   keep a server running while it pictures it. A Codex chat keeps a running command without `&`.

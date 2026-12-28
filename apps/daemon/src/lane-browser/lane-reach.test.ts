@@ -475,6 +475,17 @@ describe("portVerdict: a chat's browser", () => {
         why: "3000 is out of reach while this project's Allow localhost is off (Settings › Sandbox)",
       },
     ],
+    [
+      // With localhost off its server cannot bind, so nothing listens is the usual case.
+      'a contained chat with localhost off and nothing listening is told the switch',
+      { listeners: [], compose: null },
+      chat({ loopback: false }),
+      3000,
+      {
+        kind: 'refused',
+        why: "3000 is out of reach while this project's Allow localhost is off (Settings › Sandbox)",
+      },
+    ],
   ])('%s', (_name, readings, s, p, expected) => {
     expect(judge(readings, s, p)).toMatchObject(expected);
   });
