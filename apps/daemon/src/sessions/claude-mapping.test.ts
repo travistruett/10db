@@ -443,6 +443,20 @@ describe('mapSdkMessage', () => {
     ]);
   });
 
+  it.each([
+    { name: 'its own notice', origin: { kind: 'task-notification' }, took: [], own: true },
+    { name: 'its own notice and a message', origin: { kind: 'task-notification' }, took: ['m1'] },
+    { name: 'a message', origin: undefined, took: ['m1'] },
+  ])('says whether a turn that ran on $name is the agent’s own', ({ origin, took, own }) => {
+    const message = {
+      ...resultMessage({ input: 1, output: 1, costUsd: 0 }),
+      origin,
+      user_message_uuids: took,
+    } as unknown as Parameters<typeof mapSdkMessage>[0];
+    const ended = mapSdkMessage(message, mapping()).find((e) => e.type === 'turn_complete');
+    expect(ended?.own).toBe(own);
+  });
+
   it('carries the utilization and the limit type, and drops a utilization outside 0 to 1', () => {
     expect(
       mapSdkMessage(

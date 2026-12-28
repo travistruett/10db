@@ -60,6 +60,10 @@
   (`kept-stream.ts`) writes a request body to a `.part` while hashing and counting it, stops past its limit and
   leaves no part on any failure.
 - A session's `background_tasks` report is kept by `openSession` in memory (never stored): `ExploreEngine.view` reads it from the open session, so it is empty with no session, and each report emits a `conversation.state` event with `backgroundTasks: true` for the screen to read the view again.
+- Claude Code begins turns of its own, on a notice that background work ended. A `started` from an idle session is one:
+  the state moves to `running` with no starter, after `turnWoke` lets the owner take what a turn needs. Its result
+  carries `own` when it took no message. A session resumed with unfinished work runs such a turn, often empty, ahead of
+  the message it was started with, so an `own` result never ends a turn that still has starters.
 - No event moves a conversation to `sealed`: only a stored row is in it. A message body may carry `purpose: 'brief'`
   (the brief request, which digests skip), and a notice may carry `handedTo` (the task the chat became).
 - `openTerminal`, `handBack` and `terminalFailed` move a conversation to and from `taken_over` (the reducer's rows, `explore-state.ts`); a message sent while taken over is stored held, with `holdStarts` keeping its turn from starting until Hand Back parks it on the folder (`releaseStarts` if Hand Back fails).
