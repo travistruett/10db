@@ -661,8 +661,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     launchStale(conv, launch) {
       // The session that replaces it starts the next turn through `turnStarting`, which records Here, takes the
       // hold and notes the stored access, as for any turn that begins from outside a turn.
-      return (launch.fullAccess ?? false) !== chatOf(conv).fullAccess
-        ? 'the chat’s access changed'
+      const chat = chatOf(conv);
+      if ((launch.fullAccess ?? false) !== chat.fullAccess) return 'the chat’s access changed';
+      // Its sandbox and its prompt were made with the switch as it was: the builder who just turned it on for this
+      // chat would be told again that it is off.
+      const { sandboxLoopback } = getProject(state.db, chat.projectId);
+      return launch.localhost !== undefined && launch.localhost !== sandboxLoopback
+        ? 'the project’s Allow localhost changed'
         : null;
     },
 
@@ -1149,8 +1154,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             judge,
             systemPrompt:
               plan === undefined
-                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, about))
-                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, about))}\n\n${
+                ? withFetchNote(
+                    chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about),
+                  )
+                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about))}\n\n${
                     shapeId === null
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
@@ -1335,6 +1342,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         },
         limits,
         writes: writable,
+        ...((ready?.sandbox ?? null) === null ? {} : { localhost: project.sandboxLoopback }),
         fullAccess,
         expiresAt: ready?.credentialsExpireAt ?? null,
         accountId: launch.account.accountId,
