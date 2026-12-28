@@ -5,27 +5,35 @@
 # yet it adds one, "demo", over a small repository in .dev/window-demo, so the shell shows past the first run.
 # Closing the window, or Ctrl-C, stops everything this started.
 # With --browser it opens no window: it runs the daemon and the UI alone, prints the page's address and serves
-# until it is stopped, so an agent in a sandbox can open the app and picture it.
+# until it is stopped, so an agent in a sandbox can open the app and picture it. Its state is its own
+# (.dev/demo-data, .dev/demo).
 set -euo pipefail
 set -m # Each background job gets its own process group, so the cleanup stops all of it.
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-data="$root/.dev/window-data"
-demo="$root/.dev/window-demo"
-log="$root/.dev/window.log"
 
 browser=off
+fresh=off
 for arg in "$@"; do
   case "$arg" in
     --browser) browser=on ;;
-    --fresh) rm -rf "$data" "$demo" ;;
+    --fresh) fresh=on ;;
     *)
       echo "Unknown option $arg: use --browser or --fresh" >&2
       exit 2
       ;;
   esac
 done
+data="$root/.dev/window-data"
+demo="$root/.dev/window-demo"
+log="$root/.dev/window.log"
+if [ "$browser" = on ]; then
+  data="$root/.dev/demo-data"
+  demo="$root/.dev/demo"
+  log="$root/.dev/demo.log"
+fi
+if [ "$fresh" = on ]; then rm -rf "$data" "$demo" "$demo.git"; fi
 
 # Picked here, since the health check and the window need them; dev.sh takes the ones it is given.
 ports=$(node scripts/dev-ports.mjs TENDB_UI_PORT:1420 TENDB_PORT:4317)
@@ -86,8 +94,9 @@ token=$(cat "$root/.dev/ui-token")
 projects=$(curl -sf "http://127.0.0.1:$port/projects" -H "Authorization: Bearer $token")
 if [ "$projects" = "[]" ]; then
   mkdir -p "$demo"
-  if [ ! -d "$demo/.git" ]; then
-    git -C "$demo" init -q -b main
+  if [ ! -e "$demo/.git" ]; then
+    # An agent's sandbox closes every .git/config and .git/hooks, so the repository's own files lie beside it.
+    git -C "$demo" init -q -b main --separate-git-dir "$demo.git"
     git -C "$demo" config maintenance.auto false
     git -C "$demo" config gc.auto 0
     echo "A demo project for the 10db Dev window." >"$demo/README.md"
