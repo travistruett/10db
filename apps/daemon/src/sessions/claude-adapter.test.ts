@@ -14,8 +14,14 @@ import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbo
 import { createClaudeAdapter } from './claude-adapter';
 import type { ConnectorDirectory } from './claude-connectors';
 import type { QueryFn } from './claude-session';
-import { initMessage, keyedSpec, laneSandboxSpec, resultMessage } from './claude-test-support';
-import type { LaneSessionSpec, SessionEvent, SessionHandle } from './types';
+import {
+  initMessage,
+  keyedSpec,
+  laneSandboxSpec,
+  PROVIDER_SESSION,
+  resultMessage,
+} from './claude-test-support';
+import type { LaneSessionSpec, SessionEvent, SessionHandle, ShapeToolRequest } from './types';
 
 /**
  * Stands in for the SDK's query(): the test boundary for Claude Code. It sends `messages`, then
@@ -458,5 +464,54 @@ describe("the plan's usage meter", () => {
     expect(keyed.fake.planReadsAt).toEqual([]);
     expect(keyed.events).toContain('turn_complete');
     expect(keyed.events).not.toContain('plan_usage');
+  });
+});
+
+describe("a chat's guard hook", () => {
+  it("names each call's id, which its answer to the same call is matched by", async () => {
+    const seen: ShapeToolRequest[] = [];
+    const { profile: _lane, ...spec } = keyedSpec();
+    const fake = fakeQuery([initMessage('ANTHROPIC_API_KEY')], {
+      apiProvider: 'firstParty',
+      apiKeySource: 'ANTHROPIC_API_KEY',
+    });
+    const session = createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query: fake.query,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+    }).open({
+      ...spec,
+      profile: {
+        kind: 'explore',
+        systemPrompt: '',
+        tools: [],
+        allowedTools: [],
+        disallowedTools: [],
+        agents: {},
+      },
+      preToolUse: (req) => {
+        seen.push(req);
+        return { decision: 'ask', reason: 'This tool sends work to GitHub.' };
+      },
+    });
+    await drainUntil(session, () => fake.inputs.length > 0);
+    const call = {
+      hook_event_name: 'PreToolUse',
+      session_id: PROVIDER_SESSION,
+      transcript_path: '/transcript.jsonl',
+      cwd: '/repo',
+      tool_name: 'mcp__10db__push_branch',
+      tool_input: {},
+      tool_use_id: 'toolu_push',
+    } as const;
+    for (const { hooks } of fake.options[0]?.hooks?.PreToolUse ?? [])
+      for (const hook of hooks)
+        await hook(call, call.tool_use_id, { signal: new AbortController().signal });
+    expect(seen).toMatchObject([
+      { toolName: 'mcp__10db__push_branch', toolUseId: 'toolu_push', agentId: undefined },
+    ]);
   });
 });
