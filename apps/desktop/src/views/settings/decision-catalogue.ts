@@ -178,6 +178,16 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'It waits up to 20 seconds. Off, an action the first judge leaves in between is stopped, as before.',
   },
+  [JudgeDecision.AskedPush]: {
+    group: DecisionGroup.Trust,
+    label: 'Whether You Asked for the Push',
+    asks: 'When a session on its own branch is about to push it or open its pull request: did you ask for that in the session?',
+    onAnswer: 'Yes: it goes ahead with no card. No: a card asks you.',
+    whenUnsure: 'A card asks you.',
+    fellBack: 'a card asked you',
+    mode: DecisionMode.Acting,
+    note: 'It is shown what you wrote and answered in the session, with the end of the reply before each. A merge always asks you.',
+  },
   [JudgeDecision.TaskRigor]: {
     group: DecisionGroup.Sizing,
     label: 'How Much Process a Task Needs',

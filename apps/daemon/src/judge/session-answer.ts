@@ -10,7 +10,10 @@ import {
 } from './noul-questions';
 import type { ModelAnswer } from './openrouter';
 
-type ChoiceAsked = Pick<MessagesQuestion, 'state' | 'question' | 'options' | 'criteria'>;
+type ChoiceAsked = Pick<MessagesQuestion, 'state' | 'question' | 'options' | 'criteria'> & {
+  /** `JudgeRequest.saysWhy`. */
+  readonly saysWhy?: boolean;
+};
 
 /**
  * A choice asked in a one-shot session on a project's own account. A session takes one prompt and no output schema,
@@ -24,7 +27,7 @@ export function sessionChoicePrompt(q: ChoiceAsked): string {
     '',
     `Question: ${q.question}\nOptions: ${optionsText(q)}`,
     '',
-    'Reply with only a JSON object {"choice": "<one option>", "confidence": <a number from 0 to 1>}.',
+    `${q.saysWhy === true ? 'First say why in one sentence, with no braces in it. Then, on a line of its own, give' : 'Reply with only'} a JSON object {"choice": "<one option>", "confidence": <a number from 0 to 1>}.`,
   ].join('\n');
 }
 

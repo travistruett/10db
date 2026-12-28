@@ -79,6 +79,8 @@ export const JudgeDecision = {
   ProposalMatch: 'proposal_match',
   /** Capability gaps: does a lane's prerequisite or blocked report ask for what no lane or 10db can do? */
   CapabilityGap: 'capability_gap',
+  /** Sessions: did the builder ask for the push or the pull request the session is about to make? */
+  AskedPush: 'asked_push',
 } as const;
 export type JudgeDecision = (typeof JudgeDecision)[keyof typeof JudgeDecision];
 
@@ -198,6 +200,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.OwnershipTest]: shapeDecision(),
     [JudgeDecision.ProposalMatch]: shapeDecision(),
     [JudgeDecision.CapabilityGap]: shapeDecision(),
+    [JudgeDecision.AskedPush]: shapeDecision(),
   }),
 });
 export type JudgeConfig = z.infer<typeof JudgeConfig>;

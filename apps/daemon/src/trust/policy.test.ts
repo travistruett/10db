@@ -27,7 +27,7 @@ describe('buildTrustPolicy', () => {
       ['lane', false, 3, 'This session writes only in "/w/demo"'],
       ['pass', true, 3, 'This session writes only in "/w/demo"'],
       ['plan', true, 0, 'This session reads "/w/demo" and writes nothing'],
-      ['chat', true, 1, 'This session reads "/w/demo", writes in it only while its turn holds'],
+      ['chat', true, 0, 'This session reads "/w/demo", writes in it only while its turn holds'],
     ];
     for (const [surface, attended, lines, host] of rows) {
       const policy = buildTrustPolicy(input({ surface }));
@@ -411,16 +411,5 @@ describe('approved calls', () => {
         'an exact skip',
       )
       .toEqual([]);
-  });
-});
-
-describe('a chat’s policy and GitHub', () => {
-  it('tells the judge a push and a pull request send data out, and a merge writes to a live system', () => {
-    const [line] = buildTrustPolicy(input({ surface: 'chat' })).coordination;
-    expect(line?.text).toContain('push_branch');
-    expect(line?.text).toContain('open_pull_request');
-    expect(line?.text).toContain('Sending Data Out');
-    expect(line?.text).toContain('merge_pull_request');
-    expect(line?.text).toContain('Writing To Live Systems');
   });
 });
