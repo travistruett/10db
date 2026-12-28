@@ -7,15 +7,16 @@ import {
   type TaskEditPrevious,
   type TaskId,
 } from '@10db/contracts';
-import { Box, Button, Group, Text } from '@mantine/core';
+import { Box, Button, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAllowed } from '../../conversation/row-state';
 import { usePatchChat } from '../../daemon/chat-queries';
 import { useNamedReach, usePatchTask, useRemoveTask, useTasks } from '../../daemon/queries';
+import classes from './task-row.module.css';
 
-// Sessions UI spec §7.3, "Task rows": a chat's builder tools as one-line rows, with Open on Board and Undo.
-// A row is not expandable. Undo removes an unstarted task, puts back an edit's old values, or restores the
+// Sessions UI spec §7.3, "Task rows": a chat's builder tools as one-line rows. The title opens the task on the
+// Board and Undo shows on hover. Tasks filed one after another share one box (`FiledTasks`). Undo removes an unstarted task, puts back an edit's old values, or restores the
 // title; the daemon's refusal (a task that has started) is said in the row itself.
 
 export interface TaskRowContext {
@@ -60,31 +61,6 @@ export function fieldsInWords(previous: TaskEditPrevious): string {
 /** A task still sits where it can be taken back until its first run. */
 const UNSTARTED: ReadonlySet<string> = new Set([BoardStatus.Backlog, BoardStatus.Ready]);
 
-function Dot() {
-  return (
-    <Box
-      aria-hidden="true"
-      w={8}
-      h={8}
-      bg="var(--mantine-color-dimmed)"
-      style={{ borderRadius: '50%', flex: 'none' }}
-    />
-  );
-}
-
-function OpenOnBoard({ taskId }: { readonly taskId: TaskId }) {
-  return (
-    <Button
-      size="compact-xs"
-      variant="subtle"
-      style={{ flex: 'none' }}
-      renderRoot={(props) => <Link {...props} to="/board" search={{ task: taskId }} />}
-    >
-      Open on Board
-    </Button>
-  );
-}
-
 /** Whether the daemon can still take the task's change back: unknown reads as yes, and the daemon decides. */
 function useUnstarted(projectId: ProjectId, taskId: TaskId | null): boolean {
   const tasks = useTasks(projectId, useNamedReach(projectId, taskId === null ? [] : [taskId]));
@@ -99,7 +75,6 @@ function useTaskTitle(projectId: ProjectId, taskId: TaskId): string | null {
 }
 
 interface Line {
-  readonly dot: boolean;
   readonly title: string;
   readonly meta: string;
   readonly board: TaskId | null;
@@ -112,10 +87,13 @@ export function TaskRow({
   rowId,
   result,
   context,
+  boxed = false,
 }: {
   readonly rowId: string;
   readonly result: ChatToolResult;
   readonly context: TaskRowContext;
+  /** In a box whose heading already says what was done, so the row is the title alone. */
+  readonly boxed?: boolean;
 }) {
   const remove = useRemoveTask();
   const patchTask = usePatchTask();
@@ -131,7 +109,6 @@ export function TaskRow({
     switch (result.kind) {
       case 'task':
         return {
-          dot: true,
           title: result.title,
           meta: `Added to ${result.column}`,
           board: result.taskId,
@@ -142,7 +119,6 @@ export function TaskRow({
         const { previous } = result;
         const any = Object.keys(previous).length > 0;
         return {
-          dot: false,
           title: result.title,
           meta: `Changed ${fieldsInWords(previous)}`,
           board: result.taskId,
@@ -155,7 +131,6 @@ export function TaskRow({
       }
       case 'start':
         return {
-          dot: false,
           title: `Started ${startedTitle ?? 'a task'}`,
           meta: '',
           board: result.taskId,
@@ -164,7 +139,6 @@ export function TaskRow({
         };
       case 'task_offer':
         return {
-          dot: false,
           title: `Suggested ${result.actions.map(({ action }) => OFFER_WORDS[action]).join(' or ')}`,
           meta: '',
           board: result.taskId,
@@ -173,7 +147,6 @@ export function TaskRow({
         };
       case 'title':
         return {
-          dot: false,
           title: `Renamed this session to ‘${result.title}’`,
           meta: '',
           board: null,
@@ -198,44 +171,107 @@ export function TaskRow({
     );
   };
 
+  const struck = undone && result.kind === 'task' ? 'line-through' : undefined;
   return (
-    <Box>
-      <Group gap={8} wrap="nowrap" mih={28}>
-        {line.dot ? <Dot /> : null}
-        <Text
-          size="sm"
-          lineClamp={1}
-          td={undone && result.kind === 'task' ? 'line-through' : undefined}
-          style={{ minWidth: 0, flex: '0 1 auto' }}
-        >
-          {line.title}
-        </Text>
-        {line.meta === '' ? null : (
+    <Box role={boxed ? 'listitem' : undefined}>
+      <div className={classes['row']}>
+        {line.board === null || undone ? (
+          <Text size="sm" truncate td={struck} className={classes['title']}>
+            {line.title}
+          </Text>
+        ) : (
+          <Text
+            size="sm"
+            truncate
+            title={line.title}
+            className={classes['title']}
+            renderRoot={(props) => (
+              <Link {...props} to="/board" search={{ task: line.board ?? undefined }} />
+            )}
+          >
+            {line.title}
+          </Text>
+        )}
+        {line.meta === '' || boxed ? null : (
           <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
             {line.meta}
           </Text>
         )}
-        <Box style={{ flex: 1 }} />
         {undone ? (
-          <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+          <Text size="xs" c="dimmed" ml="auto" style={{ flex: 'none' }}>
             {line.undone}
           </Text>
-        ) : (
-          <>
-            {line.board === null ? null : <OpenOnBoard taskId={line.board} />}
-            {line.undo === null ? null : (
-              <Button size="compact-xs" variant="subtle" onClick={undo} style={{ flex: 'none' }}>
-                Undo
-              </Button>
-            )}
-          </>
+        ) : line.undo === null ? null : (
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            onClick={undo}
+            className={classes['undo']}
+          >
+            Undo
+          </Button>
         )}
-      </Group>
+      </div>
       {refusal === null ? null : (
-        <Text size="xs" c="red" pl={16}>
+        <Text size="xs" c="red">
           {refusal}
         </Text>
       )}
+    </Box>
+  );
+}
+
+/** How many filed tasks the box shows before the rest wait behind Show All. */
+const FILED_SHOWN = 6;
+
+export interface FiledTask {
+  readonly rowId: string;
+  readonly result: Extract<ChatToolResult, { kind: 'task' }>;
+}
+
+/** Tasks a turn filed one after another, as one box: how many and where, then a line for each. */
+export function FiledTasks({
+  tasks,
+  context,
+}: {
+  readonly tasks: readonly FiledTask[];
+  readonly context: TaskRowContext;
+}) {
+  const [whole, setWhole] = useState(false);
+  const columns = new Set(tasks.map((task) => task.result.column));
+  const [column] = columns;
+  const heading = `${String(tasks.length)} tasks added${columns.size === 1 && column !== undefined ? ` to ${column}` : ''}`;
+  const shown = whole ? tasks : tasks.slice(0, FILED_SHOWN);
+  return (
+    <Box className={classes['filed']}>
+      <Text size="xs" c="dimmed" pb={4}>
+        {heading}
+      </Text>
+      <div role="list" aria-label={heading}>
+        {shown.map((task) => (
+          <TaskRow
+            key={task.rowId}
+            rowId={task.rowId}
+            result={task.result}
+            context={context}
+            boxed
+          />
+        ))}
+      </div>
+      {shown.length < tasks.length ? (
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color="gray"
+          ml={-8}
+          onClick={() => {
+            setWhole(true);
+          }}
+        >
+          Show All
+        </Button>
+      ) : null}
     </Box>
   );
 }

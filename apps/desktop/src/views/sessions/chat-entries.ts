@@ -1,7 +1,7 @@
 import { ChatToolName, ChatToolResult, type ToolCallView } from '@10db/contracts';
 import { createElement } from 'react';
 import type { ConversationEntry } from '../../conversation';
-import { TaskRow, type TaskRowContext } from './task-row';
+import { FiledTasks, TaskRow, type FiledTask, type TaskRowContext } from './task-row';
 
 // A chat's builder tools come back as `mcp` calls on 10db's own server. A call whose result
 // reads as what the tool should return is a row of its own, with Undo; any other stays the kit's tool row.
@@ -33,19 +33,45 @@ export function chatToolResult(call: ToolCallView): ChatToolResult | null {
   return result.success && result.data.kind === wanted ? result.data : null;
 }
 
-/** The entries with each chat tool call that has a drawn result turned into its own row. */
+/**
+ * The entries with each chat tool call that has a drawn result turned into its own row, and tasks filed one
+ * after another into one. The shared row keeps the first call's id, so it stays put as more are filed.
+ */
 export function chatEntries(
   entries: readonly ConversationEntry[],
   context: TaskRowContext,
 ): readonly ConversationEntry[] {
-  return entries.map((entry): ConversationEntry => {
-    if (entry.kind !== 'tool') return entry;
-    const result = chatToolResult(entry.call);
-    if (result === null) return entry;
-    return {
-      kind: 'custom',
-      id: entry.id,
-      render: () => createElement(TaskRow, { rowId: entry.id, result, context }),
-    };
+  const out: ConversationEntry[] = [];
+  let filed: FiledTask[] = [];
+  const row = (rowId: string, result: ChatToolResult): ConversationEntry => ({
+    kind: 'custom',
+    id: rowId,
+    render: () => createElement(TaskRow, { rowId, result, context }),
   });
+  const close = (): void => {
+    const [first] = filed;
+    if (first === undefined) return;
+    const tasks = filed;
+    out.push(
+      tasks.length === 1
+        ? row(first.rowId, first.result)
+        : {
+            kind: 'custom',
+            id: first.rowId,
+            render: () => createElement(FiledTasks, { tasks, context }),
+          },
+    );
+    filed = [];
+  };
+  for (const entry of entries) {
+    const result = entry.kind === 'tool' ? chatToolResult(entry.call) : null;
+    if (result?.kind === 'task') {
+      filed.push({ rowId: entry.id, result });
+      continue;
+    }
+    close();
+    out.push(result === null ? entry : row(entry.id, result));
+  }
+  close();
+  return out;
 }

@@ -18,7 +18,7 @@ import { Alert, Box, Button, Group, Text } from '@mantine/core';
 import { useClipboard, useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
+import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { sentHistory } from '../../conversation/composer-history';
 import { ConversationLayout } from '../../conversation/conversation-layout';
@@ -30,7 +30,7 @@ import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
 import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
-import { BackgroundTasks } from '../../conversation/background-tasks';
+import { BackgroundTasks, BackgroundToggle } from '../../conversation/background-tasks';
 import { streamingOf } from '../../conversation/live-items';
 import { latestTodos, TodoList } from '../../conversation/todo-list';
 import {
@@ -672,7 +672,9 @@ export function ChatTab({
   // What streams now, of the items not stored yet: a stored item or a finished call says nothing of now.
   const now = streamingOf(live, new Set(items.map((item) => item.id)));
   const streaming: Streaming = now.streaming;
-  const tool = now.call === null ? undefined : toolDoing(now.call);
+  // Folded until the builder asks: what still runs behind the turn is a count on the working line.
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
+  const inBackground = caps.backgroundTasks ? conversation.backgroundTasks : [];
 
   const phase = composerPhase({
     state: conversation.state,
@@ -866,14 +868,21 @@ export function ChatTab({
                   agentLabel={caps.label}
                   // Esc stops the turn only when nothing before it takes the key (see the listener above).
                   {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
-                  {...(tool === undefined ? {} : { tool })}
+                  background={
+                    inBackground.length === 0 ? null : (
+                      <BackgroundToggle
+                        count={inBackground.length}
+                        open={backgroundOpen && open.length === 0}
+                        onToggle={() => {
+                          setBackgroundOpen(!backgroundOpen);
+                        }}
+                      />
+                    )
+                  }
                 />
+                {/* A card that waits on the builder keeps the room. */}
+                <BackgroundTasks tasks={inBackground} open={backgroundOpen && open.length === 0} />
                 <PermissionRequest items={open} />
-                <BackgroundTasks
-                  capabilities={caps}
-                  tasks={conversation.backgroundTasks}
-                  cardWaiting={open.length > 0}
-                />
                 {inTerminal ? (
                   <TerminalBanner
                     label={caps.label}

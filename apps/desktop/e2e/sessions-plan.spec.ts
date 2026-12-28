@@ -496,6 +496,9 @@ test.describe.serial('New Plan', () => {
     const nextStep = taskPage.getByRole('region', { name: 'Next step' });
     await expect(nextStep).toContainText('Nothing has run yet. All 2 tasks are ready.');
     await expect(nextStep.getByRole('button', { name: 'Start 2 Ready Tasks' })).toBeVisible();
+    await expect(taskPage.getByRole('list', { name: 'Ready' }).getByRole('listitem')).toHaveCount(
+      2,
+    );
     // Discuss opens a new session that starts from the goal: its first message names the goal, by its id too.
     await taskPage.getByRole('button', { name: 'Discuss', exact: true }).click();
     await expect(taskPage).toHaveURL(/\/sessions\?chat=/);

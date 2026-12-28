@@ -16,7 +16,7 @@ import {
   pendingAsks,
   useConversationCards,
 } from '../../conversation/permission-request';
-import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
+import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { composerPhase } from '../../conversation/composer-phase';
 import {
@@ -149,7 +149,6 @@ export function DiscussionThread({
         : last.kind === 'reasoning'
           ? 'reasoning'
           : 'tool';
-  const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
   const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
       <Box className={classes['bar']} data-plain={hideable ? undefined : ''}>
@@ -223,7 +222,6 @@ export function DiscussionThread({
           streaming={streaming}
           agentLabel={caps.label}
           starting="Working…"
-          {...(tool === undefined ? {} : { tool })}
         />
         {foot}
       </Box>

@@ -242,6 +242,11 @@ function queuedLine(input: CardLineInput, run: RunWithSteps): CardLine {
   return waits(place === 1 ? 'Next in line' : `${ordinal(place)} in line`);
 }
 
+/** A question out with other people, which asks nothing of the builder; null when it is the builder's own. */
+function askedElsewhere(run: RunWithSteps): CardLine | null {
+  return run.waitingOn === null ? null : waits(`Asked ${joinNames(run.waitingOn.names)} in Slack`);
+}
+
 /** What the builder is asked for, by what the run does once they answer. */
 function askLine(run: RunWithSteps, batch: BatchDto | undefined): CardLine {
   const { nextAction } = run;
@@ -259,15 +264,14 @@ function runLine(input: CardLineInput, run: RunWithSteps): CardLine | null {
     case WorkstreamState.Queued:
       return queuedLine(input, run);
     case WorkstreamState.Held:
-      return endedOnBranch(run) ? askLine(run, batch) : waits('On hold');
+      if (!endedOnBranch(run)) return waits('On hold');
+      return askedElsewhere(run) ?? askLine(run, batch);
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
     case WorkstreamState.Verifying:
       return runningLine(run);
     case WorkstreamState.WaitingHuman:
-      return run.waitingOn === null
-        ? askLine(run, batch)
-        : waits(`Asked ${joinNames(run.waitingOn.names)} in Slack`);
+      return askedElsewhere(run) ?? askLine(run, batch);
     case WorkstreamState.PausedLimit:
       return paused(
         run.pausedUntil === null

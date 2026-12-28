@@ -90,6 +90,23 @@ it.each<[string, Partial<CardLineInput>, string | null, string?]>([
     'gray',
   ],
   [
+    'someone asked in Slack by a run held on its branch',
+    {
+      run: run({
+        state: 'HELD',
+        nextAction: {
+          kind: 'held',
+          cause: 'one_way_door',
+          inboxId: CARD,
+          providerSessionId: null,
+        },
+        waitingOn: { names: ['Mark'], since: AT },
+      }),
+    },
+    'Asked Mark in Slack',
+    'gray',
+  ],
+  [
     'a failure of a known kind',
     { run: run({ state: 'FAILED', failureKind: 'gate_failed' }) },
     'Checks keep failing',

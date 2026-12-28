@@ -103,7 +103,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   // The agent's todo list and what it left running sit above the composer.
   await expect(page.getByText('Plan · 1 of 3 done')).toBeVisible();
   await expect(page.getByLabel('Find why the retry is skipped, interrupted')).toBeVisible();
-  await expect(page.getByText('Running in the background · 2')).toBeVisible();
+  await page.getByRole('button', { name: '2 in the background' }).click();
   await expect(page.getByText('Subagent · Explore')).toBeVisible();
   await expect(page.getByText('pnpm exec vitest run login.test.ts')).toBeVisible();
   await expect(page.getByText(/Read 1 file/)).toHaveCount(0);
@@ -274,7 +274,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   expect(redone?.mentions).toEqual(['src/login.ts']);
 
   // The started task opens on the Board from its row.
-  await page.getByRole('link', { name: 'Open on Board' }).first().click();
+  await page.getByRole('link', { name: 'Started Retry login once on a 401' }).first().click();
   await expect(page).toHaveURL(/\/board/);
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');

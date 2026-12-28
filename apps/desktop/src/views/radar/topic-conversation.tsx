@@ -6,7 +6,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Box, Group, Text } from '@mantine/core';
 import { useRef, useState, type ReactNode } from 'react';
-import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
+import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { ModelMenu } from '../../conversation/model-menu';
 import { composerPhase } from '../../conversation/composer-phase';
@@ -182,8 +182,6 @@ export function TopicConversation({
         : lastLive.kind === 'reasoning'
           ? 'reasoning'
           : 'tool';
-  const tool =
-    lastLive?.kind === 'tool_call' && lastLive.call !== null ? toolDoing(lastLive.call) : undefined;
   const phase = composerPhase({
     state: conversation.state,
     hasText: hasContent(draft),
@@ -197,12 +195,7 @@ export function TopicConversation({
       label={copy.label}
       footer={
         <>
-          <WorkingLine
-            conversation={conversation}
-            streaming={streaming}
-            agentLabel={caps.label}
-            {...(tool === undefined ? {} : { tool })}
-          />
+          <WorkingLine conversation={conversation} streaming={streaming} agentLabel={caps.label} />
           <PermissionRequest items={open} />
           {ended ? (
             <Alert role="status" color="gray" mx="md" mb="xs" py={6}>
