@@ -6,6 +6,7 @@
 }
 
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -39,12 +40,20 @@ a.title:hover {
   flex: 1;
 }
 
+.filed a.title::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
 .filed a.title:hover {
   text-decoration: none;
 }
 
 /* Undo waits for the pointer or the keyboard; a touch screen has neither, so it stays there. */
 .undo {
+  position: relative;
+  z-index: 1;
   flex: none;
   margin-left: auto;
 }

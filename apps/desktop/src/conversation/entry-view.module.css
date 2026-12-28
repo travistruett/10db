@@ -2,13 +2,15 @@
   position: relative;
 }
 
-/* The reply's Copy hangs in the margin beside its first line, shown on hover and focus only: never over the
-   words, and out of the flow, so a reply is only as tall as its text and the rows under it sit close. */
+/* The reply's Copy, shown on hover and focus only and out of the flow, so a reply is only as tall as its text and
+   the rows under it sit close. It sits on the end of the last line, and hangs in the margin where there is one. */
 .copy {
   position: absolute;
-  top: -2px;
-  left: 100%;
+  right: 0;
+  bottom: 0;
   display: flex;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -16,6 +18,16 @@
 .reply:hover .copy,
 .reply:focus-within .copy {
   opacity: 1;
+}
+
+/* The column (720 px) and room for the button beside it. */
+@container (min-width: 744px) {
+  .copy {
+    top: -2px;
+    right: auto;
+    bottom: auto;
+    left: 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

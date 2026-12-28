@@ -2,7 +2,14 @@ import { Center, Stack, Text } from '@mantine/core';
 import { Dropzone, type DropzoneProps } from '@mantine/dropzone';
 import { useWindowEvent } from '@mantine/hooks';
 import { IconPaperclip } from '@tabler/icons-react';
-import { useRef, type ClipboardEvent, type CSSProperties, type ReactNode, type Ref } from 'react';
+import {
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { useFrameSlots } from '../shell/frame-slots';
 import classes from './attach-target.module.css';
 import { pastedFiles } from './pasted-files';
@@ -87,6 +94,17 @@ export function AttachTarget({
   children,
 }: AttachTargetProps) {
   const { drawerHost } = useFrameSlots();
+  const card = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState(0);
+  // Dropzone counts the drag's enters and leaves, and a drop fires no leave: one that lands outside the area
+  // would leave it standing over the content. A new key starts the count again. A drop inside keeps its key,
+  // since its files are still being read.
+  useWindowEvent('drop', (event) => {
+    if (area === undefined) return;
+    const own = card.current?.closest(`.${classes['area'] ?? ''}`);
+    if (event.target instanceof Node && own?.contains(event.target) === true) return;
+    setDrag((count) => count + 1);
+  });
   const over = useRef<Element | null>(null);
   const mark = (next: Element | null): void => {
     if (over.current === next) return;
@@ -146,13 +164,17 @@ export function AttachTarget({
       <>
         <Dropzone.FullScreen
           active={!disabled}
-          className={classes['area']}
-          mod={{ window: host === null }}
+          key={drag}
+          className={
+            host === null
+              ? `${classes['area'] ?? ''} ${classes['overWindow'] ?? ''}`
+              : classes['area']
+          }
           {...(host === null ? {} : { portalProps: { target: host } })}
           {...shared}
         >
           <Center h="100%">
-            <div className={classes['card']}>
+            <div ref={card} className={classes['card']}>
               <span className={classes['tile']}>
                 <IconPaperclip size={20} stroke={1.5} aria-hidden />
               </span>

@@ -38,7 +38,7 @@ import { TitleRow } from '../../shell/title-row';
 import { BriefRow } from '../board/brief-row';
 import { gist } from '../board/gist';
 import { formatTokens } from '../factory/format-tokens';
-import { teamLine, type TaskRow } from '../factory/task-rows';
+import { TaskGroup, teamLine, type TaskRow } from '../factory/task-rows';
 import { useDecisions } from '../inbox/open-rows';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
@@ -78,16 +78,22 @@ const CHECK_LABEL: Readonly<Record<CriterionCheck, string>> = {
 export function GoalPage({
   project,
   summary,
-  rows,
+  rows: allRows,
   loading,
   error,
   opened,
   onStart,
 }: GoalPageProps) {
   const { goal, digest } = summary;
+  const asked = useDecisions(project.id).runs;
+  // A stopped run with an open question stands as the question, in the panel, the bar and the list alike.
+  const rows = allRows.map((row) =>
+    row.failed !== null && asked.has(row.failed.id)
+      ? { ...row, failed: null, group: TaskGroup.NeedsYou }
+      : row,
+  );
   const ready = rows.filter((r) => r.bucket === 'ready').length;
   const step = nextStep(digest, ready);
-  const asked = useDecisions(project.id).runs;
   const removal = useRemoveDraftGoalAction(summary);
   const [editing, setEditing] = useState(false);
   const startEditing = () => {
@@ -147,7 +153,7 @@ export function GoalPage({
       <Grid gap={40} pb="xl">
         <Grid.Col span={{ base: 12, md: 7.5 }}>
           <Stack gap="xl">
-            <GoalStanding digest={digest} rows={rows} asked={asked}>
+            <GoalStanding digest={digest} rows={rows}>
               <NextStepAction
                 action={step.action}
                 ready={ready}

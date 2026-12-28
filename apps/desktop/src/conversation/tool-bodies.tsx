@@ -98,7 +98,7 @@ export function CommandBody({
   const cut = call.outputBytes > new TextEncoder().encode(call.outputTail).length;
   // A denied or silent command has no output: no empty box.
   const text = full ?? tail;
-  const said = call.description !== null;
+  const said = call.description !== null && call.status !== 'denied';
   if (text === '' && !cut && !said) return null;
   return (
     <Stack gap={4}>

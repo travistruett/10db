@@ -30,7 +30,7 @@
   transition: opacity 150ms ease;
 }
 
-.area[data-window] {
+.overWindow {
   position: fixed;
 }
 

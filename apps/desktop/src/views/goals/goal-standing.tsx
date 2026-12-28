@@ -1,4 +1,4 @@
-import type { GoalDigestDto, TaskId, WorkstreamId } from '@10db/contracts';
+import type { GoalDigestDto, TaskId } from '@10db/contracts';
 import { Button, Group, Paper, Progress, Stack, Text, Tooltip } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -120,18 +120,15 @@ function StoppedItem({ row, run }: { readonly row: TaskRow; readonly run: RunWit
 
 /**
  * Where the goal stands, said once: its status, one sentence, each thing that holds it up with what the
- * builder can do about it, and how much of it has merged. `asked` holds the runs with an open Inbox card,
- * whose question stands here in place of the stop behind it.
+ * builder can do about it, and how much of it has merged.
  */
 export function GoalStanding({
   digest,
   rows,
-  asked,
   children,
 }: {
   readonly digest: GoalDigestDto;
   readonly rows: readonly TaskRow[];
-  readonly asked: ReadonlySet<WorkstreamId>;
   /** The goal's one button, when it has one. */
   readonly children: ReactNode;
 }) {
@@ -141,9 +138,7 @@ export function GoalStanding({
     rows.find((row) => row.taskId === taskId)?.name ?? title;
   const items = [
     ...rows.flatMap((row) =>
-      row.failed !== null && !asked.has(row.failed.id)
-        ? [<StoppedItem key={row.taskId} row={row} run={row.failed} />]
-        : [],
+      row.failed !== null ? [<StoppedItem key={row.taskId} row={row} run={row.failed} />] : [],
     ),
     ...cards.map((card) => (
       <Item key={card.inboxItemId} title={nameOf(card.taskId, card.title)} detail={card.title}>

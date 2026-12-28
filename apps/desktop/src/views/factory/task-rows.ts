@@ -242,7 +242,8 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
       };
     }
     const said = taskState(ws, batch, input.gateCommand, undefined, input.batches, task);
-    const failed = ws.state === S.Failed ? ws : null;
+    // One shipped anyway is judged by its pull request, so its column is In review or Done.
+    const failed = ws.state === S.Failed && bucket === 'in_progress' ? ws : null;
     let state: string;
     let color: MantineColor = said?.color ?? 'gray';
     if (said) {

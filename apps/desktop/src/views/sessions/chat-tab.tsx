@@ -869,10 +869,10 @@ export function ChatTab({
                   // Esc stops the turn only when nothing before it takes the key (see the listener above).
                   {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
                   background={
-                    inBackground.length === 0 ? null : (
+                    inBackground.length === 0 || open.length > 0 ? null : (
                       <BackgroundToggle
                         count={inBackground.length}
-                        open={backgroundOpen && open.length === 0}
+                        open={backgroundOpen}
                         onToggle={() => {
                           setBackgroundOpen(!backgroundOpen);
                         }}

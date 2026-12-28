@@ -438,6 +438,7 @@ function WindowedArticles({
       }}
     >
       <ScrollArea
+        scrollbars="y"
         style={{ flex: 1, minHeight: 0 }}
         scrollFade="y"
         scrollFadeSize={FADE_DEPTH}
@@ -553,7 +554,7 @@ function Rows({
       <Box
         key={rowId(row)}
         mt={gapAbove(rows[i - 1], row)}
-        mx={isInset(row) ? -ROW_INSET : 0}
+        {...(highlighted ? {} : { mx: isInset(row) ? -ROW_INSET : 0 })}
         {...{ [MESSAGE_ATTRIBUTE]: rowId(row) }}
         {...(highlighted ? { 'data-highlighted': true } : {})}
         style={
