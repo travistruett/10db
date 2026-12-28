@@ -78,6 +78,7 @@ import type { ClaudeDenial } from './claude-tool-calls';
 import { codexLoginStatus } from './codex-sign-in-check';
 import { isFullAccess } from './full-access';
 import type { SignInCheck } from './sign-in-check';
+import { StartStep } from './start-steps';
 import {
   AccountProbeError,
   SessionEndReason,
@@ -1322,6 +1323,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
 
     const init = await ask('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
+    spec.onStartStep?.(StartStep.Agent);
     const version = versionOf(init.userAgent);
     if (version !== CODEX_VERIFIED_ON)
       log.warn(
@@ -1330,13 +1332,17 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       );
 
     await verifyAccount();
+    spec.onStartStep?.(StartStep.Account);
     // The guard checks fail for a reason that a retry does not change, so an end there is never transient.
     inGuardChecks = true;
     await checkProjectLayer();
     await checkGuardHook(home);
     inGuardChecks = false;
+    spec.onStartStep?.(StartStep.Checks);
     await setSkillRoots();
+    spec.onStartStep?.(StartStep.Skills);
     const thread = await startThread();
+    spec.onStartStep?.(StartStep.Thread);
 
     threadId = thread.thread.id;
     started = true;
@@ -1351,6 +1357,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       ...(repeated.note === null ? [] : [repeated.note]),
       ...(await signedOutNotes(thread.thread.id)),
     ];
+    spec.onStartStep?.(StartStep.Prompt);
     // Set before the call: a prompt that may have gone out is never a start failure.
     firstTurnSent = true;
     try {

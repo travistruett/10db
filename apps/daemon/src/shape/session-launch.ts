@@ -9,7 +9,13 @@ import type {
 import type { AccountExpectation } from '../environment';
 import type { LimitNotes, ReadRequest, UnsandboxedAsk, WaitObserver } from '../inbox';
 import type { FileAccessContext, LaneSandboxSpec, OpenReads, SessionSetup } from '../sandbox';
-import type { SessionMcpServer, ToolDecision, ToolRequest, YourSessionServer } from '../sessions';
+import type {
+  SessionMcpServer,
+  StartStep,
+  ToolDecision,
+  ToolRequest,
+  YourSessionServer,
+} from '../sessions';
 import type { ShapeAccess } from './confinement';
 
 // What a Plan conversation's session is built from: the launch the project's account resolves, and
@@ -65,6 +71,8 @@ export interface ShapePrepareInput {
   readonly signal: AbortSignal;
   /** Told when a call waits on the builder's card. */
   readonly observer: WaitObserver;
+  /** Told as the setup and the sandbox finish. */
+  readonly onStartStep?: (step: StartStep) => void;
   /**
    * The session's turn holds Your folder, so its commands may write the checkout (never git state). Absent, the
    * sandbox is read-only, as Plan's always is.
