@@ -44,7 +44,7 @@ import {
   yourMcpForSession,
   yourSessionServers,
 } from '../session-setup';
-import { skippedServersNote, splitProjectMcp, type ProjectMcp } from '../sessions';
+import { skippedServersNote, splitProjectMcp, StartStep, type ProjectMcp } from '../sessions';
 import type { TakeoverServers } from '../takeover';
 import { privateHostProblem, type ShapePrepareInput, type ShapePrepared } from '../shape';
 import {
@@ -399,6 +399,7 @@ export function createShapePreparer(
       switches,
       writableRoots,
     } = await plan(project);
+    input.onStartStep?.(StartStep.Setup);
     let session: LaneSession;
     // An attended chat's commands read the Mac but secrets. A Full access relay builds no profile from it.
     const opensReads = input.chat === true && input.relayOnly !== true;
@@ -464,6 +465,7 @@ export function createShapePreparer(
       };
     }
     const sandboxed = session;
+    input.onStartStep?.(StartStep.Sandbox);
     // Every way out from here leaves the sandbox removed: its sealed files can hold AWS credentials.
     try {
       for (const failure of sandboxed.mcpFailures)

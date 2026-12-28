@@ -21,7 +21,7 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import { markModelUnusable } from '../catalogue';
-import { SessionEndReason } from '../sessions';
+import { SessionEndReason, StartStep, startTimer, type StartTimer } from '../sessions';
 import { ofOneTurn, refuseAgentsWithFullAccess, askedByAgent } from './agent-starters';
 import { clientUuid } from './delivery-rules';
 import { CopiedAs } from './explore-hooks';
@@ -116,6 +116,12 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       core.setState(rt, S.IdleCold);
       return;
     }
+    // Timed from the oldest message the start carries, the one waited on longest.
+    const timer = startTimer(clock, new Date(first.createdAt));
+    timer.mark(StartStep.Queued);
+    const onStartStep = (step: StartStep): void => {
+      timer.mark(step);
+    };
     const conv = core.conversation(rt.id);
     const hooks = core.hooksOf(conv);
     const account = core.accountOf(conv);
@@ -194,6 +200,9 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       });
     });
     made.sessionId = sessionId;
+    onStartStep(StartStep.Message);
+    /** Null once the start's times are logged, or the turn they belong to is over. */
+    let timing: StartTimer | null = timer;
     // Set once the session is made; its events and cards come only after, on a later turn of the loop.
     let self: Session | null = null;
     const launch = await hooks.spec(conv, {
@@ -203,6 +212,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       copy,
       digest,
       first: out,
+      onStartStep,
       observer: {
         // A card this session waits on is an item and a state (§6.6).
         onWaitStart: (item) => {
@@ -252,7 +262,8 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     if (digestItem !== null && kept?.full != null)
       writeFullOutput(core.deps.dataDir, rt.id, digestItem.id, kept.full);
     made.pushed = items.map((item) => item.id);
-    const handle = adapter.open({ ...launch.spec, promptUuid: uuid });
+    onStartStep(StartStep.Prepared);
+    const handle = adapter.open({ ...launch.spec, promptUuid: uuid, onStartStep });
     launch.opened?.(handle);
     state.write((ctx) => {
       out.sent(ctx);
@@ -290,6 +301,20 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         },
         answering: () => {
           if (self === null || rt.session !== self || !rt.inTurn) return;
+          if (timing !== null) {
+            timing.mark(StartStep.FirstOutput);
+            log.info(
+              {
+                conversationId: rt.id,
+                sessionId,
+                harness: account.harness,
+                resumed: !fresh,
+                ...timing.times(),
+              },
+              'session start timing, from Send to the first word',
+            );
+            timing = null;
+          }
           // One starter is the one push the output answers. With several, the output does not say which
           // were taken, and one left untaken must stay undelivered to be handed back: they wait for
           // `consumed` or the turn's end.
@@ -304,6 +329,8 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         },
         turnComplete: (event) => {
           if (rt.session !== self) return;
+          // A first turn that answered nothing leaves no time to report.
+          timing = null;
           // What the turn dropped untaken goes back to the queue, to be pushed again under a new uuid.
           const dropped = turns.itemsOf(rt, event.dropped ?? []);
           if (dropped.size > 0) {

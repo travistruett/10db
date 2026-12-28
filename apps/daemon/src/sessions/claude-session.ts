@@ -104,6 +104,7 @@ import {
 } from './project-settings';
 import { settleWithin } from './settle-within';
 import type { SignInCheck, SignInState } from './sign-in-check';
+import { StartStep } from './start-steps';
 import {
   SessionEndReason,
   type LanePermissionMode,
@@ -1135,6 +1136,7 @@ function startSession(
       await noAccount();
       return;
     }
+    spec.onStartStep?.(StartStep.Agent);
     const refusal = checkAccount(spec.account, seenFrom(account), viaKeyHelper);
     if (refusal) {
       refuse(SessionEndReason.AccountRefused, `${refusal.message}. ${rules.unsent}`, refusal);
@@ -1194,6 +1196,7 @@ function startSession(
         );
         return;
       }
+      spec.onStartStep?.(StartStep.Checks);
     }
     // A server an earlier run found signed out stays skipped from this cache, which is stale against the
     // builder's entry a keyed session reads. The file is deleted unread, before any server connects.
@@ -1245,6 +1248,7 @@ function startSession(
         );
         connectorsTurnedOff = read.filter((c) => off.includes(c.name)).map((c) => c.name);
       }
+      spec.onStartStep?.(StartStep.Connectors);
       if (halted()) {
         resolvePreflight(false);
         return;
@@ -1328,6 +1332,7 @@ function startSession(
           ]
         : []),
     ];
+    spec.onStartStep?.(StartStep.McpServers);
     // The plan's meter before the prompt is the baseline the turn's rise is measured from.
     if (readsPlan) {
       await readPlan();
@@ -1345,6 +1350,7 @@ function startSession(
       ),
     );
     promptSent = true;
+    spec.onStartStep?.(StartStep.Prompt);
     resolvePreflight(true);
   };
   const preflight = async (): Promise<void> => {
@@ -1479,6 +1485,7 @@ function startSession(
             checkInit(msg);
             if (failure) continue;
             firstInitMode = msg.permissionMode;
+            spec.onStartStep?.(StartStep.Init);
             started = true;
             reportCommands();
           }

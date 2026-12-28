@@ -85,6 +85,7 @@ import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
 import {
   fullAccessSettings,
+  StartStep,
   type ExploreProfile,
   type FullAccessSettings,
   type SessionHandle,
@@ -725,6 +726,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const limits = limitsOf(launch);
       // A chat asks for its agent's judge, as Plan does; 10db's judge where it is the account's and ready.
       const tendbReady = (await deps.judge?.ready(JudgeDecision.CrossesLimit)) ?? false;
+      start.onStartStep?.(StartStep.Judge);
       const judge = startingJudge(deps.judgeOf(launch.account, launch.modelId), true, tendbReady);
       const project = getProject(state.db, conv.projectId);
       const { root } = chatRoot(withWorktreeOnDisk(chat), { repoPath: launch.cwd });
@@ -821,6 +823,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...(root === launch.cwd ? {} : { checkout: root }),
         signal: ending.signal,
         observer: start.observer,
+        ...(start.onStartStep === undefined ? {} : { onStartStep: start.onStartStep }),
         limits: limitNotes,
         chat: true,
         ...(asksOutside

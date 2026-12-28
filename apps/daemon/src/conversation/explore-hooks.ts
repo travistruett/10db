@@ -13,6 +13,7 @@ import type {
   ExploreSessionSpec,
   SessionHandle,
   ShapeImage,
+  StartStep,
 } from '../sessions';
 import type { PictureLimits } from './picture-limits';
 
@@ -42,6 +43,8 @@ export interface ExploreStart {
   readonly first: Outgoing;
   /** Told when a card the session waits on is raised and settled. */
   readonly observer: WaitObserver;
+  /** Told as each step of the owner's preparation finishes. */
+  readonly onStartStep?: (step: StartStep) => void;
 }
 
 /** The owner's session, ready to open, and what it was prepared with. */
