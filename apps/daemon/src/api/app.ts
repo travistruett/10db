@@ -564,15 +564,18 @@ async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput
   return ReleaseDependentsInput.parse(await optionalJson(req));
 }
 
-/** The pictures of a message's form, read whole. */
-function pastedPictures(
+/** The pictures of a message's form, read whole, each shrunk to go to an agent as an image. */
+async function pastedPictures(
   parts: readonly File[],
-): Promise<{ readonly name: string; readonly bytes: Uint8Array }[]> {
-  return Promise.all(
-    parts.map(async (file) => ({
-      name: file.name,
-      bytes: new Uint8Array(await file.arrayBuffer()),
-    })),
+  services: Pick<ApiServices, 'fitPictures'>,
+): Promise<BuilderMessage['pictures']> {
+  return services.fitPictures(
+    await Promise.all(
+      parts.map(async (file) => ({
+        name: file.name,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      })),
+    ),
   );
 }
 
@@ -580,7 +583,10 @@ function pastedPictures(
  * A builder message as a conversation route takes it: JSON for words alone, a multipart form when
  * pictures go with them.
  */
-async function builderMessage(c: Context): Promise<BuilderMessage> {
+async function builderMessage(
+  c: Context,
+  services: Pick<ApiServices, 'fitPictures'>,
+): Promise<BuilderMessage> {
   if ((c.req.header('content-type') ?? '').startsWith('multipart/form-data')) {
     const form = ConversationMessageForm.parse(await c.req.parseBody({ all: true }));
     const { mentions, fileIds } = PostConversationMessage.parse({
@@ -592,7 +598,7 @@ async function builderMessage(c: Context): Promise<BuilderMessage> {
       text: form.text,
       mentions,
       fileIds,
-      pictures: await pastedPictures(form.picture),
+      pictures: await pastedPictures(form.picture, services),
       ...(form.folder === undefined ? {} : { folder: form.folder }),
     };
   }
@@ -1364,7 +1370,11 @@ export function createApp(deps: ApiDeps) {
     .post('/conversations/:conversationId/messages', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
       return c.json(
-        await deps.services.postConversationMessage(id, await builderMessage(c), askedBy(c)),
+        await deps.services.postConversationMessage(
+          id,
+          await builderMessage(c, deps.services),
+          askedBy(c),
+        ),
         202,
       );
     })
@@ -1580,7 +1590,11 @@ export function createApp(deps: ApiDeps) {
     .post('/conversations/:conversationId/redo', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
       return c.json(
-        await deps.services.redoConversation(id, await builderMessage(c), askedBy(c)),
+        await deps.services.redoConversation(
+          id,
+          await builderMessage(c, deps.services),
+          askedBy(c),
+        ),
         202,
       );
     })
@@ -3205,7 +3219,7 @@ export function createApp(deps: ApiDeps) {
             {
               text,
               mentions: mention,
-              pictures: await pastedPictures(picture),
+              pictures: await pastedPictures(picture, deps.services),
             },
             askedBy(c),
             { reviewNoteIds: reviewNoteId, redo: redo === 'true' },

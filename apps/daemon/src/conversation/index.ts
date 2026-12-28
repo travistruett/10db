@@ -32,6 +32,7 @@ export { ExtractionError } from './extraction-error';
 export { extractText } from './extraction';
 export { keepPdfText, pdfTextPath } from './pdf-text';
 export { keepBuilderMessage, type PastedFile } from './intake';
+export { fitPictures } from './fit-picture';
 export { buildThreadDigest, builderMessageText, FRESH_SESSION_NOTICE } from './lane-text';
 export { keepPicture, keptPicturePath, readConversationPicture } from './pictures';
 export { settleKept } from './kept-file';
@@ -62,6 +63,7 @@ export {
   inlineImageIds,
   pathImageReasons,
   pathReasonText,
+  type PathReason,
 } from './picture-budget';
 export {
   PICTURES_MOST,
