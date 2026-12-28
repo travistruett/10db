@@ -28,6 +28,7 @@ export {
   type ChatMoveDeps,
   type ChatWorkService,
 } from './work-service';
+export { baseRefOf, branchBase } from './branch-base';
 export { chatRoot } from './work-root';
 export { createChatWorkStateReader, type ChatWorkStateReader } from './work-state';
 export { createTitleRowGit, type TitleRowGit } from './title-row-git';

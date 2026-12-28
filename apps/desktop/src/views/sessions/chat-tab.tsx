@@ -687,6 +687,14 @@ export function ChatTab({
         state={work.data}
         title={chat.title}
         turnRunning={working}
+        onAsk={(text) =>
+          post({ ...EMPTY_DRAFT, text }).then(
+            () => undefined,
+            (error: unknown) => {
+              setGitError(error instanceof Error ? error.message : String(error));
+            },
+          )
+        }
         onError={setGitError}
       />
     );
@@ -707,6 +715,8 @@ export function ChatTab({
       context={
         <ContextRing
           percent={conversation.contextPct}
+          makeup={conversation.contextMakeup}
+          agent={caps.label}
           more={[
             CONTEXT_TIP,
             ...(conversation.costUsd === null

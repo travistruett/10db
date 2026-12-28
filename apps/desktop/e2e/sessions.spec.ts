@@ -99,6 +99,12 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText('Subagent · Explore')).toBeVisible();
   await expect(page.getByText('pnpm exec vitest run login.test.ts')).toBeVisible();
   await expect(page.getByText(/Read 1 file/)).toHaveCount(0);
+  // The context ring's card says what the context holds; this agent reports no split, so it says that.
+  await expect(
+    page.getByRole('img', {
+      name: /of the context used\. Claude Code doesn’t say how much is tools/,
+    }),
+  ).toBeVisible();
   await reply
     .getByRole('button', { name: /^Worked/ })
     .first()

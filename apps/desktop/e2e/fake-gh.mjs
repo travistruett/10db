@@ -74,6 +74,22 @@ const checksGreen = (state) => {
   return tip !== undefined && tip !== state.pr.firstHead;
 };
 
+/** Whether the branch merges into its base without a conflict. */
+function mergesCleanly(state) {
+  try {
+    git(
+      state,
+      'merge-tree',
+      '--write-tree',
+      tipOf(state, state.pr.base),
+      tipOf(state, state.pr.head),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Auto-merge as GitHub does it: once the checks are green, the pull request is squash-merged. */
 function settle(state) {
   const pr = state.pr;
@@ -121,7 +137,7 @@ function prView(state, fields) {
     statusCheckRollup: [rollupEntry(state)],
     headRefOid: merged ? pr.mergedHead : tip,
     mergeStateStatus: merged ? 'UNKNOWN' : green ? 'CLEAN' : 'BLOCKED',
-    mergeable: 'MERGEABLE',
+    mergeable: merged || mergesCleanly(state) ? 'MERGEABLE' : 'CONFLICTING',
     reviewDecision: '',
     autoMergeRequest: pr.autoMerge ? { mergeMethod: 'SQUASH' } : null,
     mergedAt: merged ? pr.mergedAt : null,
