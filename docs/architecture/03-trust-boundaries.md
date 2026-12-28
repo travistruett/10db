@@ -1344,7 +1344,9 @@ guard task tests each one.
   brace bodies with an unmodelled `..`, and here-doc brace groups on any line that also uses process
   substitution, `exec` redirection or `coproc` are refused. A brace-heavy data here-doc may be refused too, and
   inside a `$(…)` it always is (`curl -d "$(cat <<'EOF' …)"`): a substitution's output may reach a shell the
-  guard does not see, such as `watch` or a here-document a shell reads. The
+  guard does not see, such as `watch` or a here-document a shell reads. A `<` or `>` in a data here-doc is judged
+  by the command it could hide, not refused, and git commands that only read run
+  (`decisions/2026-12-28-the-guard-lets-data-scripts-and-git-reads-run.md`). The
   Glob allowlist refuses non-ASCII names (`src/café/*`) and `! # ( $ '` after a pattern's literal prefix.
   `rm -r` takes only plain paths or one wildcard in the last segment, so `**/node_modules`, `dist/**` and any
   `rm -r` with a redirection (`rm -rf build 2>/dev/null`) are refused, and the lane must name its paths.

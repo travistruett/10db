@@ -1,6 +1,7 @@
 # The broker asks about a sandboxed command only when something unread could hide a hazard
 
 - **Date:** 2026-10-28
+- **Amended by:** `decisions/2026-12-28-the-guard-lets-data-scripts-and-git-reads-run.md`, for an assignment that holds a `<` or `>`
 - **Amends:** decision 92
 
 ## Decision
