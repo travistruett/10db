@@ -1,6 +1,6 @@
 import { ConflictError, WorkPlace, type ChatId, type WorkstreamChangesDto } from '@10db/contracts';
 import { getChat, getProject } from '@10db/db';
-import { chatRoot } from '../chat';
+import { baseRefOf, branchBase, chatRoot } from '../chat';
 import { checkoutChanges } from '../delivery';
 import type { StateStore } from '../events';
 import { GitError, type Git } from '../git';
@@ -21,7 +21,15 @@ export function createChatChanges(deps: {
   readonly state: Pick<StateStore, 'db'>;
   readonly git: Pick<
     Git,
-    'head' | 'branchTip' | 'changedPaths' | 'recordPaths' | 'commitsSince' | 'diffSince'
+    | 'head'
+    | 'branchTip'
+    | 'changedPaths'
+    | 'recordPaths'
+    | 'commitsSince'
+    | 'diffSince'
+    | 'isAncestor'
+    | 'mergeBase'
+    | 'mergeUnderWay'
   >;
 }): ChatChanges {
   return async (chatId, only) => {
@@ -50,11 +58,13 @@ export function createChatChanges(deps: {
         case WorkPlace.Branch: {
           if (chat.baseHead === null || chat.branch === null)
             throw new ConflictError('This session has no branch to show yet.');
+          const baseRef = baseRefOf(project);
+          const recorded = chat.baseHead;
           if (chat.worktreePath !== null)
             return await checkoutChanges({
               git,
               checkout: root,
-              base: chat.baseHead,
+              base: (await branchBase(git, { root, tip: 'HEAD', recorded, baseRef })).base,
               head: await git.head(root),
               uncommitted: true,
               ...(only === undefined ? {} : { only }),
@@ -64,7 +74,7 @@ export function createChatChanges(deps: {
           return await checkoutChanges({
             git,
             checkout: root,
-            base: chat.baseHead,
+            base: (await branchBase(git, { root, tip, recorded, baseRef })).base,
             head: tip,
             uncommitted: false,
             ...(only === undefined ? {} : { only }),
