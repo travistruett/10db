@@ -715,6 +715,8 @@ export function ChatTab({
       context={
         <ContextRing
           percent={conversation.contextPct}
+          makeup={conversation.contextMakeup}
+          agent={caps.label}
           more={[
             CONTEXT_TIP,
             ...(conversation.costUsd === null
