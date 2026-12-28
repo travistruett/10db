@@ -193,6 +193,11 @@ const WEB_SWITCH_OFF = 'The Web switch is off for this project, so this chat has
 const READ_TOOLS = ['Read', 'Grep', 'Glob', 'Skill'] as const;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'] as const;
 const AGENT_TOOLS = ['Task', 'Agent'] as const;
+/**
+ * Claude Code defers MCP tools only where its search is one of the session's built-ins: without it every
+ * connected server's definitions are sent on every request.
+ */
+const SEARCH_TOOLS = ['ToolSearch'] as const;
 /** The file tools a chat edits with, judged on each call by whether its turn holds Your folder. */
 const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'] as const;
 /** Named so that a built-in that watches without end never reaches a chat. */
@@ -227,6 +232,7 @@ export function chatProfile(
       ...READ_TOOLS,
       ...WEB_TOOLS,
       ...AGENT_TOOLS,
+      ...SEARCH_TOOLS,
       ...(sandboxed ? ['Bash', ...EDIT_TOOLS] : []),
     ],
     // The tools that reach GitHub are left off: an allow rule would approve them before any judge sees them.
