@@ -246,6 +246,8 @@ export interface EngineCore {
   setState(rt: Runtime, next: ConversationState): void;
   /** A turn begins now: the clock the working line counts from, whether or not the state moved. */
   beginTurn(rt: Runtime): void;
+  /** The idle session stays open for the work it left running, as its owner says. */
+  keptOpen(rt: Runtime): boolean;
   /** Runs `work` on the conversation's chain, after every effect before it. */
   enqueue(rt: Runtime, work: () => Promise<void> | void): void;
   notice(rt: Runtime, text: string): void;

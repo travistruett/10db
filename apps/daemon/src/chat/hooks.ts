@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ConversationFileId, SessionId, ShapeId } from '@10db/contracts';
 import {
+  BackgroundTaskKind,
+  type BackgroundTaskDto,
   BrowserToolName,
   ChatToolName,
   FolderAsker,
@@ -153,8 +155,9 @@ import { couldChange } from './first-change';
 // server with every builder tool. It edits the checkout only while its turn holds Your folder.
 
 /**
- * How long a turn's jobs get to stop before the session is closed instead: a process table that cannot be read
- * must not keep Your folder from the builder.
+ * How long what a turn left behind gets to stop, once told to, before the session is closed instead: a process
+ * table that cannot be read must not keep Your folder from the builder. Work the agent still reports is waited
+ * for, not stopped.
  */
 export const JOBS_STOP_DEADLINE_MS = 30_000;
 
@@ -198,8 +201,18 @@ const CODEX_FULL_ACCESS = {
   ownSetup: false,
 } as const;
 
-/** How often a Full access turn's end looks for background tasks still running. */
+/** How often a turn's end looks for background work still running. */
 export const BACKGROUND_POLL_MS = 1_000;
+
+/**
+ * How long an idle session stays open for commands alone. A subagent ends by itself and is waited for; a dev
+ * server never does, and would keep its session for good.
+ */
+export const COMMANDS_KEPT_MS = 2 * 60 * 60_000;
+
+/** Whether a background task is a command, or a watch on one, rather than an agent at work. */
+const isCommand = (task: BackgroundTaskDto): boolean =>
+  task.kind === BackgroundTaskKind.Shell || task.kind === BackgroundTaskKind.Monitor;
 
 /** What a chat's session that has no sandbox answers a call it would have asked about. */
 const NOTHING_TO_ASK = 'This chat has no sandbox, so it runs no command and asks for nothing.';
@@ -278,6 +291,16 @@ export function chatFolder(dataDir: string, conversationId: ConversationId): str
   return join(dataDir, 'conversations', ConversationId.parse(conversationId));
 }
 
+/** What a chat's open session does with the work a turn leaves running. */
+interface SessionJobs {
+  /** Settles once that work no longer needs what the turn held: it ended, the session did, or a turn began. */
+  over(cancelled: () => boolean): Promise<void>;
+  /** Stops what the session's commands left running that its agent doesn't report. */
+  stopRest(): Promise<void>;
+  /** Commands left running need the folder too, not only subagents. */
+  readonly commandsHold: boolean;
+}
+
 export interface ChatHooksDeps {
   readonly state: StateStore;
   /** Who holds Your folder: a chat's turn takes it, and writes only while it holds it. */
@@ -310,8 +333,8 @@ export interface ChatHooksDeps {
   ) => Promise<ShapePrepared>;
   /** Parks the turn that is starting until Your folder can be the chat's; a Full access turn never runs without it. */
   readonly parkForFolder?: (chatId: ChatId) => void;
-  /** Whether the SDK reports a background task still running for the conversation's open session. */
-  readonly backgroundRunning?: (conversationId: ConversationId) => boolean;
+  /** The background tasks the agent reports still running in the conversation's open session. */
+  readonly backgroundTasks?: (conversationId: ConversationId) => readonly BackgroundTaskDto[];
   /** What a chat adds to its session for planning: its folder and agents always, and its prompt, intake and read budget once it has a plan. */
   readonly plan?: PlanParts;
   /** Whether the agent on an account and model runs Plan's agents (`capabilities.subagents`). */
@@ -571,6 +594,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   const notices = new Map<ChatId, string[]>();
   /** Chats whose turn is under way, so the end of one is told from an idle report of a parked start. */
   const running = new Set<ChatId>();
+  /** Chats in a turn the agent began while something else had Your folder. */
+  const awaitsFolder = new Set<ChatId>();
   // What the chats already in the folder are told once the joining chat's turn has begun.
   const toldOthers = new Map<
     ChatId,
@@ -578,7 +603,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   >();
   // The open sessions' ways to stop what their commands left running, keyed by conversation: it stops when
   // a turn ends and the folder goes back, so nothing a warm session started outlives its turn.
-  const sessionJobs = new Map<ConversationId, () => Promise<void>>();
+  const sessionJobs = new Map<ConversationId, SessionJobs>();
   // The session each chat's hold belongs to now: a session that is not it (an older one, closed, whose
   // background agent is still calling) holds nothing even when the chat's next turn holds Your folder.
   const holdingSession = new Map<ChatId, string>();
@@ -622,6 +647,30 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   const takesHold = (chat: ChatRow): boolean =>
     chat.workPlace === WorkPlace.Here || (chat.fullAccess && chat.workPlace !== WorkPlace.Moving);
 
+  /** A turn begins before the last one's release came: the folder stays the chat's. */
+  const cancelRelease = (chatId: ChatId): void => {
+    const waiting = pendingReleases.get(chatId);
+    if (waiting === undefined) return;
+    waiting.cancelled = true;
+    pendingReleases.delete(chatId);
+  };
+
+  /** Takes Your folder for the chat's turn, or says who is in the way. */
+  const takeFolder = (chat: ChatRow): ReturnType<FolderHold['takeTurn']> => {
+    const taken = deps.folderHold.takeTurn(chat.projectId, chat.id);
+    // What the chats already here allowed again outside the sandbox would now run on this chat's changes too.
+    if (taken.taken)
+      for (const h of taken.sharedWith)
+        if (h.chatId !== null) outsideForget.get(h.chatId)?.forget();
+    return taken;
+  };
+
+  /** The chat's turn holds Your folder; one the agent began while something else had it takes it once it is free. */
+  const holdsFolder = (chat: ChatRow): boolean => {
+    if (awaitsFolder.has(chat.id) && takeFolder(chat).taken) awaitsFolder.delete(chat.id);
+    return deps.folderHold.holdsTurn(chat.id);
+  };
+
   // Whether the chat's session can write now: Here, while its turn holds the checkout; a branch, in its worktree.
   // A branch with no worktree has nowhere to write, and never falls back to the checkout.
   const writesNow = (chat: ChatRow, repoPath: string): boolean =>
@@ -647,11 +696,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           forgetHeldEdits(ctx, chat.id);
         });
       turnAccess.set(chat.id, chat.fullAccess);
-      const waiting = pendingReleases.get(chat.id);
-      if (waiting !== undefined) {
-        waiting.cancelled = true;
-        pendingReleases.delete(chat.id);
-      }
+      cancelRelease(chat.id);
       // Only a session working in the builder's checkout takes the hold. One that reads or is being asked holds
       // nothing, and one on its own branch writes its own worktree. A Full access chat has no kernel to keep
       // its shell in its worktree, so it takes the hold wherever it works.
@@ -659,7 +704,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         notices.set(chat.id, []);
         return { writes: writesNow(chat, getProject(state.db, conv.projectId).repoPath) };
       }
-      const taken = deps.folderHold.takeTurn(conv.projectId, chat.id);
+      const taken = takeFolder(chat);
       if (!taken.taken) {
         if (chat.fullAccess) {
           // No kernel keeps its shell out of the checkout, so it waits for the hold instead of running read-only.
@@ -669,9 +714,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         notices.set(chat.id, [readOnlyNotice(taken.blockers)]);
         return { writes: false };
       }
-      // What the chats already here allowed again outside the sandbox would now run on this chat's changes too.
-      for (const h of taken.sharedWith)
-        if (h.chatId !== null) outsideForget.get(h.chatId)?.forget();
       const others = taken.sharedWith.map((h) => holderWords(h));
       const joined = holderWords({
         kind: FolderHolderKind.ChatTurn,
@@ -698,6 +740,25 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         others.length === 0 ? [] : [`Your checkout is also in use by ${others.join(' and ')}.`],
       );
       return { writes: true };
+    },
+
+    // The agent is already at work, so nothing waits or closes here: where something else has the folder, each
+    // call that needs it is refused with who does, until it is free.
+    turnWoke(conv) {
+      const chat = chatOf(conv);
+      cancelRelease(chat.id);
+      // The open session keeps the access it started with, whatever the chat was switched to since.
+      if (!takesHold(chat) && sessionJobs.get(conv.id)?.commandsHold !== false) return;
+      if (!takeFolder(chat).taken) awaitsFolder.add(chat.id);
+    },
+
+    // Commands alone never keep the folder from 10db's own work past the time an idle session has.
+    keepsOpen(conv, { tasks, idleForMs }) {
+      if (!tasks.every(isCommand)) return true;
+      const holdsFolder =
+        sessionJobs.get(conv.id)?.commandsHold === true &&
+        deps.folderHold.holdsTurn(chatOf(conv).id);
+      return idleForMs < COMMANDS_KEPT_MS && !holdsFolder;
     },
 
     // Full access is switched during a turn and stored at once; the session that ran that turn keeps the access it
@@ -734,21 +795,26 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       notices.delete(chat.id);
       toldOthers.delete(chat.id);
       running.delete(chat.id);
+      awaitsFolder.delete(chat.id);
       turnAccess.delete(chat.id);
       // A release already waits for this chat's jobs: a later change outside a turn (an idle close) joins it, so the
       // chat's next turn has one release to cancel and no earlier one outlives the cancel.
       if (pendingReleases.has(chat.id)) return;
-      const endJobs = sessionJobs.get(conv.id);
-      if (endJobs === undefined) {
+      const jobs = sessionJobs.get(conv.id);
+      if (jobs === undefined) {
         deps.folderHold.releaseTurn(chat.id);
         return;
       }
-      // The folder goes back once nothing the turn left running can write to it.
+      // The folder goes back once nothing the turn left running can write to it: the work its agent still
+      // reports runs to its own end, then what nothing reports is stopped.
       const release = { cancelled: false };
+      const cancelled = (): boolean => release.cancelled;
       pendingReleases.set(chat.id, release);
       void (async () => {
+        await jobs.over(cancelled);
+        if (cancelled()) return;
         try {
-          await withDeadline(endJobs(), deps.clock, JOBS_STOP_DEADLINE_MS);
+          await withDeadline(jobs.stopRest(), deps.clock, JOBS_STOP_DEADLINE_MS);
         } catch (error) {
           log.warn(
             { err: error, conversationId: conv.id },
@@ -756,9 +822,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           );
           // A job that could not be stopped runs inside this session's sandbox: closing it ends them. A next turn
           // that already began is using the session, so it is left to that turn's own end.
-          if (!release.cancelled) await sessionClosers.get(conv.id)?.();
+          if (!cancelled()) await sessionClosers.get(conv.id)?.();
         }
-        if (release.cancelled) return;
+        if (cancelled()) return;
         if (pendingReleases.get(chat.id) === release) pendingReleases.delete(chat.id);
         deps.folderHold.releaseTurn(chat.id);
       })();
@@ -812,6 +878,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         );
       // A Full access session can write wherever its turn holds the folder, which every one of its turns does.
       const writable = full !== null || fullOwn || writesNow(chat, launch.cwd);
+      const tasksNow = (): readonly BackgroundTaskDto[] => deps.backgroundTasks?.(conv.id) ?? [];
       const folder: ChatPlace = {
         get place() {
           return getChat(state.db, chat.id).workPlace;
@@ -819,12 +886,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         holds: () => {
           const place = getChat(state.db, chat.id).workPlace;
           const current = holdingSession.get(chat.id) === start.sessionId;
-          if (full !== null || fullOwn) return current && deps.folderHold.holdsTurn(chat.id);
-          if (place === WorkPlace.Here) return current && deps.folderHold.holdsTurn(chat.id);
+          if (full !== null || fullOwn || place === WorkPlace.Here)
+            return current && holdsFolder(chat);
+          // Its worktree is its own, so the work a turn left running goes on there until it ends.
           if (place === WorkPlace.Branch)
             return (
               current &&
-              running.has(chat.id) &&
+              (running.has(chat.id) || pendingReleases.has(chat.id)) &&
               withWorktreeOnDisk(getChat(state.db, chat.id)).worktreePath !== null
             );
           return false;
@@ -832,10 +900,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         current: () => holdingSession.get(chat.id) === start.sessionId,
         writable,
         heldBy: () =>
-          deps.folderHold
-            .blockers(conv.projectId, { kind: FolderAsker.ChatTurn, chatId: chat.id })
-            .map((b) => holderWords(b.holder))
-            .join(' and ') || 'something else',
+          running.has(chat.id)
+            ? deps.folderHold
+                .blockers(conv.projectId, { kind: FolderAsker.ChatTurn, chatId: chat.id })
+                .map((b) => holderWords(b.holder))
+                .join(' and ') || null
+            : null,
         root,
         checkout: launch.cwd,
         firstChange: (kind, call) => deps.firstChange?.(chat.id, kind, call),
@@ -891,7 +961,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                   changes += 1;
                   lastChangeBy = null;
                 },
-                background: () => runningNow(),
+                background: () => tasksNow().length > 0,
                 // A checkout shared with something that can write it can change between two reads of it, unseen
                 // by this session. A chat waiting for the folder writes nothing while this turn holds it.
                 remembers: () =>
@@ -1003,31 +1073,39 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...(ready?.readRequest === undefined ? {} : { readRequest: ready.readRequest }),
       });
       holdingSession.set(chat.id, start.sessionId);
-      // A read that fails counts as still running: the deadline then closes the session and gives the folder back.
-      const runningNow = (): boolean => {
-        try {
-          return deps.backgroundRunning?.(conv.id) === true;
-        } catch (error) {
-          log.warn({ err: error, conversationId: conv.id }, 'background tasks could not be read');
-          return true;
-        }
-      };
-      // A Full access turn's folder goes back once the SDK reports no background task running.
-      const backgroundGone = (): Promise<void> =>
-        new Promise<void>((resolve) => {
-          const look = (): void => {
-            if (ending.signal.aborted || !runningNow()) resolve();
-            else deps.clock.setTimeout(look, BACKGROUND_POLL_MS);
-          };
-          look();
-        });
-      const endJobs =
-        full !== null || fullOwn
-          ? backgroundGone
-          : ready === null
-            ? undefined
-            : () => ready.endJobs();
-      if (endJobs !== undefined) sessionJobs.set(conv.id, endJobs);
+      // With Full access a command left running goes on without the folder, as one started in a terminal does. In
+      // the sandbox it keeps the folder: 10db's own work there would take what it writes as its own.
+      const unsandboxed = full !== null || fullOwn;
+      const atWork = (): boolean =>
+        unsandboxed ? !tasksNow().every(isCommand) : tasksNow().length > 0;
+      const jobs: SessionJobs | undefined =
+        !unsandboxed && ready === null
+          ? undefined
+          : {
+              commandsHold: !unsandboxed,
+              over: (cancelled) =>
+                new Promise<void>((resolve) => {
+                  // The agent takes a turn on the work's end a moment after it stops being reported, so a look
+                  // that finds none left after one that did looks once more.
+                  let last = false;
+                  const look = (): void => {
+                    const now = atWork();
+                    if (ending.signal.aborted || cancelled() || (!now && !last)) {
+                      resolve();
+                      return;
+                    }
+                    last = now;
+                    deps.clock.setTimeout(look, BACKGROUND_POLL_MS);
+                  };
+                  look();
+                }),
+              stopRest: () => {
+                if (unsandboxed || ready === null) return Promise.resolve();
+                // A session closing over its commands ends them with its sandbox.
+                return ending.signal.aborted ? release() : ready.endJobs();
+              },
+            };
+      if (jobs !== undefined) sessionJobs.set(conv.id, jobs);
       let marked = false;
       const askedPush = createAskedPush(
         { state, judge: deps.judge, currentBranch: deps.currentBranch, log },
@@ -1039,7 +1117,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const release = (): Promise<void> => {
         released ??= (async () => {
           ending.abort();
-          if (sessionJobs.get(conv.id) === endJobs) sessionJobs.delete(conv.id);
+          if (sessionJobs.get(conv.id) === jobs) sessionJobs.delete(conv.id);
           if (sessionClosers.get(conv.id) === closer) sessionClosers.delete(conv.id);
           if (holdingSession.get(chat.id) === start.sessionId) holdingSession.delete(chat.id);
           if (outsideForget.get(chat.id)?.sessionId === start.sessionId)

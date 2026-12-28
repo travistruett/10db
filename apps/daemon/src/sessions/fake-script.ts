@@ -73,6 +73,8 @@ export const FakeStep = z.discriminatedUnion('do', [
      * the guard interrupts does: their client uuids come as the completion's `dropped`.
      */
     drops: z.boolean().optional(),
+    /** The agent began the turn itself, on a notice that background work ended, and took no message in it. */
+    own: z.boolean().optional(),
   }),
   z.object({
     do: z.literal('rate_limit'),

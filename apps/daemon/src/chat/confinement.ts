@@ -101,8 +101,8 @@ export interface ChatPlace {
   current(): boolean;
   /** Whether this session was opened able to write. */
   readonly writable: boolean;
-  /** Who keeps the turn from holding the checkout, in words. */
-  heldBy(): string;
+  /** Who keeps the running turn from holding the checkout, in words; null when nobody does, or no turn runs. */
+  heldBy(): string | null;
   /** The folder this session's edits must stay inside. */
   readonly root: string;
   /** The builder's checkout. */
@@ -117,6 +117,12 @@ export const CHAT_TURN_ENDED =
 
 /** What a chat's agent reads when it edits while another holder has the builder's checkout. */
 export const chatFolderInUse = (holder: string): string => `Your checkout is in use by ${holder}.`;
+
+/** Why a call is refused while its session doesn't hold what it writes: who does, or that its turn is over. */
+const withoutHold = (folder: ChatPlace): string => {
+  const holder = folder.current() ? folder.heldBy() : null;
+  return holder === null ? CHAT_TURN_ENDED : chatFolderInUse(holder);
+};
 
 /** What a chat's agent reads when it asks to run a command outside the sandbox from a subagent. */
 export const CHAT_ONLY_RUNS_OUTSIDE =
@@ -137,8 +143,7 @@ export function outsideSandboxRefusal(folder: ChatPlace): string | null {
   if (folder.place === WorkPlace.Branch) return BRANCH_RUNS_INSIDE;
   if (folder.place !== WorkPlace.Here) return WAITING_FOR_CHOICE;
   if (!folder.writable) return OUTSIDE_NEEDS_A_TURN;
-  if (!folder.holds()) return folder.current() ? chatFolderInUse(folder.heldBy()) : CHAT_TURN_ENDED;
-  return null;
+  return folder.holds() ? null : withoutHold(folder);
 }
 
 /** The path a file tool names, with `~` read as the home folder and the rest resolved from the call's directory. */
@@ -156,7 +161,7 @@ function judgeEdit(
   folder: ChatPlace | undefined,
 ): ShapeVerdict {
   if (folder === undefined) return deny(CHAT_WRITES_LATER);
-  if (!folder.holds()) return deny(chatFolderInUse(folder.heldBy()));
+  if (!folder.holds()) return deny(chatFolderInUse(folder.heldBy() ?? 'something else'));
   // A branch session with no worktree on disk has only the checkout to write in, and never writes there.
   if (folder.place === 'branch' && !folder.writable) return deny(CHAT_WRITES_LATER);
   const judge = access.commands?.fileAccess;
@@ -239,7 +244,7 @@ export function judgeChatCall(
     if ((folder.place === null || folder.place === 'choosing') && !folder.current())
       return deny(CHAT_TURN_ENDED);
     // A session that can write keeps no call while its turn can't write (a background agent's or a job's).
-    if (folder.writable && !folder.holds()) return deny(CHAT_TURN_ENDED);
+    if (folder.writable && !folder.holds()) return deny(withoutHold(folder));
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {
@@ -293,12 +298,12 @@ export function judgeFullAccessCall(call: ChatCall, root: string, folder: ChatPl
     if (named !== null && named !== '') {
       const path = resolve(call.cwd ?? root, expandHome(named, homedir()));
       try {
-        if (isWithinOnEveryReading(root, path)) return deny(chatFolderInUse(folder.heldBy()));
+        if (isWithinOnEveryReading(root, path)) return deny(withoutHold(folder));
       } catch {
         return deny(`${path} could not be resolved to one real path; 10db refuses it.`);
       }
     }
-    return deny(CHAT_TURN_ENDED);
+    return deny(withoutHold(folder));
   }
   if (call.toolName.startsWith(OWN_PREFIX)) return judgeOwnTool(call);
   return ALLOW;

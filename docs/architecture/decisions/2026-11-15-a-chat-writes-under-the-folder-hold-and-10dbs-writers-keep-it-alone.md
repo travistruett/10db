@@ -1,6 +1,7 @@
 # A chat writes in Your folder under a folder hold, and 10db's writers keep it to themselves
 
 - **Date:** 2026-11-15
+- **Amended by:** `decisions/2026-12-28-what-a-turn-leaves-running-goes-on-after-it.md`, what happens to background jobs when a turn ends
 - **Amends:** `decisions/2026-11-14-sessions-is-a-top-level-screen-and-a-chat-is-attended.md` (its chat no longer
   reads only; the writes it deferred to M6 are here)
 

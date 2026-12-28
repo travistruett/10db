@@ -23,6 +23,8 @@ checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
   starts with none of the installed app's keys; enter the ones it needs in its own Settings.
 - `pnpm --filter @10db/desktop dev:shell`: open the Tauri window ("10db Dev", its own app identifier, data in `.dev/data`) against that daemon. It runs beside the installed app. Run `pnpm --filter @10db/desktop sidecar` once first. When `pnpm dev` put the UI on another port than 1420, run the `dev:shell` command it printed: it opens the window on that port, under an identifier of its own, so it runs beside another checkout's window.
 - `pnpm dev:window`: the daemon, the UI and that window in one command, on its own data (`.dev/window-data`).
+- `pnpm dev:demo`: the same daemon, UI and demo project with no window, for a browser tab. It prints the UI's address
+  once the page is ready and needs nothing downloaded, so an agent in a sandbox can use it to see a change.
 - `pnpm dev:factory`: the UI with hot reload over your installed 10db; see [Hot-reload the UI over your real 10db](#hot-reload-the-ui-over-your-real-10db).
 - 10db's tools in Claude Code, Codex or another MCP client: the installed app adds them to the first two by
   itself; a run from source never does. See [the MCP guide](builder-mcp.md).

@@ -287,7 +287,17 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
           if (self === null || rt.session !== self) return;
           self.started = true;
           rt.resuming = false;
+          const woke = rt.state === S.IdleWarm;
+          if (woke) {
+            rt.starters = [];
+            rt.agentsTurn = false;
+            rt.inTurn = true;
+          }
           core.reduce(rt, { type: 'started' });
+          if (woke) {
+            core.beginTurn(rt);
+            self.open.newTurn();
+          }
         },
         consumed: (uuids) => {
           const ids = uuids.flatMap((u) => {
@@ -335,6 +345,8 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         },
         turnComplete: (event) => {
           if (rt.session !== self) return;
+          // The agent's own turn came ahead of the one that takes what it was sent, which is still to end.
+          if (event.own === true && rt.starters.length > 0 && rt.state !== S.Stopping) return;
           // A first turn that answered nothing leaves no time to report.
           timing = null;
           // What the turn dropped untaken goes back to the queue, to be pushed again under a new uuid.
