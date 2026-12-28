@@ -78,7 +78,7 @@ export interface ChatWorkServiceDeps {
 }
 
 /** Where a move's branch starts: the commit, and in words that follow "from" when this run cut it. */
-export interface MovedTo {
+interface MovedTo {
   readonly baseHead: string;
   readonly from: string | null;
 }

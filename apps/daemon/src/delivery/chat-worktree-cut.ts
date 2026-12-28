@@ -12,7 +12,7 @@ export class ChatWorktreeError extends Error {
 }
 
 /** A session's worktree as cut. */
-export interface ChatWorktreeCut {
+interface ChatWorktreeCut {
   readonly baseHead: string;
   /** Where the new branch starts, in words that follow "from"; null for a branch an earlier run cut. */
   readonly from: string | null;

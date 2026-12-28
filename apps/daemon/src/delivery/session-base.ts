@@ -10,7 +10,7 @@ const BEHIND_FETCH_MS = 10_000;
 type SessionBaseContext = Pick<DeliveryContext, 'git' | 'logger' | 'networkEnv' | 'limits'>;
 
 /** The commit a session's new branch starts at, and that place in words that follow "from". */
-export interface SessionBase {
+interface SessionBase {
   readonly start: string;
   readonly from: string;
 }
