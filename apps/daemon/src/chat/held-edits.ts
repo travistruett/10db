@@ -10,13 +10,13 @@ import type { ChatCall } from './confinement';
 // worktree, where 10db makes them, so the agent needn't. The daemon writes outside any sandbox, so a file is
 // written only where the session's own guard would let an edit land, through no link.
 
-/** An edit larger than this, as it is stored, is left to the agent. */
+/** What is held of one question, as it is stored; an edit that would pass it is left to the agent. */
 const MAX_HELD_CHARS = 1_000_000;
 
 const Replacement = z.object({
   old_string: z.string(),
   new_string: z.string(),
-  replace_all: z.boolean().optional(),
+  replace_all: z.boolean().default(false),
 });
 
 const HeldChange = z.discriminatedUnion('kind', [
@@ -49,6 +49,11 @@ function changeOf(toolName: string, input: unknown): HeldChange | null {
   return null;
 }
 
+/** Whether `edit` can be stored whole beside those already held. */
+export function fitsBeside(kept: readonly HeldEdit[], edit: HeldEdit): boolean {
+  return JSON.stringify([...kept, edit]).length <= MAX_HELD_CHARS;
+}
+
 /** What to keep of a refused call; null when it edits no file. */
 export function heldEditOf(
   call: Pick<ChatCall, 'toolName' | 'input' | 'cwd'>,
@@ -57,11 +62,8 @@ export function heldEditOf(
   const named = editPathOf(call.toolName, call.input);
   if (named === null || named === '') return null;
   const path = resolve(call.cwd ?? checkout, expandHome(named, homedir()));
-  const change = changeOf(call.toolName, call.input);
-  return {
-    path,
-    change: change === null || JSON.stringify(change).length > MAX_HELD_CHARS ? null : change,
-  };
+  const edit = { path, change: changeOf(call.toolName, call.input) };
+  return fitsBeside([], edit) ? edit : { path, change: null };
 }
 
 /** A file's text; null when there is no file, undefined when it is not one of UTF-8 text. */
@@ -93,11 +95,10 @@ function changed(text: string | null, change: HeldChange, asSeen: boolean): stri
     // Made already: an insertion whose result is there.
     if (to.includes(from) && next.includes(to)) continue;
     const at = next.indexOf(from);
-    if (at === -1 || (all !== true && next.includes(from, at + 1))) return undefined;
-    next =
-      all === true
-        ? next.split(from).join(to)
-        : `${next.slice(0, at)}${to}${next.slice(at + from.length)}`;
+    if (at === -1 || (!all && next.includes(from, at + 1))) return undefined;
+    next = all
+      ? next.split(from).join(to)
+      : `${next.slice(0, at)}${to}${next.slice(at + from.length)}`;
   }
   return next ?? undefined;
 }

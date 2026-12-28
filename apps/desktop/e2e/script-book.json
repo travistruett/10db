@@ -788,14 +788,9 @@
     ],
     [
       { "do": "await_prompt", "contains": "chose a new branch" },
-      { "do": "await_prompt", "contains": "Make the change you were making again now" },
+      { "do": "await_prompt", "contains": "10db made your change to notes.md" },
       {
         "do": "consume"
-      },
-      {
-        "do": "edit",
-        "path": "notes.md",
-        "text": "# Notes\n\nWritten on a branch.\n"
       },
       {
         "do": "say",

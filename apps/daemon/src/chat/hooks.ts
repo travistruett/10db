@@ -127,8 +127,10 @@ import {
   judgeChatCall,
   judgeFullAccessCall,
   outsideSandboxRefusal,
+  type ChatCall,
   type ChatPlace,
 } from './confinement';
+import { forgetHeldEdits } from './last-choice';
 import { nestedNote, workNote } from './work-note';
 import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
@@ -337,7 +339,7 @@ export interface ChatHooksDeps {
   /** Where the chat's tools find the session that calls them. */
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
-  readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
+  readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind, call: ChatCall) => void;
   /** Closes a session's browser once the session ends; absent, no chat has one. */
   readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
 }
@@ -631,6 +633,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // Full access switched on during the previous turn records a reading session as Here now that its turn is over.
       if (chatOf(conv).fullAccess) enterHere(state, chatOf(conv).id);
       const chat = chatOf(conv);
+      if (chat.workPlace === WorkPlace.Choosing)
+        state.write((ctx) => {
+          forgetHeldEdits(ctx, chat.id);
+        });
       turnAccess.set(chat.id, chat.fullAccess);
       const waiting = pendingReleases.get(chat.id);
       if (waiting !== undefined) {
@@ -823,7 +829,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             .join(' and ') || 'something else',
         root,
         checkout: launch.cwd,
-        firstChange: (kind) => deps.firstChange?.(chat.id, kind),
+        firstChange: (kind, call) => deps.firstChange?.(chat.id, kind, call),
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
       // Claude's flagged command, or Codex's sandbox escalation. Full access has no sandbox.

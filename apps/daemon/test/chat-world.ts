@@ -230,8 +230,8 @@ export function chatWorld(
       clock,
       composeServices: () => Promise.resolve(null),
       readCommitted: () => null,
-      firstChange: (chatId, kind) => {
-        work.firstChange(chatId, kind);
+      firstChange: (chatId, kind, call) => {
+        work.firstChange(chatId, kind, call);
       },
     }),
   );

@@ -72,10 +72,11 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   const worktree = await worktreeOf(request, 'sessions-branch');
   expect(worktree).not.toBe(repo);
   expect(git(worktree, 'branch', '--show-current')).toBe('edit-on-a-branch');
-  // The e2e daemon runs no sandbox, so the agent's own write is refused; the builder's stand-in lands in
-  // the worktree and never in the checkout.
-  expect(git(repo, 'status', '--porcelain')).toBe('');
-  writeFileSync(join(worktree, 'notes.md'), '# Notes\n\nWritten on a branch.\n');
+  // The edit that raised the question is made in the worktree without the agent asking again, and never in
+  // the checkout.
+  expect(readFileSync(join(worktree, 'notes.md'), 'utf8')).toBe(
+    '# Notes\n\nWritten on a branch.\n',
+  );
   expect(git(repo, 'status', '--porcelain')).toBe('');
   expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('# Notes\n');
   await page.reload();

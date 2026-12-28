@@ -3,11 +3,13 @@ import { z } from 'zod';
 import {
   deleteAppSetting,
   getAppSetting,
+  listSetting,
   readAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { fitsBeside, HeldEdit } from './held-edits';
 
 // The builder's last answer to a project's first-change question, kept per project so the next session
 // can offer it as the default. Only the builder's own answer is remembered, never a move 10db makes.
@@ -43,10 +45,32 @@ export function recordAskedBoth(ctx: WriteContext, chatId: ChatId): void {
   setAppSetting(ctx, askedBothKey(chatId), 'true');
 }
 
+const heldEdits = (chatId: ChatId) => listSetting(`chat-work-held-edits:${chatId}`, HeldEdit);
+
+/** The edits refused while the question was open, in the order they were asked for. */
+export function readHeldEdits(db: DbReader, chatId: ChatId): HeldEdit[] {
+  return heldEdits(chatId).read(db);
+}
+
+/** Kept once however often it is asked: made twice, a replacement would find its text gone. */
+export function holdEdit(ctx: WriteContext, chatId: ChatId, edit: HeldEdit): void {
+  const { read, write } = heldEdits(chatId);
+  const kept = read(ctx.tx);
+  const asked = JSON.stringify(edit);
+  if (kept.some((other) => JSON.stringify(other) === asked)) return;
+  write(ctx, [...kept, fitsBeside(kept, edit) ? edit : { path: edit.path, change: null }]);
+}
+
+/** A new message may change what the builder wants, so what an earlier turn asked to edit is let go. */
+export function forgetHeldEdits(ctx: WriteContext, chatId: ChatId): void {
+  heldEdits(chatId).write(ctx, []);
+}
+
 /** Forgotten once the question is answered or the chat is archived, so a later question starts clean. */
 export function forgetAskedFor(ctx: WriteContext, chatId: ChatId): void {
   deleteAppSetting(ctx, askedForKey(chatId));
   deleteAppSetting(ctx, askedBothKey(chatId));
+  forgetHeldEdits(ctx, chatId);
 }
 
 /** Written in the transaction that asks, so the bar and the card say what the session is waiting to do. */

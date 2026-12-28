@@ -18,10 +18,7 @@ export function workNote(
     `You work in ${chat.worktreePath} on the branch ${chat.branch}${base}. The builder's checkout at ${checkout} is off limits.`,
   ];
   // Said once, from memory: a restart before the next turn drops it, and the standing note above stays.
-  if (moved)
-    lines.push(
-      'You moved here before your last change. Redo it here, and read a file again before you edit it.',
-    );
+  if (moved) lines.push('You have just moved here: read a file again before you edit it.');
   return lines.join(' ');
 }
 
@@ -72,6 +69,9 @@ export type CarriedOn =
       readonly branch: string | null;
       /** Where the branch starts, in words that follow "from". */
       readonly from: string;
+      /** The files whose refused edits 10db made on the branch, and those left to the agent. */
+      readonly made?: readonly string[];
+      readonly left?: readonly string[];
     };
 
 /** What the session's refused calls were: an edit, a command outside the sandbox, or both. */
@@ -99,15 +99,24 @@ const OUTSIDE_ON_BRANCH =
  */
 export function carryOnText(refused: Refused, chosen: CarriedOn): string {
   const onBranch = chosen.place === 'branch';
+  const made = chosen.place === 'branch' ? (chosen.made ?? []) : [];
+  const left = chosen.place === 'branch' ? (chosen.left ?? []) : [];
   const steps: string[] = [];
-  if (refused.edit) steps.push('make the change you were making again now');
+  // With none of its edits made by 10db, the agent is asked for the change as a whole.
+  if (made.length === 0) {
+    if (refused.edit) steps.push('make the change you were making again now');
+  } else if (left.length > 0) steps.push(`make your change to ${left.join(', ')} again now`);
   if (refused.command)
     steps.push(
       onBranch
         ? 'run the command you were running again now, inside your sandbox'
         : 'run the command you were running again now, outside the sandbox as before',
     );
-  const redo = `${steps.join(', and ')}.`;
+  const redo = steps.length === 0 ? 'carry on with the request.' : `${steps.join(', and ')}.`;
+  const done =
+    made.length === 0
+      ? ''
+      : `10db made your change to ${made.join(', ')} on the new branch: do not make it again, and read a file before you edit it further.`;
   const where =
     chosen.place === 'branch'
       ? `The builder chose a new branch, ${chosen.branch ?? 'of its own'}, and you now work there. It starts from ${chosen.from}. A file may differ from the one you read.`
@@ -116,6 +125,7 @@ export function carryOnText(refused: Refused, chosen: CarriedOn): string {
     '10db paused your turn to ask the builder where this work happens. The builder did not interrupt you.',
     `The call that was refused with "${WAITING_FOR_CHOICE}" was refused only for that.`,
     where,
+    done,
     `${redo.charAt(0).toUpperCase()}${redo.slice(1)}`,
     refused.command && onBranch ? OUTSIDE_ON_BRANCH : '',
     'Do not ask the builder to repeat the request.',

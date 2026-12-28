@@ -43,10 +43,14 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 
+import type { ChatCall } from './confinement';
+import { applyHeldEdits, heldEditOf } from './held-edits';
 import {
   forgetAskedFor,
+  holdEdit,
   readAskedBoth,
   readAskedFor,
+  readHeldEdits,
   recordAskedBoth,
   recordAskedFor,
   rememberChoice,
@@ -100,8 +104,11 @@ export interface ChatMoveDeps {
 }
 
 export interface ChatWorkService {
-  /** A reading session's first change: asks where, once; a later one only raises `askedAt`. */
-  firstChange(chatId: ChatId, kind: FirstChangeKind): void;
+  /**
+   * A reading session's first change: asks where, once, and keeps the refused call's edit; a later one only
+   * raises `askedAt`.
+   */
+  firstChange(chatId: ChatId, kind: FirstChangeKind, call: ChatCall): void;
   /**
    * The builder's choice of where the work happens. A repeat of the settled choice answers it; any other
    * choice is a `ChatWorkConflict` carrying the settled state.
@@ -360,6 +367,14 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       const from = made.from ?? made.baseHead.slice(0, 7);
       const branch = chat.branch ?? '';
+      // Made once no session is open in the old folder, and before the agent is told what is left to it.
+      const edits =
+        reopen || chat.worktreePath === null
+          ? { made: [], left: [] }
+          : applyHeldEdits(readHeldEdits(state.db, chatId), {
+              checkout: project.repoPath,
+              worktree: chat.worktreePath,
+            });
       const done = state.write((ctx) => {
         if (
           !setChatWork(ctx, chatId, WorkPlace.Moving, {
@@ -376,6 +391,12 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
             kind: ConversationItemKind.Notice,
             body: { text: `Moved to a new branch, ${branch}, from ${from}.` },
           });
+        if (edits.made.length > 0)
+          insertItem(ctx, chat.conversationId, {
+            author: ConversationItemAuthor.System,
+            kind: ConversationItemKind.Notice,
+            body: { text: `10db made the waiting change on ${branch}: ${edits.made.join(', ')}.` },
+          });
         return true;
       });
       if (!done) {
@@ -387,7 +408,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         deps.firstStartAfterMove.add(chatId);
         deps.carryOn(
           chatId,
-          carryOnText(refused, { place: 'branch', branch, from }),
+          carryOnText(refused, { place: 'branch', branch, from, ...edits }),
           `You chose a new branch (${branch}).`,
           by,
         );
@@ -518,13 +539,19 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
     },
 
-    firstChange(chatId, kind) {
+    firstChange(chatId, kind, call) {
       const at = deps.now().toISOString();
       const chat = getChat(state.db, chatId);
       const project = getProject(state.db, chat.projectId);
       const branch = checkoutBranchNow(project.repoPath);
+      // Kept so that a new branch can have the edit made without the agent asking for it again.
+      const edit = heldEditOf(call, project.repoPath);
+      const hold = (ctx: WriteContext): void => {
+        if (edit !== null) holdEdit(ctx, chatId, edit);
+      };
       const place = state.write((ctx) => {
         if (setChatWork(ctx, chatId, null, { place: WorkPlace.Choosing, askedAt: at })) {
+          hold(ctx);
           recordAskedFor(ctx, chatId, kind);
           raiseChoiceCard(ctx, chat, project, branch, kind);
           return WorkPlace.Choosing;
@@ -534,6 +561,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         if (
           setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Choosing, askedAt: at })
         ) {
+          hold(ctx);
           const before = readAskedFor(ctx.tx, chatId);
           const merged =
             before === FirstChangeKind.Edit || kind === FirstChangeKind.Edit
