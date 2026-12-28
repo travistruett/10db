@@ -114,7 +114,9 @@ import {
 } from '../trust';
 import { digestText, type AttachedFileLines } from './brief';
 import {
+  FULL_ACCESS_BROWSER_ASK,
   FULL_ACCESS_JUDGED_BROWSER_TOOLS,
+  isJudgedBrowserTool,
   judgeChatCall,
   judgeFullAccessCall,
   outsideSandboxRefusal,
@@ -1276,6 +1278,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                         { ...access, judge: JudgeKind.Rules },
                         folder,
                       );
+                      // A Full access chat's browser reaches any server on this Mac, so with no judge to read
+                      // the call the builder decides.
+                      if (
+                        fullOwn &&
+                        floor.decision === 'allow' &&
+                        isJudgedBrowserTool(req.toolName)
+                      )
+                        return { decision: 'ask', reason: FULL_ACCESS_BROWSER_ASK };
                       // A rewrite of the call is the guard's; its decision is what the floor gives.
                       return 'updatedInput' in floor ? { decision: 'allow' } : floor;
                     },
