@@ -45,6 +45,7 @@ const command = (id: string, startMs: number, durationMs: number): ToolCallView 
   durationMs,
   kind: ToolCallKind.Command,
   command: 'git status --short',
+  description: null,
   cwd: null,
   outputTail: '',
   outputBytes: 0,

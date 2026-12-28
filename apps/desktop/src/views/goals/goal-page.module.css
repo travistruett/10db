@@ -1,0 +1,78 @@
+/* The list lays its rows out by its own width, not the window's. */
+.tasks {
+  container-type: inline-size;
+}
+
+/* A task's line: name, what it says, pull request, when. The states and times each run down one edge, and the
+   row reaches past the text above it, so its hover fill does not cut its own words. */
+.task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) 28px 32px;
+  align-items: center;
+  column-gap: 12px;
+  height: 36px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--mantine-radius-sm);
+  cursor: pointer;
+}
+
+.task:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.state {
+  min-width: 0;
+}
+
+.said {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.taskName {
+  color: var(--mantine-color-text);
+  text-decoration: none;
+}
+
+/* What is finished steps back, so the open work is what the eye lands on. */
+.task[data-merged] .taskName {
+  color: var(--mantine-color-dimmed);
+}
+
+/* The name is said whole, with its pull request and its age beside it, and what the task says goes under it. */
+@container (max-width: 460px) {
+  .task {
+    grid-template-columns: minmax(0, 1fr) 28px 28px;
+    column-gap: 8px;
+    height: auto;
+    min-height: 40px;
+    padding-block: 6px;
+  }
+
+  .name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .state {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
+  .state:empty {
+    display: none;
+  }
+
+  .said {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

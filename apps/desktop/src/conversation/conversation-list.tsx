@@ -137,6 +137,13 @@ function idsOf(row: ConversationRow): readonly string[] {
 
 const isToolRow = (row: ConversationRow): boolean => row.kind !== 'entry';
 
+/** A row that opens with an icon or a label inset by its own padding, unlike text, which starts at the edge. */
+const isInset = (row: ConversationRow): boolean =>
+  isToolRow(row) || (row.kind === 'entry' && row.entry.kind === 'reasoning');
+
+/** How far such a row insets its content; the list takes it back, so it lines up with the text. */
+const ROW_INSET = 4;
+
 /**
  * Space above a row (sessions UI spec §7.1): 2 px between consecutive tool rows, 8 px around a run
  * of them, 12 px between replies.
@@ -466,6 +473,7 @@ function WindowedArticles({
       }}
     >
       <ScrollArea
+        scrollbars="y"
         style={{ flex: 1, minHeight: 0 }}
         scrollFade="y"
         scrollFadeSize={FADE_DEPTH}
@@ -500,7 +508,7 @@ function WindowedArticles({
                   key={item.key}
                   ref={virtualizer.measureElement}
                   data-index={item.index}
-                  pt={article.speaker === 'builder' ? 20 : item.index === 0 ? 'md' : 0}
+                  pt={item.index === 0 ? 'md' : article.speaker === 'builder' ? 'xs' : 0}
                   pb={articles[item.index + 1]?.continued === true ? 0 : 'md'}
                 >
                   <Article
@@ -587,6 +595,7 @@ function Rows({
       <Box
         key={rowId(row)}
         mt={gapAbove(rows[i - 1], row)}
+        {...(highlighted ? {} : { mx: isInset(row) ? -ROW_INSET : 0 })}
         {...{ [MESSAGE_ATTRIBUTE]: rowId(row) }}
         {...(highlighted ? { 'data-highlighted': true } : {})}
         style={
@@ -646,6 +655,11 @@ function RowView({
           steps={row.steps}
           failed={row.failed}
           live={row.live}
+          newest={
+            row.newest === null ? null : (
+              <Rows rows={[row.newest]} marked={marked} loadFull={loadFull} onAllow={onAllow} />
+            )
+          }
           // A Why? that points into the run opens it, so the marked row is there to be seen.
           defaultOpen={idsOf(row).some((id) => marked.has(id))}
         >

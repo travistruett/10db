@@ -62,6 +62,7 @@ export function TasksTab({
       batches: batches.data ?? [],
       nextTaskId: null,
       gateCommand: project?.gateCommand ?? null,
+      autoStart: project?.autoStart ?? false,
     }).map((row) => [row.taskId, row]),
   );
   const columns: DataTableColumn<PlanTaskRow>[] = [

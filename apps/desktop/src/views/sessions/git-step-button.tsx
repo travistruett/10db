@@ -3,6 +3,7 @@ import { Button, Tooltip } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useChatChanges } from '../../daemon/chat-changes-queries';
 import { useCommitChat, useMergeChat, useOpenPullRequestChat } from '../../daemon/chat-git-queries';
+import { ControlSize } from '../../shell/control-size';
 import { CommitModal } from './commit-modal';
 import { commitFiles } from './commit-paths';
 import { checksWords } from './session-meta';
@@ -113,8 +114,8 @@ export function GitStepButton({
       {step === null ? null : (
         <Tooltip label={blocked} disabled={blocked === null || pending} openDelay={300}>
           <Button
-            // The row's one primary action, at the header's xs size.
-            size="xs"
+            // The row's one primary action, no taller than the icons beside it.
+            size={ControlSize.Toolbar}
             // A disabled button is not a tooltip's target, so the reason is also its name.
             disabled={
               blocked !== null || pending || (step === ChatGitStep.UpdateBranch && turnRunning)

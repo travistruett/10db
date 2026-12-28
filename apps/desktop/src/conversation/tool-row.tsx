@@ -82,7 +82,18 @@ export function ToolRow({
         )}
       </Box>
       <div className={classes['words']} data-wrap={wrap || undefined}>
-        <Text size="sm" style={wrap ? { minWidth: 0, overflowWrap: 'anywhere' } : { flex: 'none' }}>
+        <Text
+          size="sm"
+          // Words with no target after them may be a whole sentence, so they give way to the row's end.
+          {...(!wrap && target === null ? { truncate: 'end' as const } : {})}
+          style={
+            wrap
+              ? { minWidth: 0, overflowWrap: 'anywhere' }
+              : target === null
+                ? { flex: '0 1 auto', minWidth: 0 }
+                : { flex: 'none' }
+          }
+        >
           {verb}
         </Text>
         {target !== null && (

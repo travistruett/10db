@@ -9,9 +9,10 @@ drag handler.
   input and the picker (`openRef`; a click or a key on the target never opens it). The kit adds paste
   (`pasted-files.ts`), which Dropzone lacks. A drop, a paste and a pick all end in `onFiles`, unchecked: the
   surface's adapter says what it takes, in its own words.
-- With `window` the whole window is the target (`Dropzone.FullScreen`, drawn in a portal) and takes a paste
-  wherever the cursor is; the children are drawn as they are. Without it the children are the target and show
-  an `AttachOverlay` of their own.
+- With `area` the content column is the target (`Dropzone.FullScreen`, portalled into the frame's `drawerHost`) from the
+  moment files are over the window: a veil and one card saying what becomes of them. A modal passes `overWindow`, since the
+  column lies under it. It takes a paste wherever the cursor is; the children are drawn as they are. Without it the
+  children are the target and show an `AttachOverlay` of their own.
 - `boxless` gives the target no box (`display: contents`), for a parent that hands its children their height
   (the Board's columns). An element inside a target marked `data-attach-key` is a place of its own: its key
   comes back with the files (the Board marks each card's `li` with the task's id).

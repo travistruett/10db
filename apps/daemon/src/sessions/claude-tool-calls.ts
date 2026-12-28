@@ -4,6 +4,7 @@ import {
   OUTPUT_TAIL_CHARS,
   PREVIEW_CHARS,
   ToolCallStatus,
+  cutWhole,
   type LimitName,
   type ToolCallHunk,
   type ToolCallView,
@@ -56,7 +57,10 @@ const UNREAD: BeforeText = { kind: 'unread' };
 // SDK tool input is untyped: each tool's shape is checked loosely, so an added field still passes.
 const Text = z.string();
 const Path = z.string().min(1);
-const BashInput = z.looseObject({ command: Text });
+const BashInput = z.looseObject({
+  command: Text,
+  description: z.string().optional().catch(undefined),
+});
 const EditInput = z.looseObject({
   file_path: Path,
   old_string: Text,
@@ -238,10 +242,12 @@ function untitled(
     case 'Bash': {
       const input = BashInput.safeParse(use.input);
       if (!input.success) return other;
+      const said = cutWhole((input.data.description ?? '').trim(), PREVIEW_CHARS);
       return {
         ...common,
         kind: 'command',
         command: input.data.command,
+        description: said === '' ? null : said,
         cwd: null,
         outputTail: '',
         outputBytes: 0,

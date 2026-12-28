@@ -7,7 +7,6 @@ import {
   EditBody,
   EditPeek,
   FailureText,
-  LiveTail,
   McpBody,
   PreviewBody,
   ReadDetail,
@@ -213,7 +212,6 @@ function CallRow({
               <EditPeek call={call} />
             </Box>
           )}
-          {running && call.kind === 'command' && <LiveTail call={call} />}
         </>
       )}
     </Box>

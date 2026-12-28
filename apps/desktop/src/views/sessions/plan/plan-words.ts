@@ -8,8 +8,11 @@ export const PLAN_PANEL_NAME = 'Plan Tasks';
 export const planToggleLabel = (open: boolean): string =>
   open ? `Close ${PLAN_PANEL_NAME}` : `Show ${PLAN_PANEL_NAME}`;
 
-/** Shown over the window while files are dragged onto a session. */
-export const DROP_WORDS = 'Drop to bring it into this session';
+/** Shown over a session while files are dragged onto the window. */
+export const DROP_AREA = {
+  title: 'Drop to Attach',
+  detail: 'Files and pictures go with your next message.',
+} as const;
 
 /** The composer's placeholder while Planning is on and the plan has no rows yet. */
 export const PLANNING_PLACEHOLDER = 'What should this plan cover?';

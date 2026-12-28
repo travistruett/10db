@@ -7,7 +7,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Box, Group, Text } from '@mantine/core';
 import { useRef, useState } from 'react';
-import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
+import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { ModelMenu } from '../../conversation/model-menu';
 import { composerPhase } from '../../conversation/composer-phase';
@@ -22,7 +22,6 @@ import {
   pendingAsks,
   useConversationCards,
 } from '../../conversation/permission-request';
-import type { Streaming } from '../../conversation/working-line';
 import { useChatModels, usePatchChat } from '../../daemon/chat-queries';
 import {
   useConversation,
@@ -133,9 +132,7 @@ export function TopicConversation({
     own: ownItem,
   });
   const ended = conversation.state === ConversationState.EndedError;
-  const now = streamingOf(live, new Set(items.map((item) => item.id)));
-  const streaming: Streaming = now.streaming;
-  const tool = now.call === null ? undefined : toolDoing(now.call);
+  const { streaming } = streamingOf(live, new Set(items.map((item) => item.id)));
   const phase = composerPhase({
     state: conversation.state,
     hasText: hasContent(draft),
@@ -149,12 +146,7 @@ export function TopicConversation({
       label="New Topic conversation"
       footer={
         <>
-          <WorkingLine
-            conversation={conversation}
-            streaming={streaming}
-            agentLabel={caps.label}
-            {...(tool === undefined ? {} : { tool })}
-          />
+          <WorkingLine conversation={conversation} streaming={streaming} agentLabel={caps.label} />
           <PermissionRequest items={open} />
           {ended ? (
             <Alert role="status" color="gray" mx="md" mb="xs" py={6}>

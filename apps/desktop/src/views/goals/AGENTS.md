@@ -21,22 +21,22 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   a sentence for the page, a few words for the list, and the action. A draft says how many of its tasks are
   ready and what the rest wait on.
 - `goal-page.tsx`: the title row holds only the title and the project (`ScopeBadge`), and the content never
-  repeats the title (DESIGN.md); All Goals, the status badge, Work on This (`workbench/work-on-this.tsx`, only once the goal's tasks committed in a page), Discuss and the ⋯ menu (Edit Goal, Show on Board, Remove Draft Goal) open the content. The
-  left column is the Next step panel (its button), then the goal parts from `factory/goal-digest.tsx` and `factory/goal-tasks.tsx` (`GoalBar`,
-  `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
-  (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
-  how it is proven and whether it is) and Plan (Planned in and Open Session, or "Adopted from a brief").
+  repeats the title (DESIGN.md); All Goals, Work on This (`workbench/work-on-this.tsx`, only once the goal's tasks
+  committed in a page), Discuss and the ⋯ menu (Edit Goal, Show on Board, Remove Draft Goal) share one line. The left
+  column is `goal-standing.tsx` (where it stands, what holds it up, the goal's button) and `goal-tasks.tsx`; the right is
+  About This Goal, Done When, the QA checklist and More: `BriefRow` lines, the window of changes (`goal-since.tsx`) among
+  them. A run with an open Inbox card stands as its question, never also as a stop.
+- Rows come from `factory/task-rows.ts` (`taskRows`), which gives each its `group`, the Board card's name and its
+  line (`cardLine`); the list groups by it and the bar counts it, so the two never disagree.
 - `qa-checklist.tsx` (`QaChecklist`, props `projectId` and `goalId: GoalId | null`) is the steps only the builder can try, read with
   `useQaChecklist` (`GET /projects/:projectId/qa-checklist?goalId=`, `daemon/qa-checklist-queries.ts`) and ticked with
   `useSetQaChecklistItemDone` (`PATCH /qa-checklist/:itemId`, which invalidates the list; the tick appends no event). Each step is a
   Mantine `Checkbox` with its task's title under it as a link that opens the task's drawer (`?task=`); ticked steps sit behind
-  a "Done (n)" fold; with no steps it draws nothing. The goal page wraps it in a "QA Checklist" `SideCard`, which is not drawn
+  a "Done (n)" fold; with no steps it draws nothing. The goal page wraps it in a "QA Checklist" section, which is not drawn
   while the list is empty; with `goalId` null it is the project's steps in no goal, which Factory shows. Nothing waits on a tick.
   The landed sweep adds the steps (`acceptance/landed.ts`), and `task` and `workstream` events refresh the lists.
-- `discuss-button.tsx` is Discuss, beside the ⋯ menu in the content row: a split button whose press (and "New Session
-  About This Goal") is `useDiscussGoal` (`POST /goals/:goalId/discuss`) and then opens the new session; its
-  menu also holds "Continue “<title>”" when a session planned the goal (`useShapeOf`). A refusal's words show
-  beside it.
+- `discuss-button.tsx` is Discuss: `useDiscussGoal` (`POST /goals/:goalId/discuss`), then the new session. The one that
+  planned the goal opens from Planned in. A refusal's words show beside it.
 - `goal-edit-form.tsx` is Edit Goal (the ⋯ menu and the pencil on About This Goal): the page swaps About and Done
   When for the form in place, and `useEditGoal` sends `PATCH /goals/:goalId` (`GoalPatch`). Title, objective, what
   matters most (empty clears it), the notes and the unproven criteria change; a criterion's check kind does not

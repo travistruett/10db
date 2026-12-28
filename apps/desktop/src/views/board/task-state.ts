@@ -552,7 +552,14 @@ function blockedState(
     batch.pr?.state !== PullRequestState.Closed &&
     batch.pr?.state !== PullRequestState.Merged;
   if (ciStopped) return { ...state, line: `${state.line}. Fix the checks to merge` };
-  return { ...state, line: slack ? `${state.line}. ${next}` : said };
+  // A run whose work was left out of a pull request that merged is stopped, whatever the pull request says.
+  const color =
+    workstream?.state === S.Failed && state.color === 'green'
+      ? workstream.stopped === null
+        ? 'red'
+        : 'gray'
+      : state.color;
+  return { ...state, color, line: slack ? `${state.line}. ${next}` : said };
 }
 
 /**
