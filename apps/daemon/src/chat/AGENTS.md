@@ -94,5 +94,7 @@
   (`judgedOwnTools`) for Codex, where 10db's judge would otherwise settle any 10db tool with no model. `release`
   closes the browser before the sandbox goes, and `prompt.ts` tells the agent to start the app and picture it in
   one turn: `endJobs` stops a contained chat's server with the turn, while a Full access chat's keeps running and
-  holds the folder until it exits, so that chat is told to stop it.
+  holds the folder until it exits, so that chat is told to stop it. With the project's Allow
+  localhost off nothing in the sandbox can listen, so the prompt says that in place of how to picture a page, and
+  a session opened before the switch changed is replaced at its next turn (`launchStale`).
 - A chat on the open read base (`ShapePrepared.openReads`, see `sandbox/AGENTS.md`) gets `ShapeAccess.openReads` in `hooks.ts`, and its `secretFiles` (also the hook judge's fast path) add `openReads.secretFiles`, so its Read, Glob and LS reach the Mac but for secrets, credential stores and `~/Library`/`/Volumes`; Grep searches the project only (`shape/AGENTS.md`). `request_read` needs no branch: `readAccess` answers allowed, a card for a closed region, or a refusal. The prepared `note` tells the chat which scope it has (`machine` or `projects`); a start-check fallback to the closed twin keeps the file tools as prepared, while its first message says the commands read only the project.

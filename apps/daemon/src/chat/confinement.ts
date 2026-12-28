@@ -123,7 +123,7 @@ export const CHAT_ONLY_RUNS_OUTSIDE =
   'Only the chat itself runs a command outside the sandbox. Run it inside the sandbox, or say what it needs.';
 /** What a chat on its own branch reads when it asks to run a command outside the sandbox. */
 export const BRANCH_RUNS_INSIDE =
-  'A chat on its own branch runs commands inside its sandbox. Run it there, or the builder can turn on Full access for this chat.';
+  "A chat on its own branch runs commands inside its sandbox. To see or picture the app's UI, use 10db's browser_open and browser_screenshot: no other browser starts here. Run anything else inside the sandbox, or say what it needs: the builder can turn on Full access for this chat.";
 /** What a session opened read-only reads when it asks to run a command outside the sandbox. */
 export const OUTSIDE_NEEDS_A_TURN =
   'This session opened read-only, because something else held your checkout or the work had no place yet, so it cannot run a command outside the sandbox. The next turn can.';
