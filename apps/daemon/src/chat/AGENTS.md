@@ -47,6 +47,10 @@
   pass waits for its pull request and while HEAD or the named branch is under `10db/` (`git-names.ts`), and answers a warning naming
   the other chat when it commits everything in a shared folder. The shell's own git writes are refused with `CHAT_GIT_REFUSAL`
   (`git-rule.ts`), which names these tools.
+- `update_branch` and `cancel_update` (also `git-tools.ts`, git's side in `git/branch-update.ts`) work only while the worktree is on the
+  branch the session's move made. A conflicting merge waits as `MERGE_HEAD` beside the note `10db-update`, which says 10db started it: `cancel_update`
+  resets only such a merge, since any other may have begun over uncommitted work. `commit_changes` finishes it for a branch session alone; the title
+  row's Commit names files, so it never does. `branch-base.ts` says what a session's changes are counted from, for the title row and Changes alike.
 - `push_branch`, `open_pull_request` and `merge_pull_request` (also `git-tools.ts`) reach GitHub through the daemon's pinned push
   and `gh -R` on the pinned repository: the push names one qualified ref and never forces, a pull request opens only for a branch
   pushed at its commit with its body in a file under the chat's folder that is removed after, and a merge builds its address from
