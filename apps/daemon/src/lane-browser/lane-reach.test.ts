@@ -459,6 +459,7 @@ describe('createPortOwner', () => {
   const lane = (runtimeApp: LaneBrowserSession['runtimeApp']): LaneBrowserSession => {
     const members: ProcessMember[] = [{ pid: 100, startedAt: 't0', pgid: 100 }];
     return {
+      owner: { kind: 'lane' },
       copy: '/work/copy',
       tempDir: '/work/tmp',
       registeredCheckouts: [],
@@ -629,6 +630,7 @@ describe.skipIf(process.platform !== 'darwin')(
 
     const ownerFor = (members: () => readonly ProcessMember[]) => {
       const lane = {
+        owner: { kind: 'lane' },
         copy: '/work/copy',
         tempDir: '/work/tmp',
         registeredCheckouts: [],

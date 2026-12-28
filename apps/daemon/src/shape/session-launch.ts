@@ -8,6 +8,7 @@ import type {
 } from '@10db/contracts';
 import type { AccountExpectation } from '../environment';
 import type { LimitNotes, ReadRequest, UnsandboxedAsk, WaitObserver } from '../inbox';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { FileAccessContext, LaneSandboxSpec, OpenReads, SessionSetup } from '../sandbox';
 import type { SessionMcpServer, ToolDecision, ToolRequest, YourSessionServer } from '../sessions';
 import type { ShapeAccess } from './confinement';
@@ -141,6 +142,8 @@ export interface ShapePrepared {
   canUseTool(req: ToolRequest): Promise<ToolDecision>;
   /** How the session asks the builder to read a folder outside its checkout; present with the sandbox. */
   readonly readRequest?: ReadRequest;
+  /** What the sandbox lends a browser that reaches the session's own servers; present with the sandbox. */
+  readonly browser?: Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess' | 'members'>;
   /** Watches what runs under the session's Claude Code process, so its commands end with it. */
   trackProcesses(pid: number): void;
   /** Remembers what the session runs now (its agent and servers), at its first command. */

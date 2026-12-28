@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
+  BrowserToolName,
   ChatToolName,
   FirstChangeKind,
   JudgeKind,
@@ -48,6 +49,7 @@ const HARNESS_TOOLS: ReadonlySet<string> = new Set([
 const OWN_PREFIX = 'mcp__10db__';
 const CHAT_TOOLS: ReadonlySet<string> = new Set(Object.values(ChatToolName));
 const PLAN_TOOLS: ReadonlySet<string> = new Set(Object.values(ShapeToolName));
+const BROWSER_TOOLS: ReadonlySet<string> = new Set(Object.values(BrowserToolName));
 
 const deny = (reason: string): ShapeVerdict => ({ decision: 'deny', reason });
 const ALLOW: ShapeVerdict = { decision: 'allow' };
@@ -188,6 +190,8 @@ function judgeOwnTool(call: ChatCall, asksForJudged: boolean): ShapeVerdict {
       agentId: call.agentId,
       agentType: call.agentType,
     });
+  // The browser reaches only this Mac's localhost, held by its own proxy.
+  if (BROWSER_TOOLS.has(own)) return ALLOW;
   if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
   if (JUDGED_CHAT_TOOLS.has(own) && asksForJudged)
     return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };

@@ -1216,7 +1216,6 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     });
     const taskId = mintId('Task');
     const session = laneBrowserSession(copy, {
-      taskId,
       tempDir: tempDirOfLane,
       fileAccess: {
         home: process.env['HOME'] ?? '',

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { ConversationFileId, SessionId, ShapeId } from '@10db/contracts';
 import {
+  BrowserToolName,
   ChatToolName,
   FolderAsker,
   JudgeDecision,
@@ -43,6 +44,7 @@ import {
   hasItemOfKind,
   listItems,
   listPrecedents,
+  listProjects,
   planIdOfChat,
   planOfChat,
   planOfConversation,
@@ -73,9 +75,11 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import type { CommittedReader, ComposeServices } from '../folders';
+import { realPathOrNull } from '../guard';
 import { createHookJudge, createLimitNotes } from '../inbox';
 import type { Judge } from '../judge';
 import { principlesBrief } from '../knowledge';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
@@ -195,6 +199,10 @@ export const CHAT_MCP_TOOLS: readonly string[] = Object.values(ChatToolName).map
   (name) => `mcp__10db__${name}`,
 );
 
+const BROWSER_MCP_TOOLS: readonly string[] = Object.values(BrowserToolName).map(
+  (name) => `mcp__10db__${name}`,
+);
+
 /** Every Plan tool as a session names it on 10db's own server. */
 const PLAN_MCP_TOOLS: readonly string[] = Object.values(ShapeToolName).map(
   (name) => `mcp__10db__${name}`,
@@ -222,6 +230,8 @@ export function chatProfile(
       'Glob',
       'Skill',
       ...CHAT_MCP_TOOLS.filter((tool) => !JUDGED_CHAT_TOOLS.has(tool.slice('mcp__10db__'.length))),
+      // The browser reaches only this Mac, so it never asks.
+      ...BROWSER_MCP_TOOLS,
       // Plan's tools never ask, and every session has them: the confinement judges who calls which, and a
       // session started before its plan could not gain them later.
       ...PLAN_MCP_TOOLS,
@@ -305,6 +315,8 @@ export interface ChatHooksDeps {
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
   readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
+  /** Closes a session's browser once the session ends; absent, no chat has one. */
+  readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
 }
 
 /**
@@ -861,11 +873,56 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           : null;
       let noSubagents = false;
       let opened: SessionHandle | null = null;
+      // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
+      // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
+      const open = fullOwn
+        ? { docker: true, localhost: true }
+        : sessionDevAccess(project, {
+            sandboxed: (ready?.sandbox ?? null) !== null,
+            writes: writable,
+          });
+      // The browser over what the chat started itself, or, with Full access, over any server on this Mac.
+      const host =
+        full !== null || fullOwn
+          ? {
+              copy: realPathOrNull(root) ?? root,
+              tempDir: chatFolder(deps.dataDir, conv.id),
+              fileAccess: null,
+              members: () => [],
+              loopback: true,
+              anyLoopback: true,
+              docker: false,
+            }
+          : ready?.browser === undefined
+            ? null
+            : { ...ready.browser, loopback: open.localhost, docker: open.docker };
+      const browser: LaneBrowserSession | null =
+        host === null
+          ? null
+          : {
+              ...host,
+              sessionId: start.sessionId,
+              projectId: project.id,
+              owner: {
+                kind: 'chat',
+                conversationId: conv.id,
+                picturesDir: chatFolder(deps.dataDir, conv.id),
+              },
+              registeredCheckouts: listProjects(state.db).map(
+                (other) => realPathOrNull(other.repoPath) ?? other.repoPath,
+              ),
+              builderApp: null,
+              runtimeApp: null,
+              copySignIn: null,
+            };
       deps.live.open(conv.id, {
         sessionId: start.sessionId,
         observer: start.observer,
         signal: ending.signal,
         planRules,
+        ...(browser === null
+          ? { noBrowser: 'This chat has no sandbox, so 10db can’t give it a browser.' }
+          : { browser }),
         noSubagents: () => noSubagents,
         // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
         // message steered into the turn, under 10db's own caption and never the tool's text.
@@ -917,6 +974,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             outsideForget.delete(chat.id);
           if (owedRules.get(conv.id)?.sessionId === start.sessionId) owedRules.delete(conv.id);
           deps.live.end(conv.id, start.sessionId);
+          // Before the sandbox goes: the browser reaches only what that sandbox's processes serve.
+          try {
+            await deps.endLaneBrowser?.(start.sessionId);
+          } catch (error) {
+            log.warn(
+              { err: error, conversationId: conv.id },
+              'a chat session’s browser could not be closed',
+            );
+          }
           try {
             await ready?.release();
           } catch (error) {
@@ -967,14 +1033,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(log));
       const claudeConnectors =
         (ready?.claudeConnectors ?? false) && usesClaudeAiConnectors(harness, launch.account.kind);
-      // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
-      // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
-      const open = fullOwn
-        ? { docker: true, localhost: true }
-        : sessionDevAccess(project, {
-            sandboxed: (ready?.sandbox ?? null) !== null,
-            writes: writable,
-          });
       const policyOf = (compose: ComposeServices | null): TrustPolicy =>
         buildTrustPolicy({
           surface: TrustSurface.Chat,
