@@ -4,6 +4,8 @@ export {
   allowHostsForBuilder,
   allowNetworkHost,
   checkConcreteHost,
+  checkNetworkHost,
+  isHostAllowed,
   keepSetupHosts,
   listNetworkHosts,
   removedNetworkHosts,

@@ -24,9 +24,10 @@ import {
   shapeConversation,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { seedWorkstream, NO_GIT } from '../../test/fixtures';
+import { seedWorkstream, NO_GIT, waitFor } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
+import { allowNetworkHost } from '../permissions';
 import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
 import type { ToolDecision } from '../sessions';
 import { createInboxService, createPermissionBroker, type InboxService } from './index';
@@ -386,6 +387,133 @@ describe("a chat's card never folds", () => {
     expect(getInboxItem(state.db, first.item.id).state).toBe('OPEN');
     inbox.answer(first.item.id, { choice: PermissionChoice.AllowOnce });
     expect((await first.answer).choice).toBe(PermissionChoice.AllowOnce);
+  });
+});
+
+describe("a chat's command that needs a host the project does not list", () => {
+  function hostBroker(
+    owner: ReturnType<typeof conversation>,
+    signal: AbortSignal = new AbortController().signal,
+  ) {
+    return createPermissionBroker(
+      { state, inbox, git: NO_GIT, logger: silentLogger },
+      {
+        projectId: owner.projectId,
+        workstreamId: null,
+        conversationId: owner.conversationId,
+        chat: true,
+        sessionId: mintId('Session'),
+        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
+        signal,
+        sandbox: { fileAccess, hazards: [], commandsAsk: true, hostsWait: true },
+      },
+    );
+  }
+  const COMMAND = 'pnpm exec playwright install chromium';
+  const naming = (...hosts: string[]) =>
+    request('Bash', { command: COMMAND, allowed_domains: hosts });
+  const reaching = (host: string, signal?: AbortSignal) =>
+    request('SandboxNetworkAccess', { host }, signal);
+  const nextCard = (): Promise<InboxItemDto> =>
+    waitFor(() => (openCards().length > 0 ? onlyOpenCard() : undefined));
+  const textOf = (decision: ToolDecision): string =>
+    decision.behavior === 'deny' ? decision.message : '';
+
+  it('waits on one card for each host the command names, and goes on once all are allowed', async () => {
+    const owner = conversation();
+    const broker = hostBroker(owner);
+    allowNetworkHost(state, owner.projectId, 'registry.npmjs.org');
+    const pending = broker(
+      naming('registry.npmjs.org', 'CDN.playwright.dev:443', 'cdn.playwright.dev', 'example.org'),
+    );
+    const first = await nextCard();
+    expect(first.detail?.['summary']).toBe('cdn.playwright.dev');
+    expect(first.body).toContain('cdn.playwright.dev');
+    expect(first.body).toContain(COMMAND);
+    expect(first.body).not.toContain('refused');
+    inbox.answer(first.id, { choice: PermissionChoice.AllowOnce });
+    const second = await nextCard();
+    expect(second.detail?.['summary']).toBe('example.org');
+    inbox.answer(second.id, { choice: PermissionChoice.AllowProject });
+    // The input goes on as it came, so the list applies to this command.
+    expect(await pending).toEqual({ behavior: 'allow' });
+
+    // Where the session ignores the list, the allowed host's own connection raises no second card.
+    expect(await broker(reaching('cdn.playwright.dev'))).toEqual({ behavior: 'allow' });
+    // Allow once was for that command: naming the host again asks again, and only about that host.
+    const again = broker(naming('cdn.playwright.dev', 'example.org'));
+    inbox.answer((await nextCard()).id, {
+      choice: PermissionChoice.Deny,
+      note: 'use the installed browser',
+    });
+    const refused = await again;
+    expect(textOf(refused)).toContain('The builder said no to cdn.playwright.dev.');
+    expect(textOf(refused)).toContain('use the installed browser');
+    expect(openCards()).toEqual([]);
+  });
+
+  it('refuses a host no card may allow, without a card', async () => {
+    const broker = hostBroker(conversation());
+    for (const host of ['localhost', '*', '*.com', 'not a host'])
+      expect((await broker(naming('example.org', host))).behavior).toBe('deny');
+    expect(openCards()).toEqual([]);
+  });
+
+  it('still asks about a call a judge handed to a person, after its host is allowed', async () => {
+    const broker = hostBroker(conversation());
+    const pending = broker({ ...naming('example.org'), escalated: true });
+    inbox.answer((await nextCard()).id, { choice: PermissionChoice.AllowOnce });
+    const own = await nextCard();
+    expect(own.detail?.['summary']).toBe(COMMAND);
+    inbox.answer(own.id, { choice: PermissionChoice.Deny });
+    expect((await pending).behavior).toBe('deny');
+    // The command never ran, so the host's one yes went with it.
+    void broker(reaching('example.org')).catch(() => undefined);
+    inbox.answer((await nextCard()).id, { choice: PermissionChoice.Deny });
+  });
+
+  it('holds the connections to one host on one card, and remembers a no', async () => {
+    const owner = conversation();
+    const broker = hostBroker(owner);
+    allowNetworkHost(state, owner.projectId, 'pypi.org');
+    expect(await broker(reaching('pypi.org'))).toEqual({ behavior: 'allow' });
+
+    const both = [broker(reaching('example.org')), broker(reaching('example.org'))];
+    const card = await nextCard();
+    expect(card.body).not.toContain('refused');
+    inbox.answer(card.id, { choice: PermissionChoice.AllowOnce });
+    expect(await Promise.all(both)).toEqual([{ behavior: 'allow' }, { behavior: 'allow' }]);
+
+    const third = broker(reaching('example.org'));
+    inbox.answer((await nextCard()).id, { choice: PermissionChoice.Deny });
+    expect(textOf(await third)).toContain('The builder said no to example.org.');
+    expect(textOf(await broker(reaching('example.org')))).toContain('said no to example.org');
+    expect(openCards()).toEqual([]);
+  });
+
+  it('says an unanswered host stays closed, and a cancelled connection leaves the others waiting', async () => {
+    const ending = new AbortController();
+    const broker = hostBroker(conversation(), ending.signal);
+    const call = new AbortController();
+    const cancelled = broker(reaching('example.org', call.signal));
+    const waiting = broker(reaching('example.org'));
+    const first = await nextCard();
+    call.abort();
+    expect(textOf(await cancelled)).toContain('The builder did not answer about example.org');
+    const next = await waitFor(() => openCards().find((card) => card.id !== first.id));
+    const named = broker(naming('cdn.playwright.dev'));
+    await waitFor(() => openCards().length === 2);
+    ending.abort();
+    expect(next.state).toBe('OPEN');
+    for (const [pending, host] of [
+      [waiting, 'example.org'],
+      [named, 'cdn.playwright.dev'],
+    ] as const) {
+      const decision = await pending;
+      expect(decision).not.toHaveProperty('interrupt');
+      expect(textOf(decision)).toContain(`The builder did not answer about ${host}`);
+    }
+    expect(openCards()).toEqual([]);
   });
 });
 

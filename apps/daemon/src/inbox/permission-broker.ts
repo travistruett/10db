@@ -5,6 +5,7 @@ import {
   isFromAgent,
   type RecordedAnswer,
   Answerer,
+  InvalidError,
   Approval,
   approvalOf,
   LimitName,
@@ -40,8 +41,10 @@ import {
   editPathOf,
   firstUnread,
   hazardHit,
+  hostListOf,
   isEditTool,
   isTooDeep,
+  listedHostName,
   MONITOR_INPUT_KEYS,
   passGitCall,
   runsInBackground,
@@ -56,9 +59,11 @@ import {
   ALLOWED_WRITES_KEY,
   allowedWriteHash,
   allowedWritesIn,
+  checkNetworkHost,
   ESCALATED_KEY,
   EXACT_WRITE_KEY,
   foundHostFile,
+  isHostAllowed,
   isReadTool,
   matchPermissionRule,
   mcpToolGrant,
@@ -174,6 +179,12 @@ type BrokerContext = AskOwner & {
      * read-only commands are settled by its PreToolUse hook, and anything else is the builder's call.
      */
     readonly commandsAsk?: boolean;
+    /**
+     * Present for a chat, whose builder is there to answer: a command that names an unlisted host
+     * (`allowed_domains`), or connects to one, waits on that host's card. Absent, the connection is refused
+     * at once and the card changes only a later try.
+     */
+    readonly hostsWait?: true;
     /**
      * Present for an attended chat that may run one command outside its sandbox (`dangerouslyDisableSandbox`):
      * the builder is asked about that exact command. `mayRun` says why it may not run now (null: it may), at
@@ -303,6 +314,13 @@ const NETWORK_TOOL = 'SandboxNetworkAccess';
 
 const HOST_CARD_BODY =
   'The command was refused. Allow the host for the project and the next session gets it; allow once only reaches a session that is still running.';
+/** A chat's card, by what waits on it. A yes for a command covers running it too, since no judge reads it after. */
+const HELD_HOST_CARD_BODY = {
+  command:
+    'The command below waits for your answer. Allow once runs it and lets it reach this host; the next command that needs the host asks again. Allow for the project also opens the host to every session of the project.',
+  connection:
+    'The command waits for your answer. Allow once opens this connection only. Allow for the project opens the host to every session of the project.',
+} as const;
 // pnpm 12 locks its store in a fixed `/tmp/pnpm-store-operation-locks-<uid>`, whatever its settings say.
 // Lanes can't write it: it is shared with every other lane and the builder's own pnpm.
 const PNPM_CARD_BODY =
@@ -352,6 +370,18 @@ export function denialMessage(toolName: string, summary: string, given: Refusal)
   if (given.note) parts.push(refusalNote(given.note));
   return parts.join('\n');
 }
+
+/** Who said no to a host, and the note a chat is given with it. */
+interface HostRefusal {
+  readonly by: Answerer;
+  readonly note?: string;
+}
+
+const unansweredHost = (host: string): ToolDecision => ({
+  behavior: 'deny',
+  message: `The builder did not answer about ${host}, so it stays closed. Work without it, or ask in the chat.`,
+  by: DeniedBy.TenDb,
+});
 
 const NetworkInput = z.looseObject({ host: z.string().min(1) });
 
@@ -880,7 +910,9 @@ export function createPermissionBroker(
 
   const hostsAsked = new Set<string>();
   const hostsAllowedOnce = new Set<string>();
-  const hostsDenied = new Map<string, Answerer>();
+  const hostsDenied = new Map<string, HostRefusal>();
+  /** The answer a chat's connections to a host wait on now. */
+  const hostsWaiting = new Map<string, Promise<RecordedAnswer | null>>();
 
   /** A host the lane's command reached for: allowed by a rule or a one-time allowance, else refused and asked about once. */
   async function judgeHost(req: ToolRequest): Promise<ToolDecision> {
@@ -909,40 +941,13 @@ export function createPermissionBroker(
       allowOnce = null;
       return { behavior: 'allow' };
     }
+    if (ctx.sandbox?.hostsWait === true) return holdConnection(host, req);
     if (!hostsAsked.has(host)) {
       hostsAsked.add(host);
-      // A project added before 10db kept a reading of its package files gets one, from the default branch.
-      await takeFoundHostsReading(deps, ctx.projectId);
-      // A project file that needs the host is a reason to allow it, not a grant.
-      const file = foundHostFile(deps.state.db, ctx.projectId, host);
-      const options = permissionOptions().filter(
-        (o) => o.label !== PermissionChoice.AllowWorkstream,
-      );
-      const brief = permissionBrief({
+      const { item, answer } = await raiseHostCard(host, {
         subject: { kind: 'host', host },
-        judged: false,
         whenLeft: ctx.workstreamId === null ? WhenLeft.ClosesWithSession : WhenLeft.HoldsNothing,
-      });
-      const { item, answer } = deps.inbox.ask({
-        projectId: ctx.projectId,
-        ...owner,
-        sessionId: ctx.sessionId,
-        kind: 'permission',
-        title: permissionTitle({ kind: 'host', host }),
-        // The host is what is allowed, so it leads the body, which the card draws whole above the answers.
-        body: [
-          host,
-          file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
-        ].join('\n\n'),
-        options,
-        recommendation: file === null ? null : PermissionChoice.AllowProject,
-        category: QuestionCategory.Access,
-        urgency: Urgency.Normal,
-        detail: withBrief(
-          { toolName: NETWORK_TOOL, summary: host, ...GUARDRAILS_DECISION_DETAIL },
-          brief,
-          options,
-        ),
+        says: HOST_CARD_BODY,
         signal: ctx.signal,
       });
       // A conversation's host card goes when the conversation stops waiting: no lane resumes on it.
@@ -960,30 +965,203 @@ export function createPermissionBroker(
           if (result.choice === PermissionChoice.AllowOnce) hostsAllowedOnce.add(host);
           if (result.choice !== PermissionChoice.Deny) return;
           const by = getInboxItem(deps.state.db, item.id).answer?.answerer;
-          hostsDenied.set(host, by ?? Answerer.Builder);
+          hostsDenied.set(host, { by: by ?? Answerer.Builder });
         },
         () => undefined,
       );
     }
-    const denier = hostsDenied.get(host);
-    if (denier === undefined)
-      return {
-        behavior: 'deny',
-        message: `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
-        by: DeniedBy.TenDb,
-      };
+    const refusal = hostsDenied.get(host);
+    if (refusal !== undefined) return refusedHost(host, refusal);
+    return {
+      behavior: 'deny',
+      message: `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
+      by: DeniedBy.TenDb,
+    };
+  }
+
+  /** The card for one host the project doesn't list; `says` is what its answers do, in 10db's words. */
+  async function raiseHostCard(
+    host: string,
+    card: {
+      readonly subject: PermissionSubject;
+      readonly whenLeft: WhenLeft;
+      readonly says: string;
+      readonly command?: string;
+      readonly signal: AbortSignal;
+    },
+  ): Promise<{ readonly item: InboxItemDto; readonly answer: Promise<RecordedAnswer> }> {
+    // A project added before 10db kept a reading of its package files gets one, from the default branch.
+    await takeFoundHostsReading(deps, ctx.projectId);
+    // A project file that needs the host is a reason to allow it, not a grant.
+    const file = foundHostFile(deps.state.db, ctx.projectId, host);
+    const options = permissionOptions().filter((o) => o.label !== PermissionChoice.AllowWorkstream);
+    const brief = permissionBrief({
+      subject: card.subject,
+      judged: false,
+      whenLeft: card.whenLeft,
+    });
+    return deps.inbox.ask({
+      projectId: ctx.projectId,
+      ...owner,
+      sessionId: ctx.sessionId,
+      kind: 'permission',
+      title: permissionTitle(card.subject),
+      // The host is what is allowed, so it leads the body, which the card draws whole above the answers.
+      body: [
+        host,
+        file === null ? card.says : `${foundHostReason(file, host)}\n${card.says}`,
+        ...(card.command === undefined ? [] : [commandParagraph(card.command)]),
+      ].join('\n\n'),
+      options,
+      recommendation: file === null ? null : PermissionChoice.AllowProject,
+      category: QuestionCategory.Access,
+      urgency: Urgency.Normal,
+      detail: withBrief(
+        { toolName: NETWORK_TOOL, summary: host, ...GUARDRAILS_DECISION_DETAIL },
+        brief,
+        options,
+      ),
+      signal: card.signal,
+    });
+  }
+
+  /** What a call is told about a host answered with Deny. */
+  function refusedHost(host: string, { by, note }: HostRefusal): ToolDecision {
     // A delegated agent or a rule can answer Deny too, and is never passed off as the builder.
     const who = {
       [Answerer.Builder]: 'The builder',
       [Answerer.Agent]: 'An agent',
       [Answerer.Stakeholder]: 'A stakeholder',
       [Answerer.Rule]: 'A rule',
-    }[denier];
+    }[by];
+    const said = `${who} said no to ${host}. Work without it.`;
     return {
       behavior: 'deny',
-      message: `${who} said no to ${host}. Work without it.`,
-      by: denier === Answerer.Builder ? DeniedBy.Builder : DeniedBy.TenDb,
+      message: note === undefined || note === '' ? said : `${said}\n${refusalNote(note)}`,
+      by: by === Answerer.Builder ? DeniedBy.Builder : DeniedBy.TenDb,
     };
+  }
+
+  /**
+   * Asks a chat's builder about one host and waits. Null when the call or the session stopped waiting first,
+   * which withdraws the card. A no holds for the session's later connections, until a yes on that host.
+   */
+  async function askHost(
+    host: string,
+    req: ToolRequest,
+    command?: string,
+  ): Promise<RecordedAnswer | null> {
+    const signal = AbortSignal.any([ctx.signal, req.signal]);
+    const held = command === undefined ? 'connection' : 'command';
+    const { item, answer } = await raiseHostCard(host, {
+      subject: { kind: 'host', host, held },
+      whenLeft: held === 'command' ? WhenLeft.ClosesWithCall : WhenLeft.ClosesWithConnection,
+      says: HELD_HOST_CARD_BODY[held],
+      ...(command === undefined ? {} : { command }),
+      signal,
+    });
+    let result: RecordedAnswer;
+    try {
+      result = await waitOrWithdraw(item, answer, true);
+    } catch (error) {
+      if (error instanceof ParkedError) return null;
+      throw error;
+    }
+    if (ALLOWING.includes(result.choice)) hostsDenied.delete(host);
+    else
+      hostsDenied.set(host, {
+        by: result.answerer ?? Answerer.Builder,
+        ...(result.note === undefined ? {} : { note: result.note }),
+      });
+    return result;
+  }
+
+  /** A chat's running command waits to connect: its connections to one host at once share one card. */
+  async function holdConnection(host: string, req: ToolRequest): Promise<ToolDecision> {
+    const refusal = hostsDenied.get(host);
+    if (refusal !== undefined) return refusedHost(host, refusal);
+    let waiting = hostsWaiting.get(host);
+    if (waiting === undefined) {
+      waiting = askHost(host, req).finally(() => hostsWaiting.delete(host));
+      hostsWaiting.set(host, waiting);
+    }
+    const result = await waiting;
+    if (result === null) {
+      // The card went with the connection that raised it; one still waiting asks on its own.
+      return ctx.signal.aborted || req.signal.aborted
+        ? unansweredHost(host)
+        : holdConnection(host, req);
+    }
+    const no = hostsDenied.get(host);
+    return no === undefined ? { behavior: 'allow' } : refusedHost(host, no);
+  }
+
+  /**
+   * A chat's command that names its own hosts (`allowed_domains`): one card at a time for each the project
+   * doesn't list, always asked, since an earlier answer was about another command. `allowed` holds the hosts
+   * allowed this once, or null when there was nothing to ask.
+   */
+  async function askNamedHosts(
+    req: ToolRequest,
+    command: string,
+  ): Promise<{ readonly refused: ToolDecision } | { readonly allowed: string[] | null }> {
+    const listed = (host: string): boolean =>
+      isHostAllowed(listPermissionRules(deps.state.db, ctx.projectId, null), host);
+    const hosts = new Set<string>();
+    for (const entry of hostListOf(req.input)) {
+      const host = listedHostName(entry) ?? '';
+      if (listed(host)) continue;
+      try {
+        hosts.add(checkNetworkHost(host));
+      } catch (error) {
+        if (!(error instanceof InvalidError)) throw error;
+        return {
+          refused: {
+            behavior: 'deny',
+            message: `10db can't open a host this command names. ${error.message}`,
+            by: DeniedBy.TenDb,
+          },
+        };
+      }
+    }
+    if (hosts.size === 0) return { allowed: null };
+    const allowed: string[] = [];
+    for (const host of hosts) {
+      // An answer on an earlier card may have covered it since.
+      if (listed(host)) continue;
+      const result = await askHost(host, req, command);
+      if (result === null) return { refused: unansweredHost(host) };
+      const no = hostsDenied.get(host);
+      if (no !== undefined) return { refused: refusedHost(host, no) };
+      if (result.choice === PermissionChoice.AllowOnce) allowed.push(host);
+    }
+    return { allowed };
+  }
+
+  /**
+   * A yes on every host lets the command go on as it came, so its list applies: the card showed the command
+   * too. What a judge handed to a person, and a loop that never ends, still get their own card. Null when the
+   * command names no host to ask about.
+   */
+  async function judgeNamedHosts(
+    req: ToolRequest,
+    sandbox: NonNullable<BrokerContext['sandbox']>,
+    noted: LimitAt | undefined,
+  ): Promise<ToolDecision | null> {
+    const command = stringField(req.input, 'command');
+    if (command === null || runsOutsideSandbox(req.input)) return null;
+    const named = await askNamedHosts(req, command);
+    if ('refused' in named) return named.refused;
+    if (named.allowed === null) return null;
+    const verdict = judgeBash(req, sandbox);
+    const ask = isDecision(verdict) ? null : verdict;
+    const decision: ToolDecision =
+      req.escalated || noted !== undefined || ask?.onceOnly === true
+        ? await askPermission(req, ask, noted)
+        : { behavior: 'allow' };
+    // A session that ignores the list asks when the command connects: the yes just given answers that.
+    if (decision.behavior === 'allow') for (const host of named.allowed) hostsAllowedOnce.add(host);
+    return decision;
   }
 
   /**
@@ -1236,6 +1414,10 @@ export function createPermissionBroker(
     const { sandbox } = ctx;
     if (sandbox === undefined) return askPermission(req, null, noted);
     if (req.toolName === NETWORK_TOOL) return judgeHost(req);
+    if (req.toolName === 'Bash' && sandbox.hostsWait === true) {
+      const decision = await judgeNamedHosts(req, sandbox, noted);
+      if (decision !== null) return decision;
+    }
     let verdict: ToolDecision | Ask | null = null;
     if (req.toolName === 'Bash') verdict = judgeBash(req, sandbox);
     else if (req.toolName === 'Monitor') verdict = judgeMonitor(req, sandbox);
