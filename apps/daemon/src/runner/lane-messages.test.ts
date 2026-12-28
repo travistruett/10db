@@ -170,7 +170,7 @@ describe('lane messages', () => {
       handle,
       limits: pictureLimitsFor(AccountKind.ClaudeSubscription),
     });
-    messages.push(say('Make it blue'));
+    messages.push(say('Make it blue', 1));
     messages.push(say('And bigger'));
 
     await messages.interrupt();
@@ -182,6 +182,8 @@ describe('lane messages', () => {
     for (const repeat of pushedAgain) {
       expect(adapter.sent.slice(0, 2).map((m) => m.uuid)).not.toContain(repeat.uuid);
       expect(adapter.sent.slice(0, 2).map((m) => m.text)).toContain(repeat.text);
+      // Its pictures go as images again: the turn that was to read them may never have.
+      expect(repeat.images).toBe(repeat.text.includes('Make it blue') ? 1 : 0);
     }
     expect(undelivered()).toEqual(['Make it blue', 'And bigger']);
     for (const repeat of pushedAgain) {
