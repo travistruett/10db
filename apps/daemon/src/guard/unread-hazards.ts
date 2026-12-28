@@ -246,7 +246,7 @@ function unreadableIn(command: string, known: Known, depth: number): string | nu
   const hazardPrograms = known.programs;
   const segments = parseShell(command).segments;
   for (const [index, segment] of segments.entries()) {
-    const command = leadingWords(segment.words).command;
+    const command = leadingWords(segment).command;
     const offset = segment.words.length - command.length;
     // A quoted literal such as '@10db/*' is text; only a word the shell fills in keeps its markers.
     const written = command.map((word, i) =>

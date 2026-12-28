@@ -79,7 +79,7 @@ export function leadingCommand(
   for (const [index, segment] of parsed.segments.entries()) {
     // A command whose words the parser dropped (`''`) still runs, and takes its separator with it.
     if (segment.words.length === 0) return null;
-    const lead = leadingWords(segment.words);
+    const lead = leadingWords(segment);
     const offset = segment.words.length - lead.command.length;
     const dynamic = segment.dynamicWords.slice(offset);
     const [program = '', ...args] = lead.command;

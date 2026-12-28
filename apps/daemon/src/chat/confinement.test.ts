@@ -275,6 +275,29 @@ describe("a chat's shell and git", () => {
     'gh api -X POST repos/o/r/issues',
     'gh api repos/o/r/issues -f title=x',
     'gh release create v1',
+    'git config user.name x',
+    'git config --unset user.name',
+    'git config --global --add a.b c',
+    'git config --edit',
+    'git config edit',
+    'git config user.$X',
+    "git config user.name '>x'",
+    "git tag '>x'",
+    'git stash drop',
+    'git stash push',
+    'git remote add o u',
+    'git remote set-url o u',
+    'git worktree add ../x',
+    'git reflog expire --all',
+    'git tag -d v1',
+    'git tag -l -d v1',
+    'git symbolic-ref HEAD refs/heads/x',
+    'F=$(git push 2>/dev/null)',
+    'F=$(ls 2>/dev/null) git push',
+    "bash <<'E'\ngit commit -m x\nE",
+    "python3 - <<'E'\nif n<3:\ngit push\nE",
+    "cat > x.sh <<'E'\nenv >y git push\nE",
+    'cat > x.sh <<E\nif n<3 $(git push)\nE',
   ])('refuses %s and names the chat’s tools', (command) => {
     expect(verdictOf(command)).toEqual({ decision: 'deny', reason: CHAT_GIT_REFUSAL });
   });
@@ -288,7 +311,21 @@ describe("a chat's shell and git", () => {
     'git status && git diff',
     'gh pr view 12',
     'gh api repos/o/r/pulls',
-  ])('lets the read %s run', (command) => {
+    'git check-ignore -v a',
+    'git config --global --get init.templateDir',
+    'git config get user.name',
+    'git config user.name',
+    'git merge-base HEAD main',
+    'git remote -v',
+    'git stash list',
+    'git worktree list',
+    'git reflog',
+    'git tag -l',
+    'git symbolic-ref --short HEAD 2>/dev/null',
+    'git config --get user.name 2>/dev/null',
+    'F=$(ls src 2>/dev/null | head -1); echo "$F"',
+    'python3 - <<\'E\'\ndef f(n) -> int:\n  if n<3:\n    print(f"<{n}>")\nE',
+  ])('lets %s, which changes nothing outside the sandbox, run', (command) => {
     expect(verdictOf(command).decision).toBe('allow');
   });
 
@@ -297,6 +334,9 @@ describe("a chat's shell and git", () => {
     'git --git-dir=/x status',
     'git diff --output=out.txt',
     'git grep -O sh foo',
+    'git diff-tree --output=x HEAD',
+    'git config --list',
+    'git config --get http.extraheader',
     'gh auth status --show-token',
   ])('keeps its own words for %s, which is about running a program or a secret', (command) => {
     const verdict = verdictOf(command);
