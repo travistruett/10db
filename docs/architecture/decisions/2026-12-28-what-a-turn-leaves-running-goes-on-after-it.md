@@ -21,7 +21,7 @@
 
 - **A turn the agent begins by itself is a turn.** Claude Code answers the end of background work with one. It takes
   the folder as any turn does and shows as running. Where something else has the folder, the agent goes on and each
-  call that needs the folder is refused with who has it.
+  call that needs the folder is refused with who has it, until it is free and the turn takes it.
 - **Such a turn never ends the builder's.** Claude Code runs one, often empty, ahead of the first message of a session
   resumed with unfinished work.
 - **Provider parity.** Claude on every kind of account runs subagents and commands this way. Codex reports commands

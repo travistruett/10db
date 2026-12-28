@@ -65,7 +65,11 @@ const SANDBOXED_BRANCH: Kind = {
 const FULL_ACCESS: Kind = { name: 'with Full access', place: 'here', fullAccess: true };
 
 /** A chat of a kind whose first turn has ended, leaving a background task of `left` running. */
-async function leftRunning(kind: Kind, left: 'local_agent' | 'local_bash') {
+async function leftRunning(
+  kind: Kind,
+  left: 'local_agent' | 'local_bash',
+  inTurn: (chat: ChatDto) => Promise<unknown> = () => Promise.resolve(),
+) {
   const checkout = tempDir('checkout');
   const tree = tempDir('tree');
   cleanups.push(checkout, tree);
@@ -83,11 +87,12 @@ async function leftRunning(kind: Kind, left: 'local_agent' | 'local_bash') {
     const file_path = join(kind.place === 'branch' ? tree.path : checkout.path, 'a.txt');
     return turn.guard({ toolName: 'Edit', input: { file_path }, agentId }).decision;
   };
-  w.adapter.shapeBehaviour = (turn) => {
+  w.adapter.shapeBehaviour = async (turn) => {
     turns.push(turn);
     during = edits(turn);
     turn.emit(running(left));
-    return Promise.resolve({ text: 'Started it.' });
+    await inTurn(chat);
+    return { text: 'Started it.' };
   };
   say(chat, 'start it');
   await w.engine.settled(chat.conversationId);
@@ -143,6 +148,28 @@ describe('a command a turn left running', () => {
       expect(w.folderHold.holdsTurn(chat.id)).toBe(false);
     },
   );
+});
+
+describe('a turn the agent begins while 10db has the folder', () => {
+  it('writes nothing until the folder is free, then holds it, as the open session needs it', async () => {
+    const { chat, turn, edits } = await leftRunning(
+      { ...FULL_ACCESS, place: 'branch' },
+      'local_bash',
+      // What a chat is switched to is for its next session: this one goes on with no sandbox.
+      (open) => w.chat.patch(open.id, { fullAccess: false }),
+    );
+    await pass(BACKGROUND_POLL_MS);
+    const git = w.folderHold.reserveGit(chat.projectId, 'a merge');
+    if (!git.reserved) throw new Error('the folder was not free');
+    turn.emit(NONE_RUNNING);
+    turn.emit({ type: 'started', providerSessionId: 'p', pid: null });
+    await waitFor(() => stateOf(chat) === ConversationState.Running);
+    expect(edits(turn)).toBe('deny');
+
+    w.folderHold.releaseGit(git.token);
+    expect(edits(turn)).toBe('allow');
+    expect(w.folderHold.holdsTurn(chat.id)).toBe(true);
+  });
 });
 
 describe('the turn a resumed session takes on work its last process was closed with', () => {

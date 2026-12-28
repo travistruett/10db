@@ -290,6 +290,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
           const woke = rt.state === S.IdleWarm;
           if (woke) {
             rt.starters = [];
+            rt.agentsTurn = false;
             rt.inTurn = true;
           }
           core.reduce(rt, { type: 'started' });
