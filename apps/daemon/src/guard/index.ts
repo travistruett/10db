@@ -4,6 +4,7 @@ export { stringField } from './tool-input';
 export { projectScopedHazards } from './project-scoped-hazards';
 export { unwrapShell } from './unwrap-shell';
 export { editPathOf, isEditTool } from './edit-path';
+export { hostListOf, listedHostName } from './host-list';
 export {
   CLASSIFIER_TOOLS,
   isTooDeep,

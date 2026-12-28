@@ -46,6 +46,7 @@ import {
   listItemFiles,
   hasItemOfKind,
   listItems,
+  listPermissionRules,
   listPrecedents,
   listProjects,
   planIdOfChat,
@@ -88,7 +89,7 @@ import type { Judge } from '../judge';
 import { principlesBrief } from '../knowledge';
 import type { LaneBrowserSession } from '../lane-browser';
 import type { Logger } from '../log';
-import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
+import { isHostAllowed, trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
 import {
   fullAccessSettings,
@@ -1152,7 +1153,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         },
         agentModels: launch.agentModels,
         judge,
-        ...(asksOutside ? { unsandboxed: 'ask' as const } : {}),
+        ...(asksOutside
+          ? {
+              unsandboxed: 'ask' as const,
+              // Read at each call: a host allowed on a card counts from the next command on.
+              hostListed: (host: string) =>
+                isHostAllowed(listPermissionRules(state.db, project.id, null), host),
+            }
+          : {}),
         ...(setup === null || setup.reads.length === 0 ? {} : { setupReads: setup.reads }),
         ...(openReads === null
           ? setup === null || setup.reads.length === 0

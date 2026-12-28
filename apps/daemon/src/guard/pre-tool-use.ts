@@ -5,6 +5,7 @@ import { ENDLESS_FILES, runsInBackground, startsEndlessBackgroundLoop } from './
 import { isOwnFile } from './account-rules';
 import { editPathOf, isEditTool } from './edit-path';
 import { hazardHit } from './hazards';
+import { hostListOf, listedHostName } from './host-list';
 import { judgeToolUse, type GuardInput, type GuardVerdict } from './judge';
 import { JudgedRule, judgedRuleApplies } from './judged-rules';
 import { foldPathCase, joinedAsWritten, realPathReadings, resolveInRepoReadings } from './paths';
@@ -20,12 +21,17 @@ import { unreadableHazard } from './unread-hazards';
 /**
  * Tools whose `allowed_domains` names hosts the command may reach. In auto mode Claude Code's
  * classifier alone reviews the list and the sandbox lets the command reach them, with no network
- * prompt and so no card; in default mode it ignores the list. WebSearch's field of that name only
- * filters results.
+ * prompt, so a card for a host has to come from the hook's own ask; in default mode it ignores the
+ * list. WebSearch's field of that name only filters results.
  */
 const HOST_LIST_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
 const ToolInputRecord = z.record(z.string(), z.unknown());
-const HostList = z.looseObject({ allowed_domains: z.array(z.unknown()).min(1) });
+
+/** Promises no card: the sessions that read this raise none for a host list. */
+const HOST_LIST_REFUSED =
+  "allowed_domains can't open a host here, even where Claude Code's own message suggests it. Run the command without it: the hosts the project lists still work. For another host, ask the builder (ask_human, category access, where you have it) or work without it.";
+const UNLISTED_HOST =
+  'This command names a host the project does not list, so the builder decides whether it reaches it.';
 
 /**
  * WebFetch reaches its host from Claude Code's own process, outside the sandbox's network proxy and
@@ -436,8 +442,9 @@ function onlyReads(input: GuardInput): boolean {
  * hasn't claimed, which only the broker can card, and the tools that reach a host outside the
  * sandbox. An `ask` sends the call to `canUseTool` whatever an allow rule says, so neither an allow
  * rule nor auto mode's classifier approves it first; in default mode those calls reach the broker
- * anyway. A command that brings its own host list is refused, so each new host still meets the
- * sandbox's prompt and its card.
+ * anyway. A command that brings its own host list is refused, or, in a chat (`hostListed`), asked
+ * about when it names a host the project does not list. A list the project covers changes nothing:
+ * the command is still judged.
  */
 export function judgePreToolUse(input: GuardInput): GuardVerdict {
   const verdict = judgeToolUse(input);
@@ -450,12 +457,15 @@ export function judgePreToolUse(input: GuardInput): GuardVerdict {
       reason: DOCKER_OFF,
       rule: 'docker_off',
     };
-  if (HOST_LIST_TOOLS.has(input.toolName) && HostList.safeParse(input.toolInput).success) {
-    return {
-      decision: 'deny',
-      reason:
-        'allowed_domains would let the command reach hosts the project does not list with no card. Run it without allowed_domains: a host the project does not list raises a card for the builder when the command reaches it.',
-    };
+  const hosts = HOST_LIST_TOOLS.has(input.toolName) ? hostListOf(input.toolInput) : [];
+  if (hosts.length > 0) {
+    const { hostListed } = input;
+    if (hostListed === undefined) return { decision: 'deny', reason: HOST_LIST_REFUSED };
+    const unlisted = hosts.some((entry) => {
+      const host = listedHostName(entry);
+      return host === null || !hostListed(host);
+    });
+    if (unlisted) return { decision: 'ask', reason: UNLISTED_HOST };
   }
   const reads = onlyReads(input);
   const asked = brokerAsk(input, reads);

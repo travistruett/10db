@@ -123,6 +123,11 @@ export interface ShapeAccess {
    * flagged command is asked about, after the guard that judges every command. Absent, it is refused.
    */
   readonly unsandboxed?: 'ask';
+  /**
+   * Whether the project lists this host now. Present for a sandboxed chat, whose command waits on a card
+   * for a host it names and the project doesn't list. Absent, a command that names its own is refused.
+   */
+  readonly hostListed?: (host: string) => boolean;
 }
 
 /** One tool call as the PreToolUse hook sees it; the SDK sets `agentId` only inside a subagent. */
@@ -249,6 +254,8 @@ function judgeCommand(call: ShapeCall, access: ShapeAccess): GuardVerdict {
     ...(access.gitWriteRefusal === undefined ? {} : { gitWriteRefusal: access.gitWriteRefusal }),
     protectedPaths: commands.protectedPaths,
     fileAccess: commands.fileAccess,
+    // A command outside the sandbox has its own card, which names no host, so it brings no list.
+    ...(outside || access.hostListed === undefined ? {} : { hostListed: access.hostListed }),
   });
   // A deny stands; anything else about a command outside the sandbox is the builder's call.
   if (outside) return verdict.decision === 'deny' ? verdict : ask(UNSANDBOXED_ASK);

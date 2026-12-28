@@ -504,6 +504,10 @@ export function createShapePreparer(
             fileAccess: sandboxed.fileAccess,
             hazards: [],
             commandsAsk: true,
+            // A Full access relay has no sandbox, so its commands meet no host list.
+            ...(input.chat === true && input.relayOnly !== true
+              ? { hostsWait: true as const }
+              : {}),
             ...(input.unsandboxedAsk === undefined
               ? {}
               : {

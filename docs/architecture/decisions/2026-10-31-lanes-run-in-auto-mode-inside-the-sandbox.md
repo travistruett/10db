@@ -1,6 +1,7 @@
 # Lanes run in Claude Code's auto mode inside the sandbox; the PreToolUse hook hands 10db what the classifier must not settle
 
 - **Date:** 2026-10-31
+- **Amended by:** `decisions/2026-12-28-a-chats-command-waits-on-a-card-for-a-host-the-project-does-not-list.md`, for a chat's command that names an unlisted host
 - **Supersedes:** `2026-10-30-lanes-wait-for-auto-mode-proof.md` (lanes stay in `default` mode until the live
   test passes) and decision 124's "auto mode is gone". The rest of decision 124 stands: the lane sandbox is
   always on, with no environment switch. It also supersedes decision 94's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`

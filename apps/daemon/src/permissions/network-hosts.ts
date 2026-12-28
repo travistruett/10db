@@ -246,7 +246,7 @@ export function unallowedFoundHosts(
 }
 
 /** True when a project-wide rule covers the host: its own name, or a `*.` pattern over it. */
-function isHostAllowed(rules: readonly PermissionRuleDto[], host: string): boolean {
+export function isHostAllowed(rules: readonly PermissionRuleDto[], host: string): boolean {
   return (
     matchPermissionRule({ toolName: NETWORK_TOOL, input: { host } }, rules, { realPaths: [] }) !==
     undefined
