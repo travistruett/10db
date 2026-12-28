@@ -130,8 +130,17 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((name, i) => name === b[i]);
 
-export const asNumber = (value: number | string): number | '' =>
-  typeof value === 'number' ? value : '';
+/**
+ * A NumberInput's change as a field value. Mantine hands over a string while the text is not the plain
+ * number's own form ("1.", "0.50", "05"), and a controlled field blanked for it would wipe what is being
+ * typed, so a string that reads as a number counts as that number; only text that reads as none is empty.
+ */
+export const asNumber = (value: number | string): number | '' => {
+  if (typeof value === 'number') return value;
+  if (value.trim() === '') return '';
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : '';
+};
 
 /** The port of the daemon's address, which an app address may not name; null for one with none. */
 function daemonPortOf(url: string): number | null {
