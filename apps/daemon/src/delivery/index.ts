@@ -60,6 +60,7 @@ export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 export { cutChatWorktree } from './chat-worktree-cut';
+export { checkoutBehindBase } from './session-base';
 export { ensureWorktreeWhole } from './worktree-repair';
 export { reserveGitNaming } from './folder-wait';
 export { DEFAULT_DELIVERY_LIMITS, networkCall, type DeliveryContext } from './context';

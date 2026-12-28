@@ -49,6 +49,7 @@ const NO_MOVE: ChatMoveDeps = {
   pick: () => Promise.reject(new Error('This world has no git for a move.')),
   pathFor: () => Promise.reject(new Error('This world has no git for a move.')),
   cut: () => Promise.reject(new Error('This world has no git for a move.')),
+  behind: () => Promise.resolve(0),
 };
 
 /** A world made with no git or GitHub for the title row's facts. */
