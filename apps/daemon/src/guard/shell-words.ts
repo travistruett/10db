@@ -26,6 +26,13 @@ export interface ShellSegment {
    * `F=$(ls 2>/dev/null)`.
    */
   readonly angledWords: boolean[];
+  /**
+   * Parallel to `words`: the words an angled word spells before its first unquoted `<` or `>`, which
+   * the shell passes although a redirection is joined to them: `git` in `git>x push`. Empty for a
+   * word that is not angled, and where only a descriptor stands there (`2>x`, `&>x`). An angled
+   * word's brace alternatives share one list, held by the first.
+   */
+  readonly beforeAngles: (readonly string[])[];
   /** The operator that ended the segment: `&&`, `||`, `;`, `|`, `&`, `(`, `)`, newline, or empty at the end. */
   readonly separator: string;
   /**
@@ -229,7 +236,9 @@ function scan(command: string, from: number, substitution: boolean): Scan {
   let dynamicWords: boolean[] = [];
   let wordDynamic = false;
   let angledWords: boolean[] = [];
-  let wordAngled = false;
+  let beforeAngles: (readonly string[])[] = [];
+  // Where in the current word its first unquoted `<` or `>` stands, or -1.
+  let angleAt = -1;
   // An unquoted substitution is in the word, so its result is split into words.
   let split = false;
   let nested: string[] = [];
@@ -254,6 +263,19 @@ function scan(command: string, from: number, substitution: boolean): Scan {
     word += text;
     wordMask += literal ? text : '\0'.repeat(text.length);
     inWord = true;
+  };
+  const markAngle = (): void => {
+    if (angleAt === -1) angleAt = word.length;
+  };
+  // `mask` is the word's mask with its parameter expansions blanked, as brace expansion reads it. An
+  // unquoted number that is all there is before the operator, or an `&` just before it, is part of
+  // the redirection.
+  const wordsBeforeAngle = (mask: string): string[] => {
+    if (angleAt === -1) return [];
+    const kept = mask.slice(0, angleAt).replace(/^\d+$|&$/, '');
+    const text = word.slice(0, kept.length);
+    const expanded = kept.includes('{') ? expandBraceWord(text, kept) : null;
+    return (expanded ?? [text]).filter((w) => w !== '');
   };
   const flushWord = (): void => {
     // A decoded newline is only read the same way at the end of a word (`IFS=$'\n'`).
@@ -292,7 +314,9 @@ function scan(command: string, from: number, substitution: boolean): Scan {
       singleWords.push(true);
       dynamicWords.push(false);
       angledWords.push(false);
+      beforeAngles.push([]);
     } else if (word !== '') {
+      const beforeAngle = wordsBeforeAngle(parameters);
       // Brace expansion turns one word into several; each is judged on its own. Only an unquoted
       // brace opens an expansion, and a quoted or escaped brace, comma or dot inside one, or one in
       // a `${…}` parameter expansion, is literal text, as the shell reads it. Over the caps the
@@ -304,7 +328,8 @@ function scan(command: string, from: number, substitution: boolean): Scan {
         words.push(word);
         singleWords.push(false);
         dynamicWords.push(wordDynamic);
-        angledWords.push(wordAngled);
+        angledWords.push(angleAt !== -1);
+        beforeAngles.push(beforeAngle);
       } else {
         // An empty alternative drops out: `{nice,}` leaves `nice`, so the next word is the command.
         const kept = expanded.filter((w) => w !== '');
@@ -317,12 +342,13 @@ function scan(command: string, from: number, substitution: boolean): Scan {
         singleWords.push(...kept.map(() => one));
         // An unquoted brace expansion is text the command line did not spell out either.
         dynamicWords.push(...kept.map(() => wordDynamic || parameters.includes('{')));
-        angledWords.push(...kept.map(() => wordAngled));
+        angledWords.push(...kept.map(() => angleAt !== -1));
+        beforeAngles.push(...kept.map((_, at) => (at === 0 ? beforeAngle : [])));
       }
     }
     split = false;
     wordDynamic = false;
-    wordAngled = false;
+    angleAt = -1;
     word = '';
     wordMask = '';
     inWord = false;
@@ -339,6 +365,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
         singleWords,
         dynamicWords,
         angledWords,
+        beforeAngles,
         nested,
         hereDocuments,
         quotedHereDocuments,
@@ -358,6 +385,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
     singleWords = [];
     dynamicWords = [];
     angledWords = [];
+    beforeAngles = [];
     nested = [];
     hereDocuments = [];
     quotedHereDocuments = [];
@@ -505,8 +533,8 @@ function scan(command: string, from: number, substitution: boolean): Scan {
     ) {
       const doc = hereDocumentDelimiter(command, i + 2);
       if (doc) pending.push({ ...doc, into: hereDocuments, quotedInto: quotedHereDocuments });
+      markAngle();
       append('<<');
-      wordAngled = true;
       i += 1;
       continue;
     }
@@ -585,7 +613,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
       flushWord();
     } else {
       if ('$*?['.includes(ch) || (ch === '~' && word === '')) wordDynamic = true;
-      if (ch === '<' || ch === '>') wordAngled = true;
+      if (ch === '<' || ch === '>') markAngle();
       addWord(ch, true);
       lastPlain = ch;
       // A `>`, or a `&` that is part of a redirection, is an output redirection operator, so a `!`

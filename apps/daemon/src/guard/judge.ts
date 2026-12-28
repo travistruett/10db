@@ -556,21 +556,31 @@ function dataCommandOf(segment: ShellSegment): ReturnType<typeof commandOf> {
 }
 
 /**
- * The commands an unquoted `<` or `>` may hide in a segment, as shell text: its words with each word
- * that holds one dropped, and with the target after a bare operator dropped too. Quoted words stay,
- * so `env >x sh -c 'git push >y'` still shows its script. A pipe into the segment and a `(` after it
- * stay, since the rules for a shell and for `rm -r` read them.
+ * The commands an unquoted `<` or `>` may hide in a segment, as shell text. Each word that holds one
+ * is dropped, or cut to the text before it, which the shell passes (`git>x push` runs `git push`);
+ * either way the word after a bare operator is read as its target and as an argument. Quoted words
+ * stay, so `env >x sh -c 'git push >y'` still shows its script. A pipe into the segment and a `(`
+ * after it stay, since the rules for a shell and for `rm -r` read them.
  */
 function hiddenCommands(segment: ShellSegment, piped: boolean): string[] {
-  const { words, angledWords } = segment;
-  const afterTarget = (i: number): boolean =>
+  const { words, angledWords, beforeAngles } = segment;
+  const isTarget = (i: number): boolean =>
     angledWords[i - 1] === true && /[<>][-&|!]?$/.test(words[i - 1] ?? '');
-  const unangled = words.filter((_, i) => angledWords[i] !== true);
-  const untargeted = words.filter((_, i) => angledWords[i] !== true && !afterTarget(i));
-  return [unangled, untargeted].map(
-    (reading) =>
-      `${piped ? ': | ' : ''}${reading.map(shellQuote).join(' ')}${segment.separator === '(' ? ' (' : ''}`,
-  );
+  const reading = (cutsWords: boolean, dropsTargets: boolean): string => {
+    const kept = words.flatMap((word, i) => {
+      if (angledWords[i] === true) return cutsWords ? (beforeAngles[i] ?? []) : [];
+      return dropsTargets && isTarget(i) ? [] : [word];
+    });
+    return `${piped ? ': | ' : ''}${kept.map(shellQuote).join(' ')}${segment.separator === '(' ? ' (' : ''}`;
+  };
+  return [
+    ...new Set([
+      reading(false, false),
+      reading(false, true),
+      reading(true, false),
+      reading(true, true),
+    ]),
+  ];
 }
 
 /** Whether the segments hold a `cd`, `pushd` or `popd`, in an `eval` or a nested script too. */

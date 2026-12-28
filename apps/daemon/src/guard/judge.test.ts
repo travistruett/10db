@@ -1527,6 +1527,17 @@ describe('rm -r arguments beyond a plain path', () => {
         'rm -r argument uses shell syntax the guard does not judge; name the paths.',
       ],
       ['a | env >x sh', 'Piping into a shell runs commands the guard cannot see.'],
+      ['git>x push', push],
+      ["git>'' push", push],
+      ['git&>x push', push],
+      ['git<<<x push', push],
+      ['{git,push}>x', push],
+      ['env git>x push', push],
+      ['env -u>x FOO git push', push],
+      ['rm>x -rf .git', 'rm -r of a .git path is never allowed.'],
+      ["sh>x -c 'git push'", push],
+      ["env -u '<'>x git push", push],
+      ['env 2>x git push', push],
     ];
     for (const [line, reason] of rows) {
       expect.soft(run(`cat > x.sh <<'E'\n${line}\nE`), line).toEqual({ decision: 'deny', reason });
