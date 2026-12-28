@@ -302,7 +302,7 @@ function scanSegment(
   const run = commandOf(segment);
   if (run.hiddenByEnv || run.hiddenByRedirection) return { reason: UnreadReason.CommandName, text };
   // The command as written, with its path, so an expansion in a directory is seen too.
-  const words = stripCommandPrefixes(leadingWords(segment.words).command, {
+  const words = stripCommandPrefixes(leadingWords(segment).command, {
     lookThroughRunners: true,
     skipRedirections: true,
     keepCommandPath: true,
@@ -315,7 +315,7 @@ function scanSegment(
   if (written === undefined) return null;
   const head = commandName(written);
   if (SYNTAX.has(written)) return null;
-  const xargs = xargsOptions(leadingWords(segment.words).command);
+  const xargs = xargsOptions(leadingWords(segment).command);
   if (xargs?.unreadFlag != null)
     return { reason: UnreadReason.CommandName, text: xargs.unreadFlag };
   const replace = xargs?.replace ?? null;
@@ -373,7 +373,7 @@ function scanSegment(
 function declaresIntegerAnywhere(command: string, depth: number): boolean {
   if (depth > MAX_DEPTH + 1) return true;
   return parseShell(command).segments.some((segment) => {
-    const words = stripCommandPrefixes(leadingWords(segment.words).command, {
+    const words = stripCommandPrefixes(leadingWords(segment).command, {
       lookThroughRunners: true,
       skipRedirections: true,
       keepCommandPath: true,
@@ -413,7 +413,7 @@ function scanScript(command: string, depth: number, outer: Scanner): Unread | nu
   for (const segment of parse.segments) {
     const found = scanSegment(segment, previous === '|', depth, { ...outer, moved });
     if (found !== null) return found;
-    const [first = ''] = leadingWords(segment.words).command;
+    const [first = ''] = leadingWords(segment).command;
     if (DIRECTORY_CHANGES.has(commandName(first))) moved = true;
     previous = segment.separator;
   }

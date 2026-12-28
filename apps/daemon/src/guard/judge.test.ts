@@ -1502,10 +1502,37 @@ describe('rm -r arguments beyond a plain path', () => {
       ["a redirection in place of nice -n's value", 'nice -n >x 5 rm -rf .git'],
       ["a redirection before timeout's duration", 'timeout >x 5 rm -rf .git'],
       ['a redirection joined to the command name', 'a>b rm -rf .git'],
+      ['a redirection joined to an assignment', 'F=a>b rm -rf .git'],
+      ['a here-doc joined to an assignment', 'F=1<<E git push'],
+      ['a substitution behind env, which may expand to nothing', 'env $(x 2>y) git push'],
     ];
     for (const [name, command] of rows) {
       expect.soft(run(command), `${name}: ${command}`).toEqual(hiddenByRedirection);
     }
+  });
+
+  it('judges the command a redirection hides in a here-document read as data', () => {
+    const push = 'Lanes never push; 10db pushes the work when it ships.';
+    const rows: [string, string][] = [
+      ['env >x rm -rf .git', 'rm -r of a .git path is never allowed.'],
+      ['env > x rm -rf .git', 'rm -r of a .git path is never allowed.'],
+      ['env -u >x FOO rm -rf .git', 'rm -r of a .git path is never allowed.'],
+      ['a>b sudo ls', 'sudo is never allowed.'],
+      ['env >x git push', push],
+      ['if n<3 $(git push)', push],
+      ["env >x sh -c 'git push >y'", push],
+      ["env > x sh -c 'env >y rm -rf .git'", 'rm -r of a .git path is never allowed.'],
+      [
+        "env -u '<x>' rm -rf .git",
+        'rm -r argument uses shell syntax the guard does not judge; name the paths.',
+      ],
+      ['a | env >x sh', 'Piping into a shell runs commands the guard cannot see.'],
+    ];
+    for (const [line, reason] of rows) {
+      expect.soft(run(`cat > x.sh <<'E'\n${line}\nE`), line).toEqual({ decision: 'deny', reason });
+    }
+    // A shell runs the body, so what a redirection hides there stays refused.
+    expect(run("bash <<'E'\nif n<3; then ls; fi\nE")).toEqual(hiddenByRedirection);
   });
 
   it('judges the rm in a group, after time or in a function body as its own command', () => {
@@ -1563,6 +1590,9 @@ describe('rm -r arguments beyond a plain path', () => {
       'echo ${HOME:-..}',
       'cd ${DIR:-..}',
       'ls ${x%..}',
+      'F=$(ls src 2>/dev/null | head -1); echo "$F"',
+      'F="$(ls 2>/dev/null)" G=\'<x>\' ls',
+      "node <<'EOF'\nconst f = (a) => a;\nxs.map(x=>x+1);\nif (a<b) f(a);\nEOF",
     ]) {
       expect.soft(run(command), JSON.stringify(command)).toEqual({ decision: 'allow' });
     }

@@ -157,7 +157,7 @@ function collect(command: string, depth: number, into: Collected, arithmetic = f
       }
       continue;
     }
-    const offset = segment.words.length - leadingWords(segment.words).command.length;
+    const offset = segment.words.length - leadingWords(segment).command.length;
     let at = offset;
     for (; at < segment.words.length; at += 1) {
       const match = ASSIGNMENT.exec(segment.words[at] ?? '');

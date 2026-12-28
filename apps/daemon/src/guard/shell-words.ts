@@ -20,6 +20,12 @@ export interface ShellSegment {
    * backtick inside double quotes, and any substitution; false for a quoted literal such as `'a*'`.
    */
   readonly dynamicWords: boolean[];
+  /**
+   * Parallel to `words`: the word holds an unquoted `<` or `>` of its own, so it may be part of a
+   * redirection. False when each one is quoted, escaped or inside a substitution, as in
+   * `F=$(ls 2>/dev/null)`.
+   */
+  readonly angledWords: boolean[];
   /** The operator that ended the segment: `&&`, `||`, `;`, `|`, `&`, `(`, `)`, newline, or empty at the end. */
   readonly separator: string;
   /**
@@ -29,7 +35,7 @@ export interface ShellSegment {
   readonly nested: readonly string[];
   /**
    * The bodies of the segment's here-documents. Each is judged as shell; a data reader only relaxes
-   * the brace-group rule for it.
+   * how its braces and its `<` and `>` are read.
    */
   readonly hereDocuments: readonly string[];
   /**
@@ -222,6 +228,8 @@ function scan(command: string, from: number, substitution: boolean): Scan {
   let singleWords: boolean[] = [];
   let dynamicWords: boolean[] = [];
   let wordDynamic = false;
+  let angledWords: boolean[] = [];
+  let wordAngled = false;
   // An unquoted substitution is in the word, so its result is split into words.
   let split = false;
   let nested: string[] = [];
@@ -283,6 +291,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
       words.push('');
       singleWords.push(true);
       dynamicWords.push(false);
+      angledWords.push(false);
     } else if (word !== '') {
       // Brace expansion turns one word into several; each is judged on its own. Only an unquoted
       // brace opens an expansion, and a quoted or escaped brace, comma or dot inside one, or one in
@@ -295,6 +304,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
         words.push(word);
         singleWords.push(false);
         dynamicWords.push(wordDynamic);
+        angledWords.push(wordAngled);
       } else {
         // An empty alternative drops out: `{nice,}` leaves `nice`, so the next word is the command.
         const kept = expanded.filter((w) => w !== '');
@@ -307,10 +317,12 @@ function scan(command: string, from: number, substitution: boolean): Scan {
         singleWords.push(...kept.map(() => one));
         // An unquoted brace expansion is text the command line did not spell out either.
         dynamicWords.push(...kept.map(() => wordDynamic || parameters.includes('{')));
+        angledWords.push(...kept.map(() => wordAngled));
       }
     }
     split = false;
     wordDynamic = false;
+    wordAngled = false;
     word = '';
     wordMask = '';
     inWord = false;
@@ -326,6 +338,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
         separator,
         singleWords,
         dynamicWords,
+        angledWords,
         nested,
         hereDocuments,
         quotedHereDocuments,
@@ -344,6 +357,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
     words = [];
     singleWords = [];
     dynamicWords = [];
+    angledWords = [];
     nested = [];
     hereDocuments = [];
     quotedHereDocuments = [];
@@ -492,6 +506,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
       const doc = hereDocumentDelimiter(command, i + 2);
       if (doc) pending.push({ ...doc, into: hereDocuments, quotedInto: quotedHereDocuments });
       append('<<');
+      wordAngled = true;
       i += 1;
       continue;
     }
@@ -570,6 +585,7 @@ function scan(command: string, from: number, substitution: boolean): Scan {
       flushWord();
     } else {
       if ('$*?['.includes(ch) || (ch === '~' && word === '')) wordDynamic = true;
+      if (ch === '<' || ch === '>') wordAngled = true;
       addWord(ch, true);
       lastPlain = ch;
       // A `>`, or a `&` that is part of a redirection, is an output redirection operator, so a `!`
@@ -642,11 +658,18 @@ export function withoutRedirections(words: readonly string[]): string[] {
   return kept;
 }
 
+/** The `NAME=` a leading assignment starts with. */
+const ASSIGNED_NAME = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
 /**
  * The words of a segment from its command on, past the reserved words and the redirections before
  * it (`2>/dev/null rm` runs `rm`): whether it belongs to a loop or a function.
  */
-export function leadingWords(words: readonly string[]): {
+export function leadingWords({ words, angledWords }: Pick<ShellSegment, 'words' | 'angledWords'>): {
+  /**
+   * As many words as the segment has from there on. A leading assignment whose value holds a `<` or
+   * `>` that is not the shell's (`F=$(ls 2>/dev/null)`) reads as `F=`: the value names no command.
+   */
   readonly command: string[];
   readonly outOfOrder: boolean;
   /** A word before the command holds a `<` or `>` that is not a redirection the guard reads. */
@@ -662,12 +685,28 @@ export function leadingWords(words: readonly string[]): {
       i += redirection;
       continue;
     }
-    if (ANGLE.test(word)) hiddenByRedirection = true;
+    if (ANGLE.test(word) && (angledWords[i] === true || !ASSIGNED_NAME.test(word)))
+      hiddenByRedirection = true;
     if (OUT_OF_ORDER.has(word)) outOfOrder = true;
     if (!BEFORE_COMMAND.has(word)) break;
     i += 1;
   }
-  return { command: words.slice(i), outOfOrder, hiddenByRedirection };
+  const command = words.slice(i);
+  // Only the assignments before the first other word. Behind a wrapper such as `env` a substitution
+  // is an argument, which may expand to nothing and leave the next word as the command.
+  for (let at = 0; at < command.length;) {
+    const redirection = redirectionSpan(command, at);
+    if (redirection > 0) {
+      at += redirection;
+      continue;
+    }
+    const word = command[at] ?? '';
+    const [name] = ASSIGNED_NAME.exec(word) ?? [];
+    if (name === undefined) break;
+    if (ANGLE.test(word) && angledWords[i + at] !== true) command[at] = name;
+    at += 1;
+  }
+  return { command, outOfOrder, hiddenByRedirection };
 }
 
 interface Wrapper {

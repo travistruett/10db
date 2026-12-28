@@ -30,7 +30,7 @@ function detaches(command: string): boolean {
   try {
     return splitCommand(command).some((segment) => {
       if (segment.separator === '&' || !segment.wordsCertain) return true;
-      const words = leadingWords(segment.words).command;
+      const words = leadingWords(segment).command;
       const command = stripCommandPrefixes(words, {
         lookThroughRunners: true,
         skipRedirections: true,
