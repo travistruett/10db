@@ -6664,6 +6664,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     let outcome: Outcome;
     /** Whether the session has shown the account takes prompts: its card about failed starts is closed. */
     let tookPrompt = false;
+    /** Whether a turn has ended that the session did not begin by itself. */
+    let promptTurnEnded = false;
     // A Claude plan's meter is shared by every session on the plan; the others have no such meter to read.
     const onPlanMeter = account.kind === AccountKind.ClaudeSubscription;
     if (onPlanMeter) planMeter.join(ctl.accountId, session.id);
@@ -6671,6 +6673,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       for await (const event of meteredItems(WorkKind.SessionEvent, handle.events, (item) =>
         EVENTS_THAT_AWAIT.has(item.type) ? null : `session event ${item.type}`,
       )) {
+        if (event.type === 'turn_complete') {
+          // A resumed session first reports what its last process left running, in a turn of its own ahead of
+          // the prompt's. That end says nothing of the step; its tokens are in the next turn's totals. After
+          // the prompt's turn, a turn of the session's own ends the step like any other.
+          if (event.own === true && !promptTurnEnded) continue;
+          promptTurnEnded = true;
+        }
         if (
           !tookPrompt &&
           (event.type === 'message' ||

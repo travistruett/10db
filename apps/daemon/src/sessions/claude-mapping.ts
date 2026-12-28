@@ -296,6 +296,7 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
         // Only a turn that didn't end normally says so; the others stay as they were.
         ...(result === 'success' ? {} : { result }),
         ...(text === '' ? {} : { text }),
+        ...(msg.origin?.kind === 'task-notification' && taken.length === 0 ? { own: true } : {}),
         inputTokens: usage.input_tokens + usage.cache_creation_input_tokens,
         outputTokens: usage.output_tokens,
         cachedTokens: usage.cache_read_input_tokens,

@@ -216,9 +216,13 @@ describe('runner', () => {
     const rehearsal = 'pnpm exec vitest run src/shape/rehearsal.test.ts';
 
     it('is not counted as a finished step: it is told when the command finishes and goes on to commit', async () => {
+      // A turn the agent began itself, on a notice that background work ended.
+      const ownTurn = { ...turn, own: true };
       engine = await createTestEngine({
         Alpha: [
           [
+            // A resumed session reports what its last process left running, ahead of its prompt's turn.
+            ownTurn,
             write('src/api/a.txt'),
             { do: 'background', tasks: [rehearsal] },
             turn,
@@ -226,7 +230,8 @@ describe('runner', () => {
             { do: 'background', tasks: [] },
             { do: 'await_message', contains: BACKGROUND_DONE_NUDGE },
             commit('op-bg-001', ['src/api/a.txt']),
-            turn,
+            // The turn that reports the job is the agent's own, and ends the step.
+            ownTurn,
           ],
         ],
       });

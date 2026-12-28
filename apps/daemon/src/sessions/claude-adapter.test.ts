@@ -171,14 +171,14 @@ describe("a sandboxed lane with the builder's harness settings", () => {
   /** Runs the lane until its prompt went in or it ended, then stops it. */
   async function run(
     loadedSettings: unknown,
-  ): Promise<{ prompts: number; last: SessionEvent | undefined }> {
+  ): Promise<{ prompts: number; uuid: string | undefined; last: SessionEvent | undefined }> {
     const fake = fakeQuery([initMessage()], plan, [], loadedSettings);
     const session = open(fake.query);
     const events = await drainUntil(
       session,
       (seen) => fake.inputs.length > 0 || seen.at(-1)?.type === 'ended',
     );
-    return { prompts: fake.inputs.length, last: events.at(-1) };
+    return { prompts: fake.inputs.length, uuid: fake.inputs[0]?.uuid, last: events.at(-1) };
   }
 
   it('sends the prompt only when Claude Code reports the sandbox and ask rules in force', async () => {
@@ -215,6 +215,8 @@ describe("a sandboxed lane with the builder's harness settings", () => {
       },
     });
     expect(loaded.prompts).toBe(1);
+    // A turn that takes the prompt lists this, so it is never taken for one the agent began itself.
+    expect(loaded.uuid).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   const closedSettings = sandbox.settings;

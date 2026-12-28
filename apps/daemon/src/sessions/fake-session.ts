@@ -186,6 +186,7 @@ export function runFakeLaneSession(
     result: 'success' | 'max_turns' | 'error' | undefined,
     text?: string,
     dropped: readonly string[] = [],
+    own = false,
   ) => {
     if (takenThisTurn.length > 0) emit({ type: 'consumed', uuids: takenThisTurn });
     takenThisTurn = [];
@@ -196,6 +197,7 @@ export function runFakeLaneSession(
       ...(result ? { result } : {}),
       ...(text ? { text } : {}),
       ...(dropped.length > 0 ? { dropped } : {}),
+      ...(own ? { own } : {}),
       inputTokens: 1000,
       outputTokens: 200,
       cachedTokens: 0,
@@ -516,7 +518,12 @@ export function runFakeLaneSession(
       }
       case 'turn_complete':
         // The turn's result lists every message the turn took, as Claude Code's does.
-        completeTurn(step.result, step.text, step.drops === true ? untaken.splice(0) : []);
+        completeTurn(
+          step.result,
+          step.text,
+          step.drops === true ? untaken.splice(0) : [],
+          step.own,
+        );
         return 'continue';
       case 'rate_limit':
         emit({
