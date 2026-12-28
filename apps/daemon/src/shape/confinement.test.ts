@@ -988,6 +988,8 @@ describe('judgeShapeCall by the session’s judge', () => {
 });
 
 describe('judgeShapeCall on the open read base', () => {
+  /** Where Claude Code keeps this project's sessions, under the test's root. */
+  const SAVED = 'home/.claude/projects/-checkout';
   let open: ShapeAccess;
   beforeEach(() => {
     const home = access.home;
@@ -1007,7 +1009,8 @@ describe('judgeShapeCall on the open read base', () => {
     symlinkSync(join(root, 'outside', 'prod.txt'), join(root, 'outside', '.env'));
     open = {
       ...access,
-      protectedReads: [access.protectedReads[0] ?? '', join(home, '.ssh')],
+      protectedReads: [access.protectedReads[0] ?? '', join(home, '.ssh'), join(home, '.claude')],
+      ownSession: { configDir: join(home, '.claude'), providerSessionId: 'own-id' },
       secretPatterns: [join(home, 'tools', '*', 'etc')],
       openReads: {
         scope: 'machine',
@@ -1048,6 +1051,31 @@ describe('judgeShapeCall on the open read base', () => {
     ['a grep of the checkout', 'Grep', { path: 'checkout/src', pattern: 'a' }, 'allow'],
     ['the checkout template', 'Read', { file_path: 'checkout/.env.example' }, 'allow'],
     ['an outside .dev.vars', 'Read', { file_path: 'sibling/.dev.vars' }, /secret/],
+    ['its own saved result', 'Read', { file_path: `${SAVED}/own-id/tool-results/a.txt` }, 'allow'],
+    [
+      'a grep of its own saved result',
+      'Grep',
+      { path: `${SAVED}/own-id/tool-results/a.txt`, pattern: 'x' },
+      'allow',
+    ],
+    [
+      'another session’s saved result',
+      'Read',
+      { file_path: `${SAVED}/other-id/tool-results/a.txt` },
+      /protected path/,
+    ],
+    [
+      'its own transcript, beside its results',
+      'Read',
+      { file_path: `${SAVED}/own-id.jsonl` },
+      /protected path/,
+    ],
+    [
+      'a .. out of its own results',
+      'Read',
+      { file_path: `${SAVED}/own-id/tool-results/../../other-id/tool-results/a.txt` },
+      /protected path/,
+    ],
     ['a toolchain secret pattern', 'Read', { file_path: 'home/tools/v1/etc/npmrc' }, /secret/],
     [
       'a grep through a link and ..',

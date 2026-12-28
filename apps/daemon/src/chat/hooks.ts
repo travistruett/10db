@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ConversationFileId, SessionId, ShapeId } from '@10db/contracts';
 import {
@@ -73,6 +74,7 @@ import { storedModelNames } from '../catalogue';
 import {
   projectAgentOf,
   HARNESS_TRAITS,
+  sessionConfigDir,
   usesClaudeAiConnectors,
   type AccountAgent,
 } from '../environment';
@@ -1141,6 +1143,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         checkout: root,
         filesDir: chatFolder(deps.dataDir, conv.id),
         ...(planFiles === undefined ? {} : { planFilesDir: planFiles }),
+        ownSession: {
+          configDir: sessionConfigDir(harness, launch.env, homedir()),
+          // Read at each call: the id is known once the session starts, and a copy gets one of its own.
+          get providerSessionId() {
+            return getConversation(state.db, conv.id).providerSessionId;
+          },
+        },
         agentModels: launch.agentModels,
         judge,
         ...(asksOutside ? { unsandboxed: 'ask' as const } : {}),

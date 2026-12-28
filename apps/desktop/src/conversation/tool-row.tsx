@@ -49,7 +49,8 @@ export interface ToolRowProps {
 /**
  * One 28 px row: the kind's icon (a blue dot while it runs), the verb, the target in mono, the meta
  * dimmed, and a chevron. The row is a button that opens what it holds; one with nothing to hold is plain text.
- * Where the row is narrow (the phone), a meta that doesn't fit beside the target goes under it, whole.
+ * Where the row is narrow (the phone), a sentence wraps, and a meta that doesn't fit beside the words goes under
+ * them, whole.
  */
 export function ToolRow({
   icon,
@@ -85,12 +86,14 @@ export function ToolRow({
         <Text
           size="sm"
           // Words with no target after them may be a whole sentence, so they give way to the row's end.
-          {...(!wrap && target === null ? { truncate: 'end' as const } : {})}
+          {...(!wrap && target === null
+            ? { truncate: 'end' as const, className: classes['sentence'] }
+            : {})}
           style={
             wrap
               ? { minWidth: 0, overflowWrap: 'anywhere' }
               : target === null
-                ? { flex: '0 1 auto', minWidth: 0 }
+                ? {}
                 : { flex: 'none' }
           }
         >
@@ -106,7 +109,7 @@ export function ToolRow({
             {target}
           </Text>
         )}
-        {target === null && <Box style={{ flex: 1 }} />}
+        {target === null && <Box className={classes['spacer']} />}
         {(meta !== null || since !== undefined) && (
           // A refusal can run long: the meta gives up width after the target has, and ends in an ellipsis.
           <Text

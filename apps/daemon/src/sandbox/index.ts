@@ -102,6 +102,7 @@ export {
   isSecretOnCard,
   outsideCopyRefusal,
   reachesSecretOnCard,
+  namesOwnToolResult,
   readAccess,
   readPathsOf,
   SYSTEM_DOC_ROOTS,
