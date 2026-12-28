@@ -31,7 +31,7 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
   switch (digest.status) {
     case GoalStatus.Failed:
       return {
-        line: 'A task failed. Retry it, or close it to let the rest go on.',
+        line: 'Work stopped. The rest goes on once this is retried, started over or closed.',
         short: 'A task failed',
         action: 'retry',
       };

@@ -259,7 +259,11 @@ export function NewTaskForm({
           />
         ) : null}
         <AttachTarget
-          window="Drop Files to Attach"
+          area={{
+            title: 'Drop Files to Attach',
+            detail: 'Every session of this task can read them.',
+            overWindow: true,
+          }}
           inputLabel="Choose files to attach"
           openRef={openPicker}
           onFiles={(dropped) => {

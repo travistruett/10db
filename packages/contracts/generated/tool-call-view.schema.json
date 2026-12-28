@@ -114,6 +114,18 @@
         "command": {
           "type": "string"
         },
+        "description": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cwd": {
           "type": [
             "string",

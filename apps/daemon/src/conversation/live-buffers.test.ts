@@ -26,6 +26,7 @@ describe('createLiveBuffers', () => {
       failure: null,
       kind: 'command',
       command,
+      description: null,
       cwd: null,
       outputTail: '',
       outputBytes: 0,

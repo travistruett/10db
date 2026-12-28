@@ -90,7 +90,7 @@ import { changesChoice } from './changes-choice';
 import { ChangesPanel } from './changes-panel';
 import { dropNotes } from './plan/drop-notes';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
-import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
+import { DROP_AREA, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { planEventEntry } from './plan/plan-entries';
 import { PlanSide, planBeside } from './plan/plan-side';
 import { addFiles } from '../../conversation/dropped-files';
@@ -1004,7 +1004,7 @@ export function ChatTab({
                           uploads: {
                             onFiles: bringFiles,
                             pictures: planId === null ? 'message' : 'plan',
-                            window: DROP_WORDS,
+                            area: DROP_AREA,
                             refused: refusedFiles,
                             onDismiss: () => {
                               setRefusedFiles([]);

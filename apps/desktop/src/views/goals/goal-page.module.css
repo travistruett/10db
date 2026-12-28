@@ -1,0 +1,34 @@
+/* A task's line: name, what it says, pull request, when. The states and times each run down one edge, and the
+   row reaches past the text above it, so its hover fill does not cut its own words. */
+.task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) 28px 32px;
+  align-items: center;
+  column-gap: 12px;
+  height: 36px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--mantine-radius-sm);
+  cursor: pointer;
+}
+
+.task:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.taskName {
+  color: var(--mantine-color-text);
+  text-decoration: none;
+}
+
+/* What is finished steps back, so the open work is what the eye lands on. */
+.task[data-merged] .taskName {
+  color: var(--mantine-color-dimmed);
+}
+
+@media (max-width: 40em) {
+  .task {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 38%) 28px 28px;
+    column-gap: 8px;
+  }
+}

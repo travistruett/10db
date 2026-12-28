@@ -9,7 +9,7 @@ export type ConversationRow =
   | { readonly kind: 'tool'; readonly entry: ToolEntry; readonly nested: readonly ToolEntry[] }
   | { readonly kind: 'tool_group'; readonly id: string; readonly entries: readonly ToolEntry[] }
   | { readonly kind: 'edit_group'; readonly id: string; readonly entries: readonly ToolEntry[] }
-  /** A run of the agent's work: closed until the builder opens it, open while live (see `collapseWork`). */
+  /** A run of the agent's work: closed until the builder opens it (see `collapseWork`). */
   | {
       readonly kind: 'work';
       readonly id: string;
@@ -18,8 +18,10 @@ export type ConversationRow =
       readonly steps: number;
       /** How many of those failed. */
       readonly failed: number;
-      /** The turn is still going and no reply follows the run: it shows open while it grows. */
+      /** The turn is still going and no reply follows the run: it counts up as it grows. */
       readonly live: boolean;
+      /** The step a live run ended with, shown under its closed row until something follows it; else null. */
+      readonly newest: ConversationRow | null;
     };
 
 type Fold = 'tool_group' | 'edit_group';
@@ -168,8 +170,8 @@ function stepsOf(row: ConversationRow): number {
 }
 
 /**
- * Each run of consecutive work rows becomes one row, closed unless it is the live run of a turn that is
- * running. The replies and what needs the builder (a denied call, a notice, a screen's own row) stay in
+ * Each run of consecutive work rows becomes one row. The live run of a turn that is running also names its
+ * newest step, so one line says what the agent is doing however long the run gets. The replies and what needs the builder (a denied call, a notice, a screen's own row) stay in
  * view among them; a failed call folds, counted. Every screen that draws a conversation gets it, so a
  * long turn reads as the messages between builder and agent with the work behind a click.
  */
@@ -191,6 +193,7 @@ export function collapseWork(
         steps: run.reduce((sum, row) => sum + stepsOf(row), 0),
         failed: run.reduce((sum, row) => sum + failedOf(row), 0),
         live: false,
+        newest: null,
       });
     run = [];
   };
@@ -229,7 +232,11 @@ function endsRun(row: ConversationRow): boolean {
 /** Marks the run after the last row that ends one: what the agent is doing in the turn now. */
 function withLiveRun(rows: readonly ConversationRow[]): readonly ConversationRow[] {
   const spoke = rows.findLastIndex(endsRun);
-  return rows.map((row, i) => (row.kind === 'work' && i > spoke ? { ...row, live: true } : row));
+  return rows.map((row, i) =>
+    row.kind === 'work' && i > spoke
+      ? { ...row, live: true, newest: i === rows.length - 1 ? (row.rows.at(-1) ?? null) : null }
+      : row,
+  );
 }
 
 /**

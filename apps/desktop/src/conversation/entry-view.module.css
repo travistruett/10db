@@ -1,8 +1,14 @@
-/* The reply's Copy sits under its last line, shown on hover and focus only, never over the words. */
+.reply {
+  position: relative;
+}
+
+/* The reply's Copy hangs in the margin beside its first line, shown on hover and focus only: never over the
+   words, and out of the flow, so a reply is only as tall as its text and the rows under it sit close. */
 .copy {
+  position: absolute;
+  top: -2px;
+  left: 100%;
   display: flex;
-  margin-top: 2px;
-  margin-left: -4px;
   opacity: 0;
   transition: opacity 120ms ease;
 }

@@ -21,8 +21,54 @@
   background: var(--tendb-color-panel);
 }
 
-.window {
+/* Over the area that takes the files: a veil of the area's own tone, so what is under it stays recognisable. */
+.area {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--mantine-color-body) 82%, transparent);
+  transition: opacity 150ms ease;
+}
+
+.area[data-window] {
+  position: fixed;
+}
+
+/* Mantine's own box and inner wrapper only pass the height on. */
+.area > div,
+.area > div > div {
   height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100% - 48px);
+  padding: 14px 20px 14px 14px;
+  border: 1px solid var(--mantine-primary-color-filled);
   border-radius: var(--mantine-radius-md);
-  border: 2px dashed var(--mantine-color-dimmed);
+  background: var(--tendb-color-card);
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-primary-color-light);
+  color: var(--mantine-primary-color-light-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .area {
+    transition: none;
+  }
 }

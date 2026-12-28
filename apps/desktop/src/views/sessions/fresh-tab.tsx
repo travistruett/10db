@@ -29,7 +29,7 @@ import { PlanSide } from './plan/plan-side';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
 import { NestedStart } from './nested-start';
-import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
+import { DROP_AREA, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { AttachedChips } from './attached-chips';
 import { attachedFiles, heldFiles, useWaitingFiles } from './attached-files';
 import { PlanChip } from './session-strip';
@@ -292,7 +292,7 @@ export function FreshTab({
               refused: [],
               onDismiss: () => undefined,
               pictures: tab.plan ? 'plan' : 'message',
-              window: DROP_WORDS,
+              area: DROP_AREA,
             }}
             modelControl={
               models.data === undefined ? null : (

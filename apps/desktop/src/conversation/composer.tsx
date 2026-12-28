@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { AttachOverlay, AttachRefusals, AttachTarget, FileChip } from '../attach';
+import { AttachOverlay, AttachRefusals, AttachTarget, type AttachArea, FileChip } from '../attach';
 import {
   walkAbandoned,
   walkBack,
@@ -46,8 +46,8 @@ export interface ComposerUploads {
    * it in the draft as a picture, and only the other files go to `onFiles`.
    */
   readonly pictures?: 'plan' | 'message';
-  /** Words shown over the whole window while files are dragged anywhere on it, which then drops into this composer. */
-  readonly window?: string;
+  /** What the content column says while files are dragged onto the window; a drop there goes into this composer. */
+  readonly area?: AttachArea;
 }
 
 export interface ComposerProps {
@@ -304,7 +304,7 @@ export function Composer({
         style={{ borderRadius: 'var(--mantine-radius-md)' }}
       >
         {/* The frame turns into the drop target while files are over it, as the chat apps do. */}
-        {canAttach && uploads?.window === undefined ? (
+        {canAttach && uploads?.area === undefined ? (
           <AttachOverlay>
             {uploads === undefined ? 'Drop Pictures to Attach' : 'Drop Files to Add'}
           </AttachOverlay>
@@ -467,9 +467,9 @@ export function Composer({
       openRef={openPicker}
       disabled={locked}
       inputLabel={uploads === undefined ? 'Choose pictures' : 'Choose files'}
-      {...(uploads?.window === undefined
+      {...(uploads?.area === undefined
         ? {}
-        : { window: uploads.window, pasteOnlyIn: '[data-composer-frame]' })}
+        : { area: uploads.area, pasteOnlyIn: '[data-composer-frame]' })}
       style={{ flex: 'none' }}
       {...(uploads === undefined ? { accept: pickerAccept(capabilities.images) } : {})}
     >

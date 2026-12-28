@@ -788,6 +788,7 @@ describe('a step that ends with changes in its claims', () => {
                 failure: null,
                 kind: ToolCallKind.Command,
                 command: 'git status --short',
+                description: null,
                 cwd: null,
                 outputTail: '',
                 outputBytes: 0,

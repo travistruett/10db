@@ -347,7 +347,7 @@ export function TaskAttachments({
   const count = attached.length + linked.length;
   return (
     <AttachTarget
-      window="Drop Files to Attach"
+      area={{ title: 'Drop Files to Attach', detail: 'Every session of this task can read them.' }}
       inputLabel="Choose files to attach"
       openRef={openPicker}
       onFiles={(dropped) => {

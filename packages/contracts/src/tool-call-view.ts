@@ -85,6 +85,8 @@ const ToolCallVariants = z.discriminatedUnion('kind', [
     ...common,
     kind: z.literal(ToolCallKind.Command),
     command: z.string(),
+    /** What the agent says the command does, in a few words; null where its tool has no such field. */
+    description: Preview.nullable().default(null),
     cwd: z.string().nullable(),
     outputTail: Tail,
     /** Every UTF-8 byte the command printed, not only the tail's. */
