@@ -77,6 +77,12 @@ export interface ChatWorkServiceDeps {
   readonly firstStartAfterMove: Set<ChatId>;
 }
 
+/** Where a move's branch starts: the commit, and in words that follow "from" when this run cut it. */
+export interface MovedTo {
+  readonly baseHead: string;
+  readonly from: string | null;
+}
+
 export interface ChatMoveDeps {
   /** Picks the branch and the worktree path a session's title claims, unique among git's and the recorded ones. */
   pick(
@@ -86,11 +92,9 @@ export interface ChatMoveDeps {
   /** A free worktree path for a branch that already exists, for a session reopened from it. */
   pathFor(project: ProjectDto, branch: string): Promise<string>;
   /** Cuts the worktree the row names; null when the daemon is stopping, with everything left for the restart. */
-  cut(
-    chat: ChatRow,
-    project: ProjectDto,
-    signal: AbortSignal,
-  ): Promise<{ readonly baseHead: string } | null>;
+  cut(chat: ChatRow, project: ProjectDto, signal: AbortSignal): Promise<MovedTo | null>;
+  /** How many commits the builder's checkout is behind its base on origin; 0 when it is not, or nobody can say. */
+  behind(project: ProjectDto): Promise<number>;
   /** Aborts when the daemon stops. */
   readonly signal: AbortSignal;
 }
@@ -174,7 +178,7 @@ export function chatWorkOptions(branch: string | null): readonly InboxOption[] {
     {
       label: 'A New Branch',
       description:
-        'The same conversation goes on in its own copy of the project, on a new branch cut from the commit you are on.',
+        'The same conversation goes on in its own copy of the project, on a new branch from the newest base.',
     },
   ];
 }
@@ -228,12 +232,18 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
 
   async function chooseHere(chatId: ChatId, by: Answerer): Promise<ChatWork> {
     const chat = getChat(state.db, chatId);
+    const project = getProject(state.db, chat.projectId);
     engine.holdStarts(chat.conversationId);
     try {
+      const measured = deps.move.behind(project).catch((error: unknown) => {
+        log.warn({ err: error, chatId }, 'how far the checkout is behind origin could not be read');
+        return 0;
+      });
       if (BUSY.has(engine.view(chat.conversationId).state)) {
         await engine.stop(chat.conversationId);
         await engine.settled(chat.conversationId);
       }
+      const behind = await measured;
       const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
       const applied = state.write((ctx) => {
         engine.refuseAgent(chat.conversationId, by);
@@ -245,11 +255,15 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         return true;
       });
       if (!applied) throw new ChatWorkConflict(SETTLED_WORDS, workOf(chatId));
-      const branch = checkoutBranchNow(getProject(state.db, chat.projectId).repoPath);
+      const branch = checkoutBranchNow(project.repoPath);
+      const lag =
+        behind === 0
+          ? ''
+          : `${String(behind)} commit${behind === 1 ? '' : 's'} behind origin/${project.baseBranch}`;
       deps.carryOn(
         chatId,
-        carryOnText(refused, { place: 'here', branch }),
-        `You chose your checkout${branch === null ? '' : ` (${branch})`}.`,
+        carryOnText(refused, { place: 'here', branch, lag }),
+        `You chose your checkout${branch === null ? '' : ` (${branch})`}${lag === '' ? '' : `, which is ${lag}`}.`,
         by,
       );
     } finally {
@@ -328,7 +342,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
     const reopen = chat.baseHead !== null;
     const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
     try {
-      let made: { readonly baseHead: string } | null;
+      let made: MovedTo | null;
       try {
         made = await deps.move.cut(chat, project, deps.move.signal);
       } catch (error) {
@@ -344,7 +358,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         failMove(chat, project, error instanceof Error ? error.message : String(error), reopen);
         return;
       }
-      const base = checkoutBranchNow(project.repoPath) ?? made.baseHead.slice(0, 7);
+      const from = made.from ?? made.baseHead.slice(0, 7);
       const branch = chat.branch ?? '';
       const done = state.write((ctx) => {
         if (
@@ -360,7 +374,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           insertItem(ctx, chat.conversationId, {
             author: ConversationItemAuthor.System,
             kind: ConversationItemKind.Notice,
-            body: { text: `Moved to a new branch, ${branch}, from ${base}.` },
+            body: { text: `Moved to a new branch, ${branch}, from ${from}.` },
           });
         return true;
       });
@@ -373,7 +387,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         deps.firstStartAfterMove.add(chatId);
         deps.carryOn(
           chatId,
-          carryOnText(refused, { place: 'branch', branch }),
+          carryOnText(refused, { place: 'branch', branch, from }),
           `You chose a new branch (${branch}).`,
           by,
         );
