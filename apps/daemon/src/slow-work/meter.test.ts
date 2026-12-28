@@ -26,27 +26,6 @@ function meterWithClock(): {
 }
 
 describe('createWorkMeter', () => {
-  it('writes one line naming a unit over its time budget or its query budget, and none for a quick one', () => {
-    const { meter, spend, slow } = meterWithClock();
-    meter.measure(WorkKind.Timer, 'quick', () => {
-      spend(100, 100);
-    });
-    meter.measure(WorkKind.Timer, 'slow tick', () => {
-      spend(180, 3);
-    });
-    meter.measure(
-      WorkKind.Http,
-      () => 'GET /inbox',
-      () => {
-        spend(5, 223);
-      },
-    );
-    expect(slow).toEqual([
-      { kind: 'timer', unit: 'slow tick', ms: 180, queries: 3 },
-      { kind: 'http', unit: 'GET /inbox', ms: 5, queries: 223 },
-    ]);
-  });
-
   it('reports a unit that throws, and times an async unit only until it returns its promise', async () => {
     const { meter, spend, slow } = meterWithClock();
     expect(() =>

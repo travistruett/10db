@@ -15,6 +15,7 @@ import {
   type PassDto,
   type PassId,
   type ProjectDto,
+  errorText,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -34,7 +35,6 @@ import {
   type PassCopyPatch,
 } from '@10db/db';
 import { failsSignIn } from '../app-verify';
-import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
 import { githubRepoOf } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
@@ -42,6 +42,7 @@ import {
   passAppProject,
   preservedPassAppTeardowns,
   readPassApp,
+  settingsOf,
   withDraftFile,
   writePassApp,
   type PassAppRecord,
@@ -51,6 +52,7 @@ import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
 import { workItOutGate, type PassOnboarding } from './work-it-out-gate';
 import { teardownRef } from './copy-refs';
+import type { CopySetupDrop } from './drop-copy-setup';
 import { writeCopy } from './pass-copy-write';
 import { retirePassCopy } from './pass-retire';
 import { jobKey, JobQueue } from './jobs';
@@ -64,12 +66,10 @@ import { madeWorktreeRoot } from './worktree-path';
 /** A pass whose copy should stand has no folder: nothing may run for it in Your folder instead. */
 export class PassCopyMissingError extends Error {
   override readonly name = 'PassCopyMissingError';
-  readonly passId: PassId;
   constructor(passId: PassId) {
     super(
       `The copy of pass ${passId} has no folder, so nothing runs for it in Your folder instead.`,
     );
-    this.passId = passId;
   }
 }
 
@@ -109,9 +109,6 @@ export type PassCopyCut =
       readonly tail: string;
     }
   | { readonly kind: 'stopped' };
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Cuts the pass's copy at its batch's folder: a branch at the start, a locked worktree on it, seeded and
@@ -275,11 +272,11 @@ export async function cutPassCopy(
   }
 }
 
-/** What a pass's copy runs besides its own cut: its app, and the setup of a stack project's. */
+/** What a pass's copy runs besides its own cut: its app. */
 export interface PassCopyDeps {
   readonly apps: PassApps;
-  /** What a copy found mid-setup by a restart is dropped through; no setup session runs for a copy any more. */
-  readonly setup: Pick<CopySetup, 'abandon'>;
+  /** What a copy found mid-setup by a restart is dropped through; no setup session runs for a copy. */
+  readonly setup: CopySetupDrop;
   /** What 10db has worked out of the project's app: a pass whose app is not worked out waits on it. */
   readonly onboarding: PassOnboarding;
   /** Asks again the pictures a pass's blocked or waiting app owed (the pictures' own `askAgain`). */
@@ -321,17 +318,6 @@ function inCutQueue<T>(
       }
     });
   });
-}
-
-function settingsOf(project: ProjectDto) {
-  return (
-    project.repoFile?.settings ?? {
-      appStartCommand: project.appStartCommand,
-      devLoginCommand: project.devLoginCommand,
-      copyTeardownCommand: project.copyTeardownCommand,
-      copiesRunApp: project.copiesRunApp,
-    }
-  );
 }
 
 function passAppIdentity(db: DbReader, passId: PassId) {
@@ -391,9 +377,9 @@ function resolvedPassApp(
 /**
  * Runs the pass's copy from its recorded state to `ready` or `failed`; safe to repeat. Each state is
  * written before its step acts, so a restart goes on from it: `making` cuts (again, from scratch, while
- * the batch is still CUTTING), `starting` runs the app, `setting_up` the setup, and `putting_back` only
- * the put-back, which is safe to repeat. Only the cut runs in a queue; the app and the setup run outside
- * every delivery queue, so a long start holds no one's cut or ship.
+ * the batch is still CUTTING), `starting` runs the app, `setting_up` drops what an earlier release's setup
+ * session left, and `putting_back` only the put-back, which is safe to repeat. Only the cut runs in a queue;
+ * the rest runs outside every delivery queue, so a long start holds no one's cut or ship.
  */
 export async function preparePassCopy(
   ctx: DeliveryContext,
@@ -722,7 +708,7 @@ export interface PassCopyRuns {
   verify(passId: PassId, answer?: AppAnswer): void;
   /** Picks up the app of a copy that waits on Work It Out, if it can now; a run going already stays. */
   pickUp(passId: PassId): void;
-  /** Try Again on a copy waiting on Work It Out: retries a failed run, or starts one that repairs. */
+  /** Try Again on a copy waiting on Work It Out: starts a run that repairs. */
   workItOut(passId: PassId): void;
   /** Whether a run of the pass's copy goes now. */
   active(passId: PassId): boolean;
@@ -842,6 +828,11 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     stop,
     async retire(passId) {
       await stop(passId);
+      const pass = getPass(ctx.state.db, passId);
+      // A Discard recorded before a restart never ran the copy again: a setup session left in it ends here,
+      // already stopped, so its teardown is pinned and runs with the retire.
+      if (pass.state !== PassState.Open && pass.copy.state === PassCopyState.SettingUp)
+        await deps.setup.abandon(passId, AbortSignal.abort());
       await retirePassCopy(
         ctx,
         { apps: deps.apps, ...(deps.stopCaptures ? { stopCaptures: deps.stopCaptures } : {}) },
@@ -963,12 +954,7 @@ export function retryPassCopy(
         ? PassCopyState.Starting
         : PassCopyState.Making;
   ctx.state.write((w) => {
-    if (
-      state === PassCopyState.Failed &&
-      (pass.copy.failedStep === PassCopyStep.App ||
-        pass.copy.failedStep === PassCopyStep.SetupAction ||
-        pass.copy.failedStep === PassCopyStep.Setup)
-    )
+    if (!waiting && again === PassCopyState.Starting)
       writePassApp(w, passId, waitingPassApp(w.tx, passId));
     writeCopy(w, passId, {
       state: again,

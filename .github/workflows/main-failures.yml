@@ -3,7 +3,14 @@ name: main-failures
 on:
   schedule:
     - cron: '13 * * * *'
+  # ci.yml's main-red job asks as soon as main is still red after its rerun. GitHub runs the schedule every few
+  # hours at best, whatever it says (decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md).
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: A ci run on main to wait for before reporting. Empty reports at once
+        required: false
+        type: string
 
 permissions: {}
 
@@ -14,12 +21,27 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
       issues: write
     steps:
+      # The run that asks is still finishing, and the report reads only the runs GitHub lists as finished.
+      - if: ${{ inputs.run_id }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be a number"; exit 1; }
+          for _ in {1..30}; do
+            listed="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100" \
+              --jq "any(.workflow_runs[]; .id == $RUN_ID)")" || listed=
+            [ "$listed" != true ] || exit 0
+            sleep 10
+          done
+          echo "Run $RUN_ID is not listed as finished; reporting without it"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

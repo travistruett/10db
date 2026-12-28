@@ -19,7 +19,10 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   auto-merge or with its required checks passing, or
   a local batch whose last ship check was the full check and exited 0. Only the root's own runs earn it; a landed
   follow-up is cost. Delivery is judged by the batch's PR URL, not the project's mode now. A later green
-  commit never redeems it. Main's own CI after the merge is not read, so the report says so.
+  commit never redeems it. Main's own CI after the merge is not read, so the report says so. A green landing whose
+  run has a target 10db times at landing that is not met, or has no reading, is `target_not_met` or
+  `target_unread` and not verified (`decisions/2026-12-05-10db-measures-the-check-at-landing.md`): read from the
+  run's stored acceptance rows, never measured again. Reports already saved are not rewritten.
 - **Per-run figures match the planning scripts** (`runs.py`, `agg.py`, `lanes.py`) on the same window: the runs
   created in the window, grouped by project and provider. Hand-offs, sessions and checks count every row the run
   has, not only those in the window. Runs and rows are read from 30 days before the window.
@@ -42,9 +45,8 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
 - **Where it is read:** the saved file (`save=true`, the CLI's `report`, the 08:00 job and the start catch-up) and the
   CLI. It posts nothing: what the builder asked to be told of is the Inbox's Updates (`../updates/AGENTS.md`), and
   Activity is 10db's log.
-- **Card diet.** A card with no choice that does work is not an ask. Notices, each swept by `daemon/notice-sweep.ts`: a
-  failed Radar run (`radar-run-failed`), a ready report (`radar-report-ready`), "app did not start"
-  (`app-start-failed`, so setup health does not list it) and agent-os differing from Knowledge (`agent-os-differs`).
+- **Card diet.** A card with no choice that does work is not an ask. Notices: a
+  failed Radar run, a ready report, "app did not start" (so setup health does not list it).
   A Slack picture post a retry can clear and a skipped listing with nothing to run are statuses. Stay asks: a Slack
   failure a retry cannot fix (revoked token, missing scope, channel without the bot), skipped cards with calls or config,
   assumption questions (an override files a change task; they become report lines with Override when the Inbox

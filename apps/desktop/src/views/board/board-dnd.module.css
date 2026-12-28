@@ -11,6 +11,17 @@
   transition: opacity 120ms ease;
 }
 
+/* The title's first line fades out under the menu, so no letter is cut through. */
+.menu::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  right: 100%;
+  width: 20px;
+  background: linear-gradient(to right, transparent, var(--tendb-color-card));
+  pointer-events: none;
+}
+
 .card:hover .menu,
 .card:focus-within .menu,
 .menu:has([aria-expanded='true']) {

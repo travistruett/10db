@@ -1,7 +1,7 @@
 import type { PassId } from '@10db/contracts';
 import { getBatch, getPass, getProject } from '@10db/db';
 import { areaMatches } from '../guard';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import { migrateAfterLanding } from './copy-landing-cards';
 import type { DeliveryContext } from './context';
 
@@ -36,7 +36,6 @@ export async function afterPassLanding(
   if (deps.length === 0) return;
   ctx.state.write((w) => {
     postNotice(w, {
-      tier: CardTier.Notice,
       projectId: project.id,
       taskId: null,
       key: `pass-deps:${passId}`,

@@ -1,9 +1,12 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { CopyId, CopyName, ProjectId, ReviewLinkId } from '@10db/contracts';
-import { getAppSetting, listAppSettings, type DbReader } from '@10db/db';
+import { readAppSetting, listAppSettings, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import { TRY_PREFIX } from './branch-name';
+
+/** A proof's journal says this while nothing is known of what stood before its copy. */
+export const STANDING_UNKNOWN = 'unknown';
 
 /**
  * What a copy the app runtime made needs to be torn down and removed, written before its worktree is made so a
@@ -32,6 +35,17 @@ export const CopyJournal = z.object({
     })
     .nullable()
     .default(null),
+  /**
+   * What stood before a proof's copy ran its first command: every container's id and every compose project's name,
+   * lowercased. Unknown until it is read, and when it could not be; null for a copy whose teardown is not held to it.
+   */
+  standing: z
+    .union([
+      z.object({ containers: z.array(z.string()), projects: z.array(z.string()) }),
+      z.literal(STANDING_UNKNOWN),
+    ])
+    .nullable()
+    .default(null),
 });
 export type CopyJournal = z.infer<typeof CopyJournal>;
 
@@ -41,8 +55,7 @@ export const copyJournalKey = (copyId: CopyId): string => `${COPY_JOURNAL_PREFIX
 
 /** The journal of a made copy; null when none is written or it does not parse. */
 export function readCopyJournal(db: DbReader, copyId: CopyId): CopyJournal | null {
-  const parsed = CopyJournal.safeParse(getAppSetting(db, copyJournalKey(copyId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, copyJournalKey(copyId), CopyJournal, null);
 }
 
 /** The review link's copy whose folder is `path`, a real path; null when no journal of a share names it. */

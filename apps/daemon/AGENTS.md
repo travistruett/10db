@@ -5,7 +5,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 `codex app-server` (`sessions/codex-*.ts`).
 
 - `src/env.ts` is the only module that parses or validates environment variables; `src/main.ts`
-  hands it `process.env`. Every variable is in `.env.example` with a comment. Errors name variables
+  hands it `process.env`. Every variable is in `.env.example` with a comment,
+  except `TENDB_LIVE_EVAL_COMPOSE`, `TENDB_LIVE_OPENROUTER_KEY`, `TENDB_LIVE_RELEASE_CLAUDE` and
+  `TENDB_LIVE_RELEASE_CODEX`, which are not there. Errors name variables
   and problems, never values. `main.ts` exits 4 with one line on `EnvError`, `WorktreeRootError` or `RestoreRefused`,
   and the desktop supervisor stops instead of restarting into the same refusal. A restore refusal gives
   the absolute path to the offline guide that `scripts/build.ts` copies beside `daemon.mjs`.
@@ -16,6 +18,8 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `catalogue/`, `judge/` and `slack/AGENTS.md`.
 - `TENDB_PARENT_STDIN=1` makes the end of stdin mean the shell is gone: `main.ts` listens before `startDaemon`, exits 1 if it
   ends while starting (nothing is serving, and an open migration rolls back), and stops as for SIGTERM once serving.
+  `TENDB_WINDOW_TOKEN_STDIN=1` makes its first line the window's token (`src/runtime-files/AGENTS.md`); `main.ts`
+  attaches that reader in the tick that resumes stdin, or the line is lost.
 - Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; `10db/no-global-fetch` refuses the global `fetch`
   elsewhere in `src`), and a worker thread kills a daemon whose main thread stalls for 15 s (`src/watchdog/`;
   `TENDB_WATCHDOG=off` for a debugger). So a tree a lane, a build or the builder's project can fill is removed
@@ -35,9 +39,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
   `api/auth-matrix.ts` says which credential each route takes on each listener
   (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
-- A route, project field or judge decision that lets agents do more is named in `api/builder-only-settings.ts` in the
-  same commit; only the builder's window or a paired device, sending the builder's answerer header, reaches it
-  (`decisions/2026-12-03-settings-that-widen-what-agents-may-do-are-builder-only.md`).
+- A route, project field or judge decision that lets agents do more is the builder's in the table of actions
+  (`api/actions/`) in the same commit; only the builder's window or a paired device, sending the builder's answerer
+  header, reaches it (`decisions/2026-12-25-agents-reach-every-action-but-four-groups.md`).
 - A bearer secret is never compared with `===`: the UI, dev-UI and render tokens go through `same-token/`
   (SHA-256 digests and `timingSafeEqual`), and device tokens through `devices/tokens.ts`.
 - Browser origins: only the Tauri webview's are built in. `TENDB_DEV_UI_ORIGIN` opts one loopback http origin in
@@ -62,7 +66,7 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 `src/<module>/` directories are flat; each exports its public surface from `index.ts`, and other
 modules import only that (the lint config enforces it). Dependencies point one way:
 
-`slow-work`, `clock`, `log`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
+`slow-work`, `json-or-null`, `kill-group`, `map-at-most`, `abort-race`, `mac-open`, `clock`, `log`, `sync-schedule`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
 `delivery`, `stakeholders`, `accounts` → `conversation` → `attachments` → `pass` → `pictures` → `mcp` → `screens` → `thread`, `shape` → `chat` → `runner` → `watcher`, `scheduler`, `recovery`, `backups`, `benchmarks`, `self-update` → `daemon` (composition root) → `main.ts`.
 `api` depends only on `@10db/contracts` and its own `ApiServices` interface; the composition root
 implements it and hands it to `createApp` in `ApiDeps`.
@@ -91,10 +95,14 @@ This file keeps what crosses modules.
 - `goals/`: adopting a goal brief, and goal digests (`src/goals/AGENTS.md`)
 - `guard/`: the PreToolUse guard: protected paths, hazards and the shell judge (`src/guard/AGENTS.md`)
 - `hazards/`: a project's hazards, read from its repository, and claims per copy or project (`src/hazards/AGENTS.md`)
+- `json-or-null/`: the JSON a text holds, or null
 - `judge/`: routine decisions asked of a fast model through OpenRouter, and each decision model's cost and time (`src/judge/AGENTS.md`)
 - `keep-awake/`: keeps the Mac awake while lanes run (`src/keep-awake/AGENTS.md`)
+- `kill-group/`: kills a child's process group
 - `knowledge/`: the knowledge rules: scope, the context pack and promotion (`src/knowledge/AGENTS.md`)
 - `load/`: the load guard that holds work while the Mac is overloaded (`src/load/AGENTS.md`)
+- `mac-open/`: opens a path or a page with `/usr/bin/open`
+- `map-at-most/`: an async map with a limit on runs at once
 - `mcp/`: 10db's MCP tools for sessions: commits, claims, report_pages (`src/mcp/AGENTS.md`)
 - `outbound/`: the one `fetch` for outbound calls (`src/outbound/AGENTS.md`)
 - `pass/`: a Workbench pass: turns, sign-off, close and the work kept in Your folder (`src/pass/AGENTS.md`)

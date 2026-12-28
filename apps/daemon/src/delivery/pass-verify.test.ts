@@ -11,7 +11,7 @@ import {
   VerifyThrough,
 } from '@10db/contracts';
 import { getPass, getProject, passCopyFacts, patchPassCopy, patchProject } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { waitFor } from '../../test/fixtures';
@@ -22,10 +22,6 @@ import { createGateRunner } from '../verify';
 import { createPassCopyRuns, openPass, retryPassCopy, type PassCopyRuns } from './index';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const noPage = (): Promise<never> => Promise.reject(new Error('boom'));
 
 /** A pass's apps over the harness: the real gate runs the dev login and the app command, the page answers. */
@@ -85,9 +81,6 @@ function copyRuns(apps: RunningPassApps): PassCopyRuns {
       start: () => {
         throw new Error('not worked out here');
       },
-      retry: () => {
-        throw new Error('not worked out here');
-      },
       isWorkedOut: () => true,
       passDraft: () => null,
     },
@@ -120,9 +113,6 @@ describe("a pass's copy is ready once its app answers", () => {
         start: () => {
           throw new Error('already proved');
         },
-        retry: () => {
-          throw new Error('already proved');
-        },
         isWorkedOut: () => true,
         passDraft: () => draft,
       },
@@ -131,7 +121,7 @@ describe("a pass's copy is ready once its app answers", () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
     );
     await waitFor(
       () => getPass(h.store.db, opened.pass.id).copy.state === PassCopyState.NeedsLocalhost,
@@ -188,7 +178,7 @@ describe("a pass's copy is ready once its app answers", () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
     );
     const passId = opened.pass.id;
     const verdictOf = () => getPass(h.store.db, passId).copy.verdict;
@@ -262,7 +252,7 @@ describe("a pass's copy is ready once its app answers", () => {
     const opened = await openPass(
       h.ctx,
       { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
     );
     const passId = opened.pass.id;
     // The start was refused, so the copy failed at the app with the sentence.

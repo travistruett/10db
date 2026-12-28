@@ -8,7 +8,6 @@ export const RULE_MARKS_KEPT = 200;
 /** What one rule did in the last 30 days, in one project or in all of them. */
 export const RuleStatsDto = z.object({
   rule: z.enum(DecisionRule),
-  /** Decisions the rule made. */
   decided: z.int().min(0),
   /** Decisions of the rule the builder undid; at most `RULE_MARKS_KEPT`. */
   undone: z.int().min(0),

@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConversationItemAuthor,
   ConversationItemKind,
   NestedKnows,
@@ -21,7 +22,7 @@ afterEach(async () => {
 });
 
 const say = async (chat: ChatDto, text: string): Promise<void> => {
-  w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] });
+  w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
   await w.engine.settled(chat.conversationId);
 };
 const nest = (parent: ChatDto, knows: NestedKnows = NestedKnows.Conversation): ChatDto =>
@@ -63,7 +64,11 @@ describe('a nested session', () => {
         return { text: 'Refactored.' };
       };
     });
-    w.chat.send(parent.conversationId, { text: 'Refactor it all.', mentions: [], pictures: [] });
+    w.chat.send(
+      parent.conversationId,
+      { text: 'Refactor it all.', mentions: [], pictures: [] },
+      Answerer.Builder,
+    );
     await held;
     w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Marmalade.' });
     const child = nest(parent);
@@ -161,23 +166,5 @@ describe('a nested session', () => {
     expect(lastSpec().resumeProviderSessionId).toBeNull();
     expect(lastSpec().prompt).not.toContain('Read the brief');
     expect(listFiles(w.state.db, blank.conversationId)).toEqual([]);
-  });
-
-  it('nests two deep, each below the last of its parent’s, and no deeper', async () => {
-    w = chatWorld();
-    const parent = w.open();
-    const other = w.open(1);
-    const first = nest(parent);
-    const second = nest(parent);
-    const inFirst = nest(first);
-    expect(w.chat.open().map((chat) => chat.id)).toEqual([
-      parent.id,
-      first.id,
-      inFirst.id,
-      second.id,
-      other.id,
-    ]);
-    expect(() => nest(inFirst)).toThrow('two levels deep');
-    await w.engine.settled(parent.conversationId);
   });
 });

@@ -7,6 +7,8 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   CreateLinkAnswer,
   ReviewRoadFailure,
   ReviewRouterState,
@@ -19,14 +21,13 @@ import { expect } from 'vitest';
 import { z } from 'zod';
 import {
   KeychainLabel,
-  KeychainService,
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
   REVIEW_TUNNEL_TOKEN_ACCOUNT,
-  type Keychain,
 } from '../src/environment';
 import type { DoorHost, DoorLaunch } from '../src/review-door';
 import type { RouterConnection } from '../src/review-links';
+import type { MemoryKeychain } from './fixtures';
 import type { Tunnel, TunnelLaunch } from '../src/review-tunnel';
 
 /**
@@ -51,9 +52,24 @@ export const plainDoorLaunch: DoorLaunch = ({ entry, dir }) =>
     dispose: () => Promise.resolve(),
   });
 
+/**
+ * Script for a detached stand-in: it keeps the process up until the test run that started it is gone. A run
+ * ended by a signal, as `timeout` ends one, never reaches the teardown that would stop the process. Only
+ * ESRCH means gone: a sandboxed process may not signal the run, which is EPERM.
+ */
+export const UNTIL_TEST_RUN_ENDS = `
+setInterval(() => {
+  try {
+    process.kill(${String(process.pid)}, 0);
+  } catch (error) {
+    if (error.code === 'ESRCH') process.exit();
+  }
+}, 1000);
+`;
+
 /** In place of `cloudflared`: a process that idles until it is signalled. */
 export const idleCloudflared: TunnelLaunch = () =>
-  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], {
+  spawn(process.execPath, ['-e', UNTIL_TEST_RUN_ENDS], {
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH },
@@ -120,28 +136,6 @@ export const sendTo =
       sent.end(init.body);
     });
 
-export interface MemoryKeychain extends Keychain {
-  accounts(): string[];
-}
-
-/** A Keychain held in memory, so the builder's own is never touched. */
-export function memoryKeychain(): MemoryKeychain {
-  const items = new Map<string, { secret: string; label: string }>();
-  return {
-    service: KeychainService.Dev,
-    read: (account) => items.get(account)?.secret ?? null,
-    readAsync: (account) => Promise.resolve(items.get(account)?.secret ?? null),
-    write: (account, secret, label) => {
-      items.set(account, { secret, label });
-    },
-    remove: (account) => {
-      items.delete(account);
-    },
-    items: () => Promise.resolve([...items].map(([account, { label }]) => ({ account, label }))),
-    accounts: () => [...items.keys()].sort(),
-  };
-}
-
 export interface RoadAnswer {
   status: number;
   header(name: string): string | null;
@@ -192,6 +186,7 @@ export function control(
     method,
     headers: {
       authorization: `Bearer ${token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -238,7 +233,6 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
     generations: [
       {
         number: 1,
-        state: 'live' as const,
         address: '127.0.0.1' as const,
         port,
         host: `127.0.0.1:${String(port)}`,
@@ -334,7 +328,6 @@ export async function roadFlow(
   expect(connected.state).toBe(ReviewRouterState.Connected);
   expect(keychain.accounts()).toEqual(THREE_SECRETS);
   expect(await world.test(connection.test())).toMatchObject({
-    ok: true,
     failure: null,
     warnings: [],
   });
@@ -349,7 +342,6 @@ export async function roadFlow(
     KeychainLabel.ReviewDoorKey,
   );
   expect(await world.test(connection.test())).toMatchObject({
-    ok: false,
     failure: ReviewRoadFailure.DoorRefused,
   });
 

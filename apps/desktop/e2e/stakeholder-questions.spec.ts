@@ -1,3 +1,4 @@
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { resolve } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
@@ -8,17 +9,16 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_REPO, E2E_TOKEN } from './paths';
 import { runSeed } from './run-seed';
 
-const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
+const auth = { Authorization: `Bearer ${E2E_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder };
 const WAITING_TASK = 'Settle the retry window';
 const QUESTION = 'How long should a customer keep access?';
 const Projects = z.array(z.object({ id: z.string(), name: z.string() }));
 
-/** The `e2e` project with the greeting area, made by an earlier spec or here: the question belongs to it. */
+/** The `e2e` project with the greeting area, made by an earlier test of this file or here. */
 async function projectId(request: APIRequestContext): Promise<string> {
   const listed = Projects.parse(
     await (await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 })).json(),
   );
-  // Other specs in the same shard add projects of their own; this one seeds into the project with its area.
   const own = listed.find((p) => p.name === 'e2e');
   if (own) return own.id;
   const created = await request.post(`${daemonUrl}/projects`, {
@@ -95,8 +95,7 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await selectProject(page, project);
 
   // Settings › Integrations: this daemon runs with Slack and the benchmarks off, and each card says so.
-  // The old Sign-ins and project Integrations addresses land on it.
-  await page.goto('/settings/sign-ins');
+  await page.goto('/settings/integrations');
   await expect(page).toHaveURL(/\/settings\/integrations/);
   await expect(page.getByText('Off: 10db was started with TENDB_SLACK=off')).toBeVisible();
   await expect(page.getByText('Off: 10db was started with TENDB_BENCHMARKS=off')).toBeVisible();
@@ -180,7 +179,7 @@ test('routes a question to someone outside Slack from its card, and the table sh
     }),
   ).toHaveValue('Acme');
   // The project stays on Acme: the question below is routed with it bound.
-  await page.goto('/settings/project-integrations');
+  await page.goto('/settings/integrations');
   await expect(page).toHaveURL(/\/settings\/integrations/);
   await expect(page.getByRole('heading', { name: 'Integrations', level: 1 })).toBeVisible();
 
@@ -279,17 +278,6 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(card).toContainText('Asks you a question');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
 
-  // Found while the run waits on the answer: nothing else moves it until then.
-  const runs = z
-    .array(z.object({ id: z.string(), taskTitle: z.string() }))
-    .parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-  const run = runs.find((w) => w.taskTitle === WAITING_TASK);
-  expect(run).toBeDefined();
-
   // Mark's question came back to the Inbox: the words are quoted, and with Slack off the reply box is disabled
   // and says why.
   await page.goto('/inbox?q=Which%20retry%20window');
@@ -299,7 +287,7 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(page.getByText('Mark Ellis asked', { exact: true })).toBeVisible();
   await expect(page.getByText('what is this for?', { exact: false })).toBeVisible();
   await expect(page.getByLabel('Reply To Mark')).toBeDisabled();
-  await expect(page.getByText('Slack is off on this daemon', { exact: false })).toBeVisible();
+  await expect(page.getByText('Slack is turned off', { exact: false })).toBeVisible();
 
   // The same card is in the task's drawer, where the question is answered beside its work; it leaves both.
   await page.goto('/board');
@@ -311,13 +299,6 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(drawer.getByRole('button', { name: 'Send Answer' })).toHaveCount(0);
   await page.goto('/inbox?q=Which%20retry%20window');
   await expect(page.getByRole('option', { name: /Which retry window/ })).toHaveCount(0);
-
-  // The answer restarts the run with no fake script, so it may fail on its own within a second. Cancel
-  // it so later specs see no stray lane; a 409 means it already ended.
-  const cancelled = await request.post(`${daemonUrl}/workstreams/${run?.id ?? ''}/cancel`, {
-    headers: auth,
-  });
-  expect([200, 409]).toContain(cancelled.status());
 });
 
 test('a lane that went ahead on an option shows "Keep", and another answer files the change task', async ({

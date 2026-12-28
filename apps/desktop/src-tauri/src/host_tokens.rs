@@ -95,25 +95,6 @@ mod keychain {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-impl TokenStore for LoginKeychain {
-    fn exists(&self, _url: &str) -> Result<bool, HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-
-    fn read(&self, _url: &str) -> Result<Option<String>, HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-
-    fn write(&self, _url: &str, _token: &str) -> Result<(), HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-
-    fn delete(&self, _url: &str) -> Result<(), HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-}
-
 /// One host as `host_state` answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HostEntry {
@@ -587,9 +568,7 @@ mod tests {
         list.write(dir).expect("write");
     }
 
-    // Value: protects=a known host's lookup never waits on another host's Keychain dialog;
-    // fails_when=ask takes the dialog lock before reading what is known; why_new=escaped bug merged in #1064;
-    // no_claim=two unknown hosts still ask one at a time.
+    // A known host's lookup never waits on another host's Keychain dialog.
     #[test]
     fn a_known_host_answers_while_a_dialog_is_open_for_another() {
         let dir = scratch("dialog");

@@ -9,7 +9,6 @@ use std::fmt;
 
 use url::{Host, Url};
 
-/// Why an address was refused.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
     NotAnAddress,

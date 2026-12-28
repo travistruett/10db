@@ -1,4 +1,4 @@
-export { ConversationList } from './conversation-list';
+export { ConversationFlow, ConversationList } from './conversation-list';
 export type { ConversationEntry } from './entry';
 export { JudgeLine } from './judge-line';
 export { Markdown } from './markdown';

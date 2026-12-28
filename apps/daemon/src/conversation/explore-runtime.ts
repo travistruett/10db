@@ -1,14 +1,16 @@
-import type { ConversationOwnerKind, JudgeKind } from '@10db/contracts';
+import type { JudgeKind } from '@10db/contracts';
 import {
   ConversationState,
   type AccountId,
   type AgentCapabilitiesDto,
+  type ContextMakeup,
   type ConversationId,
   type ConversationItemId,
   type InboxItemId,
   type ProjectId,
   type Provider,
   type SessionId,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import type { ConversationItemRow, ConversationRow } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -44,19 +46,12 @@ export interface ExploreEngineDeps {
   /** Withdraws an Inbox card the session waited on, when Stop or an end leaves it unanswered. */
   readonly withdrawCard?: (id: InboxItemId) => void;
   readonly idleMs?: number;
-  readonly stopGraceMs?: number;
-  readonly warmCap?: number;
 }
 
 const S = ConversationState;
 
 /** The states a turn is under way in: what an update drain waits for. */
-export const BUSY: ReadonlySet<ConversationState> = new Set([
-  S.Starting,
-  S.Running,
-  S.WaitingCard,
-  S.Stopping,
-]);
+export const BUSY = IN_TURN_STATES;
 
 /** What a state is, in the words a refused Send Now gives. */
 export function stateWords(state: ConversationState): string {
@@ -137,7 +132,8 @@ export interface Runtime {
   closing: Promise<void>;
   /** The turn starters the running turn began with. */
   starters: ConversationItemId[];
-  /** A turn has begun and not ended. */
+  /** Whether those were agents' messages; the builder's wait for a turn of their own while it runs, and the reverse. */
+  agentsTurn: boolean;
   inTurn: boolean;
   /** How the turn that ended last ended, for `on_turn_ended`. */
   ended: TurnEnd['how'];
@@ -183,6 +179,8 @@ export interface Runtime {
    * it wasn't ready. Null before a session starts, when the view shows the account's.
    */
   judge: JudgeKind | null;
+  /** What the window held at the last reading, which the view shows; null before one since 10db started. */
+  makeup: ContextMakeup | null;
   /** Told when the state or the chain moves, for `settled`. */
   waiters: (() => void)[];
 }
@@ -196,6 +194,7 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     chain: Promise.resolve(),
     closing: Promise.resolve(),
     starters: [],
+    agentsTurn: false,
     inTurn: false,
     ended: 'complete',
     idle: null,
@@ -219,6 +218,7 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     parkWait: false,
     retired: false,
     judge: null,
+    makeup: null,
     waiters: [],
   };
 }
@@ -227,8 +227,6 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
 export interface EngineCore {
   readonly deps: ExploreEngineDeps;
   readonly stopGraceMs: number;
-  readonly owners: ReadonlyMap<ConversationOwnerKind, ExploreOwnerHooks>;
-  readonly runtimes: ReadonlyMap<ConversationId, Runtime>;
   /** The engine has closed: nothing starts. */
   isClosed(): boolean;
   conversation(id: ConversationId): ConversationRow;

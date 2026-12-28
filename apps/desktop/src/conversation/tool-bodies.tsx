@@ -9,7 +9,7 @@ import { withoutTerminalCodes } from './terminal-text';
 
 type Call<K extends ToolCallView['kind']> = Extract<ToolCallView, { kind: K }>;
 
-/** The lines a peek or an auto-opened failed command shows. */
+/** The lines the peek under a closed edit shows. */
 export const PEEK_LINES = 8;
 
 /** Where the daemon stops reading an edit's changed lines (`EDIT_LINES_CAP` in sessions/hunks.ts). */
@@ -85,19 +85,15 @@ function LoadFull({
 
 export function CommandBody({
   call,
-  peek,
   loadFull,
 }: {
   readonly call: Call<'command'>;
-  /** Only the last lines, as a failed command opens by itself. */
-  readonly peek: boolean;
   readonly loadFull: ((callId: string) => Promise<string>) | undefined;
 }) {
   const [full, setFull] = useState<string | null>(null);
-  const tail = peek ? call.outputTail.split('\n').slice(-PEEK_LINES).join('\n') : call.outputTail;
   const cut = call.outputBytes > new TextEncoder().encode(call.outputTail).length;
   // A denied or silent command has no output: no empty box.
-  const text = full ?? tail;
+  const text = full ?? call.outputTail;
   const said = call.description !== null && call.status !== 'denied';
   if (text === '' && !cut && !said) return null;
   return (
@@ -128,11 +124,7 @@ export function CommandBody({
 export function EditPeek({ call }: { readonly call: Call<'edit'> }) {
   const [first] = call.hunks;
   if (first === undefined) return null;
-  return (
-    <Box data-peek={call.id}>
-      <HunkDiff hunk={first} first maxLines={PEEK_LINES} />
-    </Box>
-  );
+  return <HunkDiff hunk={first} first maxLines={PEEK_LINES} />;
 }
 
 export function EditBody({

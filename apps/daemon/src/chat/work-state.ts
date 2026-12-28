@@ -208,7 +208,6 @@ export function createChatWorkStateReader(deps: ChatWorkStateDeps): ChatWorkStat
       return {
         place,
         branch,
-        base: chat.baseHead,
         baseBranch,
         dirtyFiles: rootChanges.length,
         ahead,

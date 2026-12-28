@@ -1,23 +1,19 @@
 import {
-  type CriterionMark,
+  cutWhole,
+  agentWordsOf,
+  TaskAutoChange,
   ACTIVE_STATES,
-  type BatchFailure,
   BatchState,
-  type NextAction,
-  type WorkstreamFailure,
   BoardStatus,
-  type ClaimKind,
   columnNameKey,
   ConflictError,
   DEFAULT_BOARD_COLUMN,
   endedOnBranch,
   Delivery,
   DependencyHold,
-  type UnmetDependency,
   effectiveRigor,
   EventType,
   ExternalKind,
-  type ExternalLink,
   explainEffectiveRigor,
   InvalidError,
   isTerminal,
@@ -39,6 +35,17 @@ import {
   Why,
   WorkstreamId,
   WorkstreamState,
+  WorkspaceMode,
+  Rigor,
+  RigorSource,
+  type CriterionMark,
+  type BatchFailure,
+  type NextAction,
+  type OpenTaskMove,
+  type WorkstreamFailure,
+  type ClaimKind,
+  type UnmetDependency,
+  type ExternalLink,
   type BatchId,
   type GoalId,
   type InboxItemId,
@@ -46,18 +53,16 @@ import {
   type BoardColumnId,
   type CiStopped,
   type PassId,
-  WHOLE_PROJECT_PAGE,
-  WorkspaceMode,
   type ProjectDto,
   type ProjectId,
   type ProposalId,
-  Rigor,
-  RigorSource,
   type TaskConfig,
   type TaskDto,
   type TaskId,
   type TaskKind,
   type TaskLanding,
+  type TaskFiledBy,
+  RUNNING_BATCH_STATES,
 } from '@10db/contracts';
 import {
   and,
@@ -75,6 +80,7 @@ import {
   notExists,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
@@ -85,7 +91,6 @@ import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
 import { queuedCopyBatchIds } from './local-copies';
-import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import { batchOfRun } from './run-batch';
 import { skipFollowUpSourceTask } from './skip-follow-ups';
@@ -480,34 +485,6 @@ export function insertPassPageTask(
   });
 }
 
-/**
- * Writes the task of a pass of one, in the caller's write: the whole-project page alone, in Your folder, the
- * brief as its description. The page is no project area, so the unknown-area check is skipped. The caller marks
- * the task as the pass's (`markTasksMadeByPass`) once the pass row exists.
- */
-export function insertWholeProjectTask(
-  ctx: WriteContext,
-  projectId: ProjectId,
-  input: {
-    readonly title: string;
-    readonly brief: string;
-    readonly acceptanceCriteria?: readonly string[];
-  },
-): TaskDto {
-  const project = getProject(ctx.tx, projectId);
-  return writeTask(ctx, projectId, {
-    title: Title.parse(input.title),
-    description: input.brief,
-    acceptanceCriteria: [...(input.acceptanceCriteria ?? [])],
-    areas: [WHOLE_PROJECT_PAGE.name],
-    dependsOn: [],
-    landing: taskLandingFor(project),
-    workspaceMode: WorkspaceMode.Shared,
-    reason: null,
-    proposalId: null,
-  });
-}
-
 const NO_COPY_WITHOUT_PULL_REQUESTS =
   'A separate copy needs pull request delivery; in this project every task works in your folder';
 
@@ -563,22 +540,8 @@ export function areasForProposal(
   proposalId: ProposalId,
   project: ProjectDto,
 ): readonly string[] {
-  const proposal = getProposal(tx, proposalId);
-  const source = tx
-    .select({ ref: schema.sources.ref })
-    .from(schema.sources)
-    .where(eq(schema.sources.id, proposal.sourceId))
-    .get();
-  const workstreamId = WorkstreamId.safeParse(source?.ref['workstreamId']);
-  if (workstreamId.success) {
-    const raiser = tx
-      .select({ areas: schema.tasks.areas })
-      .from(schema.workstreams)
-      .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
-      .where(eq(schema.workstreams.id, workstreamId.data))
-      .get();
-    if (raiser && raiser.areas.length > 0) return raiser.areas;
-  }
+  const raiser = proposalSourceTask(tx, proposalId);
+  if (raiser && raiser.areas.length > 0) return raiser.areas;
   const [only, ...others] = project.areas;
   return only && others.length === 0 ? [only.name] : [];
 }
@@ -678,29 +641,6 @@ export function findOpenTaskByFirstLine(
   return row?.id ?? null;
 }
 
-/** An open task of the project, other than `except`, with `criterion` among its acceptance criteria, or null. */
-export function findOpenTaskByCriterion(
-  db: DbReader,
-  projectId: ProjectId,
-  except: TaskId,
-  criterion: string,
-): { readonly id: TaskId; readonly title: string } | null {
-  const row = db
-    .select({ id: schema.tasks.id, title: schema.tasks.title })
-    .from(schema.tasks)
-    .where(
-      and(
-        eq(schema.tasks.projectId, projectId),
-        eq(schema.tasks.status, TaskStatus.Open),
-        ne(schema.tasks.id, except),
-        sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.acceptanceCriteria}) WHERE value = ${criterion})`,
-      ),
-    )
-    .limit(1)
-    .get();
-  return row ?? null;
-}
-
 /**
  * The title of an open or done task of the project, other than `except` and created after `after`, whose
  * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for
@@ -748,6 +688,8 @@ export function insertTaskFromProposal(
     readonly parkInIcebox?: boolean;
     /** The kinds the lane declared when it proposed the task, each a kind that exists; none when left out. */
     readonly kinds?: readonly TaskKind[];
+    /** The door it came in by when 10db filed it with nobody asked; left out when the builder accepted it. */
+    readonly filedBy?: TaskFiledBy;
   },
   placement?: Placement,
 ): TaskDto {
@@ -763,6 +705,7 @@ export function insertTaskFromProposal(
     dependsOn: [],
     kinds: checkTaskKinds(ctx.tx, input.kinds ?? []),
     proposalId: input.proposalId,
+    filedBy: input.filedBy,
   });
 }
 
@@ -791,19 +734,38 @@ function originLine(origin: FollowUpOrigin, source: TaskDto): string {
   }
 }
 
+/** The first line `originLine` writes. */
+const ORIGIN_LINE = /^(?:Found while checking|Work left from) the task ".*" \([^()\s]+\)\.$/;
+
+/**
+ * Whether the builder has yet to say what done means: an open task with no criteria that they wrote themselves. One
+ * accepted from a lane's proposal or with a goal, or filed as a follow-up by a step, was written by an agent that knew
+ * what it is for.
+ */
+function owesCriteria(row: typeof schema.tasks.$inferSelect): boolean {
+  return (
+    row.status === TaskStatus.Open &&
+    row.acceptanceCriteria.length === 0 &&
+    row.proposalId === null &&
+    row.goalId === null &&
+    !ORIGIN_LINE.test(row.description.split('\n', 1)[0] ?? '')
+  );
+}
+
 /**
  * Files a follow-up for `sourceId`: an open task in the same project, parked in the Icebox column
  * (the project's first column when the builder renamed it, the derived board when it has none),
  * landing where the project's tasks land now (`taskLandingFor`, not the source's landing, which may
  * name a branch since retired) and touching the same areas. Its description names the source and
  * says whether a step found it or the source's implementer left it. It depends on nothing, so it
- * never holds the source up.
+ * never holds the source up. `filedBy` names the door when nobody asked for the filing.
  */
 export function insertFollowUpTask(
   ctx: WriteContext,
   sourceId: TaskId,
   fields: FollowUpFields,
   how: FollowUpOrigin = FollowUpOrigin.Found,
+  filedBy?: TaskFiledBy,
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const origin = originLine(how, source);
@@ -819,6 +781,7 @@ export function insertFollowUpTask(
     dependsOn: [],
     proposalId: null,
     boardColumnId: iceboxColumnId(ctx.tx, source.projectId),
+    filedBy,
   });
 }
 
@@ -834,29 +797,29 @@ const LIMIT_TITLE_PREFIX = 'Resolve the open findings of ';
 const TITLE_MAX = 200;
 
 /**
- * Files the findings of a rejection that used up the retry limit, for a task that shipped with them
- * open: a task in the project's Ready column (planned, no human column), landing where the
- * project's tasks land now and touching the same areas, with one acceptance criterion per finding. Its description
- * names the source. It depends on nothing, so it never holds the source up.
+ * Files the findings still open after a follow-up also shipped at the limit, as one task for `sourceId`
+ * (the task the findings started from), and records it as that task's retry-limit follow-up in place of
+ * the earlier one. Its own run, if it ships at the limit, then raises a repeat card instead of filing an
+ * ordinary follow-up (`retryLimitSourceOf` finds `sourceId` again).
+ * The task lands in the Ready column with one acceptance criterion per finding.
  */
-function limitFindingsTask(
+export function insertRepeatFindingsTask(
   ctx: WriteContext,
   sourceId: TaskId,
   found: RetryLimitFindings,
-  /** The round the findings are on, in the title, for a task filed after the first follow-up also shipped open. */
-  round?: number,
+  round: number,
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const findings = parseFindings(found.notes);
   const quoted = `"${source.title}"`;
-  const title = `${LIMIT_TITLE_PREFIX}${quoted}${round === undefined ? '' : ` (round ${String(round)})`}`;
+  const title = `${LIMIT_TITLE_PREFIX}${quoted} (round ${String(round)})`;
   const project = getProject(ctx.tx, source.projectId);
-  return writeTask(ctx, source.projectId, {
+  const filed = writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
     // Cut by characters, so the title stays one line within its limit however long the source's is.
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
+    title: Title.parse(title.length > TITLE_MAX ? `${cutWhole(title, TITLE_MAX - 1)}…` : title),
     description: [
       `The task ${quoted} (${source.id}) shipped at the retry limit: the ${found.role} step still rejected the work. These findings are open:`,
       found.notes,
@@ -871,21 +834,6 @@ function limitFindingsTask(
     boardColumnId: null,
     followUpOfTaskId: source.id,
   });
-}
-
-/**
- * Files the findings still open after a follow-up also shipped at the limit, as one task for `sourceId`
- * (the task the findings started from), and records it as that task's retry-limit follow-up in place of
- * the earlier one. Its own run, if it ships at the limit, then raises a repeat card instead of filing an
- * ordinary follow-up (`retryLimitSourceOf` finds `sourceId` again).
- */
-export function insertRepeatFindingsTask(
-  ctx: WriteContext,
-  sourceId: TaskId,
-  found: RetryLimitFindings,
-  round: number,
-): TaskDto {
-  const filed = limitFindingsTask(ctx, sourceId, found, round);
   const runs = ctx.tx
     .select({ id: schema.workstreams.id, steps: schema.workstreams.steps })
     .from(schema.workstreams)
@@ -936,21 +884,24 @@ const ACCEPTANCE_TITLE_PREFIX = 'Meet the acceptance criteria of ';
 const ACCEPTANCE_FOLLOW_UP_LEAD = 'Sent back from the acceptance check of the task ';
 const ROUND_SUFFIX = / \(round \d+\)$/;
 
+/** The task `taskId` follows: the one its skipped calls were run for, or the one it was filed to finish. */
+export function followUpParentOf(db: DbReader, taskId: TaskId): TaskId | null {
+  return skipFollowUpSourceTask(db, taskId) ?? followUpSourceTask(db, taskId);
+}
+
 /**
  * The task at the top of `taskId`'s follow-up chain (of any kind, the calls a run skipped included) and how
  * many follow-ups lie between them (0 when `taskId` follows nothing). The walk stops at a repeated task, so a
  * cycle in the links ends it.
  */
 function followUpOrigin(tx: DbReader, taskId: TaskId): { original: TaskDto; depth: number } {
-  const parentOf = (id: TaskId): TaskId | null =>
-    skipFollowUpSourceTask(tx, id) ?? followUpSourceTask(tx, id);
   const seen = new Set<TaskId>([taskId]);
   let current = taskId;
   let depth = 0;
   for (
-    let parent = parentOf(current);
+    let parent = followUpParentOf(tx, current);
     parent !== null && !seen.has(parent);
-    parent = parentOf(current)
+    parent = followUpParentOf(tx, current)
   ) {
     seen.add(parent);
     current = parent;
@@ -988,7 +939,7 @@ export function insertAcceptanceFollowUp(
   const round = nested ? ` (round ${String(depth + (unlinked ? 2 : 1))})` : '';
   // Cut the name, not the round, so the title keeps its round within the limit.
   const room = TITLE_MAX - ACCEPTANCE_TITLE_PREFIX.length - round.length;
-  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${named.slice(0, room - 1)}…` : named}${round}`;
+  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${cutWhole(named, room - 1)}…` : named}${round}`;
   const origin =
     original.id === source.id
       ? ''
@@ -1037,9 +988,9 @@ export function insertWatchpointFollowUp(
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
+    title: Title.parse(title.length > TITLE_MAX ? `${cutWhole(title, TITLE_MAX - 1)}…` : title),
     description: `${input.note}\n\nAsked for after a look at ${what} in the task "${source.title}" (${source.id}).${closed}`,
-    acceptanceCriteria: [`The note is answered: ${input.note}`],
+    acceptanceCriteria: [`The note is answered: ${agentWordsOf(input.note)}`],
     areas: source.areas,
     dependsOn: [],
     proposalId: null,
@@ -1054,12 +1005,15 @@ export function insertWatchpointFollowUp(
  */
 export function dropTaskCriteria(ctx: WriteContext, id: TaskId, criteria: readonly string[]): void {
   const dropped = new Set(criteria);
-  const kept = getTask(ctx.tx, id).acceptanceCriteria.filter((c) => !dropped.has(c));
+  const { acceptanceCriteria } = getTask(ctx.tx, id);
+  const kept = acceptanceCriteria.filter((c) => !dropped.has(c));
+  if (kept.length === acceptanceCriteria.length) return;
   ctx.tx
     .update(schema.tasks)
     .set({ acceptanceCriteria: kept, updatedAt: ctx.now })
     .where(eq(schema.tasks.id, id))
     .run();
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
 }
 
 /** Writes a task the caller has already validated, at the end of the board, and announces it with its proposal, if any. */
@@ -1081,6 +1035,8 @@ function writeTask(
       readonly boardColumnId?: BoardColumnId | null;
       /** The task this one is filed to finish; absent for a task that follows none. */
       readonly followUpOfTaskId?: TaskId;
+      /** The door it came in by when 10db filed it with nobody asked; absent for a task a person had a say in. */
+      readonly filedBy?: TaskFiledBy | undefined;
     },
 ): TaskDto {
   const order = ctx.tx
@@ -1124,7 +1080,11 @@ function writeTask(
     type: EventType.TaskCreated,
     entityType: 'task',
     entityId: row.id,
-    data: { projectId, proposalId: config.proposalId },
+    data: {
+      projectId,
+      proposalId: config.proposalId,
+      ...(config.filedBy === undefined ? {} : { filedBy: config.filedBy }),
+    },
   });
   return getTask(ctx.tx, row.id);
 }
@@ -1547,19 +1507,7 @@ function titleOf(db: DbReader, taskId: TaskId): string {
  * A run its batch left out did not ship its work, so a merge says nothing of it.
  */
 export function mergedDespiteFailure(db: DbReader, taskId: TaskId): boolean {
-  const latest = db
-    .select({
-      state: schema.workstreams.state,
-      noticeKey,
-      batchState: schema.batches.state,
-      prState: schema.batches.prState,
-    })
-    .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
+  const latest = latestRun(db, taskId);
   return (
     latest?.state === WorkstreamState.Failed &&
     !leftOutOfPullRequest(latest) &&
@@ -1611,6 +1559,8 @@ interface LatestRunFacts {
   readonly batchBranch: string | null;
   readonly batchWorktree: string | null;
   readonly batchPassId: PassId | null;
+  /** How the task's project delivers now, not when the run was made. */
+  readonly delivery: Delivery;
 }
 
 const ciRootBatches = alias(schema.batches, 'ci_root_batches');
@@ -1663,6 +1613,7 @@ const latestRunColumns = {
   batchBranch: schema.batches.branch,
   batchWorktree: schema.batches.worktreePath,
   batchPassId: schema.batches.passId,
+  delivery: schema.projects.delivery,
 };
 
 /** The reason each held run was last held with, read from its state changes in one query. */
@@ -1705,6 +1656,7 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     .select(latestRunColumns)
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
     .leftJoin(schema.batches, batchOfRun)
     .leftJoin(ciRootBatches, ciRootJoin)
     .where(eq(schema.workstreams.taskId, row.id))
@@ -1751,6 +1703,7 @@ function toTaskDto(
           taskStatus: row.status,
           parked: row.boardColumnId !== null,
           workspaceMode: row.workspaceMode,
+          delivery: latest.delivery,
           run: { ...latest, holdReason, heldTitle },
           batch:
             latest.batchState === null
@@ -1786,12 +1739,12 @@ function toTaskDto(
     why: row.why,
     description: row.description,
     acceptanceCriteria: row.acceptanceCriteria,
+    ...(owesCriteria(row) ? { criteriaOwed: true as const } : {}),
     criterionMarks: [...criterionMarks],
     areas: row.areas,
     rigor: row.rigor,
     effectiveRigor: effectiveRigor(rigorInput),
     rigorSource: row.rigor === null ? null : (row.rigorSource ?? RigorSource.Builder),
-    rigorReason: row.rigor === null ? null : row.rigorReason,
     effectiveRigorSource: explained.source,
     effectiveRigorReason: explained.reason,
     kindsOff: row.kindsOff,
@@ -1900,6 +1853,8 @@ const listedTask = and(
   isNull(schema.tasks.onboardingProjectId),
 );
 
+const isOpenTask = eq(schema.tasks.status, TaskStatus.Open);
+
 /** The visible tasks that hold their own complete Linear link, in Board order. */
 export function listOwnLinearTaskIds(db: DbReader, projectId: ProjectId): TaskId[] {
   return db
@@ -1927,22 +1882,52 @@ export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
   return rows.map((row) => toTaskDto(row, inputs, facts.of(row)));
 }
 
-function listedTaskRows(db: DbReader, projectId: ProjectId) {
+/**
+ * The project's open tasks as `listTasks` builds them, in board order, without reading its finished ones: a
+ * project's done tasks only grow, and what picks work (`proposeCandidates`) reads none of them.
+ */
+export function listOpenTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
+  const inputs = rigorInputs(db, projectId);
+  const rows = listedTaskRows(db, projectId, isOpenTask);
+  if (rows.length === 0) return [];
+  const facts = projectTaskFacts(db, projectId, isOpenTask);
+  return rows.map((row) => toTaskDto(row, inputs, facts.of(row)));
+}
+
+function listedTaskRows(db: DbReader, projectId: ProjectId, only?: SQL) {
   return db
     .select()
     .from(schema.tasks)
-    .where(and(eq(schema.tasks.projectId, projectId), listedTask))
+    .where(and(eq(schema.tasks.projectId, projectId), listedTask, only))
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
+}
+
+function countListedTasks(db: DbReader, where: SQL): number {
+  const row = db.select({ n: count() }).from(schema.tasks).where(and(listedTask, where)).get();
+  return row?.n ?? 0;
+}
+
+/** How many tasks are in a column the builder added. */
+export function countTasksInColumn(db: DbReader, id: BoardColumnId): number {
+  return countListedTasks(db, eq(schema.tasks.boardColumnId, id));
+}
+
+/** How many tasks of any project name the kind, by its key. */
+export function countTasksOfKind(db: DbReader, key: string): number {
+  return countListedTasks(
+    db,
+    sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.kinds}) WHERE json_extract(value, '$.key') = ${key})`,
+  );
 }
 
 /**
  * `taskFacts` for every task of a project at once. A dependency is read whatever its status, since a
  * removed task still holds up the one that waits on it.
  */
-function projectTaskFacts(db: DbReader, projectId: ProjectId) {
-  const dependsOnOf = projectDependencies(db, projectId);
-  const latestOf = projectLatestRuns(db, projectId);
+function projectTaskFacts(db: DbReader, projectId: ProjectId, only?: SQL) {
+  const dependsOnOf = projectDependencies(db, projectId, only);
+  const latestOf = projectLatestRuns(db, projectId, only);
 
   const passStates = new Map(
     db
@@ -1956,12 +1941,16 @@ function projectTaskFacts(db: DbReader, projectId: ProjectId) {
     db
       .select({ id: schema.tasks.id, status: schema.tasks.status, title: schema.tasks.title })
       .from(schema.tasks)
-      .where(eq(schema.tasks.projectId, projectId))
+      .where(
+        only === undefined
+          ? eq(schema.tasks.projectId, projectId)
+          : inArray(schema.tasks.id, withDependencies(db, projectId, only)),
+      )
       .all()
       .map((task) => [task.id, task]),
   );
   const heldWith = holdReasons(db, [...latestOf.values()]);
-  const marksOf = criterionMarksOfProject(db, projectId);
+  const marksOf = criterionMarksOfProject(db, projectId, only);
 
   /** `dependencyWaits` for one dependency, from the rows already read: empty once it is done. */
   const unmetBy = (dependencyId: TaskId, dependentBatch: BatchId | null): UnmetDependency[] => {
@@ -2001,22 +1990,38 @@ function projectTaskFacts(db: DbReader, projectId: ProjectId) {
 }
 
 /** The tasks of the project, the removed ones too, as a subquery. */
-function projectTaskIds(db: DbReader, projectId: ProjectId) {
+function projectTaskIds(db: DbReader, projectId: ProjectId, only?: SQL) {
   return db
     .select({ id: schema.tasks.id })
     .from(schema.tasks)
-    .where(eq(schema.tasks.projectId, projectId));
+    .where(and(eq(schema.tasks.projectId, projectId), only));
+}
+
+/** Those tasks and what they depend on, whatever its status: every task a fact of theirs is read from. */
+function withDependencies(db: DbReader, projectId: ProjectId, only?: SQL) {
+  const ids = projectTaskIds(db, projectId, only);
+  if (only === undefined) return ids;
+  return ids.union(
+    db
+      .select({ id: schema.taskDeps.dependsOnId })
+      .from(schema.taskDeps)
+      .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId, only))),
+  );
 }
 
 /** What each task of the project waits on, read in one query. */
-function projectDependencies(db: DbReader, projectId: ProjectId): Map<TaskId, TaskId[]> {
+function projectDependencies(
+  db: DbReader,
+  projectId: ProjectId,
+  only?: SQL,
+): Map<TaskId, TaskId[]> {
   const edges = db
     .select({
       taskId: schema.taskDeps.taskId,
       dependsOnId: schema.taskDeps.dependsOnId,
     })
     .from(schema.taskDeps)
-    .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId)))
+    .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId, only)))
     .orderBy(asc(schema.taskDeps.taskId), asc(schema.taskDeps.dependsOnId))
     .all();
   const dependsOnOf = new Map<TaskId, TaskId[]>();
@@ -2029,7 +2034,7 @@ function projectDependencies(db: DbReader, projectId: ProjectId): Map<TaskId, Ta
 }
 
 /** The latest run of every task of the project, the removed ones too, as the newest by creation and id. */
-function projectLatestRuns(db: DbReader, projectId: ProjectId) {
+function projectLatestRuns(db: DbReader, projectId: ProjectId, only?: SQL) {
   const newer = alias(schema.workstreams, 'newer_workstreams');
   const runs = db
     .select({
@@ -2040,12 +2045,13 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId) {
     })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
     .leftJoin(schema.batches, batchOfRun)
     .leftJoin(ciRootBatches, ciRootJoin)
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(
       and(
-        inArray(schema.workstreams.taskId, projectTaskIds(db, projectId)),
+        inArray(schema.workstreams.taskId, withDependencies(db, projectId, only)),
         notExists(
           db
             .select({ id: newer.id })
@@ -2179,24 +2185,19 @@ export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
  * With `releaseDependents` the open tasks waiting on it are released as `closeTask` releases them,
  * instead of refusing; the answer then names them.
  */
-export function removeTaskFromBoard(ctx: WriteContext, id: TaskId): TaskDto;
-export function removeTaskFromBoard(ctx: WriteContext, id: TaskId, opts: ReleaseOption): ClosedTask;
 export function removeTaskFromBoard(
   ctx: WriteContext,
   id: TaskId,
-  opts?: ReleaseOption,
-): TaskDto | ClosedTask {
-  const release = opts?.releaseDependents === true;
-  const closed = removeFromBoard(ctx, id, release);
-  return opts === undefined ? closed.task : closed;
-}
-
-function removeFromBoard(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
+  opts: ReleaseOption = {},
+): ClosedTask {
+  const release = opts.releaseDependents === true;
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled)
     return { task, released: release ? releaseDependents(ctx, id) : [] };
   switch (endedAndCancelled(ctx.tx, id)) {
     case EndedTask.Landed:
+      // A parked card sits in its own column whatever its status.
+      ctx.tx.update(schema.tasks).set({ boardColumnId: null }).where(eq(schema.tasks.id, id)).run();
       setTaskStatus(ctx, id, TaskStatus.Done);
       return { task: getTask(ctx.tx, id), released: [] };
     case EndedTask.Unshipped: {
@@ -2284,7 +2285,7 @@ export function cancelNeverStartedTask(ctx: WriteContext, id: TaskId): TaskDto {
 export function cancelRefusedStartTask(ctx: WriteContext, id: TaskId): TaskDto {
   const task = getTask(ctx.tx, id);
   const run = task.status === TaskStatus.Open ? latestRun(ctx.tx, id) : undefined;
-  if (run?.state === WorkstreamState.Failed) return closeTask(ctx, id);
+  if (run?.state === WorkstreamState.Failed) return closeTask(ctx, id).task;
   const finished = run?.state === WorkstreamState.Done;
   const cancelledAfterSession =
     run?.state === WorkstreamState.Cancelled && hadSession(ctx.tx, run.id);
@@ -2384,18 +2385,8 @@ function removeUnstarted(
  * emits nothing, except that with `releaseDependents` any edges it still has are deleted, so a
  * half-done close can be repaired.
  */
-export function closeTask(ctx: WriteContext, id: TaskId): TaskDto;
-export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption): ClosedTask;
-export function closeTask(
-  ctx: WriteContext,
-  id: TaskId,
-  opts?: ReleaseOption,
-): TaskDto | ClosedTask {
-  const closed = closeChecked(ctx, id, opts?.releaseDependents === true);
-  return opts === undefined ? closed.task : closed;
-}
-
-function closeChecked(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
+export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption = {}): ClosedTask {
+  const release = opts.releaseDependents === true;
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled)
     return { task, released: release ? releaseDependents(ctx, id) : [] };
@@ -2508,8 +2499,12 @@ function latestRun(db: DbReader, taskId: TaskId) {
       nextAction: schema.workstreams.nextAction,
       laneBranch: schema.workstreams.laneBranch,
       batchId: schema.workstreams.batchId,
+      noticeKey,
+      batchState: schema.batches.state,
+      prState: schema.batches.prState,
     })
     .from(schema.workstreams)
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
@@ -2676,18 +2671,9 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, id))
     .all();
-  const ended: readonly string[] = [
-    WorkstreamState.Cancelled,
-    WorkstreamState.Failed,
-    WorkstreamState.Done,
-  ];
-  if (!runs.every((run) => ended.includes(run.state))) return null;
+  if (!runs.every((run) => isTerminal(run.state))) return null;
   if (runs.every((run) => run.state === WorkstreamState.Cancelled)) return null;
-  const onItsWay: readonly (string | null)[] = [
-    BatchState.Cutting,
-    BatchState.Open,
-    BatchState.Shipping,
-  ];
+  const onItsWay: readonly (string | null)[] = RUNNING_BATCH_STATES;
   const prSettled: readonly (string | null)[] = [PullRequestState.Merged, PullRequestState.Closed];
   const pending = runs.some(
     (run) =>
@@ -2880,28 +2866,6 @@ export function placeTaskByRule(ctx: WriteContext, id: TaskId, proposed: Placeme
   return getTask(ctx.tx, id);
 }
 
-/** What Move Open Tasks moved, and the open tasks that stayed with the reason each one did. */
-export interface OpenTaskMove {
-  moved: TaskId[];
-  stayed: { taskId: TaskId; reason: string }[];
-}
-
-/** The latest run's facts that decide whether a task's work is somewhere a move would leave behind. */
-function latestRunWhere(db: DbReader, taskId: TaskId) {
-  return db
-    .select({
-      state: schema.workstreams.state,
-      laneBranch: schema.workstreams.laneBranch,
-      batchState: schema.batches.state,
-    })
-    .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
-}
-
 /** Why an open task stays where it is when the project's tasks move, or null when it may move. */
 function stayReason(
   db: DbReader,
@@ -2913,7 +2877,7 @@ function stayReason(
   // A rule's reason that sends a task to a copy stays with it: the rule would send it back at its next edit.
   if (project.workspaceMode === WorkspaceMode.Shared && task.placementReason !== null)
     return `placed in a separate copy: ${task.placementReason}`;
-  const run = latestRunWhere(db, task.id);
+  const run = latestRun(db, task.id);
   if (run && ACTIVE_STATES.includes(run.state)) return 'running';
   if (getTaskKeptWork(db, task.id) !== null || run?.laneBranch != null)
     return 'its work is in the folder';
@@ -3135,7 +3099,8 @@ function renumberBoard(ctx: WriteContext, projectId: ProjectId): void {
       type: EventType.TaskChanged,
       entityType: 'task',
       entityId: row.id,
-      data: { boardOrder },
+      // The task a person moved announces its own move after this.
+      data: { boardOrder, auto: TaskAutoChange.Renumber },
     });
   });
 }

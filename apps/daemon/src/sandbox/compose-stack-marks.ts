@@ -1,7 +1,7 @@
 import type { WorkstreamId } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -21,8 +21,7 @@ export const composeStacksKey = (workstreamId: WorkstreamId): string =>
 
 /** The stacks recorded for a run; what is stored and does not parse counts as none. */
 export function recordedStacks(db: DbReader, workstreamId: WorkstreamId): ComposeStack[] {
-  const parsed = StacksSchema.safeParse(getAppSetting(db, composeStacksKey(workstreamId)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, composeStacksKey(workstreamId), StacksSchema, []);
 }
 
 /** Adds `stacks` to the run's record, each once. */

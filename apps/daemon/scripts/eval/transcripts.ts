@@ -47,8 +47,6 @@ export interface KeptTranscripts {
   readonly kept: readonly { sessionId: string; spawns: number }[];
   /** Sessions whose transcript was not on disk. */
   readonly missing: readonly string[];
-  /** Sessions on a provider whose transcripts this runner does not read yet. */
-  readonly unsupported: readonly string[];
 }
 
 /** `<configDir>/projects/<slug>/<id>.jsonl`, under whichever project slug Claude Code gave the checkout. */
@@ -62,7 +60,7 @@ function findTranscript(configDir: string, providerSessionId: string): string | 
   return null;
 }
 
-/** Whether the harness writes the Claude-format transcript this copies; a harness that doesn't is reported, not kept. */
+/** Whether the harness writes the Claude-format transcript this copies; a harness that doesn't is skipped. */
 function keepsClaudeTranscript(stored: string): boolean {
   const parsed = z.enum(Provider).safeParse(stored);
   if (!parsed.success) return false;
@@ -85,12 +83,8 @@ export function keepTranscripts(
   mkdirSync(into, { recursive: true });
   const kept: { sessionId: string; spawns: number }[] = [];
   const missing: string[] = [];
-  const unsupported: string[] = [];
   for (const s of sessions) {
-    if (!keepsClaudeTranscript(s.provider)) {
-      unsupported.push(s.sessionId);
-      continue;
-    }
+    if (!keepsClaudeTranscript(s.provider)) continue;
     const dir =
       s.providerSessionId === null ? null : findTranscript(s.configDir, s.providerSessionId);
     if (dir === null || s.providerSessionId === null) {
@@ -104,5 +98,5 @@ export function keepTranscripts(
       cpSync(subagents, join(into, s.sessionId, 'subagents'), { recursive: true });
     kept.push({ sessionId: s.sessionId, spawns: countSpawns(readFileSync(file, 'utf8')) });
   }
-  return { kept, missing, unsupported };
+  return { kept, missing };
 }

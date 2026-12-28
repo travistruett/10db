@@ -8,6 +8,8 @@ import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-ser
 import { LANE_FEATURES } from './codex-home';
 import { InitializeResponse } from './codex-protocol';
 import type { AdapterSource } from './pinned-adapter';
+import { systemClock } from '../clock';
+import { settleWithin } from './settle-within';
 
 /** How long `codex features list` may take. It reads a file, but a loaded Mac can still make it slow. */
 const FEATURES_LIST_MS = 20_000;
@@ -97,14 +99,13 @@ function wordsOrNull(text: string | null | undefined): string | null {
 
 /**
  * Asks `codex app-server` for each feature's title and description, which `codex features list` doesn't
- * print. Best effort: an empty map when it can't start, doesn't answer within `timeoutMs` or answers in a
+ * print. Best effort: an empty map when it can't start, doesn't answer within `DESCRIPTIONS_MS` or answers in a
  * shape that isn't understood. The child is always ended.
  */
 export async function readCodexFeatureWords(
   codexPath: string,
   env: Readonly<Record<string, string>>,
   spawn: CodexSpawn = spawnAppServer,
-  timeoutMs: number = DESCRIPTIONS_MS,
 ): Promise<ReadonlyMap<string, CodexFeatureWords>> {
   const rpc = createCodexRpc(spawn(codexPath, env), { warn: () => undefined });
   const words = new Map<string, CodexFeatureWords>();
@@ -127,18 +128,9 @@ export async function readCodexFeatureWords(
       if (cursor === null) return;
     }
   };
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, timeoutMs);
-  });
-  try {
-    await Promise.race([readAll(), deadline]);
-  } catch {
-    // A failed read leaves the features undescribed, as they were before the app-server was asked.
-  } finally {
-    clearTimeout(timer);
-    rpc.close();
-  }
+  // A failed read leaves the features undescribed, as they were before the app-server was asked.
+  await settleWithin(systemClock, readAll(), DESCRIPTIONS_MS);
+  rpc.close();
   return words;
 }
 

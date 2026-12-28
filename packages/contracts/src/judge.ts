@@ -15,16 +15,6 @@ export const JUDGE_UNATTENDED_ATTEMPTS = 2;
 
 /** A routine decision the daemon can ask a fast model to make. */
 export const JudgeDecision = {
-  /**
-   * Retired: a rigor decides up front whether a review runs, so this is never asked. Its logged calls still
-   * parse and show, and a stored config that holds it reads with the key dropped.
-   */
-  ReviewSize: 'review_size',
-  /**
-   * Retired: nothing asks it, since a session proposes as things are decided. Its logged calls still parse
-   * and show, and a stored config that holds it reads with the key dropped.
-   */
-  ShapeReady: 'shape_ready',
   /** Shape: does this message state a decision or principle worth recording? */
   ShapeRecord: 'shape_record',
   /** Shape: is this a question only someone else can answer? */
@@ -58,8 +48,8 @@ export const JudgeDecision = {
   /** Delivery: does a test a step added earn its place, or duplicate or fold into one that exists? */
   TestValue: 'test_value',
   /**
-   * Delivery: is each blocking finding of a Review or QA rejection a fix the session makes now, or a follow-up
-   * task? One yes/no question per finding.
+   * Delivery: is each blocking finding of a Review or QA rejection a fix the session makes now, or can it wait as a
+   * note on the review? One yes/no question per finding.
    */
   FindingSort: 'finding_sort',
   /** Delivery: after a step's check fails with tries left, retry, step up a model, or ask the builder? */
@@ -139,6 +129,7 @@ const shapeDecision = (): z.ZodDefault<typeof JudgeDecisionConfig> =>
  * one minus it runs the call.
  */
 const LIMITS_FLOOR = 0.7;
+const CROSSES_LIMIT_DECISION: JudgeDecisionConfig = { ...DEFAULT_DECISION, floor: LIMITS_FLOOR };
 
 /**
  * The model the second opinion on limits starts on for an OpenRouter account: the one a replay of real lane calls
@@ -191,7 +182,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.TaskKinds]: shapeDecision(),
     [JudgeDecision.TaskPictures]: shapeDecision(),
     [JudgeDecision.TaskArea]: JudgeDecisionConfig.default({ ...TASK_AREA_DECISION }),
-    [JudgeDecision.CrossesLimit]: shapeDecision(),
+    [JudgeDecision.CrossesLimit]: JudgeDecisionConfig.default({ ...CROSSES_LIMIT_DECISION }),
     [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfig.default({ ...SECOND_OPINION_DECISION }),
     [JudgeDecision.TestValue]: shapeDecision(),
     [JudgeDecision.FindingSort]: shapeDecision(),
@@ -214,37 +205,10 @@ export type JudgeConfig = z.infer<typeof JudgeConfig>;
 /** A decision 10db still asks a model, and so still configures: every one but the retired ones. */
 export type AskedDecision = keyof JudgeConfig['decisions'];
 
-export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
+export const DEFAULT_JUDGE_CONFIG: JudgeConfig = JudgeConfig.parse({
   enabled: true,
-  accountId: null,
-  decisions: {
-    [JudgeDecision.ShapeRecord]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ShapeElsewhere]: { ...DEFAULT_DECISION },
-    [JudgeDecision.QuestionRoute]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ThreadAnswer]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ReplyMatch]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ApprovalRead]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ReplyKind]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskMerge]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ShipTogether]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskRigor]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskKinds]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskPictures]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskArea]: { ...TASK_AREA_DECISION },
-    [JudgeDecision.CrossesLimit]: { ...DEFAULT_DECISION, floor: LIMITS_FLOOR },
-    [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
-    [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
-    [JudgeDecision.FindingSort]: { ...DEFAULT_DECISION },
-    [JudgeDecision.StepFailure]: { ...DEFAULT_DECISION },
-    [JudgeDecision.Acceptance]: { ...ACCEPTANCE_DECISION },
-    [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
-    [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
-    [JudgeDecision.WatchpointQuestion]: { ...WATCHPOINT_QUESTION_DECISION },
-    [JudgeDecision.OwnershipTest]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ProposalMatch]: { ...DEFAULT_DECISION },
-    [JudgeDecision.CapabilityGap]: { ...DEFAULT_DECISION },
-  },
-};
+  decisions: {},
+});
 
 /** Whether 10db still asks this decision, so it has a config; a retired one only labels logged calls. */
 export function isAskedDecision(decision: JudgeDecision): decision is AskedDecision {
@@ -308,36 +272,7 @@ export const JudgeConfigPatch = z
   .object({
     enabled: z.boolean(),
     accountId: AccountId.nullable(),
-    decisions: z
-      .object({
-        [JudgeDecision.ShapeRecord]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ShapeElsewhere]: JudgeDecisionConfigPatch,
-        [JudgeDecision.QuestionRoute]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ThreadAnswer]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ReplyMatch]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ApprovalRead]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ReplyKind]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskMerge]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ShipTogether]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskRigor]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskKinds]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskPictures]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskArea]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CrossesLimit]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TestValue]: JudgeDecisionConfigPatch,
-        [JudgeDecision.FindingSort]: JudgeDecisionConfigPatch,
-        [JudgeDecision.StepFailure]: JudgeDecisionConfigPatch,
-        [JudgeDecision.Acceptance]: JudgeDecisionConfigPatch,
-        [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,
-        [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfigPatch,
-        [JudgeDecision.OwnershipTest]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ProposalMatch]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CapabilityGap]: JudgeDecisionConfigPatch,
-      })
-      .partial()
-      .strict(),
+    decisions: z.partialRecord(JudgeConfig.shape.decisions.keyof(), JudgeDecisionConfigPatch),
   })
   .partial()
   .strict();

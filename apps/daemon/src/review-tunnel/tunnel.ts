@@ -15,7 +15,7 @@ import {
 } from '../environment';
 import type { Logger } from '../log';
 import { rateLimitedWarn, readCappedLines, type DoorHost, type DoorLink } from '../review-door';
-import { systemProcessTable } from '../sandbox';
+import { processAlive, sameStart, systemProcessTable } from '../sandbox';
 import { CLOUDFLARED_PIN } from './cloudflared-pin';
 import { dnsLookup, resolveEdge, type EdgeLookup } from './edge';
 import { cloudflaredProfile } from './profile';
@@ -118,15 +118,6 @@ function signal(pid: number, name: NodeJS.Signals): void {
   }
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && 'code' in error && error.code === 'EPERM';
-  }
-}
-
 /** Resolves true once the child has exited, false after `ms`. */
 function exitWithin(run: Running, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -216,8 +207,14 @@ export function createTunnel(deps: {
 
   async function writeLedger(record: z.infer<typeof LedgerRecord>): Promise<void> {
     const next = `${ledger}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(next, JSON.stringify(record), { mode: 0o600 });
-    await rename(next, ledger);
+    try {
+      await writeFile(next, JSON.stringify(record), { mode: 0o600 });
+      await rename(next, ledger);
+    } catch (error) {
+      // The first error is the one to report.
+      await rm(next, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   /** Removes the token file and any token a write left half done. */
@@ -251,13 +248,13 @@ export function createTunnel(deps: {
         const { pid, startedAt } = record;
         const row = (await systemProcessTable()).find((r) => r.pid === pid);
         // Another start time is another process that took the pid.
-        if (row?.startedAt === startedAt) {
+        if (row !== undefined && sameStart(startedAt, row.startedAt)) {
           log.warn({ pid }, 'ending a cloudflared left by an earlier start');
           signal(pid, 'SIGTERM');
           const deadline = Date.now() + KILL_AFTER_MS;
-          while (alive(pid) && Date.now() < deadline)
+          while (processAlive(pid) && Date.now() < deadline)
             await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-          if (alive(pid)) signal(pid, 'SIGKILL');
+          if (processAlive(pid)) signal(pid, 'SIGKILL');
         }
       }
       await rm(ledger, { force: true });

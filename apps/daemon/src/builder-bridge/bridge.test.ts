@@ -36,9 +36,9 @@ function closeStub(): Promise<void> {
   });
 }
 
-async function connect(timeoutMs = 2000): Promise<void> {
+async function connect(): Promise<void> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createBuilderBridge({ dataDir: dir.path, timeoutMs }).connect(serverSide);
+  await createBuilderBridge({ dataDir: dir.path }).connect(serverSide);
   client = new Client({ name: 'test', version: '0' });
   await client.connect(clientSide);
 }
@@ -71,8 +71,8 @@ async function daemonAnswering(
   );
 }
 
-const callCreate = () =>
-  client.callTool({ name: 'list_kinds', arguments: {} }).then(
+const readStatus = () =>
+  client.callTool({ name: 'tendb_read', arguments: { command: 'status' } }).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   );
@@ -82,7 +82,7 @@ describe('the builder bridge with no daemon', () => {
     const child = spawnSync(process.execPath, ['-e', '0']);
     await daemonAnswering({ status: 200, body: '{}' }, child.pid);
     await connect();
-    expect(await callCreate()).toContain(NOT_RUNNING);
+    expect(await readStatus()).toContain(NOT_RUNNING);
     expect(seen).toEqual([]);
   });
 });

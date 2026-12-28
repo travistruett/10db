@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { equalOrUnder } from '../git';
+import { LsofPid, lsofList, lsofOne, lsofRecords, LsofUnreadableError } from '../lsof';
 
 const execFileAsync = promisify(execFile);
 
@@ -12,26 +13,17 @@ const LSOF_TIMEOUT_MS = 30_000;
 /** The most output read from `lsof`: one short block per process. */
 const LSOF_MAX_BYTES = 32 * 1024 * 1024;
 
-/**
- * One line of `lsof -F`: a field letter and its value. A process set opens with `p<pid>`, then `f` names
- * the descriptor (`cwd`) and `n` its path.
- */
-const LsofLine = z.union([
-  z.object({ field: z.literal('p'), value: z.string().regex(/^\d+$/) }),
-  z.object({ field: z.literal('f'), value: z.string() }),
-  z.object({ field: z.literal('n'), value: z.string() }),
-]);
+/** One process of `lsof -Fn` output: its pid and the name of its working directory. */
+const Process = z.object({ p: lsofOne(LsofPid), n: lsofList(z.string()) });
 
-/** Splits `lsof -Fn` output into lines; null when one is not a field line this reads. */
-function parseLines(out: string): z.infer<typeof LsofLine>[] | null {
-  const lines: z.infer<typeof LsofLine>[] = [];
-  for (const raw of out.split('\n')) {
-    if (raw === '') continue;
-    const parsed = LsofLine.safeParse({ field: raw.slice(0, 1), value: raw.slice(1) });
-    if (!parsed.success) return null;
-    lines.push(parsed.data);
+/** Each process's working directories; null when the output can't be read. */
+function processDirs(out: string): z.output<typeof Process>[] | null {
+  try {
+    return lsofRecords(out, Process);
+  } catch (error) {
+    if (error instanceof LsofUnreadableError) return null;
+    throw error;
   }
-  return lines;
 }
 
 /**
@@ -62,13 +54,7 @@ export async function processesIn(path: string): Promise<number | null> {
     if (!exited.success) return null;
     out = exited.data.stdout;
   }
-  const lines = parseLines(out);
-  if (lines === null) return null;
-  const inside = new Set<string>();
-  let pid: string | null = null;
-  for (const { field, value } of lines) {
-    if (field === 'p') pid = value;
-    else if (field === 'n' && pid !== null && equalOrUnder(value, root)) inside.add(pid);
-  }
-  return inside.size;
+  return (
+    processDirs(out)?.filter(({ n }) => n.some((dir) => equalOrUnder(dir, root))).length ?? null
+  );
 }

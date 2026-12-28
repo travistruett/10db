@@ -16,6 +16,8 @@ fn main() {
             "open_app_page",
             "start_dictation",
             "open_web_link",
+            "pick_files_or_folders",
+            "read_picked_file",
             "open_preview",
             "drop_preview_picks",
             "flash_preview_pick",

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { AreaName } from './entities';
-import { ProjectId } from './ids';
+import { AreaName, cutWhole } from './entities';
+import { DecisionId, PrincipleId, ProjectId } from './ids';
 import {
   DecisionDto,
   PrincipleDto,
@@ -10,6 +10,7 @@ import {
   DecisionInput,
 } from './knowledge';
 import { SearchMatch } from './knowledge-search';
+import { KnowledgeTags, PartPath } from './knowledge-tags';
 import { KnowledgeScope, KnowledgeState, PrincipleKind, ProposalStatus } from './states';
 
 // The builder-facing knowledge routes (docs/knowledge-api.md): one list of a project's decisions and
@@ -24,7 +25,6 @@ export const KnowledgeSource = z.strictObject({
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
 
-/** What a list item is: a decision or a principle. */
 export const KnowledgeItemKind = { Decision: 'decision', Principle: 'principle' } as const;
 export type KnowledgeItemKind = (typeof KnowledgeItemKind)[keyof typeof KnowledgeItemKind];
 
@@ -135,12 +135,7 @@ export const KNOWLEDGE_SEARCH_MAX_LENGTH = 200;
  * limit; clamp what the input reports as well.
  */
 export function clampKnowledgeSearch(text: string): string {
-  if (text.length <= KNOWLEDGE_SEARCH_MAX_LENGTH) return text;
-  let end = KNOWLEDGE_SEARCH_MAX_LENGTH;
-  const last = text.charCodeAt(end - 1);
-  // A high surrogate at the cut has lost its low half.
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return text.slice(0, end);
+  return cutWhole(text, KNOWLEDGE_SEARCH_MAX_LENGTH);
 }
 
 /** A query parameter that may repeat: one value or several, read as a list without duplicates. */
@@ -164,6 +159,10 @@ export const KnowledgeListQuery = z.strictObject({
   kind: repeatable(KnowledgeListKind),
   scope: repeatable(z.enum(KnowledgeScope)),
   area: repeatable(AreaName),
+  /** Records tagged at, under or above any of these parts, and the area records whose files relate to them. */
+  part: repeatable(PartPath),
+  /** Only the records of no part, by their tags or their area, which reach work anywhere in the project. */
+  everywhere: z.literal('true').optional(),
   shelf: z.enum(KnowledgeListShelf).default(KnowledgeListShelf.Current),
   sort: z.enum(KnowledgeSort).optional(),
   dir: z.enum(SortDirection).default(SortDirection.Asc),
@@ -178,12 +177,16 @@ export const KnowledgeListQuery = z.strictObject({
 export type KnowledgeListQuery = z.output<typeof KnowledgeListQuery>;
 
 const Scope = z.enum(KnowledgeScope);
+const Tags = KnowledgeTags.describe(
+  'What it applies to inside its scope. Left out: everything, or on an edit what it had. `parts` need scope project.',
+);
 const DryRun = z.boolean().optional().describe('Write nothing; answer what would be written.');
 
 /** `POST /projects/:projectId/decisions`: a decision the builder records. */
 export const DecisionWrite = z.strictObject({
   scope: Scope.optional().describe('you, project or area. Default: project.'),
   area: AreaName.optional().describe('The area, for scope "area".'),
+  tags: Tags.optional(),
   question: DecisionInput.shape.question,
   choice: DecisionInput.shape.choice,
   rationale: DecisionInput.shape.rationale,
@@ -195,7 +198,7 @@ export type DecisionWrite = z.infer<typeof DecisionWrite>;
 const changes = (o: Record<string, unknown>, keys: readonly string[]): boolean =>
   keys.some((k) => o[k] !== undefined);
 
-const DECISION_FIELDS = ['scope', 'area', 'question', 'choice', 'rationale'] as const;
+const DECISION_FIELDS = ['scope', 'area', 'tags', 'question', 'choice', 'rationale'] as const;
 
 /** `POST /decisions/:id/supersede`: the fields to change; the rest are kept from the decision replaced. */
 export const DecisionEdit = z
@@ -203,6 +206,7 @@ export const DecisionEdit = z
     projectId: ProjectId.optional().describe('Needed only to move a "you" record into a project.'),
     scope: Scope.optional(),
     area: AreaName.optional(),
+    tags: Tags.optional(),
     question: DecisionInput.shape.question.optional(),
     choice: DecisionInput.shape.choice.optional(),
     rationale: DecisionInput.shape.rationale.optional(),
@@ -218,6 +222,7 @@ export type DecisionEdit = z.infer<typeof DecisionEdit>;
 export const PrincipleWrite = z.strictObject({
   scope: Scope.optional().describe('you, project or area. Default: project.'),
   area: AreaName.optional(),
+  tags: Tags.optional(),
   statement: PrincipleStatement,
   kind: z.enum(PrincipleKind).optional().describe('Default: heuristic.'),
   topicKey: TopicKey.optional().describe('Default: made from the statement.'),
@@ -228,7 +233,15 @@ export const PrincipleWrite = z.strictObject({
 });
 export type PrincipleWrite = z.infer<typeof PrincipleWrite>;
 
-const PRINCIPLE_FIELDS = ['scope', 'area', 'statement', 'kind', 'topicKey', 'rationale'] as const;
+const PRINCIPLE_FIELDS = [
+  'scope',
+  'area',
+  'tags',
+  'statement',
+  'kind',
+  'topicKey',
+  'rationale',
+] as const;
 
 /** `POST /principles/:id/supersede`: the fields to change; the rest are kept from the principle replaced. */
 export const PrincipleEdit = z
@@ -236,6 +249,7 @@ export const PrincipleEdit = z
     projectId: ProjectId.optional().describe('Needed only to move a "you" record into a project.'),
     scope: Scope.optional(),
     area: AreaName.optional(),
+    tags: Tags.optional(),
     statement: PrincipleStatement.optional(),
     kind: z.enum(PrincipleKind).optional(),
     topicKey: TopicKey.optional(),
@@ -261,6 +275,7 @@ export type KnowledgeReason = z.infer<typeof KnowledgeReason>;
 export const ProposalVerdictAccept = z.strictObject({
   scope: Scope.optional().describe("Default: the proposal's own."),
   area: AreaName.optional(),
+  tags: Tags.optional(),
   statement: PrincipleStatement.optional(),
   kind: z.enum(PrincipleKind).optional(),
   topicKey: TopicKey.optional(),
@@ -281,3 +296,81 @@ export const ProposalListQuery = z.strictObject({
   status: z.enum(ProposalStatus).default(ProposalStatus.Pending),
 });
 export type ProposalListQuery = z.output<typeof ProposalListQuery>;
+
+/** The most records one question about tags asks of, and the most one save tags. */
+export const TAG_PAGE = 40;
+
+/** The most lost records one ask lists and one save files, asked about in questions of `TAG_PAGE`. */
+export const LOST_PAGE = 80;
+
+/**
+ * `POST /projects/:projectId/tag-suggestions`: what to suggest tags for. The words of one record still being written,
+ * the newest current records of a kind that nobody has said the place of, or those of a kind whose area is gone.
+ */
+export const TagSuggestionAsk = z.union([
+  z.strictObject({
+    text: z.string().trim().min(1).max(8000),
+    /** Whether it is the project's own, so that it can name the project's parts. */
+    ofProject: z.boolean(),
+  }),
+  z.strictObject({ untagged: z.enum(KnowledgeItemKind) }),
+  z.strictObject({ lost: z.enum(KnowledgeItemKind) }),
+]);
+export type TagSuggestionAsk = z.infer<typeof TagSuggestionAsk>;
+
+export const TagSuggestion = z.object({
+  /** The record it is for; null for one still being written. */
+  record: KnowledgeItemDto.nullable(),
+  /** No tags at all says it applies everywhere. */
+  tags: KnowledgeTags,
+  /** Whether the record's own words say it; false when the model was guessing. */
+  sure: z.boolean(),
+});
+export type TagSuggestion = z.infer<typeof TagSuggestion>;
+
+export const TagSuggestionsDto = z.object({
+  suggestions: z.array(TagSuggestion),
+  /** Whether the sure ones may arrive ticked: false while the builder changes too many of them. */
+  tickSure: z.boolean(),
+  /** Why there are none, in words; null when the question was answered. */
+  unavailable: z.string().nullable(),
+});
+export type TagSuggestionsDto = z.infer<typeof TagSuggestionsDto>;
+
+/** `PATCH /projects/:projectId/tags`: what several records apply to, changed in place. */
+export const TagRecords = z.strictObject({
+  records: z
+    .array(
+      z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal(KnowledgeItemKind.Decision),
+          id: DecisionId,
+          tags: KnowledgeTags,
+        }),
+        z.strictObject({
+          kind: z.literal(KnowledgeItemKind.Principle),
+          id: PrincipleId,
+          tags: KnowledgeTags,
+        }),
+      ]),
+    )
+    .min(1)
+    .max(LOST_PAGE),
+  /** How many sure suggestions the builder was shown, and how many of those they saved as they were. */
+  suggested: z
+    .strictObject({ sure: z.int().nonnegative(), kept: z.int().nonnegative() })
+    .default({ sure: 0, kept: 0 }),
+  dryRun: DryRun,
+});
+export type TagRecords = z.infer<typeof TagRecords>;
+
+/** How many of them were tagged: one that was replaced or withdrawn meanwhile is passed over. */
+export const TagRecordsDto = z.object({ tagged: z.int().nonnegative() });
+export type TagRecordsDto = z.infer<typeof TagRecordsDto>;
+
+/** What a dry run of it says: how many would be tagged now. */
+export const TagRecordsDryRunDto = z.object({
+  dryRun: z.literal(true),
+  wouldTag: z.int().nonnegative(),
+});
+export type TagRecordsDryRunDto = z.infer<typeof TagRecordsDryRunDto>;

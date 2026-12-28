@@ -1,6 +1,8 @@
 # Main reruns failed e2e jobs once
 
 - **Date:** 2026-12-07
+- **Amended by:** `decisions/2026-12-24-a-mac-check-no-runner-took-asks-again.md`, for a `desktop` job no runner took
+- **Amended by:** `decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md`, for which jobs rerun
 
 ## Decision
 

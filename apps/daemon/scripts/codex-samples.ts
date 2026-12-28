@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync } from 'node:zlib';
+import { isPlainObject } from '@10db/contracts';
 import { z } from 'zod';
 
 export class SampleError extends Error {
@@ -39,7 +40,7 @@ const SHAPING = new Set([
 /**
  * Keys that never stop a sample from being valid: annotations, the definitions a `$ref` reads, and
  * constraints the samples meet (`additionalProperties`, since a sample holds only required
- * properties; `format`, `minimum` and `minLength`, which the generated schema test checks).
+ * properties; `format`, `minimum` and `minLength`, which `codex-generate.ts` checks as it writes them).
  */
 const IGNORED = new Set([
   '$schema',
@@ -106,10 +107,6 @@ function unique(values: readonly unknown[]): unknown[] {
   for (const value of values)
     if (!kept.some((other) => isDeepStrictEqual(other, value))) kept.push(value);
   return kept;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The shaping keys of a node, without the one being expanded. */

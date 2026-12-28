@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { PackageJsonFields } from '@10db/contracts';
+import { parentOf } from '../folders';
 import type { Git } from '../git';
 import { PackageManager, type WebPackage } from './serve-command';
 
@@ -17,17 +18,12 @@ const LOCKFILES: ReadonlyMap<string, PackageManager> = new Map([
   ['bun.lockb', PackageManager.Bun],
 ]);
 
-const dirOf = (path: string): string => {
-  const dir = posix.dirname(path);
-  return dir === '.' ? '' : dir;
-};
-
 /** The manager a lockfile at or above `dir` names: the nearest one wins, so a workspace root's serves its packages. */
 function lockfileManager(
   dir: string,
   locks: ReadonlyMap<string, PackageManager>,
 ): PackageManager | null {
-  for (let at = dir; ; at = dirOf(at)) {
+  for (let at = dir; ; at = parentOf(at)) {
     const manager = locks.get(at);
     if (manager !== undefined) return manager;
     if (at === '') return null;
@@ -60,7 +56,7 @@ export async function readServePackages(
     const locks = new Map<string, PackageManager>();
     for (const file of files) {
       const manager = LOCKFILES.get(posix.basename(file));
-      if (manager !== undefined && !locks.has(dirOf(file))) locks.set(dirOf(file), manager);
+      if (manager !== undefined && !locks.has(parentOf(file))) locks.set(parentOf(file), manager);
     }
     const manifests = files
       .filter((p) => posix.basename(p) === 'package.json')
@@ -72,7 +68,7 @@ export async function readServePackages(
       if (file.kind !== 'file') continue;
       const parsed = parsedFields(file.text);
       if (parsed === null) continue;
-      const dir = dirOf(path);
+      const dir = parentOf(path);
       packages.push({
         dir,
         scripts: parsed.scripts ?? {},

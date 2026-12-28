@@ -3,13 +3,15 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import {
   AccountCreatedDto,
+  Answerer,
+  ANSWERER_HEADER,
+  fromTenDb,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
   PassCloseAnswerDto,
   PassClosePreviewDto,
   PassOpenedDto,
-  PassSignOffDto,
   PassViewDto,
   parseItemBody,
   ProjectDto,
@@ -66,7 +68,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitFor } from './fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, waitFor, gitIn } from './fixtures';
 import { alive, orphanGateGroup } from './orphan-gate';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -157,22 +159,10 @@ afterEach(async () => {
 });
 
 const api = () => apiClient(daemon.url, daemon.token);
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const post = (path: string, body: unknown) =>
+  api().send('POST', path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
 /** A commit of `path` off HEAD that no branch names, as a turn's kept commit is. */
 function keptCommit(path: string, content: string): string {
@@ -370,6 +360,14 @@ const firstMessages = (task: TaskDto) =>
     .filter((m) => m.author === 'builder')
     .map((m) => m.body);
 
+/** The pass as the list of live passes reads it. */
+async function viewOf(passId: string): Promise<PassViewDto> {
+  const views = await api().get('/passes?live=true', z.array(PassViewDto));
+  const view = views.find((v) => v.pass.id === passId);
+  if (!view) throw new Error(`no live pass ${passId}`);
+  return view;
+}
+
 describe('POST /projects/:projectId/passes', () => {
   it("opens a pass on the folder with each page's first message, and the pass reads back", async () => {
     const project = await projectWith(PAGES);
@@ -384,10 +382,10 @@ describe('POST /projects/:projectId/passes', () => {
     expect(opened.pass).toMatchObject({ state: 'OPEN', returnBranch: 'main' });
     // Your folder is not switched: the pass has its own copy.
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    // A task with a description starts from it; one without has nothing to start from.
-    expect(firstMessages(settings)).toEqual(['Tidy the form']);
+    // A task with a description starts from it, not in the builder's name; one without has nothing to start from.
+    expect(firstMessages(settings)).toEqual([fromTenDb('Tidy the form')]);
     expect(firstMessages(people)).toEqual([]);
-    const view = await api().get(`/passes/${opened.pass.id}`, PassViewDto);
+    const view = await viewOf(opened.pass.id);
     expect(view.pass.id).toBe(opened.pass.id);
     expect(view.pages.map((p) => [p.taskId, p.area])).toEqual([
       [settings.id, 'settings'],
@@ -517,7 +515,7 @@ async function postMessage(task: TaskDto, text: string, path = 'thread', mention
   if (mention !== undefined) form.set('mention', mention);
   const res = await fetch(`${daemon.url}/tasks/${task.id}/${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}` },
+    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     body: form,
   });
   return res.status;
@@ -561,7 +559,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
 
     expect(res.status).toBe(204);
@@ -580,7 +578,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(res.status).toBe(204);
     expect(runOf(task)).toEqual(ready);
@@ -609,6 +607,7 @@ describe("a page's messages and Stop over HTTP", () => {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${daemon.token}`,
+              [ANSWERER_HEADER]: Answerer.Builder,
               'content-type': 'application/json',
             },
             body: JSON.stringify({ text: 'And this', mentions: [file] }),
@@ -627,7 +626,7 @@ describe("a page's messages and Stop over HTTP", () => {
     const task = await taskOn(project, 'Settings: alone', ['settings']);
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(res.status).toBe(409);
   });
@@ -637,7 +636,11 @@ describe('Sign Off over HTTP', () => {
   const signOffOf = (pass: { id: PassDto['id'] }, task: TaskDto, method = 'POST') =>
     fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/sign-off`, {
       method,
-      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       ...(method === 'POST' ? { body: '{}' } : {}),
     });
   const readyOf = async (title: string) => {
@@ -663,11 +666,6 @@ describe('Sign Off over HTTP', () => {
     const res = await signOffOf(pass, task);
 
     expect(res.status).toBe(202);
-    expect(PassSignOffDto.parse(await res.json())).toEqual({
-      taskId: task.id,
-      state: 'signing_off',
-      waitsFor: null,
-    });
     await waitFor(() => runOf(task).state === 'DONE');
     const branch = passBranch(pass);
     expect(rawGit('log', '--format=%s', `${pass.startSha}..${branch}`)).toBe(task.title);
@@ -804,7 +802,7 @@ describe("a page's failed turn over HTTP", () => {
 
   it('shows why on the page, and Retry Turn queues the failed message and withdraws the flag', async () => {
     const { task, pass, flag } = await failedPage();
-    const view = await api().get(`/passes/${pass.id}`, PassViewDto);
+    const view = await viewOf(pass.id);
     expect(view.pages[0]?.failure).toEqual({ failureKind: 'session_failed', retryItemId: flag.id });
 
     const res = await post(`/inbox/${flag.id}/answer`, { choice: 'retry_turn' });
@@ -908,7 +906,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const { task, pass } = await openedPage(WORKING);
     await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(preview.status).toBe(200);
     expect(TakeOutPreviewDto.parse(await preview.json())).toEqual({ shared: [] });
@@ -926,7 +924,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const { task, pass } = await openedPage(SHARED);
     await waitFor(() => existsSync(inCopy(SHARED_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(TakeOutPreviewDto.parse(await preview.json())).toEqual({
       shared: [{ seq: 1, paths: [SHARED_FILE], dropRefusal: null, laterPages: [] }],

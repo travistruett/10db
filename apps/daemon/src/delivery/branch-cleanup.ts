@@ -6,7 +6,6 @@ import { post, raise, withdraw, type DeliveryContext } from './context';
 import { keepTip } from './kept-tip';
 import { abandonedRef } from './lane-branch';
 
-/** What `removeBranch` did. */
 export type BranchRemoval =
   | { readonly kind: 'removed' }
   /** There is no such local branch. */

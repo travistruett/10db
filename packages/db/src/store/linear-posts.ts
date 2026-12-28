@@ -68,6 +68,16 @@ function pendingByIds(ctx: WriteContext, ids: readonly LinearPostId[]): PostRow[
     .all();
 }
 
+function recordedById(ctx: WriteContext, id: LinearPostId): PostRow | undefined {
+  return ctx.tx
+    .select()
+    .from(schema.linearPosts)
+    .where(
+      and(eq(schema.linearPosts.id, id), eq(schema.linearPosts.state, LinearPostState.Recorded)),
+    )
+    .get();
+}
+
 /** Inserts unless (taskId, dedupeKey) exists; returns the row or null for a repeat. */
 export function enqueueLinearPost(
   ctx: WriteContext,
@@ -179,8 +189,8 @@ export function recordLinearPosts(
     outcome.state === 'recorded'
       ? {
           state: LinearPostState.Recorded,
-          commentIds: [...outcome.commentIds],
-          statusSet: outcome.statusSet,
+          commentIds: [],
+          statusSet: null,
           attachmentUrl: outcome.attachmentUrl,
         }
       : { state: LinearPostState.Withheld, withheldPattern: outcome.pattern };
@@ -209,13 +219,7 @@ export function attachLinearCommentId(
   id: LinearPostId,
   commentId: string,
 ): void {
-  const row = ctx.tx
-    .select()
-    .from(schema.linearPosts)
-    .where(
-      and(eq(schema.linearPosts.id, id), eq(schema.linearPosts.state, LinearPostState.Recorded)),
-    )
-    .get();
+  const row = recordedById(ctx, id);
   if (row === undefined || row.commentIds.length > 0) return;
   ctx.tx
     .update(schema.linearPosts)
@@ -227,13 +231,7 @@ export function attachLinearCommentId(
 
 /** Adds the status the run set to a recorded row that has none yet; any other row is left as it is. */
 export function attachLinearStatusSet(ctx: WriteContext, id: LinearPostId, status: string): void {
-  const row = ctx.tx
-    .select()
-    .from(schema.linearPosts)
-    .where(
-      and(eq(schema.linearPosts.id, id), eq(schema.linearPosts.state, LinearPostState.Recorded)),
-    )
-    .get();
+  const row = recordedById(ctx, id);
   if (row === undefined) return;
   if (row.statusSet !== null) return;
   ctx.tx
@@ -249,13 +247,7 @@ export function attachLinearStatusSet(ctx: WriteContext, id: LinearPostId, statu
  * without answering, so the update is never owed again. A row with a comment id was written and is left as it is.
  */
 export function noteLinearPostError(ctx: WriteContext, id: LinearPostId, error: string): void {
-  const row = ctx.tx
-    .select()
-    .from(schema.linearPosts)
-    .where(
-      and(eq(schema.linearPosts.id, id), eq(schema.linearPosts.state, LinearPostState.Recorded)),
-    )
-    .get();
+  const row = recordedById(ctx, id);
   if (row === undefined || row.commentIds.length > 0) return;
   ctx.tx
     .update(schema.linearPosts)
@@ -277,13 +269,7 @@ export function reopenLinearPost(
   dueAt: string,
   maxTries: number | null,
 ): void {
-  const row = ctx.tx
-    .select()
-    .from(schema.linearPosts)
-    .where(
-      and(eq(schema.linearPosts.id, id), eq(schema.linearPosts.state, LinearPostState.Recorded)),
-    )
-    .get();
+  const row = recordedById(ctx, id);
   if (row === undefined || row.commentIds.length > 0) return;
   const tries = maxTries === null ? 0 : row.tries + 1;
   const failed = maxTries !== null && tries >= maxTries;

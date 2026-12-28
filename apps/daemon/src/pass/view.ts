@@ -41,7 +41,6 @@ import {
   openPreviewMark,
   type DbReader,
 } from '@10db/db';
-import { copyWaitOf, type RunWaitOf } from './copy-wait';
 import { signingOff } from './sign-off';
 
 /** The name of the 10db.json setup action a pass's copy is running now; null while none runs. */
@@ -116,6 +115,7 @@ function pageView(
   const areaName = area?.name ?? task.areas[0] ?? '';
   const run = task.workstreamId === null ? null : getWorkstream(db, task.workstreamId);
   const turn = turns.filter((t) => t.taskId === task.id).at(-1);
+  // Any message starts the page's first turn, whoever sent it.
   const spokenTo = listTaskThreadRows(db, task.id).some(
     (m) => m.author === TaskMessageAuthor.Builder && m.createdAt >= pass.openedAt,
   );
@@ -162,14 +162,12 @@ function previewOf(db: DbReader, pass: PassDto, task: TaskDto): PassPageDto['pre
 
 /**
  * The pass, a page for each task in it now with its latest turn in this pass, the timing of every turn
- * of the pass, a task taken out of it included, what its close reads, and what holds its copy back in the
- * queue (`waitOf`, the scheduler's waits). `setupActionOf` names the 10db.json setup action its copy is
- * running now, which only the daemon that runs it knows. Reads only.
+ * of the pass, a task taken out of it included, and what its close reads. `setupActionOf` names the
+ * 10db.json setup action its copy is running now, which only the daemon that runs it knows. Reads only.
  */
 export function passView(
   db: DbReader,
   passId: PassId,
-  waitOf: RunWaitOf,
   setupActionOf: SetupActionOf = () => null,
 ): PassViewDto {
   const pass = getPass(db, passId);
@@ -181,7 +179,6 @@ export function passView(
     pass,
     pages: listPassTasks(db, passId).map((task) => pageView(db, pass, areas, turns, waits, task)),
     preview: getPassPreview(db, passId),
-    copyWait: copyWaitOf(db, pass, waitOf),
     copySetupAction: setupActionOf(passId),
     turns: turns.map((t) => ({
       taskId: t.taskId,

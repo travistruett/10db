@@ -8,7 +8,7 @@ import type { FakeScriptBook } from '../src/sessions';
 import { readStoppedRun, retryWorkstream } from '../src/team';
 import { createTestEngine, type TestEngine } from './engine';
 import { waitFor } from './fixtures';
-import { commit, runnerScenario, turn, write } from './runner-scenario';
+import { runnerScenario, turn, implement } from './runner-scenario';
 
 let engine: TestEngine;
 const { ws } = runnerScenario(() => engine);
@@ -25,11 +25,6 @@ const DIAGNOSIS = JSON.stringify({
   note: NOTE,
 });
 
-const build = (opId: string) => [
-  write('src/api/a.txt', opId),
-  commit(opId, ['src/api/a.txt']),
-  turn,
-];
 const verdict = (opId: string, of: 'approve' | 'reject') => [
   {
     do: 'mcp' as const,
@@ -53,9 +48,9 @@ const plan = {
 };
 /** Built, rejected, fixed and rejected again, which is every round a Standard task has. */
 const REJECTED_TWICE = [
-  build('op-stop-0001'),
+  implement('op-stop-0001'),
   verdict('op-stop-0002', 'reject'),
-  build('op-stop-0003'),
+  implement('op-stop-0003'),
   verdict('op-stop-0004', 'reject'),
 ];
 
@@ -87,7 +82,7 @@ async function runUntilStopped(id: WorkstreamId): Promise<void> {
 
 async function stopsAtItsReview(script: FakeScriptBook[string]): Promise<WorkstreamId> {
   engine = await createTestEngine({ Alpha: script });
-  const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+  const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
   await runUntilStopped(workstream.id);
   expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'rejected_at_limit' });
   return workstream.id;
@@ -99,13 +94,10 @@ const cards = () =>
   );
 
 describe('a run its review stopped', () => {
-  // Value: protects=10db finishes a stopped run by itself, with the diagnosis in hand and one model up;
-  // fails_when=it raises a card first, retries blind or on the same model, or calls its own retry the builder's;
-  // why_new=core recovery: 10db starts work by itself; no_claim=that a real model's diagnosis is right.
   it('is tried again with what stopped it, planning first on a stronger model, and finishes with no card', async () => {
     const id = await stopsAtItsReview([
       ...REJECTED_TWICE,
-      [plan, ...build('op-stop-0005')],
+      [plan, ...implement('op-stop-0005')],
       verdict('op-stop-0006', 'approve'),
     ]);
     expect(cards()).toEqual([]);
@@ -131,9 +123,6 @@ describe('a run its review stopped', () => {
     expect(reasons).not.toContain('retried by the builder');
   });
 
-  // Value: protects=two tries bound what 10db spends, and code that did not change is not reviewed again;
-  // fails_when=a third try starts, an unchanged build is reviewed, or the parked run asks the builder;
-  // why_new=core recovery: 10db starts work by itself; no_claim=what the Inbox draws.
   it('is parked quietly after two tries that changed nothing, neither of them reviewed', async () => {
     const id = await stopsAtItsReview([...REJECTED_TWICE, [turn], [turn]]);
     const runs = finishing(() => Promise.resolve(DIAGNOSIS));
@@ -157,9 +146,6 @@ describe('a run its review stopped', () => {
     });
   });
 
-  // Value: protects=a restart neither loses a stopped run nor tries it twice, and someone else's retry wins;
-  // fails_when=a run due at the stop is left with no card and no try, or a retry by someone else keeps 10db's tries;
-  // why_new=core recovery: 10db starts work by itself; no_claim=the whole daemon's start order.
   it('is tried once after a restart cut its question short, and is left alone once someone else retried it', async () => {
     const id = await stopsAtItsReview([...REJECTED_TWICE, [turn], [turn]]);
     let asked = false;
@@ -197,15 +183,12 @@ describe('a run its review stopped', () => {
     expect(ws(id).nextAction).toMatchObject({ kind: 'fix' });
   });
 
-  // Value: protects=a run whose checks keep failing is finished by 10db, from the check's own output;
-  // fails_when=it raises a card first, or its try starts without the output or on the same model;
-  // why_new=core recovery: 10db starts work by itself; no_claim=that a real model fixes the check.
   it('is tried again with the output of the check that kept failing, and finishes with no card', async () => {
     engine = await createTestEngine(
-      { Alpha: [build('op-stop-0001'), [turn], [turn], [turn], build('op-stop-0005')] },
+      { Alpha: [implement('op-stop-0001'), [turn], [turn], [turn], implement('op-stop-0005')] },
       { gateCommand: "grep -q op-stop-0005 src/api/a.txt || { echo 'error: no rows'; exit 2; }" },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
     await runUntilStopped(workstream.id);
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
     expect(cards()).toEqual([]);

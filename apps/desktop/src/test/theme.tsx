@@ -5,7 +5,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { shikiAdapter } from '../conversation/shiki';
 import { cssVariablesResolver, theme } from '../theme';
 
-function Themed({ children }: { readonly children: ReactNode }) {
+export function Themed({ children }: { readonly children: ReactNode }) {
   return (
     <MantineProvider
       theme={theme}

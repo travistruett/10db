@@ -13,6 +13,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { SandboxProfileError } from './profile';
+import { isMissing } from '../error-code';
 
 /**
  * Where pnpm keeps its store locks: a directory per user in the system temp dir. pnpm names it by
@@ -218,8 +219,4 @@ function moveAside(dir: string, privateRoot: string): string | null {
   if (lstatSync(aside).isDirectory()) return aside;
   unlinkSync(aside);
   return null;
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }

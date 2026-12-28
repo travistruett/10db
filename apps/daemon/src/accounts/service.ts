@@ -21,13 +21,11 @@ import {
   type AccountIdentityDto,
   type AccountPatch,
   type AccountPauseDto,
-  type AccountSignInDto,
   type AccountUsageDto,
 } from '@10db/contracts';
 import {
   accountUsage,
   archiveAccount,
-  getAccount,
   getAccountRow,
   insertAccount,
   listAccounts,
@@ -41,7 +39,6 @@ import {
   accountItemLabel,
   KeychainError,
   secretFingerprint,
-  signInCommandFor,
   type Keychain,
   type Launcher,
 } from '../environment';
@@ -70,7 +67,6 @@ export interface AccountService {
   patch(id: AccountId, patch: AccountPatch): AccountDto;
   archive(id: AccountId): AccountDto;
   setSecret(id: AccountId, input: AccountSecretInput): AccountDto;
-  signIn(id: AccountId): AccountSignInDto;
   identity(id: AccountId): Promise<AccountIdentityDto>;
   /**
    * Starts the browser sign-in of an account that signs in with a login (a Claude subscription or a
@@ -107,10 +103,6 @@ const nothingSeen = (id: AccountId): Omit<AccountIdentityDto, 'refusal'> => ({
   accountId: id,
   email: null,
   organization: null,
-  apiProvider: null,
-  apiKeySource: null,
-  tokenSource: null,
-  subscription: false,
   models: [],
 });
 
@@ -163,11 +155,6 @@ export function createAccountService(deps: {
     deps.runtime.saved(id);
     deps.onSaved();
   };
-  const signInOf = (account: AccountDto): AccountSignInDto | null =>
-    signsInWithLogin(account.kind)
-      ? { accountId: account.id, configDir: account.configDir, command: signInCommandFor(account) }
-      : null;
-
   /** The one sign-in in progress, or being started, across all accounts. */
   let connecting: ConnectSlot | null = null;
   let stopping = false;
@@ -237,7 +224,7 @@ export function createAccountService(deps: {
         return created;
       });
       deps.onCreated?.();
-      return { account, signIn: signInOf(account) };
+      return { account };
     },
     patch(id, patch) {
       const account = deps.state.write((ctx) => patchAccount(ctx, id, patch));
@@ -279,14 +266,6 @@ export function createAccountService(deps: {
       );
       saved(id);
       return account;
-    },
-    signIn(id) {
-      const signIn = signInOf(getAccount(db, id));
-      if (!signIn)
-        throw new InvalidError(
-          'Only a Claude subscription or a ChatGPT plan account signs in with a login command',
-        );
-      return signIn;
     },
     async identity(id) {
       const row = getAccountRow(db, id);
@@ -343,10 +322,6 @@ export function createAccountService(deps: {
         accountId: id,
         email: seen.email ?? null,
         organization: seen.organization ?? null,
-        apiProvider: seen.apiProvider ?? null,
-        apiKeySource: seen.apiKeySource ?? null,
-        tokenSource: seen.tokenSource ?? null,
-        subscription: Boolean(seen.subscriptionType),
         models: (seen.models ?? []).map((m) => m.id),
         refusal: refusal ?? unconfirmed,
       };

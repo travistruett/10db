@@ -23,7 +23,6 @@ import {
   findShapeLinkOfGoal,
   getDecision,
   getGoal,
-  getPrinciple,
   getShapeAccept,
   getTask,
   insertPerson,
@@ -39,6 +38,7 @@ import {
   listShapeProposals,
   listShapeQuestions,
   schema,
+  listPrinciples,
   searchPrincipleIds,
   seedProject,
   supersedeDecision,
@@ -278,14 +278,9 @@ describe('Undo Accept', () => {
     expect(
       searchPrincipleIds(store.db, { projectId, query: 'small pull requests', limit: 5 }),
     ).toEqual([]);
-    expect(
-      searchPrincipleIds(store.db, {
-        projectId,
-        query: 'small pull requests',
-        limit: 5,
-        history: true,
-      }).map((id) => getPrinciple(store.db, id).state),
-    ).toEqual([KnowledgeState.Withdrawn]);
+    expect(listPrinciples(store.db, { projectId, history: true }).map((p) => p.state)).toEqual([
+      KnowledgeState.Withdrawn,
+    ]);
   });
 
   it('lets a session started to discuss a goal add under it, and Undo takes back only the addition', () => {

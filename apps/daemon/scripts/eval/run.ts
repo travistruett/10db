@@ -3,6 +3,8 @@ import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
+  Answerer,
+  ANSWERER_HEADER,
   ClaimKind,
   DEFAULT_HAZARDS,
   FixBy,
@@ -13,10 +15,10 @@ import {
   ProjectDto,
   TaskDto,
   WorkstreamDto,
-  WorkstreamState,
   WorkstreamStep,
   type PlaybookInput,
   type Rigor,
+  TERMINAL_STATES,
 } from '@10db/contracts';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -208,7 +210,12 @@ async function api<T>(
 ): Promise<T> {
   const res = await fetch(`${d.url}${path}`, {
     method: body === undefined ? 'GET' : method,
-    headers: { Authorization: `Bearer ${d.token}`, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${d.token}`,
+      'Content-Type': 'application/json',
+      // The run stands in for the builder, whose approval a plan card needs.
+      [ANSWERER_HEADER]: Answerer.Builder,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!res.ok) throw new EvalRunError(`${path} → ${String(res.status)} ${await res.text()}`);
@@ -234,11 +241,7 @@ const SessionRow = z.object({
 const Name = z.object({ name: z.string() });
 const ClaimRow = z.object({ kind: z.string(), name: z.string() });
 
-const ENDED: ReadonlySet<string> = new Set([
-  WorkstreamState.Done,
-  WorkstreamState.Failed,
-  WorkstreamState.Cancelled,
-]);
+const ENDED: ReadonlySet<string> = new Set<string>(TERMINAL_STATES);
 
 /** Answers the workstream's plan card, if its rigor asks the builder to approve the plan. */
 async function approvePlans(d: Daemon, workstreamId: string): Promise<void> {

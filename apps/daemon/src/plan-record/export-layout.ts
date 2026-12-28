@@ -1,12 +1,12 @@
-import type {
-  AnchorResult,
-  BundleOrigin,
-  PlanAlternative,
-  PlanAnchor,
-  PlanEntryBody,
-  PlanEntryState,
-  ShapeFindingState,
+import {
   ShapeProposalState,
+  type AnchorResult,
+  type BundleOrigin,
+  type PlanAlternative,
+  type PlanAnchor,
+  type PlanEntryBody,
+  type PlanEntryState,
+  type ShapeFindingState,
 } from '@10db/contracts';
 
 // A Plan's record as Markdown files: the documents verbatim, and the rest written out for reading.
@@ -262,7 +262,10 @@ function questionsFile(record: PlanRecordForExport): string {
     lines.push(
       `- ${q.key} (for ${q.for}): ${q.text}${q.blocks === null ? '' : ` Blocks: ${q.blocks}.`} State: ${q.state}.`,
     );
-  const open = record.decisions.filter((d) => d.decidedAt === null);
+  // Accepting in 10db changes only the state; only an imported decision carries `decidedAt`.
+  const open = record.decisions.filter(
+    (d) => d.state === ShapeProposalState.Pending && d.decidedAt === null,
+  );
   if (open.length > 0) {
     lines.push('', '## Decisions still open', '');
     for (const d of open) lines.push(`- ${d.key}: ${d.question} Proposed: ${d.choice}.`);

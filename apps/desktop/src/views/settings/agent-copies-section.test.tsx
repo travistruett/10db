@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 
 const check = SystemCheckDto.parse({
-  loginEnv: { source: 'login_shell', warning: null },
-  claudeCode: { verifiedOn: '2.1.302', warning: null },
-  codex: { verifiedOn: '0.167.0', warning: null },
+  loginEnv: { warning: null },
+  claudeCode: { warning: null },
+  codex: { warning: null },
   tools: [],
   agents: [
     {
@@ -36,7 +36,7 @@ const check = SystemCheckDto.parse({
       setAside: { version: '0.170.0', reason: 'it kept crashing sessions' },
     },
   ],
-  agentUpdates: { enabled: true, isDefault: true },
+  agentUpdates: { enabled: true },
 });
 
 describe('Settings › Updates agents', () => {

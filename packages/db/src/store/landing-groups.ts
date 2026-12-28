@@ -20,11 +20,7 @@ import type { DbReader, WriteContext } from './store';
 function toDto(row: typeof schema.landingGroups.$inferSelect): LandingGroupDto {
   return {
     id: row.id,
-    projectId: row.projectId,
     title: row.title,
-    shapeId: row.shapeId,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
   };
 }
 
@@ -32,17 +28,6 @@ export function getLandingGroup(db: DbReader, id: LandingGroupId): LandingGroupD
   const row = db.select().from(schema.landingGroups).where(eq(schema.landingGroups.id, id)).get();
   if (!row) throw new NotFoundError('landing group', id);
   return toDto(row);
-}
-
-/** The project's landing groups, oldest first. */
-export function listLandingGroups(db: DbReader, projectId: ProjectId): LandingGroupDto[] {
-  return db
-    .select()
-    .from(schema.landingGroups)
-    .where(eq(schema.landingGroups.projectId, projectId))
-    .orderBy(schema.landingGroups.createdAt, schema.landingGroups.id)
-    .all()
-    .map(toDto);
 }
 
 /**

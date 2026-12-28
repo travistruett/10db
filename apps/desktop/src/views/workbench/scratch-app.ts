@@ -1,5 +1,6 @@
 import type { CopyId, PickArrived, ProjectId, TaskId } from '@10db/contracts';
 import { useSyncExternalStore } from 'react';
+import { createListeners } from '../../shell/listeners';
 
 // Preview the App's Preview belongs to no task: what it shows, and the first note made in it, wait here until a
 // page is known for the note.
@@ -20,15 +21,11 @@ const apps = new Map<ProjectId, ScratchApp>();
 let held: readonly HeldNote[] = [];
 const placed = new Map<string, TaskId>();
 const removed = new Set<string>();
-const listeners = new Set<() => void>();
-
-const changed = (): void => {
-  for (const listener of listeners) listener();
-};
+const listeners = createListeners();
 
 const release = (pickId: string): void => {
   held = held.filter((note) => note.arrived.pick.id !== pickId);
-  changed();
+  listeners.notify();
 };
 
 export const scratchApps = {
@@ -38,7 +35,7 @@ export const scratchApps = {
   get: (projectId: ProjectId): ScratchApp | undefined => apps.get(projectId),
   hold: (note: HeldNote): void => {
     held = [...held, note];
-    changed();
+    listeners.notify();
   },
   /** Lets go of a held note, whether it was placed or dropped. */
   release,
@@ -61,11 +58,5 @@ export const scratchApps = {
 
 /** The notes being held for a page, oldest first, re-read as they change. */
 export function useHeldNotes(): readonly HeldNote[] {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => held,
-  );
+  return useSyncExternalStore(listeners.subscribe, () => held);
 }

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, type FolderRead } from './index';
 
 const git = createGit();
@@ -13,13 +13,7 @@ afterEach(() => {
   built = false;
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 const write = (rel: string, text: string) => {
   writeFileSync(join(repo.path, rel), text);
 };

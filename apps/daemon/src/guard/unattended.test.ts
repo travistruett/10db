@@ -210,7 +210,6 @@ describe('the guard’s asks, answered for a lane nobody watches', () => {
       hazards: DEFAULT_HAZARDS,
       claims: CLAIMS,
       readOnly: false,
-      delivery: 'pull_request',
       protectedPaths: protectedPaths({
         dataDir: '/tmp/10db-data',
         home: homedir(),
@@ -362,7 +361,6 @@ describe('the floor’s refusals, listed for a lane nobody watches', () => {
       hazards: DEFAULT_HAZARDS,
       claims: [{ kind: ClaimKind.Area, name: 'all' }],
       readOnly: false,
-      delivery: 'pull_request',
       protectedPaths: protectedPaths({
         dataDir: '/tmp/10db-data',
         home: homedir(),

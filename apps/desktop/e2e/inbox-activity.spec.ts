@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { AGENT_CLIENT_HEADER, AgentClient } from '@10db/contracts';
+import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
+import { toolsAreInstalled } from './claude-is-installed';
 import { expectAccessible } from './expect-accessible';
-import { E2E_DATA, E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth } from './shape-project';
@@ -29,33 +31,12 @@ const Notices = z.object({
 const OpenCards = z.array(z.looseObject({ id: z.string(), projectId: z.string() }));
 const Batches = z.array(z.looseObject({ id: z.string(), title: z.string() }));
 
-const SystemAnswer = z.looseObject({
-  tools: z.array(
-    z.looseObject({
-      name: z.string(),
-      path: z.string().nullable(),
-      version: z.string().nullable(),
-    }),
-  ),
-});
-
-/** Every tool the system check looks for is found, so the rail's badge is the daemon's count alone. */
-async function toolsAreInstalled(page: Page): Promise<void> {
-  await page.route(`${daemonUrl}/system*`, async (route) => {
-    const response = await route.fetch({ maxRetries: 2 });
-    const body = SystemAnswer.parse(await response.json());
-    for (const tool of body.tools) {
-      tool.path ??= `/usr/local/bin/${tool.name}`;
-      tool.version ??= '1.0.0';
-    }
-    await route.fulfill({ response, json: body });
-  });
-}
-
 let projectId = '';
 
 /** A disposable repository, its git config from nowhere but itself, with the batch's branch cut at `HEAD`. */
 function createRepository(): void {
+  // A retry runs this again, on the repository the first attempt left.
+  rmSync(REPO, { recursive: true, force: true });
   mkdirSync(REPO, { recursive: true });
   const globalConfig = join(E2E_DIR, 'activity-gitconfig');
   writeFileSync(globalConfig, '');
@@ -116,19 +97,16 @@ async function seedProject(request: APIRequestContext): Promise<string> {
     join(E2E_DATA, '10db.sqlite'),
     JSON.stringify({
       projectId: id,
-      worktreeRoot: E2E_DIR,
       open: [
         {
           taskId: Created.parse(await task.json()).id,
           title: BATCH_TITLE,
           // Held, so no lane picks it up and fails it into a card of its own.
           state: 'HELD',
-          worktree: false,
           branch: BRANCH,
           baseSha: head(),
         },
       ],
-      shipped: [],
     }),
   );
   return id;
@@ -225,12 +203,67 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Activity' });
   await expect(drawer.getByRole('button', { name: new RegExp(NOTICE_LINE) })).toBeVisible();
-  await drawer.getByLabel('Decided For You').check();
+  const shown = drawer.getByRole('radiogroup', { name: 'Show' });
+  await shown.locator('label', { hasText: 'Decided For You' }).click();
   await expect(drawer.getByRole('button', { name: new RegExp(NOTICE_LINE) })).toHaveCount(0);
 
   expect(await openTotal(request)).toBe(openBefore);
   expect(await openCardIds(request)).toEqual(cardsBefore);
   expect(await badgeText()).toBe(settled);
+});
+
+const Projects = z.array(
+  z.looseObject({
+    id: z.string(),
+    hazards: z.array(z.looseObject({ name: z.string(), globs: z.array(z.string()) })),
+  }),
+);
+
+test('an agent’s change of a setting shows its old and new value under Agents, and Undo puts the old one back', async ({
+  page,
+  request,
+}) => {
+  const schemaFiles = async (): Promise<string[] | undefined> => {
+    const response = await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 });
+    return Projects.parse(await response.json())
+      .find((project) => project.id === projectId)
+      ?.hazards.find((hazard) => hazard.name === 'schema')?.globs;
+  };
+  const setHazard = async (headers: Record<string, string>, globs: string[]): Promise<void> => {
+    const response = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers,
+      data: { hazards: [{ name: 'schema', globs, commands: [] }] },
+    });
+    expect(response.ok()).toBe(true);
+  };
+  await setHazard(auth, ['db/**']);
+  // Without the window's own header the caller is an agent, whatever token it holds. It may only add to a hazard.
+  await setHazard(
+    {
+      Authorization: `Bearer ${E2E_TOKEN}`,
+      [AGENT_CLIENT_HEADER]: AgentClient.ClaudeCode,
+    },
+    ['db/**', 'sql/**'],
+  );
+  expect(await schemaFiles()).toEqual(['db/**', 'sql/**']);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Activity' });
+  const change = drawer.getByRole('button', {
+    name: /An agent changed Hazards: schema: db\/\*\* → db\/\*\*, sql\/\*\*/,
+  });
+  await expect(change).toBeVisible();
+  const shown = drawer.getByRole('radiogroup', { name: 'Show' });
+  await shown.locator('label', { hasText: 'Decided For You' }).click();
+  await expect(change).toHaveCount(0);
+  await shown.locator('label', { hasText: 'Agents' }).click();
+  await expect(change).toContainText('Says it is Claude Code');
+  await change.click();
+  await drawer.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(drawer.getByText('Undone', { exact: true })).toBeVisible();
+  expect(await schemaFiles()).toEqual(['db/**']);
 });
 
 const UpdateRows = z.object({

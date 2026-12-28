@@ -1,8 +1,10 @@
 /**
- * What a lane's browser may reach: only loopback servers the session itself started. Pure rules; the
- * readings they judge come from `port-owner.ts`, and `lane-proxy.ts` enforces the verdicts on every
- * connection the browser makes.
+ * What a session's browser may reach: only loopback servers the session itself started, and in a Full
+ * access chat any loopback server. Pure rules; the readings they judge come from `port-owner.ts`, and
+ * `lane-proxy.ts` enforces the verdicts on every connection the browser makes.
  */
+
+import { isEqualOrUnder } from '../sandbox';
 
 /** A browser's request target, read before any reading: a loopback port, or why not. */
 export type LaneTarget =
@@ -167,6 +169,10 @@ export interface PortSession {
   readonly registeredCheckouts: readonly string[];
   /** The project lets lane commands bind localhost (`sandboxLoopback`). */
   readonly loopback: boolean;
+  /** A Full access chat: the builder allows every loopback server, whoever started it. */
+  readonly anyLoopback?: boolean;
+  /** A chat's browser, so a refusal says "chat" where a lane's says "lane". */
+  readonly chat?: boolean;
   /** The builder's app port a QA step in their folder may reach, whoever listens; null otherwise. */
   readonly builderAppPort: number | null;
   /** `${pid}:${startedAt}` of every process in any lane session's ledger, this one's and the others'. */
@@ -217,10 +223,6 @@ function bare(address: string): string {
   return address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address;
 }
 
-function isEqualOrUnder(path: string, dir: string): boolean {
-  return path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
-}
-
 /**
  * The ownership rule. The daemon's and every lane proxy's port are refused before any reading. A port the
  * rules would own is answered `probe` until `acceptors` says who answers a connection to it: the listeners
@@ -241,7 +243,22 @@ export function portVerdict(input: {
   if (listeners === 'unread') {
     return { kind: 'refused', why: `the listeners on ${String(port)} could not be read` };
   }
-  if (listeners.length === 0) return { kind: 'refused', why: `nothing listens on ${String(port)}` };
+  // A contained chat with the switch off: its server cannot bind, so the switch is why, listening or not.
+  const chatLoopbackOff =
+    session.chat === true && !session.loopback && session.anyLoopback !== true;
+  if (listeners.length === 0) {
+    return chatLoopbackOff
+      ? loopbackOffRefusal(port)
+      : { kind: 'refused', why: `nothing listens on ${String(port)}` };
+  }
+
+  if (session.anyLoopback === true) {
+    const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
+    return connectTo === null
+      ? { kind: 'refused', why: `${String(port)} is not bound to loopback` }
+      : { kind: 'owned', connectTo };
+  }
+  const whose = session.chat === true ? 'chat' : 'lane';
 
   const ownedByLedger = (chain: Chain): boolean =>
     chain.some((p) => session.members.has(`${String(p.pid)}:${p.startedAt}`)) &&
@@ -351,7 +368,7 @@ export function portVerdict(input: {
       const pid = head.chain[0]?.pid;
       return pid !== undefined && listeners.every((l) => l.chain.some((p) => p.pid === pid));
     });
-    if (inALane || !oneServer) return sharedRefusal(port);
+    if (inALane || !oneServer) return sharedRefusal(port, whose);
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
     if (connectTo === null) {
       return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
@@ -368,7 +385,7 @@ export function portVerdict(input: {
     const wildcard = ips.some((ip) => ip === '0.0.0.0' || ip === '::');
     const v6Alone = ips.includes('::') && !ips.includes('0.0.0.0') && !ips.includes('127.0.0.1');
     if (pubs.every((c) => isInsideCopy(c.workingDir, session)) && known) {
-      if (wildcard && ipv4Loopback) return sharedRefusal(port);
+      if (wildcard && ipv4Loopback) return sharedRefusal(port, whose);
       if (v6Alone) {
         return {
           kind: 'refused',
@@ -387,9 +404,12 @@ export function portVerdict(input: {
     };
   }
   if (pubs.some((c) => !isInsideCopy(c.workingDir, session))) {
-    return { kind: 'refused', why: `${String(port)}'s stack was started outside this lane's copy` };
+    return {
+      kind: 'refused',
+      why: `${String(port)}'s stack was started outside this ${whose}'s copy`,
+    };
   }
-  if (ledgerOwners.length > 0) return sharedRefusal(port);
+  if (ledgerOwners.length > 0) return sharedRefusal(port, whose);
   {
     const other = pubs.find((c) => {
       const ip = bare(c.hostIp);
@@ -402,7 +422,8 @@ export function portVerdict(input: {
       };
     }
   }
-  return { kind: 'refused', why: `${String(port)} is not a server this lane started` };
+  if (chatLoopbackOff) return loopbackOffRefusal(port);
+  return { kind: 'refused', why: `${String(port)} is not a server this ${whose} started` };
 }
 
 /**
@@ -423,6 +444,16 @@ function isInsideCopy(dir: string | null, session: PortSession): boolean {
   );
 }
 
-function sharedRefusal(port: number): PortVerdict {
-  return { kind: 'refused', why: `${String(port)} is shared with a server that isn't this lane's` };
+function loopbackOffRefusal(port: number): PortVerdict {
+  return {
+    kind: 'refused',
+    why: `${String(port)} is out of reach while this project's Allow localhost is off (Settings › Sandbox)`,
+  };
+}
+
+function sharedRefusal(port: number, whose: 'chat' | 'lane'): PortVerdict {
+  return {
+    kind: 'refused',
+    why: `${String(port)} is shared with a server that isn't this ${whose}'s`,
+  };
 }

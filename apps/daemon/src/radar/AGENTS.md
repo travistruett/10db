@@ -17,11 +17,10 @@
   principle with `via: 'radar'`, a Plan chat) and then moves the finding in its own write; a finding that is not
   open or discussing is a 409. `finding-text.ts` renders the finding as the task's Markdown and holds
   `findingTaskDefaults`, the one place a task's title, criteria and area come from when the builder changes none.
-- Archive (`triage.ts` `archiveRun`, `POST /radar/runs/:id/archive` and `/unarchive`) hides a settled one-off check (`topicId === null`; a topic's or a running run is a 409) from `GET /radar/runs`, so the rail and Home leave it out; detail and search still return it. Archiving closes a report card an earlier version left open (`closeRunCard`). Nothing is deleted.
+- Archive (`triage.ts` `archiveRun`, `POST /radar/runs/:id/archive` and `/unarchive`) hides a settled one-off check (`topicId === null`; a topic's or a running run is a 409) from `GET /radar/runs`, so the rail and Home leave it out; detail and search still return it. Nothing is deleted.
 - A run's end is an Activity notice, never a card (`report-notice.ts`): nothing waits on the builder, since Radar
   lists the report to read. The body of "Report ready: <name>" opens with the counts (`reportCounts`, "1 to act on"),
-  then the brief (without the first sentence when the name is that sentence). A report card left open by an earlier version is
-  closed when its findings are all acted on (`clearRunCard`) and by the notice sweep at the next start.
+  then the brief (without the first sentence when the name is that sentence).
 - A finding that asks for a package version the project already has is settled as `done` with no agent
   (`already-done.ts` is the pure check, `done-findings.ts` reads the project's npm manifests hourly and at the start).
   It only settles an untouched finding whose words name one package and one version; anything less clear stays open.
@@ -74,7 +73,7 @@
   untrusted. The report rules (`first-message.ts`) ask a finding that bears on one to name it in "where it touches".
 - A report names itself (`name`, at most 8 words, in the rules) and a finding may carry a proposed principle or decision
   (`principle`, `decision`), which `fileResearchReport` stores as `proposed_principle` and `proposed_decision`. The builder's
-  rename (`PATCH /radar/runs/:id`, `triage.rename`) is the same `name` column, which a later filing never replaces.
+  rename (`PATCH /radar/runs/:id`, `triage.renameRun`) is the same `name` column, which a later filing never replaces.
   `POST /radar/findings/:id/decision` records a decision the run proposed (state `decided`), as `principle` does a principle.
 - Discuss (`triage.ts` `discuss` on a finding, `discussReport` on a report; `POST /radar/findings/:id/discuss`,
   `POST /radar/runs/:id/discuss`) opens an ordinary chat (no Plan; the model is the chat default, and the builder's chip

@@ -6,16 +6,13 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json",
-    "generate": "tsx scripts/generate.ts",
-    "drift": "tsx scripts/generate.ts && bash ../../scripts/check-clean.sh packages/contracts/generated"
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json"
   },
   "dependencies": {
     "uuid": "14.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "fast-check": "5.0.1",
-    "tsx": "4.23.16"
+    "fast-check": "5.0.1"
   }
 }

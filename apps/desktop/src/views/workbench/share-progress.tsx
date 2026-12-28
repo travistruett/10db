@@ -13,10 +13,11 @@ import {
 import { IconCheck, IconCircleDashed, IconCopy, IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
-import { useReviewLinkUrl, useRevokeLink } from '../../daemon/review-link-queries';
+import { LinkAction, useLinkAction, useReviewLinkUrl } from '../../daemon/review-link-queries';
 import { useNow } from '../../shell/relative';
 import { ShareStepState, shareSteps } from './share-steps';
 import { snapshotLabel } from './review-snapshot';
+import { ModalActions } from '../../shell/modal-actions';
 
 function StepIcon({ state }: { readonly state: ShareStepState }) {
   switch (state) {
@@ -91,7 +92,7 @@ export function ShareBuilding({
   readonly onStopped: () => void;
   readonly onTryAgain: () => void;
 }) {
-  const stop = useRevokeLink();
+  const stop = useLinkAction();
   const now = useNow(1000);
   const failed = link.state === ReviewLinkState.Failed;
   // A failed link no longer reports where it was, so the last step seen stands.
@@ -132,7 +133,7 @@ export function ShareBuilding({
           {stop.error.message}
         </Text>
       ) : null}
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         {failed ? (
           <>
             <Button variant="default" onClick={onStopped}>
@@ -145,13 +146,13 @@ export function ShareBuilding({
             variant="default"
             loading={stop.isPending}
             onClick={() => {
-              stop.mutate(link.id, { onSuccess: onStopped });
+              stop.mutate({ id: link.id, action: LinkAction.Revoke }, { onSuccess: onStopped });
             }}
           >
             Stop
           </Button>
         )}
-      </Group>
+      </ModalActions>
     </>
   );
 }
@@ -176,7 +177,7 @@ export function ShareGone({
           ? `This link stopped working: ${link.failure ?? 'its app went down.'} Start Over brings it back at the same address.`
           : 'This link was ended.'}
       </Text>
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         {onBack === null ? null : (
           <Button variant="subtle" onClick={onBack}>
             Back to snapshots
@@ -188,7 +189,7 @@ export function ShareGone({
           </Button>
         ) : null}
         <Button onClick={onDone}>Done</Button>
-      </Group>
+      </ModalActions>
     </>
   );
 }
@@ -230,7 +231,7 @@ export function ShareReady({
   readonly onDone: () => void;
   readonly onStartOver: () => void;
 }) {
-  const address = useReviewLinkUrl(link.id, true);
+  const address = useReviewLinkUrl(link.id);
   const now = useNow();
   const ended =
     Date.parse(link.expiresAt) <= now ||
@@ -285,7 +286,7 @@ export function ShareReady({
           </Text>
         </>
       )}
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         {onBack === null ? null : (
           <Button variant="subtle" onClick={onBack}>
             Back to snapshots
@@ -297,7 +298,7 @@ export function ShareReady({
           </Button>
         )}
         <Button onClick={onDone}>Done</Button>
-      </Group>
+      </ModalActions>
     </>
   );
 }

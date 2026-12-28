@@ -45,7 +45,6 @@ const refusedKey = (rootId: BatchId): string => `conflict_resolve_refused.${root
 
 /** Null for a batch that is not a resolve step. */
 export function readConflictResolve(db: DbReader, batchId: BatchId): Resolve | null {
-  // Read from the database: parsed, as at every boundary.
   return Resolve.safeParse(getAppSetting(db, resolveKey(batchId))).data ?? null;
 }
 

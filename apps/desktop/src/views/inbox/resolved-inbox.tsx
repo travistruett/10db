@@ -44,6 +44,7 @@ export function ResolvedInbox({
     onMove: selection.move,
     onChoose: () => undefined,
     onNote: () => undefined,
+    onAsk: () => undefined,
     onSubmit: () => undefined,
     onDismiss: () => undefined,
     onHelp: () => undefined,
@@ -63,7 +64,6 @@ export function ResolvedInbox({
       onScrollTop={(scrollTop) => {
         rememberScroll(InboxTab.Resolved, scrollTop);
       }}
-      focusOnArrival
       onPick={(row) => {
         selection.select(row.key);
         // Where the panel is a sheet the pick has been made: show the card it chose.

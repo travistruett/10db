@@ -44,7 +44,6 @@ export type ShapeApiServices = Pick<
   ApiServices,
   | 'listShapes'
   | 'getShapeView'
-  | 'chooseShapeModel'
   | 'convertShape'
   | 'shapeStartCounts'
   | 'removeDraftGoal'
@@ -52,14 +51,12 @@ export type ShapeApiServices = Pick<
   | 'splitShapeTask'
   | 'withdrawShapeDecision'
   | 'withdrawShapePrinciple'
-  | 'resumeShape'
   | 'getGoalShape'
   | 'getTaskShape'
   | 'editShapeProposal'
   | 'unpinShapeProposal'
   | 'restoreShapeProposal'
   | 'dropShapeProposal'
-  | 'addShapeFile'
   | 'addChatFile'
   | 'chatFiles'
   | 'removeChatFile'
@@ -198,7 +195,6 @@ export function createShapeServices(deps: {
   return {
     listShapes: (projectId) => shape.list(projectId),
     getShapeView: (id) => shape.view(id),
-    chooseShapeModel: (id, model, effort) => shape.chooseModel(id, model, effort),
     async convertShape(id, input) {
       const outcome = await shape.convert(id, input.proposalIds, {
         ...(input.cut === undefined ? {} : { cut: input.cut }),
@@ -225,7 +221,6 @@ export function createShapeServices(deps: {
     splitShapeTask: (shapeId, taskId) => {
       shape.splitTask(shapeId, taskId);
     },
-    resumeShape: (id, event) => shape.resume(id, event),
     getGoalShape: (goalId) => shapeOf(findShapeLinkOfGoal(state.db, goalId)?.shapeId),
     getTaskShape: (taskId) => shapeOf(findShapeLinkOfTask(state.db, taskId)?.shapeId),
     withdrawShapeDecision: (shapeId, decisionId, reason) => {
@@ -246,7 +241,6 @@ export function createShapeServices(deps: {
     dropShapeProposal: (shapeId, id) => {
       shape.dropProposal(shapeId, id);
     },
-    addShapeFile: (shapeId, file) => shape.addFile(shapeId, file),
     addChatFile: (chatId, file) => shape.addChatFile(chatId, file),
     chatFiles: (chatId) => shape.chatFiles(chatId),
     removeChatFile: (chatId, fileId) => {
@@ -260,15 +254,15 @@ export function createShapeServices(deps: {
     setOneWayPaths: (projectId, input) => ({
       paths: shape.setOneWayPaths(projectId, input.paths),
     }),
-    rehearseShape: (shapeId, input) => shape.rehearse(shapeId, input.proposalIds),
-    reviewShape: (shapeId, input) => shape.review(shapeId, input.proposalIds),
-    designReviewShape: (shapeId, input) => shape.designReview(shapeId, input.proposalIds),
+    rehearseShape: (shapeId, input, by) => shape.rehearse(shapeId, input.proposalIds, by),
+    reviewShape: (shapeId, input, by) => shape.review(shapeId, input.proposalIds, by),
+    designReviewShape: (shapeId, input, by) => shape.designReview(shapeId, input.proposalIds, by),
     shapeMockupImage: (shapeId, attachmentId) => shape.mockupImage(shapeId, attachmentId),
     approveShapeAttachment: (shapeId, attachmentId, input) => {
       shape.approveAttachment(shapeId, attachmentId, input.approved);
     },
-    figmaShapeAttachment: (shapeId, attachmentId, input) =>
-      shape.figma(shapeId, attachmentId, input),
+    figmaShapeAttachment: (shapeId, attachmentId, input, by) =>
+      shape.figma(shapeId, attachmentId, input, by),
     openFigmaFrame: (shapeId, attachmentId) => shape.openFigmaFrame(shapeId, attachmentId),
     dismissShapeFinding: (shapeId, findingId, input) => {
       shape.dismissFinding(shapeId, findingId, input.how);

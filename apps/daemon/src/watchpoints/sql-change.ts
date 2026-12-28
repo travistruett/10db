@@ -98,7 +98,7 @@ const CREATE_INDEX = new RegExp(
   String.raw`^CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?${NAME} ON ${NAME}$`,
 );
 const ADD_COLUMN = new RegExp(
-  String.raw`^ALTER TABLE ${NAME} ADD (?:COLUMN )?(?!CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK|INDEX|KEY)${NAME} [^,]*$`,
+  String.raw`^ALTER TABLE ${NAME} ADD (?:COLUMN )?(?!(?:CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK|INDEX|KEY)\b)${NAME} [^,]*$`,
 );
 
 /**

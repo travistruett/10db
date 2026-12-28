@@ -162,7 +162,6 @@ export function createBatchCardAnswers(deps: {
     deps.retry(id, note === '' ? undefined : note, context);
   };
   return (item, answer, context) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const lone = LoneRunCardDetail.safeParse(item.detail?.[LONE_RUN_CARD_DETAIL]);
     if (lone.success && answer.choice === BatchCardChoice.Retry)
       retry(lone.data.workstreamId, answer, context);

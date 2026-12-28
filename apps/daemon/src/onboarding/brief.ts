@@ -10,7 +10,7 @@ import {
   type ProjectFileActions,
   type TaskInput,
 } from '@10db/contracts';
-import { projectScopedHazards } from '../copy-setup';
+import { projectScopedHazards } from '../guard';
 import { draftFileText } from './branch';
 import { CANNOT_WORK_OUT_TOOL, PROVE_APP_TOOL } from './repair-tools';
 

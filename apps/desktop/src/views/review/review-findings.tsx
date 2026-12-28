@@ -1,6 +1,7 @@
 import { findingBody, type Finding, type StepFinding } from '@10db/contracts';
-import { Badge, Button, Code, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Code, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
+import classes from './review-findings.module.css';
 
 /** Severity words that stop the work are red; the rest are advice. */
 const BLOCKING = new Set(['BLOCKING', 'BLOCKER', 'CRITICAL', 'HIGH', 'MAJOR']);
@@ -17,78 +18,70 @@ export function FindingsList({
   readonly findings: readonly Finding[];
   readonly structured?: readonly StepFinding[] | undefined;
 }) {
-  if (structured !== undefined && structured.length > 0)
-    return (
-      <Stack gap={6}>
-        {structured.map((finding, index) => (
-          <Group key={index} gap="xs" wrap="nowrap" align="flex-start">
-            <Badge
-              size="sm"
-              variant="light"
-              color={finding.blocking ? 'red' : 'gray'}
-              style={{ flexShrink: 0 }}
-            >
-              {finding.blocking ? 'Blocking' : 'Not blocking'}
-            </Badge>
-            <div style={{ minWidth: 0 }}>
+  const listed =
+    structured !== undefined && structured.length > 0
+      ? structured.map((finding) => ({
+          blocking: finding.blocking,
+          severity: finding.blocking ? 'Blocking' : 'Not blocking',
+          location: finding.location,
+          text: finding.text,
+        }))
+      : findings.map((finding) => ({
+          blocking: finding.severity !== null && BLOCKING.has(finding.severity),
+          severity: finding.severity === null ? null : sentenceCase(finding.severity),
+          location: finding.location,
+          text: findingBody(finding),
+        }));
+  if (listed.length === 0) return null;
+  return (
+    <Stack gap="sm">
+      {listed.map((finding, index) => (
+        // The findings of one review never reorder, so the position names one.
+        <div
+          key={index}
+          className={classes['finding']}
+          {...(finding.blocking ? { 'data-blocking': true } : {})}
+        >
+          <Text size="sm">{finding.text}</Text>
+          {finding.severity === null && finding.location === null ? null : (
+            <Group gap="xs" mt={2} align="baseline">
+              {finding.severity === null ? null : (
+                <Text size="xs" c={finding.blocking ? 'red' : 'dimmed'}>
+                  {finding.severity}
+                </Text>
+              )}
               {finding.location === null ? null : (
-                <Text size="xs" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
+                <Text size="xs" ff="monospace" c="dimmed">
                   {finding.location}
                 </Text>
               )}
-              <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-                {finding.text}
-              </Text>
-            </div>
-          </Group>
-        ))}
-      </Stack>
-    );
-  return (
-    <Stack gap={6}>
-      {findings.map((finding, index) => (
-        // The findings of one review never reorder, so the position names one.
-        <Group key={index} gap="xs" wrap="nowrap" align="flex-start">
-          {finding.severity === null ? null : (
-            <Badge
-              size="sm"
-              variant="light"
-              color={BLOCKING.has(finding.severity) ? 'red' : 'gray'}
-              style={{ flexShrink: 0 }}
-            >
-              {finding.severity}
-            </Badge>
+            </Group>
           )}
-          <div style={{ minWidth: 0 }}>
-            {finding.location === null ? null : (
-              <Text size="xs" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
-                {finding.location}
-              </Text>
-            )}
-            <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-              {findingBody(finding)}
-            </Text>
-          </div>
-        </Group>
+        </div>
       ))}
     </Stack>
   );
 }
+
+/** An older review's severity word, which its notes shout, in the case the rest of the list is in. */
+const sentenceCase = (word: string): string =>
+  word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
 
 /** The whole review, behind one click: the findings above are only its headlines. */
 export function FullReview({ summary }: { readonly summary: string }) {
   const [shown, setShown] = useState(false);
   return (
     <Stack gap="xs" align="flex-start">
-      <Button
-        size="compact-xs"
-        variant="subtle"
+      <Anchor
+        component="button"
+        type="button"
+        size="sm"
         onClick={() => {
           setShown((was) => !was);
         }}
       >
         {shown ? 'Hide the Full Review' : 'Show the Full Review'}
-      </Button>
+      </Anchor>
       {shown ? (
         <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', width: '100%' }}>
           {summary}

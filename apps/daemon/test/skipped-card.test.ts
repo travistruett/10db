@@ -6,6 +6,7 @@ import { createGit } from '../src/git';
 import { silentLogger } from '../src/log';
 import type { FakeScriptBook } from '../src/sessions';
 import { createTestEngine, type TestEngine } from './engine';
+import { turn, shell, write } from './runner-scenario';
 
 // Every ended unattended run with something new to say raises one item, after a crash, a recovery or
 // a retry too, listing every row and what clears each.
@@ -17,13 +18,6 @@ afterEach(async () => {
   await engine.close();
 });
 
-const turn: FakeStep = { do: 'turn_complete' };
-const bash = (command: string): FakeStep => ({ do: 'tool', toolName: 'Bash', input: { command } });
-const write = (path: string): FakeStep => ({
-  do: 'tool',
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
 const commit = (opId: string, paths: string[]): FakeStep => ({
   do: 'mcp',
   tool: 'commit',
@@ -66,8 +60,8 @@ describe('Skipped while you were away', () => {
   // A finished task's skips alone raise no item (its drawer lists them); config it wrote still does.
   it('a finished run with two skips and config it wrote raises one item with all of them', async () => {
     const id = await ended([
-      bash('curl -s https://a.example'),
-      bash('curl -s https://b.example'),
+      shell('curl -s https://a.example'),
+      shell('curl -s https://b.example'),
       write('.mcp.json'),
       commit('op-skipped-003', ['.mcp.json']),
       ...finish('op-skipped-001'),
@@ -119,7 +113,7 @@ describe('Skipped while you were away', () => {
   });
 
   it('a finished run with skips but no config raises none', async () => {
-    const id = await ended([bash('curl -s https://a.example'), ...finish('op-skipped-002')]);
+    const id = await ended([shell('curl -s https://a.example'), ...finish('op-skipped-002')]);
     await raiseSkippedCard(deps(), id);
     expect(items()).toEqual([]);
   });

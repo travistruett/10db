@@ -26,8 +26,6 @@ export interface FoundEvals {
   readonly tracked: ReadonlySet<string>;
   readonly markers: EvalMarkers;
   readonly suites: readonly FoundSuite[];
-  /** Result files that did not parse and were left out. */
-  readonly skipped: number;
 }
 
 type SurveyGit = Pick<Git, 'survey' | 'commitAt'>;
@@ -69,19 +67,16 @@ export async function readEvals(
   const tracked = findEvalMarkers(survey.files);
   const onDisk = findEvalMarkers(results.paths);
   const markers: EvalMarkers = { ...tracked, reports: onDisk.reports, baselines: onDisk.baselines };
-  let skipped = results.skipped;
   const texts = new Map<string, string>();
   for (const path of results.paths) {
     const text = await results.read(path);
     if (text === null) {
-      skipped += 1;
       logger.debug({ path }, 'eval result file not read');
     } else texts.set(path, text);
   }
   const runs = new Map<string, { format: EvalResultFormat; runs: ParsedRun[] }>();
   const add = (key: string, format: EvalResultFormat, run: ParsedRun): void => {
     if (!fitsContracts(key, run)) {
-      skipped += 1;
       logger.debug({ path: run.path }, 'eval result file does not fit the contracts');
       return;
     }
@@ -90,7 +85,6 @@ export async function readEvals(
     runs.set(key, suite);
   };
   const skip = (path: string, why: string): void => {
-    skipped += 1;
     logger.debug({ path, why }, 'eval result file left out');
   };
   for (const report of markers.reports) {
@@ -102,25 +96,25 @@ export async function readEvals(
     const key = gateReportTask(parsed.data) ?? report.folder;
     add(key, EvalResultFormat.GateReport, parseGateReport(parsed.data, report.path, report.at));
   }
-  for (const baseline of markers.baselines) {
-    const parsed = LanePipelineReport.safeParse(parseJson(texts.get(baseline.path) ?? ''));
-    const run = parsed.success ? parseLanePipeline(parsed.data, baseline.path) : null;
-    if (run === null) {
-      skip(baseline.path, parsed.success ? 'no finish time' : parsed.error.message.slice(0, 200));
+  for (const path of markers.baselines) {
+    const parsed = LanePipelineReport.safeParse(parseJson(texts.get(path) ?? ''));
+    if (!parsed.success) {
+      skip(path, parsed.error.message.slice(0, 200));
       continue;
     }
-    add(
-      `lane-pipeline:${parsed.success ? parsed.data.rigor : baseline.rigor}`,
-      EvalResultFormat.LanePipeline,
-      run,
-    );
+    const run = parseLanePipeline(parsed.data, path);
+    if (run === null) {
+      skip(path, 'no finish time');
+      continue;
+    }
+    add(`lane-pipeline:${parsed.data.rigor}`, EvalResultFormat.LanePipeline, run);
   }
   const suites = [...runs].map(([key, suite]) => ({
     key,
     format: suite.format,
     runs: suite.runs.sort((a, b) => a.at.localeCompare(b.at) || a.path.localeCompare(b.path)),
   }));
-  const found = { commit, tracked: new Set(survey.files), markers, suites, skipped };
+  const found = { commit, tracked: new Set(survey.files), markers, suites };
   cache.set(repoPath, `${commit}:${results.signature}`, found);
   return found;
 }

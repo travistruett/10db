@@ -1,19 +1,12 @@
 import { ProjectId } from '@10db/contracts';
 import { z } from 'zod';
 import { ProjectView } from './api-views';
+import { read } from './checked-call';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 
-async function projectsOf(deps: CommandDeps): Promise<ProjectView[]> {
-  const raw = await deps.api('GET', '/projects');
-  const parsed = z.array(ProjectView).safeParse(raw);
-  if (!parsed.success) {
-    throw new TendbError(
-      `GET /projects answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
+const projectsOf = (deps: CommandDeps): Promise<ProjectView[]> =>
+  read(deps, '/projects', z.array(ProjectView));
 
 const listed = (projects: readonly ProjectView[]): string =>
   projects.map((p) => `${p.name} (${p.id})`).join(', ');
@@ -29,6 +22,19 @@ export function projectsNamed<P extends { id: string; name: string }>(
   const byId = projects.find((p) => p.id === ref);
   if (byId) return [byId];
   return ProjectId.safeParse(ref).success ? [] : projects.filter((p) => p.name === ref);
+}
+
+/** The one project `ref` names, refused in fixed words that show neither the ref nor another project. */
+export function requireNamedProject<P extends { id: string; name: string }>(
+  projects: readonly P[],
+  ref: string,
+): P {
+  const [only, ...others] = projectsNamed(projects, ref);
+  if (!only) throw new TendbError('No project has that ID or name. Run context to list them.');
+  if (others.length > 0) {
+    throw new TendbError('More than one project has that name. Give the ID, as context lists it.');
+  }
+  return only;
 }
 
 /** The project with exactly this ID, for what spends or already holds an ID: no name is read. */

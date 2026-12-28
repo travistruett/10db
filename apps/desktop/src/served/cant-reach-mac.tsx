@@ -1,7 +1,5 @@
 import { DevicePlatform } from '@10db/contracts';
 import { Button, Paper, Stack, Text } from '@mantine/core';
-import { useElementSize } from '@mantine/hooks';
-import { useEffect, type Ref } from 'react';
 import { useDaemonStatus } from '../daemon/provider';
 import { useNow } from '../shell/relative';
 import { thisPlatform } from './pairing';
@@ -16,9 +14,6 @@ export const CANT_REACH_AFTER_MS = 10_000;
 export const CONNECTING_HELP_AFTER_MS = 6_000;
 /** Set just before the phone reloads itself while stuck, so the next page shows its help at once. */
 export const RELOADED_STUCK_KEY = 'tendb.reloadedStuck';
-/** The space the list sheet leaves at its foot for the banner (`served-frame.module.css`). */
-const SPACE_VAR = '--cant-reach-space';
-const BANNER_MARGIN = 8;
 /** Asks Android for the Tailscale app; Chrome may show its Play Store page instead, which has an Open button. */
 const OPEN_TAILSCALE_ANDROID = 'intent://#Intent;package=com.tailscale.ipn;end';
 
@@ -52,15 +47,9 @@ export function CantReachMacHelp() {
  * The help in a bordered card, as both the in-app banner and the connecting screen show it, so the left-aligned text
  * sits in a frame rather than floating under the centered status line.
  */
-export function CantReachMacCard({
-  ref,
-  className,
-}: {
-  readonly ref?: Ref<HTMLDivElement>;
-  readonly className?: string | undefined;
-}) {
+export function CantReachMacCard({ className }: { readonly className?: string | undefined }) {
   return (
-    <Paper ref={ref} withBorder radius="md" p="md" className={className} role="status">
+    <Paper withBorder radius="md" p="md" className={className} role="status">
       <CantReachMacHelp />
     </Paper>
   );
@@ -77,15 +66,6 @@ function ReconnectingSince({ since }: { readonly since: number }) {
   // Read every second rather than one timer: a timer that fires a moment early would leave it hidden for good.
   const now = useNow(1_000);
   const shown = now - since >= CANT_REACH_AFTER_MS;
-  const { ref, height } = useElementSize();
-  // The list sheet stands over the content, so its foot is moved up by the banner's height while it shows.
-  useEffect(() => {
-    const root = document.documentElement;
-    root.style.setProperty(SPACE_VAR, shown ? `${String(height + BANNER_MARGIN)}px` : '0px');
-    return () => {
-      root.style.removeProperty(SPACE_VAR);
-    };
-  }, [shown, height]);
   if (!shown) return null;
-  return <CantReachMacCard ref={ref} className={classes['bottomBanner']} />;
+  return <CantReachMacCard className={classes['bottomBanner']} />;
 }

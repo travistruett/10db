@@ -7,7 +7,6 @@ export interface WorktreeEntry {
   readonly branch: string | null;
   /** The lock reason; `''` when locked with none; null when unlocked. */
   readonly locked: string | null;
-  readonly prunable: boolean;
   readonly bare: boolean;
 }
 
@@ -40,7 +39,6 @@ export function parseWorktreeList(porcelainZ: string): WorktreeEntry[] {
         head: null,
         branch: null,
         locked: null,
-        prunable: false,
         bare: false,
       };
       continue;
@@ -55,9 +53,6 @@ export function parseWorktreeList(porcelainZ: string): WorktreeEntry[] {
         break;
       case 'locked':
         current.locked = value;
-        break;
-      case 'prunable':
-        current.prunable = true;
         break;
       case 'bare':
         current.bare = true;

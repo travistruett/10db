@@ -1,4 +1,5 @@
 import {
+  clipText,
   AccountPauseReason,
   signInHarnessOf,
   type AccountId,
@@ -15,7 +16,7 @@ import {
 import type { Clock, Timer } from '../clock';
 import type { Launcher } from '../environment';
 import type { StateStore } from '../events';
-import { CardTier, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { AgentUnavailableError, checkAccount, type AgentAdapter } from '../sessions';
 import { refusedCard } from './cards';
@@ -45,7 +46,6 @@ export interface OutageBreaker {
   stop(): void;
 }
 
-/** What one probe found out. */
 interface Probed {
   readonly result: ProbeResult;
   /** One line on what the probe saw; empty when it passed. */
@@ -72,7 +72,7 @@ interface Entry {
 const LINE_MAX = 160;
 const oneLine = (text: string): string => {
   const line = (text.split('\n')[0] ?? '').trim();
-  return line.length > LINE_MAX ? `${line.slice(0, LINE_MAX - 1)}…` : line;
+  return clipText(line, LINE_MAX);
 };
 
 /**
@@ -197,7 +197,6 @@ export function createOutageBreaker(deps: {
     body: string,
   ): void => {
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId: null,
       taskId: null,
       key: `account-outage:${account.id}`,
@@ -371,6 +370,8 @@ export function createOutageBreaker(deps: {
       entry.since = deps.clock.now();
       entry.probes = 0;
       entry.state = { paused: false, badProbes: 0, lastGoodAt: entry.state.lastGoodAt };
+      // The outage's ask closes on Resume; a probe that fails again in two hours raises it again.
+      deps.startFailures.clean(account);
       run(account, false);
     },
     restore() {

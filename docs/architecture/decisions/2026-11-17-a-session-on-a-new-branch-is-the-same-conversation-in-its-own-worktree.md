@@ -1,6 +1,8 @@
 # A session on a new branch is the same conversation in its own worktree
 
 - **Date:** 2026-11-17
+- **Amended by:** `decisions/2026-12-28-a-sessions-branch-starts-from-the-newest-base-on-origin.md`, where the worktree is
+  cut
 - **Supersedes:** `decisions/2026-11-16-do-it-hands-a-chat-to-a-task-or-a-pass-of-one.md`
 
 ## Decision

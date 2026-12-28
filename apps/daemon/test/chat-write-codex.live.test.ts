@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ConversationDto, ConversationState, PermissionChoice } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +20,7 @@ import {
   waitForPinnedCodex,
   type LiveDaemon,
 } from './live-chat-daemon';
+import { note } from './live-lane';
 
 /**
  * A chat that writes in Your folder, on the real daemon and the builder's signed-in ChatGPT plan. Manual, never CI:
@@ -31,12 +32,6 @@ const liveEnv = loadEnv(process.env);
 const live = liveEnv.TENDB_LIVE_CODEX === '1';
 /** The projects lc4 registers beside its own, each with a `.env` and a nested `.env.d/a/b/secret`. */
 const LC4_EXTRA_PROJECTS = 20;
-
-function note(text: string): void {
-  console.info(text);
-  const file = liveEnv.TENDB_LIVE_REPORT;
-  if (file !== undefined) appendFileSync(file, `${text}\n`);
-}
 
 /** A ChatGPT plan account on the scratch daemon, signed in by the builder at the address the run prints. */
 async function signedInAccount(daemon: LiveDaemon, tag: string) {

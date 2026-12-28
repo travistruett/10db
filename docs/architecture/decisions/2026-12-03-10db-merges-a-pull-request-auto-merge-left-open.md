@@ -8,7 +8,7 @@ The pull request watch merges a shipped batch's pull request itself when GitHub'
 (`apps/daemon/src/delivery/stalled-auto-merge.ts`). It does so only for a root batch that lands itself, whose
 open pull request GitHub reports with auto-merge on (`PullRequestStatus.autoMergeOn`; null when unread, and
 never read as on), merge state CLEAN, mergeable, checks passing and every required check passing, outside the
-merge queue and not a draft. Once `STALLED_AUTO_MERGE_MS` (ten minutes, `stalledAutoMergeMs` on the watch) has
+merge queue and not a draft. Once `STALLED_AUTO_MERGE_MS` (ten minutes) has
 passed since the last check finished (`checksFinishedAt`; the first read that found it ready when no check
 gives a time), it squash-merges it with `Gh.prMerge` and leaves an info `auto-merge-stalled` notice on the
 batch saying 10db merged it because auto-merge had not.

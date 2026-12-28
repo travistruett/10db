@@ -206,10 +206,16 @@ export const SPECS = table({
     options: [RELEASE],
   },
   start: {
-    args: '<taskId>',
+    args: '<taskId> [--fresh]',
     effect: Effect.Action,
-    summary: 'start a task, which spends usage',
-    accepts: ONE,
+    summary: 'start a Ready or held task, which spends usage',
+    accepts: { ...ONE, flags: { '--fresh': FlagTakes.Nothing } },
+    options: [
+      [
+        '--fresh',
+        'start a task whose run failed over from the base branch; retry goes on with the run instead',
+      ],
+    ],
   },
   move: {
     args: '<taskId> <column name|state>',
@@ -270,7 +276,7 @@ export const SPECS = table({
     options: [
       [
         '<inboxId>',
-        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers; `principleDifferences` names the builder’s buttons in the app',
+        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers',
       ],
       ['--project <projectId|name>', "one project's open cards whole, as JSON"],
     ],
@@ -346,7 +352,7 @@ export const SPECS = table({
   quarantine: {
     args: '<projectId> <2-20|off>',
     effect: Effect.Action,
-    summary: 'set a flaky vitest file aside after N flakes; only when the builder asks',
+    summary: 'set a flaky vitest file aside after N flakes, or stop doing so',
     accepts: TWO,
     options: [PROJECT_ID, ['<2-20|off>', 'how many flakes, or off']],
   },
@@ -473,6 +479,47 @@ export const SPECS = table({
       ['--save', 'also have the daemon write the report to a file'],
       ['--project <projectId|name>', 'only this project, with --json; reads only'],
       ['--json', 'the figures of the --project as one JSON object'],
+    ],
+  },
+  actions: {
+    args: '[<word>... | --all] [--json]',
+    effect: Effect.Read,
+    summary: 'find anything the app can do, by words; with none, its areas and counts',
+    options: [
+      ['<word>...', "words the action's name or line holds, all of them"],
+      ['--all', 'every action'],
+      ['--json', 'the same as {format, actions} or, with no words, {format, areas}'],
+    ],
+  },
+  action: {
+    args: '<name> [--json]',
+    effect: Effect.Read,
+    summary: 'what one action takes, whether it changes anything, and an example',
+    options: [['--json', 'its JSON Schemas too']],
+  },
+  do: {
+    args: '<name> [<input.json>] [--id <name>=<value>]... [--file [<field>=]<path>]... [--out <path>] [--dry-run] [--confirm <code>]',
+    effect: Effect.Conditional,
+    summary: 'run an action of the app; read it with action first',
+    accepts: {
+      min: 1,
+      max: 2,
+      flags: {
+        '--id': FlagTakes.Repeated,
+        '--file': FlagTakes.Repeated,
+        '--out': FlagTakes.Value,
+        '--confirm': FlagTakes.Value,
+        ...DRY_RUN_FLAG,
+      },
+    },
+    writesWhen: 'the action changes something, as action <name> says',
+    options: [
+      ['<input.json>', 'one object with the ids and the fields together; - reads standard input'],
+      ['--id <name>=<value>', 'an id, or a query field, without a file; repeatable'],
+      ['--file [<field>=]<path>', 'a file to send, for an action that takes one; repeatable'],
+      ['--out <path>', 'save the answer to a new file, as a picture needs'],
+      ['--dry-run', 'only for an action that has one: check it and write nothing'],
+      ['--confirm <code>', 'go ahead, with the code an action that asks first answered'],
     ],
   },
 });

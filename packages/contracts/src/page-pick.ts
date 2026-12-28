@@ -9,7 +9,6 @@ import { PageRoute } from './task-screens';
 
 /** The most picks one draft holds: a message carries ten pictures, and two stay for pasted ones. */
 export const PAGE_PICKS_MAX = 8;
-/** The most elements one pick names. */
 export const PAGE_PICK_ELEMENTS_MAX = 6;
 
 /** Folders a source path never points into: dependencies and build output. */
@@ -94,16 +93,6 @@ export const PagePickBatch = z.strictObject({
 });
 export type PagePickBatch = z.infer<typeof PagePickBatch>;
 
-/**
- * What a guest's picker posts at Send: the same picks, text only. A guest's pick names no component or
- * source file, which the picker leaves out of it.
- */
-export const GuestFeedback = z.strictObject({
-  v: z.literal(1),
-  picks: z.array(PagePick).min(1).max(PAGE_PICK_BATCH_MAX),
-});
-export type GuestFeedback = z.infer<typeof GuestFeedback>;
-
 /** What the shell emits to the main window as a pick arrives (`preview-pick`). */
 export const PickArrived = z.strictObject({
   projectId: ProjectId,
@@ -136,7 +125,6 @@ export type PreviewShowComposer = z.infer<typeof PreviewShowComposer>;
 export const PreviewSignInDto = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
-    signedIn: z.boolean(),
     copyId: CopyId.nullable(),
     /** Why the window opens signed out when the pass's dev login failed its check; null otherwise. */
     signedOutBecause: z.string().nullable(),

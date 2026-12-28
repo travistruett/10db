@@ -1,4 +1,5 @@
 import {
+  Answerer,
   BoardStatus,
   BuilderToolName,
   ChatToolInputs,
@@ -13,6 +14,8 @@ import {
   QuestionCategory,
   TaskEditPrevious,
   type ChatToolResult,
+  type InboxItemDto,
+  type InboxItemId,
   type InboxOption,
   type ProjectId,
   TaskId,
@@ -42,15 +45,15 @@ import type { ChatToolHandlers, ChatToolsFor } from '../mcp';
 import { z } from 'zod';
 import type { ChatLiveSessions } from './live-sessions';
 import { chatGitTools, type ChatGitToolsDeps } from './git-tools';
+import { cardForChat } from './card-view';
 import { taskForChat } from './task-view';
-import { CHAT_TOOL_POLICY, ChatToolPolicy } from './tool-policy';
 
 // Sessions spec §6.6: a chat's tools. Each is the builder's own tool held to the chat's project.
 // Removing a task the chat didn't file, and retiring, withdrawing or superseding a record, ask the
 // builder on a card first; a filed task, an edit, a start and a rename answer a row the tab draws.
 
-/** What the builder's MCP tools answer, by name, over the daemon's services. */
-export type BuilderTools = Record<BuilderToolName, (args: unknown) => unknown>;
+/** What the tools on the Board, the Inbox and Knowledge answer, by name, over the daemon's services, for who the call acts as. */
+export type BuilderTools = Record<BuilderToolName, (args: unknown, by: Answerer) => unknown>;
 
 export interface ChatToolsDeps {
   readonly state: StateStore;
@@ -138,6 +141,13 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         throw new ConflictError('That task is in another project; this chat works in its own.');
       return task;
     };
+    /** The card, when it is the chat's project's; any other is refused. */
+    const ownCard = (cardId: InboxItemId): InboxItemDto => {
+      const card = getInboxItem(state.db, cardId);
+      if (card.projectId !== projectId)
+        throw new ConflictError('That card is in another project; this chat works in its own.');
+      return card;
+    };
     /** Refuses a goal of another project, as `ownTask` refuses a task. */
     const ownGoal = (args: unknown): void => {
       const { goalId } = ChatToolInputs[ChatToolName.GetGoal].parse(args);
@@ -158,8 +168,12 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       const text = 'statement' in record ? record.statement : `${record.question} ${record.choice}`;
       return `“${text}” (${id}).`;
     };
-    const run = (name: BuilderToolName, args: unknown): Promise<unknown> =>
-      Promise.resolve(builder[name](args));
+    /** Runs a tool as the chat's agent; `by` is the builder only for what they allowed on a card. */
+    const run = (
+      name: BuilderToolName,
+      args: unknown,
+      by: Answerer = Answerer.Agent,
+    ): Promise<unknown> => Promise.resolve(builder[name](args, by));
 
     /**
      * Asks the builder on a card owned by the conversation; answers whether they allowed it. The card
@@ -285,10 +299,7 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       [ChatToolName.RemoveTask]: async (args) => {
         const { taskId } = ChatToolInputs.remove_task.parse(args);
         const task = ownTask(taskId);
-        if (
-          CHAT_TOOL_POLICY.remove_task === ChatToolPolicy.Asks &&
-          !chatMadeTask(state.db, chatId, taskId)
-        )
+        if (!chatMadeTask(state.db, chatId, taskId))
           return asked(
             `Remove “${task.title}”?`,
             'The chat asks to remove a task it did not file. Removing it takes it off the Board.',
@@ -328,21 +339,21 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
           'Change a recorded decision or principle?',
           `${named(ChatToolInputs.supersede_knowledge.parse(args).id)} The chat asks to supersede this record. The old one stays in history.`,
           BUILDER_KEPT_RECORD,
-          () => run(BuilderToolName.SupersedeKnowledge, args),
+          () => run(BuilderToolName.SupersedeKnowledge, args, Answerer.Builder),
         ),
       [ChatToolName.RetireKnowledge]: async (args) =>
         asked(
           'Retire a principle?',
           `${named(ChatToolInputs.retire_knowledge.parse(args).id)} The chat asks to retire this principle, which then stops applying anywhere.`,
           BUILDER_KEPT_RECORD,
-          () => run(BuilderToolName.RetireKnowledge, args),
+          () => run(BuilderToolName.RetireKnowledge, args, Answerer.Builder),
         ),
       [ChatToolName.WithdrawKnowledge]: async (args) =>
         asked(
           'Withdraw a recorded decision or principle?',
           `${named(ChatToolInputs.withdraw_knowledge.parse(args).id)} The chat asks to withdraw this record as a mistake.`,
           BUILDER_KEPT_RECORD,
-          () => run(BuilderToolName.WithdrawKnowledge, args),
+          () => run(BuilderToolName.WithdrawKnowledge, args, Answerer.Builder),
         ),
       [ChatToolName.ListProposals]: (args) =>
         run(BuilderToolName.ListProposals, inProject(args, projectId)),
@@ -350,12 +361,28 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         Promise.resolve(
           taskForChat(state.db, ownTask(ChatToolInputs[ChatToolName.GetTask].parse(args).taskId)),
         ),
+      [ChatToolName.GetInboxCard]: (args) =>
+        Promise.resolve(
+          cardForChat(
+            state.db,
+            ownCard(ChatToolInputs[ChatToolName.GetInboxCard].parse(args).cardId),
+          ),
+        ),
       [ChatToolName.OfferTaskActions]: (args) => {
         const { taskId, actions } = ChatToolInputs[ChatToolName.OfferTaskActions].parse(args);
         const result: ChatToolResult = {
           kind: 'task_offer',
           taskId: ownTask(taskId).id,
           actions,
+        };
+        return Promise.resolve(result);
+      },
+      [ChatToolName.SuggestCriteria]: (args) => {
+        const { taskId, criteria } = ChatToolInputs[ChatToolName.SuggestCriteria].parse(args);
+        const result: ChatToolResult = {
+          kind: 'task_criteria',
+          taskId: ownTask(taskId).id,
+          criteria,
         };
         return Promise.resolve(result);
       },

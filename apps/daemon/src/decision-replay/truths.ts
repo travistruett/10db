@@ -1,6 +1,6 @@
 import {
+  ANSWERED_STATES,
   Answerer,
-  InboxState,
   isBuildersAnswer,
   JudgeDecision,
   JudgeOutcome,
@@ -24,19 +24,13 @@ export interface ScorableCalls {
   readonly known: readonly ScorableCall[];
 }
 
-const ANSWERED: ReadonlySet<InboxState> = new Set([
-  InboxState.Answered,
-  InboxState.Delivering,
-  InboxState.Resolved,
-]);
-
 /**
  * The card's answer when it says what happened: the builder's, or a stakeholder's. A rule's default, or an answer
  * an agent gave unasked, says nothing of whether the judge was right.
  */
 function answerThatStands(card: InboxItemDto): string | null {
   const answer = card.answer;
-  if (!ANSWERED.has(card.state) || answer === null) return null;
+  if (!ANSWERED_STATES.includes(card.state) || answer === null) return null;
   return isBuildersAnswer(answer) || answer.answerer === Answerer.Stakeholder
     ? answer.choice
     : null;

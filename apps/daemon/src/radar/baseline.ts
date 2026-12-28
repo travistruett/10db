@@ -25,7 +25,6 @@ const FOLDERS_LISTED = 60;
 
 /** The most characters of a project's goals and open tasks a baseline holds. */
 const WORKING_ON_BYTES = 4_000;
-/** The most open tasks listed. */
 const TASKS_LISTED = 30;
 /** The most of a goal's outcome kept on its line. */
 const GOAL_LINE_CHARS = 200;
@@ -40,7 +39,6 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 export function workingOnText(
   goals: readonly { readonly title: string; readonly objective: string }[],
   tasks: { readonly titles: readonly string[]; readonly total: number },
-  max: number = WORKING_ON_BYTES,
 ): string {
   const lines: { readonly text: string; readonly goal: boolean }[] = [
     ...goals.map((g) => ({
@@ -53,7 +51,7 @@ export function workingOnText(
   const kept: typeof lines = [];
   let used = 0;
   for (const line of lines) {
-    if (used + line.text.length + 1 > max) break;
+    if (used + line.text.length + 1 > WORKING_ON_BYTES) break;
     kept.push(line);
     used += line.text.length + 1;
   }
@@ -93,13 +91,15 @@ export interface ProjectBaseline {
   readonly folders: readonly string[];
   /** Reads a topic named that were refused. */
   readonly skipped: readonly string[];
+  /** Reads a topic named that are not below, each with why. */
+  readonly unread?: readonly string[];
   /** The goals and open tasks, rendered; absent or empty when there are none. */
   readonly workingOn?: string;
 }
 
 /**
- * Reads a project's baseline: the root files, then the paths a topic asks the run to start from (a path that
- * is not a file in the project is skipped). A project git can't read has an empty one: the run still starts.
+ * Reads a project's baseline: the root files, then the paths a topic asks the run to start from (one that
+ * can't be shown is named as unread). A project git can't read has an empty one: the run still starts.
  */
 export async function collectBaseline(
   git: Pick<Git, 'fileAt' | 'folderAt'>,
@@ -108,6 +108,7 @@ export async function collectBaseline(
 ): Promise<ProjectBaseline> {
   const files: { path: string; text: string; cut: boolean }[] = [];
   const skipped: string[] = [];
+  const unread: string[] = [];
   let used = 0;
   try {
     // A read that names a secret or git's own files is not read, and the run is told so.
@@ -121,10 +122,19 @@ export async function collectBaseline(
       ...allowed.filter((path) => !ROOT_FILES.some((r) => r === path)),
     ];
     for (const path of wanted) {
-      if (used >= BASELINE_BYTES) break;
+      // The root files are read if they are there; only a path a topic named is missed when it is not.
+      const named = allowed.includes(path);
+      if (used >= BASELINE_BYTES) {
+        if (named) unread.push(`${path} (the baseline was already full)`);
+        continue;
+      }
       // A file over the cap is read as far as the cap, by asking for a larger read and cutting it here.
       const found = await git.fileAt(project.repoPath, 'HEAD', path, FILE_BYTES * 8);
-      if (found.kind !== 'file') continue;
+      if (found.kind !== 'file') {
+        const why = found.kind === 'too_large' ? 'too large' : 'not a file in the project';
+        if (named) unread.push(`${path} (${why})`);
+        continue;
+      }
       const cut = found.text.length > FILE_BYTES;
       const text = cut ? found.text.slice(0, FILE_BYTES) : found.text;
       used += text.length;
@@ -137,6 +147,7 @@ export async function collectBaseline(
       files,
       folders: root.folders.slice(0, FOLDERS_LISTED),
       skipped,
+      unread,
     };
   } catch {
     return { projectId: project.id, name: project.name, files, folders: [], skipped };
@@ -152,6 +163,8 @@ export function renderBaseline(baseline: ProjectBaseline): string {
   if (baseline.workingOn !== undefined && baseline.workingOn !== '') parts.push(baseline.workingOn);
   if (baseline.skipped.length > 0)
     parts.push(`Not read (refused: a secret or git file): ${baseline.skipped.join(', ')}`);
+  if (baseline.unread !== undefined && baseline.unread.length > 0)
+    parts.push(`Not read, so not shown above: ${baseline.unread.join(', ')}`);
   if (baseline.files.length === 0 && baseline.folders.length === 0)
     parts.push('No committed files could be read for this project.');
   return parts.join('\n\n');
@@ -161,19 +174,16 @@ export function renderBaseline(baseline: ProjectBaseline): string {
 export const INLINE_BASELINES_MAX = 160_000;
 
 /**
- * Every baseline rendered, the first project's always whole, the rest while the total stays within `max`; a
+ * Every baseline rendered, the first project's always whole, the rest while the total stays within `INLINE_BASELINES_MAX`; a
  * project left out is named in a closing note, so the run knows it was not shown.
  */
-export function renderBaselines(
-  baselines: readonly ProjectBaseline[],
-  max: number = INLINE_BASELINES_MAX,
-): string[] {
+export function renderBaselines(baselines: readonly ProjectBaseline[]): string[] {
   const shown: string[] = [];
   const cut: string[] = [];
   let used = 0;
   baselines.forEach((baseline, index) => {
     const text = renderBaseline(baseline);
-    if (index === 0 || used + text.length <= max) {
+    if (index === 0 || used + text.length <= INLINE_BASELINES_MAX) {
       shown.push(text);
       used += text.length;
     } else {

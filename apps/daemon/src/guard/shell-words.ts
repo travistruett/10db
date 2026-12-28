@@ -523,18 +523,14 @@ function scan(command: string, from: number, substitution: boolean): Scan {
     if (ch === '(') {
       if (before === '<' || before === '>') {
         i = substitute(i, i + 1);
-      } else if (
-        raw.trim() === '' ||
-        (word === '' && words.length > 0 && words.every((w) => BEFORE_COMMAND.has(w)))
-      ) {
-        // A parenthesis where a command starts (after `do`, `then`, `&&` and the like) opens a
-        // subshell. `((` is arithmetic, where `<<` shifts instead of opening a here-document.
-        if (next === '(') certain = false;
-        flush('(');
-        parenStarts.push(segments.length);
       } else {
-        // A function's `()`, an array or a case pattern: not a subshell.
-        certain = false;
+        // A parenthesis where a command starts (after `do`, `then`, `&&` and the like) opens a
+        // subshell. Anywhere else it is a function's `()`, an array or a case pattern.
+        const startsCommand =
+          raw.trim() === '' ||
+          (word === '' && words.length > 0 && words.every((w) => BEFORE_COMMAND.has(w)));
+        // `((` is arithmetic, where `<<` shifts instead of opening a here-document.
+        if (!startsCommand || next === '(') certain = false;
         flush('(');
         parenStarts.push(segments.length);
       }
@@ -630,6 +626,20 @@ export function redirectionSpan(words: readonly string[], at: number): number {
   const operator = REDIRECTION_WORD.exec(word);
   if (!operator) return 0;
   return operator[0] === word ? 2 : 1;
+}
+
+/**
+ * The words with every redirection and its target dropped, so `pnpm 2>/dev/null add x` reads as
+ * `pnpm add x`: the shell removes a redirection before it runs the command, wherever it stands.
+ */
+export function withoutRedirections(words: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < words.length;) {
+    const span = redirectionSpan(words, i);
+    if (span > 0) i += span;
+    else kept.push(words[i++] ?? '');
+  }
+  return kept;
 }
 
 /**

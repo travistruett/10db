@@ -22,12 +22,11 @@ export {
   type TakeOutInput,
 } from './take-out';
 export { pinKeptRef, putBackKeptWork } from './put-back';
-export { abandonPass, startAbandon, type AbandonDeps } from './abandon';
+export { abandonPass, pagesAbandoned, startAbandon, type AbandonDeps } from './abandon';
 export { resumePassWork } from './resume';
 export { discardKeptWork, discardKeptWorkWith } from './discard';
 export { goalPassPages } from './goal-pages';
 export { joinPass, type PassJoined } from './join';
-export { livePassViews } from './live';
 export { passStartPreview } from './start-preview';
 export { createTurnFiles, openTurn, taskTurns, turnFileDiff, turnLog } from './turns';
 export { passTurnChanges } from './turn-changes';
@@ -53,7 +52,7 @@ export {
 } from './sign-off';
 export { describeQuestion, readDescription, type DescribePage } from './sign-off-description';
 export { closeGateOf } from './close-lists';
-export { createPassCloses, type PassCloses } from './close';
+export { createPassCloses, landsAtClose, type PassCloses } from './close';
 export { answerMoveToCopy, askMoveToCopy, type MoveToCopyDeps } from './move-copy';
 export { reopenSignedOffPage } from './reopen';
 export { subscribeMergedPasses } from './merged-open';
@@ -62,6 +61,7 @@ export {
   createEditorLookup,
   createFolderOpener,
   openPassInEditor,
+  openTaskFolderInEditor,
   type FolderOpener,
   type OpenInEditorDeps,
 } from './open-in-editor';

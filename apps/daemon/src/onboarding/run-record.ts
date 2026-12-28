@@ -37,12 +37,16 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   reads: z.array(z.string()).default([]),
   /** The compose `name:` a copy would take over; null when the start gives the copy its own. */
   fixedComposeName: z.string().nullable().default(null),
+  /** Why the copy's teardown may delete data of the builder's own stack; null when it can't. */
+  teardownRisk: z.string().nullable().default(null),
   /** Nothing in the repository serves pages. */
   noApp: z.boolean().default(false),
   /** The draft's commit on the base, once made; the ref `refs/10db/onboarding/<id>` keeps it. */
   tip: z.string().nullable().default(null),
-  /** The copy's start took over one of the builder's stacks: no repair tries it again as it was. */
-  tookOver: z.boolean().default(false),
+  /** The last commit whose start took over a stack that stood before its copy: no repair proves it again unchanged. */
+  tookOverAt: z.string().nullable().default(null),
+  /** Accepted from a stored record that has it, which a strict object would otherwise refuse whole; nothing reads it. */
+  tookOver: z.boolean().optional(),
   /** The Board task Open as a Task made of this run; one a run. */
   openedTask: TaskId.nullable().default(null),
   /** The builder closed the proof's Inbox item without committing; the start page still offers Review. */
@@ -183,8 +187,10 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
   const {
     reads: _reads,
     fixedComposeName: _fixed,
+    teardownRisk: _teardownRisk,
     noApp: _noApp,
     tip: _tip,
+    tookOverAt: _tookOverAt,
     tookOver: _tookOver,
     notNow: _notNow,
     openedTask: _openedTask,

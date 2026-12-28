@@ -1,4 +1,4 @@
-import { ScreenRefusalInput } from '@10db/contracts';
+import { cutWhole, ScreenRefusalInput } from '@10db/contracts';
 import { useEffect, type ReactNode } from 'react';
 import { RenderApp } from './screens/render-app';
 import { parseRenderParams } from './screens/render-params';
@@ -15,7 +15,7 @@ const REASON_MAX = ScreenRefusalInput.shape.reason.maxLength ?? 300;
 const ADVICE = 'Need daemon=http://127.0.0.1:<port>, or https://*.ts.net:4319 with render=window.';
 
 function cut(value: string, cap: number): string {
-  return value.length > cap ? `${value.slice(0, cap)}…` : value;
+  return value.length > cap ? `${cutWhole(value, cap)}…` : value;
 }
 
 /**
@@ -38,7 +38,7 @@ function badAddressReason(search: string): string {
   // Many parameters: keep the first ones that fit, so the bad daemon value that leads them survives.
   const room = REASON_MAX - reasonWith('…').length;
   const carried = entries.map(([name, value]) => `${name}=${cut(value, 4)}`).join(', ');
-  return reasonWith(`${carried.slice(0, room)}…`);
+  return reasonWith(`${cutWhole(carried, room)}…`);
 }
 
 function BadFrame({ search }: { readonly search: string }) {

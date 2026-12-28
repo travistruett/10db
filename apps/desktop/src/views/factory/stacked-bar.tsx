@@ -1,9 +1,9 @@
+import { STEP_LABEL } from '@10db/contracts';
 import type { StepRole } from '@10db/contracts';
 import { Badge, Group, Progress, Stack, Text, Tooltip, type MantineColor } from '@mantine/core';
 import { BAR_ORDER, BarPart, type BarCounts } from './factory-summary';
-import { STEP_LABEL } from './task-rows';
 
-export const BAR_LABELS: Readonly<Record<BarPart, string>> = {
+const BAR_LABELS: Readonly<Record<BarPart, string>> = {
   [BarPart.Merged]: 'Merged today',
   [BarPart.Running]: 'Running',
   [BarPart.InReview]: 'In review',
@@ -24,19 +24,14 @@ const PART_COLORS: Readonly<Record<BarPart, MantineColor>> = {
 
 /**
  * A bar split by where work stands, one section per state. Decorative: the words beside it say the same
- * counts. Each section's tooltip names its part, unless the bar sits in a hover card's target that lists
- * every part (`tips` off).
+ * counts.
  */
 export function StackedBar({
   counts,
   size = 'md',
-  labels = BAR_LABELS,
-  tips = true,
 }: {
   readonly counts: BarCounts;
   readonly size?: 'sm' | 'md';
-  readonly labels?: Readonly<Record<BarPart, string>>;
-  readonly tips?: boolean;
 }) {
   const total = BAR_ORDER.reduce((n, part) => n + counts[part], 0);
   return (
@@ -48,23 +43,14 @@ export function StackedBar({
       style={{ flex: 'none' }}
       aria-hidden
     >
-      {BAR_ORDER.filter((part) => counts[part] > 0).map((part) => {
-        const section = (
-          <Progress.Section
-            key={part}
-            value={(counts[part] / total) * 100}
-            color={PART_COLORS[part]}
-            striped={part === BarPart.InReview}
-          />
-        );
-        return tips ? (
-          <Tooltip key={part} label={`${labels[part]}: ${String(counts[part])}`}>
-            {section}
-          </Tooltip>
-        ) : (
-          section
-        );
-      })}
+      {BAR_ORDER.filter((part) => counts[part] > 0).map((part) => (
+        <Progress.Section
+          key={part}
+          value={(counts[part] / total) * 100}
+          color={PART_COLORS[part]}
+          striped={part === BarPart.InReview}
+        />
+      ))}
     </Progress.Root>
   );
 }
@@ -114,7 +100,7 @@ export function BarBreakdown({ counts }: { readonly counts: BarCounts }) {
   );
 }
 
-/** A running run's step in words, with its place in the plan: "Implement 2/4". */
+/** A running run's step in words, with its place in the plan: "Build 2/4". */
 export function stepLabel(run: {
   readonly steps: readonly { readonly role: StepRole }[];
   readonly stepIndex: number;

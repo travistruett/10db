@@ -1,5 +1,6 @@
 import { compareTs, tsMillis, type SlackMessage, type SlackReaction } from '../slack';
 import { looksLikeApproval } from './approval-words';
+import { unescapeMrkdwn } from './escape';
 import { letterOf, namesLetter, OPTION_LETTERS } from './letters';
 
 /** A message that counts toward a conversation, with its author. */
@@ -103,14 +104,14 @@ export function newMessages(input: {
   return counted.sort((a, b) => compareTs(a.ts, b.ts));
 }
 
-/** The people a participant mentioned who are neither the bot nor already in the conversation. */
+/** The people `messages` mention who are neither the bot nor already in the conversation. */
 export function mentionsToAdd(
-  messages: readonly SlackMessage[],
+  messages: readonly { readonly text: string }[],
   participants: readonly string[],
   botUserId: string,
 ): string[] {
   const found: string[] = [];
-  for (const { text } of newMessages({ messages, participants, botUserId, afterTs: '0' })) {
+  for (const { text } of messages) {
     for (const match of text.matchAll(MENTION)) {
       const id = match[1];
       if (id !== undefined && id !== botUserId && !participants.includes(id) && !found.includes(id))
@@ -247,7 +248,8 @@ function joined(messages: readonly CountedMessage[]): ConversationState {
   if (first === undefined || last === undefined) return WAITING;
   return {
     kind: 'lone_reply',
-    words: messages.map((m) => m.text).join('\n'),
+    // Decoded here, not on the counted messages: mentions are read from Slack's own form.
+    words: unescapeMrkdwn(messages.map((m) => m.text).join('\n')),
     messageCount: messages.length,
     firstTs: first.ts,
     lastTs: last.ts,

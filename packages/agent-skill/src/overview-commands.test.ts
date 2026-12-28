@@ -1,35 +1,14 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { projectRow } from './fake-app';
+import { httpExchange, jsonApi, runCommand, type CommandDeps } from './index';
 
 const PROJECT = mintId('Project');
 const BATCH = mintId('Batch');
 const PRIVATE = 'PRIVATE-xyz';
 const AT = '2026-01-01T00:00:00.000Z';
 
-const project = {
-  id: PROJECT,
-  name: 'alpha',
-  repoPath: '/repo',
-  areas: [],
-  delivery: 'pr',
-  baseBranch: 'main',
-  landing: 'pr',
-  landingBranch: null,
-  accountId: null,
-  fallbackAccountId: null,
-  defaultRigor: null,
-  flakeQuarantineAfter: null,
-  gateCommand: null,
-  changedCheckCommand: null,
-  precheckCommand: null,
-  prTitlePrefix: null,
-  maxLanes: null,
-  workspaceMode: 'shared',
-  sandboxLoopback: null,
-  sandboxDocker: null,
-  hazards: [],
-};
+const project = projectRow(PROJECT, 'alpha');
 
 const batch = {
   id: BATCH,
@@ -88,12 +67,16 @@ async function runsWith(body: string, lists: Lists = { recent: [batch] }) {
       : pathname === '/workstreams'
         ? body
         : JSON.stringify(searchParams.has('history') ? (lists.history ?? []) : lists.recent);
+  // The network is the boundary: a fake fetch stands in for the app.
+  const exchange = httpExchange({ base: 'http://127.0.0.1:1', token: 't' }, null, (input) => {
+    const url = new URL(new Request(input).url);
+    return Promise.resolve(new Response(answers(url), { status: 200 }));
+  });
   const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (input) => {
-      const url = new URL(new Request(input).url);
-      return Promise.resolve(new Response(answers(url), { status: 200 }));
-    }),
+    exchange,
+    api: jsonApi(exchange),
+    readInput: () => '',
+    writeNew: () => undefined,
     out: (line) => lines.push(line),
     cwd: '/',
     git: () => null,
@@ -123,11 +106,6 @@ const foreign = (record: object) => ({
 });
 
 describe('batch --runs', () => {
-  // Value: protects=a run list is printed only when it reads whole, names each run once, and every run and
-  // batch record is of the confirmed batch and project; fails_when=a stray, repeated, half-shaped or cut-off
-  // answer prints a list, or its text reaches the agent; why_new=project scoping at the skill's boundary
-  // (permissions, core); no_claim=a list that reads is complete; agent-skill-overview.test.ts covers that,
-  // and repeated tasks and an empty list, against the daemon.
   const rows: { name: string; body: string; lists?: Lists; error: string }[] = [
     {
       name: "a batch labelled as another project's",

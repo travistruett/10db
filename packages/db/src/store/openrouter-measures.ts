@@ -24,19 +24,7 @@ export interface EndpointStatInput {
   readonly latencyMs: number | null;
 }
 
-export interface OpenRouterMeasure {
-  readonly id: string;
-  readonly kind: OpenRouterMeasureKind;
-  readonly key: string;
-  readonly intelligence: number | null;
-  readonly coding: number | null;
-  readonly agentic: number | null;
-  readonly accuracy: number | null;
-  readonly costPerTaskUsd: number | null;
-  readonly tokensPerSecond: number | null;
-  readonly latencyMs: number | null;
-  readonly measuredAt: string;
-}
+export type OpenRouterMeasure = typeof schema.openrouterMeasures.$inferSelect;
 
 const NO_NUMBERS = {
   intelligence: null,

@@ -1,7 +1,7 @@
 import {
+  ANSWERED_STATES,
   BuilderOwns,
   Delivery,
-  InboxState,
   PASS_RETARGET_CHOICE,
   PassNoticeKind,
   PassRetargetDetail,
@@ -40,9 +40,6 @@ import { CardTier, decidedByBuilder } from '../inbox';
 // settled, and stacks on it: the same return branch, its start at the closed pass's tip, its pull
 // request based on the closed pass's branch while that one's is open. The closed pass settles when its
 // pull request merges, after the stacked pass has followed the merge.
-
-/** The fold key of the Move card an earlier build raised for a closed pass, still withdrawn when it is found. */
-export const passMoveKey = (passId: PassId): string => `pass-move:${passId}`;
 
 /** The fold key of a stacked pass's Retarget card. */
 export const passRetargetKey = (passId: PassId): string => `pass-retarget:${passId}`;
@@ -212,7 +209,6 @@ export async function followStackedMerge(
       });
   }
   ctx.state.write((w) => settlePass(w, below.id, 'merged'));
-  withdraw(ctx.state, ctx.inbox, below.projectId, [passMoveKey(below.id)]);
 }
 
 /** Brings `base` into the stacked pass's branch by a merge that keeps its tree, and pushes it if it was. */
@@ -336,7 +332,7 @@ async function prBaseOf(
 function retargetChosen(db: DbReader, above: PassDto): boolean {
   return listInbox(db, {
     projectId: above.projectId,
-    states: [InboxState.Answered, InboxState.Delivering, InboxState.Resolved],
+    states: [...ANSWERED_STATES],
   }).some((item) => item.answer !== null && retargetAnswered(item, item.answer) === above.id);
 }
 
@@ -398,7 +394,6 @@ export async function retargetStackedPass(
 
 /** The Retarget card's detail, read back from the database, when `item` is one answered with Retarget. */
 export function retargetAnswered(item: InboxItemDto, answer: InboxAnswer): PassId | null {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const detail = PassRetargetDetail.safeParse(item.detail);
   return detail.success && answer.choice === PASS_RETARGET_CHOICE ? detail.data.passId : null;
 }

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { daemonGitArgs } from './daemon-config';
 import { redactUrls } from './remote-url';
 import { networkGitEnv } from './run';
+import { killGroup } from '../kill-group';
 
 /** How a network call is made: in the login environment, bounded in time, stoppable. */
 export interface NetworkCall {
@@ -27,6 +28,8 @@ export type GitNetworkFailure = (typeof GitNetworkFailure)[keyof typeof GitNetwo
 export interface NetworkRun {
   readonly durationMs: number;
   readonly output: string;
+  /** All of git's stdout, only for a call that asked for it with `wholeStdout`. */
+  readonly stdout?: string;
 }
 
 /** A fetch or push that did not complete; `detail` is git's own message, trimmed. */
@@ -73,6 +76,8 @@ export function failureKind(detail: string): GitNetworkFailure {
 const OUTPUT_TAIL = 2000;
 /** How much it reads before redacting; a line cut at the front of this is dropped whole. */
 const RAW_TAIL = 64 * 1024;
+/** The most stdout a `wholeStdout` call reads; past it the call fails rather than answer in part. */
+const WHOLE_STDOUT_LIMIT = 8 * 1024 * 1024;
 
 /** A rolling tail of text that is redacted whole before it is cut to `OUTPUT_TAIL`. */
 function tailBuffer() {
@@ -105,7 +110,12 @@ export function gitNetwork(
   config: readonly string[],
   args: readonly string[],
   net: NetworkCall,
-  at: { readonly bin: string; readonly env: Readonly<Record<string, string>> },
+  at: {
+    readonly bin: string;
+    readonly env: Readonly<Record<string, string>>;
+    /** Also answer git's whole stdout, for a caller that parses it: `output` is only its end. */
+    readonly wholeStdout?: boolean;
+  },
 ): Promise<NetworkRun> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
@@ -117,32 +127,33 @@ export function gitNetwork(
     const stderr = tailBuffer();
     const output = tailBuffer();
     let timedOut = false;
+    const stdout: Buffer[] = [];
+    let stdoutBytes = 0;
     const elapsed = (): number => Math.round(performance.now() - started);
     child.stdout.on('data', (chunk: Buffer) => {
       output.add(chunk.toString('utf8'));
+      if (at.wholeStdout !== true) return;
+      stdoutBytes += chunk.length;
+      if (stdoutBytes <= WHOLE_STDOUT_LIMIT) stdout.push(chunk);
     });
     child.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
       stderr.add(text);
       output.add(text);
     });
-    const killGroup = (): void => {
-      try {
-        if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // ESRCH: the group already exited.
-      }
+    const stopGroup = (): void => {
+      killGroup(child.pid);
     };
     // A real timer on purpose: it bounds a real child process, so the injected clock does not apply.
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup();
+      stopGroup();
     }, net.timeoutMs);
-    if (net.signal?.aborted) killGroup();
-    else net.signal?.addEventListener('abort', killGroup, { once: true });
+    if (net.signal?.aborted) stopGroup();
+    else net.signal?.addEventListener('abort', stopGroup, { once: true });
     const settle = (): void => {
       clearTimeout(timer);
-      net.signal?.removeEventListener('abort', killGroup);
+      net.signal?.removeEventListener('abort', stopGroup);
     };
     child.on('error', (error) => {
       settle();
@@ -168,7 +179,21 @@ export function gitNetwork(
             run,
           ),
         );
-      else if (code === 0) resolve(run);
+      else if (code === 0 && stdoutBytes > WHOLE_STDOUT_LIMIT)
+        reject(
+          new GitNetworkError(
+            GitNetworkFailure.Failed,
+            args,
+            `git printed more than ${String(WHOLE_STDOUT_LIMIT)} bytes, too much to read`,
+            run,
+          ),
+        );
+      else if (code === 0)
+        resolve(
+          at.wholeStdout === true
+            ? { ...run, stdout: Buffer.concat(stdout).toString('utf8') }
+            : run,
+        );
       else reject(new GitNetworkError(failureKind(detail), args, detail, run));
     });
   });

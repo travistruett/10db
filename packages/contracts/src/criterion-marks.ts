@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 type ValueOf<T> = T[keyof T];
 
-/** Who checks an acceptance criterion. */
 export const CriterionVerifier = {
   Judge: 'judge',
   PullRequestChecks: 'pull_request_checks',
@@ -12,7 +11,6 @@ export const CriterionVerifier = {
 } as const;
 export type CriterionVerifier = ValueOf<typeof CriterionVerifier>;
 
-/** When a criterion is checked. */
 export const CriterionPhase = {
   Run: 'run',
   Landing: 'landing',

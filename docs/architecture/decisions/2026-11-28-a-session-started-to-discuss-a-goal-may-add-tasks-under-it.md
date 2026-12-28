@@ -25,6 +25,6 @@ The builder asked for a way to "open a session to discuss or re-discuss further 
 context put in. Sessions read goals since `get_goal` and `list_goals` became chat tools on every account kind, so
 the brief carries only the title and id. A column on `shapes` would clean itself up when a goal goes, but it costs a
 migration, and only one open pull request may add migrations at a time; the app setting has precedent
-(`shape.oneWayPaths.<projectId>`, `cutting_tasks.<batchId>`) and is read through zod. Its keys are never deleted:
+(`shape.oneWayPaths.<projectId>`) and is read through zod. Its keys are never deleted:
 they are tiny and looked up by plan id. Allowing any open goal of the project was turned down as wider than the
 flow needs: a Plan adds only where the builder sent it.

@@ -13,8 +13,7 @@ way to decide human against agent QA exists, no human gates Done or a deploy; pe
 and vagueness an agent raises.
 
 - A task of the `ui` kind (from rules or the judge) runs a QA step at every rigor: the seeded kind adds it
-  (`addsSteps`), and an install that seeded the kind earlier gets it once (`kinds.ui-qa-seeded`); a builder who
-  clears it afterwards keeps it cleared.
+  (`addsSteps`), and a builder who clears it keeps it cleared.
 - A run whose change turns out to touch the frontend gets a QA step added after its implement step passes, by
   the same path as a forced Review, with a notice naming why. The frontend is a file in a page or shared area,
   or, when the project marks none, a file with a UI extension (`tsx`, `jsx`, `vue`, `svelte`, `astro`, `html`,

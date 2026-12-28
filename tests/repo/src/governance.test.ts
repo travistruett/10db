@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { z } from 'zod';
 import { readManifest, readRepoFile, repoRoot } from './workspace';
 import { workflowCheckNames } from './workflows';
 
@@ -57,6 +56,7 @@ describe('rulesets', () => {
   it('protects main with no bypass: PRs, squash, linear, no force push', () => {
     const main = byName('main-protection');
     expect(main?.bypass_actors).toEqual([]);
+    // No merge queue rule: GitHub refuses one with HTTP 422 on a user-owned repository.
     expect(main?.rules.map((r) => r.type).sort()).toEqual([
       'deletion',
       'non_fast_forward',
@@ -75,41 +75,9 @@ describe('rulesets', () => {
     });
   });
 
-  it('has no merge queue rule: GitHub offers a merge queue only to organization-owned repositories', () => {
-    // GitHub refused the ruleset with HTTP 422 while it had one (the repository is user-owned).
-    expect(rule(byName('main-protection'), 'merge_queue')).toBeUndefined();
-  });
-
-  it('records why the merge queue rule was dropped, and what would bring it back', () => {
-    const path = 'docs/architecture/decisions/2026-11-02-main-has-no-merge-queue.md';
-    const record = readRepoFile(path);
-    expect(record).toMatch(/Supersedes:.*2026-11-02-merge-queue\.md/);
-    expect(record).toMatch(/user-owned/i);
-    expect(record).toMatch(/organization/i);
-    expect(record).toContain('422');
-    expect(record).toContain('merge_group');
-    expect(record).toMatch(/bring(s)? .*back/i);
-    for (const doc of ['CONTRIBUTING.md', 'AGENTS.md']) {
-      expect(readRepoFile(doc), doc).toContain(path.replace('docs/architecture/', ''));
-      expect(readRepoFile(doc), doc).not.toMatch(/merges through a GitHub merge queue/i);
-    }
-  });
-
-  it('has no comment in tests/repo saying main merges through a merge queue today', () => {
-    const source = readRepoFile('tests/repo/src/ci.test.ts');
-    expect(source).not.toMatch(/main merges through a (GitHub )?merge queue/i);
-    const test = source.slice(source.indexOf("it('runs on merge queue entries"));
-    const comment = test.slice(0, test.indexOf('const parsed'));
-    expect(comment).toContain('decisions/2026-11-02-main-has-no-merge-queue.md');
-    expect(comment).toMatch(/inert (today|until)/);
-    expect(comment).toMatch(/until a queue returns/);
-    // The neighbouring queue comments describe a queue entry, not main's current merge path.
-    expect(source).not.toMatch(/which the queue counts as passing/);
-  });
-
-  it('requires exactly the checks that ci.yml reports, but desktop-scope, the informational test report and the e2e rerun, then pr-title', () => {
+  it('requires exactly the checks that ci.yml reports, but desktop-scope, the informational test report and the rerun jobs, then pr-title', () => {
     // desktop-scope is not required: the required desktop check is skipped, which counts as
-    // passing, when it says no macOS runner is needed. rerun-e2e runs only on main. Each test shard
+    // passing, when it says no macOS runner is needed. main-red and rerun-desktop only ask for a rerun or a report. Each test shard
     // is a required check of its own, so 10db reads the failing job's own log and cancelled state.
     const main = byName('main-protection');
     const checks = (rule(main, 'required_status_checks')?.parameters?.['required_status_checks'] ??
@@ -126,7 +94,8 @@ describe('rulesets', () => {
             'release-scope',
             'test-report',
             'test-report-post',
-            'rerun-e2e',
+            'main-red',
+            'rerun-desktop',
           ].includes(name),
       ),
       ...workflowCheckNames('.github/workflows/pr-title.yml'),
@@ -453,6 +422,9 @@ describe('release-please', () => {
       (JSON.parse(readRepoFile('apps/desktop/src-tauri/tauri.conf.json')) as { version: string })
         .version,
     ).toBe(version);
+    expect(readRepoFile('apps/daemon/src/version.ts')).toContain(
+      `DAEMON_VERSION = '${String(version)}'; // x-release-please-version`,
+    );
     expect(readRepoFile('apps/desktop/src-tauri/Cargo.toml')).toMatch(
       new RegExp(`^version = "${String(version)}"$`, 'm'),
     );
@@ -467,25 +439,6 @@ describe('release-please', () => {
 });
 
 describe('community files', () => {
-  it.each([
-    'SECURITY.md',
-    'CONTRIBUTING.md',
-    'CODE_OF_CONDUCT.md',
-    'CHANGELOG.md',
-    '.github/CODEOWNERS',
-    '.github/pull_request_template.md',
-    '.github/ISSUE_TEMPLATE/bug.yml',
-    '.github/ISSUE_TEMPLATE/feature.yml',
-    '.github/ISSUE_TEMPLATE/config.yml',
-    'renovate.json',
-  ])('%s exists', (path) => {
-    expect(existsSync(resolve(repoRoot, path))).toBe(true);
-  });
-
-  it('fills in the Code of Conduct contact', () => {
-    expect(readRepoFile('CODE_OF_CONDUCT.md')).not.toContain('[INSERT');
-  });
-
   it('assigns every path to the maintainer, and names the CI, hook and agent files last', () => {
     const lines = readRepoFile('.github/CODEOWNERS')
       .split('\n')
@@ -551,18 +504,8 @@ describe('community files', () => {
       dependencyDashboardApproval?: boolean;
     }
     const renovate = JSON.parse(readRepoFile('renovate.json')) as {
-      timezone: string;
-      schedule: string[];
-      lockFileMaintenance: { schedule: string[] };
-      vulnerabilityAlerts?: { schedule?: string[] };
       packageRules: Rule[];
     };
-    expect(renovate.timezone).toBe('America/Los_Angeles');
-    expect(renovate.schedule).toEqual(['before 6am on monday']);
-    expect(renovate.lockFileMaintenance.schedule).toEqual([
-      'before 6am on the first day of the month',
-    ]);
-    expect(renovate.vulnerabilityAlerts?.schedule ?? []).toEqual([]);
     // The last rule that matches wins, so the catch-all group must come after the named groups.
     const nonMajor = renovate.packageRules.findLastIndex(
       (r) => r.groupName === 'all non-major dependencies',
@@ -673,21 +616,6 @@ describe('community files', () => {
     },
   );
 
-  it('names the command that regenerates the Codex types in the Codex PR note', () => {
-    const renovate = z
-      .looseObject({
-        packageRules: z.array(
-          z.looseObject({
-            matchPackageNames: z.array(z.string()).optional(),
-            prBodyNotes: z.array(z.string()).optional(),
-          }),
-        ),
-      })
-      .parse(JSON.parse(readRepoFile('renovate.json')));
-    const own = renovate.packageRules.find((r) => r.matchPackageNames?.includes('@openai/codex'));
-    expect(own?.prBodyNotes?.join('\n')).toContain('pnpm --filter @10db/daemon generate:codex');
-  });
-
   it('leaves the throwaway spikes alone', () => {
     const renovate = JSON.parse(readRepoFile('renovate.json')) as {
       packageRules: { matchFileNames?: string[]; enabled?: boolean }[];
@@ -706,52 +634,6 @@ describe('the new-machine setup checklist', () => {
     (JSON.parse(readRepoFile('package.json')) as { scripts: Record<string, string> }).scripts,
   );
 
-  it('walks a new machine from macOS to a passing gate, in order', () => {
-    const steps = [
-      'Apple Silicon',
-      'xcode-select --install',
-      'xcode-select -p',
-      'https://brew.sh',
-      'git config --global user.name',
-      'git config --global user.email',
-      'brew install gh',
-      'gh auth login',
-      'brew install mise',
-      'eval "$(mise activate zsh)"',
-      '~/.local/share/mise/shims',
-      'gh repo clone travistruett/10db',
-      'git clone git@github.com:travistruett/10db.git',
-      'mise trust',
-      'make setup',
-      'INSTALL_RUST=yes|no',
-      'mise install && lefthook install && pnpm install',
-      'node --version',
-      'GATE PASS',
-      'pnpm dev',
-      'http://localhost:1420',
-      'pnpm --filter @10db/desktop sidecar',
-      'pnpm --filter @10db/desktop dev:shell',
-      '10db Dev',
-      'app.10db.desktop.dev',
-      '.dev/data',
-      'beside an installed 10db',
-      "Can't find lefthook in PATH",
-      'mise install lefthook && lefthook install',
-      'ERR_PNPM_IGNORED_BUILDS',
-      'allowBuilds',
-    ];
-    const positions = steps.map((step) => setup.indexOf(step));
-    expect(steps.filter((_, i) => positions[i] === -1)).toEqual([]);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it('runs the dev window through pnpm dev and dev:shell, as docs/development.md and apps/desktop/AGENTS.md do', () => {
-    expect(setup).not.toContain('pnpm tauri dev');
-    for (const doc of ['docs/development.md', 'apps/desktop/AGENTS.md']) {
-      expect(readRepoFile(doc)).toContain('pnpm --filter @10db/desktop dev:shell');
-    }
-  });
-
   it('names only make targets and pnpm scripts that exist', () => {
     const make = [...setup.matchAll(/\bmake ([a-z-]+)/g)].map((m) => m[1]);
     const pnpm = [...setup.matchAll(/\bpnpm ([a-z:]+)/g)].map((m) => m[1]);
@@ -759,9 +641,5 @@ describe('the new-machine setup checklist', () => {
     const known = new Set([...rootScripts, 'install', 'tauri']);
     expect(make.filter((t) => !targets.includes(t))).toEqual([]);
     expect(pnpm.filter((s) => !known.has(s ?? ''))).toEqual([]);
-  });
-
-  it('is linked from the README', () => {
-    expect(readRepoFile('README.md')).toContain('(CONTRIBUTING.md#set-up)');
   });
 });

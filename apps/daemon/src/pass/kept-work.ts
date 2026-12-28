@@ -91,7 +91,6 @@ export interface PassTaskPlace {
   readonly task: TaskDto;
   readonly project: ProjectDto;
   readonly repo: string;
-  /** The pass's branch. */
   readonly branch: string;
 }
 

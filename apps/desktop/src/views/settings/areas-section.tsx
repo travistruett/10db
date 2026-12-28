@@ -1,7 +1,8 @@
 import { AreaRole, type ProjectDto } from '@10db/contracts';
 import { Group, Menu, Stack, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useRef, useState } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { AreaDrawer } from './area-drawer';
@@ -14,6 +15,7 @@ import { SplitButton } from './split-button';
 import { SectionHeading } from './section-heading';
 import { PathSummary, Pill, RowActions } from './table-cells';
 import { useListPatch } from './use-list-patch';
+import { useRowEditing } from './watchpoint-editing';
 import { RaisedPanel } from '../../shell/raised-panel';
 
 type Area = ProjectDto['areas'][number];
@@ -46,8 +48,6 @@ function KindCell({ area }: { readonly area: Area }) {
 
 /** The project's areas as a table: a row opens its drawer, Add Area opens an empty one. */
 export function AreasSection({ project }: { readonly project: ProjectDto }) {
-  const [editing, setEditing] = useState<Area | null>(null);
-  const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Area | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const caret = useRef<HTMLButtonElement>(null);
@@ -57,24 +57,12 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
   const overlaps = useAreaOverlaps(project);
   const overlapsOf = (name: string) =>
     overlaps.data?.areas.find((a) => a.name === name)?.overlaps ?? [];
-  // Unsaved edits in the open drawer, and the row asked for while they stand.
-  const [dirty, setDirty] = useState(false);
-  const [switchTo, setSwitchTo] = useState<{ readonly to: Area | null } | null>(null);
-  const show = (to: Area | null) => {
-    setDirty(false);
-    setAdding(to === null);
-    setEditing(to);
-  };
-  const request = (to: Area | null) => {
-    const drawerOpen = adding || editing !== null;
-    // The open row again changes nothing, and keeps its edits.
-    if (drawerOpen && editing?.name === to?.name) return;
-    if (dirty && drawerOpen) setSwitchTo({ to });
-    else show(to);
-  };
-  const open = (row: Area) => {
-    request(row);
-  };
+  const edit = useRowEditing<Area>({
+    keyOf: (row) => row.name,
+    name: (row) => row.name,
+    noun: 'area',
+  });
+  const { editing } = edit;
   const columns: DataTableColumn<Area>[] = [
     {
       accessor: 'name',
@@ -117,7 +105,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
             ? { removeBlocked: 'A project keeps at least one area' }
             : {})}
           onEdit={() => {
-            open(area);
+            edit.request(area);
           }}
           onRemove={() => {
             remove.clear();
@@ -160,7 +148,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
             count={suggestions}
             caretRef={caret}
             onClick={() => {
-              request(null);
+              edit.request(null);
             }}
           >
             <Menu.Item
@@ -176,7 +164,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
         }
       />
       <RaisedPanel>
-        <DataTable<Area>
+        <RecordTable<Area>
           aria-label="Areas"
           records={project.areas}
           columns={columns}
@@ -189,21 +177,18 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
           rowStyle={() => ({ cursor: 'pointer' })}
           customRowAttributes={() => ({ 'data-keeps-drawer': '' })}
           onRowClick={({ record }) => {
-            open(record);
+            edit.request(record);
           }}
         />
       </RaisedPanel>
-      {adding || editing !== null ? (
+      {edit.opened ? (
         <AreaDrawer
           // A new drawer per area, so one area's draft never leaks into the next.
           key={editing?.name ?? 'new'}
           project={project}
           area={editing}
-          onDirty={setDirty}
-          onClose={() => {
-            setAdding(false);
-            setEditing(null);
-          }}
+          onDirty={edit.setDirty}
+          onClose={edit.close}
         />
       ) : null}
       <WorkbenchSetupModal
@@ -215,22 +200,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
           caret.current?.focus();
         }}
       />
-      <ConfirmModal
-        opened={switchTo !== null}
-        title="Discard Changes"
-        confirmLabel="Discard"
-        cancelLabel="Keep Editing"
-        destructive
-        onCancel={() => {
-          setSwitchTo(null);
-        }}
-        onConfirm={() => {
-          if (switchTo !== null) show(switchTo.to);
-          setSwitchTo(null);
-        }}
-      >
-        {`Discard your changes to ${editing?.name ?? 'the new area'}?`}
-      </ConfirmModal>
+      {edit.discardModal}
       <ConfirmModal
         opened={removing !== null}
         title="Remove Area"

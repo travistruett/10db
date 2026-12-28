@@ -6,29 +6,20 @@ import {
   type AppAnswer,
   type PassDto,
   type ProjectViewDto,
-  type QueueWait,
 } from '@10db/contracts';
 import { Button, Code, Collapse, Group, Paper, Stack, Text } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { usePassCopyLog } from '../../daemon/pass-queries';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { useNow } from '../../shell/relative';
-import {
-  COPY_STEPS,
-  copyWaitWords,
-  elapsedWords,
-  SETUP_ACTION_STEP,
-  stepIndexOf,
-  usualWords,
-} from './copy-state';
+import { COPY_STEPS, elapsedWords, SETUP_ACTION_STEP, stepIndexOf, usualWords } from './copy-state';
 import { StepState, StepsBar, type Step } from './steps-bar';
 
 export interface CopyProgressProps {
   readonly project: ProjectViewDto;
   readonly pass: PassDto;
-  /** What holds the copy back in 10db's queue (`PassViewDto.copyWait`); null while nothing does. */
-  readonly wait: QueueWait | null;
   /** The 10db.json setup action running in the copy now (`PassViewDto.copySetupAction`); null for none. */
   readonly setupAction: string | null;
   /** Try Again, and the start after Allow Localhost is on: the copy goes on from where it stopped. */
@@ -52,7 +43,7 @@ const isOwnSentence = (step: PassCopyStep | null): boolean =>
  * Never a command.
  */
 export function CopyProgress(props: CopyProgressProps) {
-  const { project, pass, wait, setupAction, onRetry, onAllowLocalhost, onDiscard } = props;
+  const { project, pass, setupAction, onRetry, onAllowLocalhost, onDiscard } = props;
   const { copy } = pass;
   const now = useNow(1000);
   // The setup action runs while the copy reads `starting`; any other state has left it behind.
@@ -60,23 +51,11 @@ export function CopyProgress(props: CopyProgressProps) {
   // The daemon says when the copy entered its state, so reopening the Workbench never restarts the clock.
   const since = Date.parse(copy.phaseAt ?? copy.startedAt ?? '') || now;
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const job = useMutation({ mutationFn: (go: () => Promise<unknown>) => go() });
   const [logOpen, setLogOpen] = useState(false);
-  const logged = copy.state === PassCopyState.Starting || copy.state === PassCopyState.SettingUp;
-  const run = async (job: () => Promise<unknown>) => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await job();
-    } catch (error) {
-      setRefusal(error instanceof Error ? error.message : 'The daemon refused.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const logged = copy.state === PassCopyState.Starting;
   const discard = (
-    <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
+    <Button variant="default" size="xs" onClick={onDiscard} disabled={job.isPending}>
       Discard
     </Button>
   );
@@ -97,17 +76,17 @@ export function CopyProgress(props: CopyProgressProps) {
             </Text>
           ))}
           <FailureTail tail={copy.tail} />
-          {refusal === null ? null : (
+          {job.error === null ? null : (
             <Text size="sm" c="red" role="alert">
-              {refusal}
+              {job.error.message}
             </Text>
           )}
           <Group gap="sm">
             <Button
               size="xs"
-              loading={busy}
+              loading={job.isPending}
               onClick={() => {
-                void run(onRetry);
+                job.mutate(onRetry);
               }}
             >
               Try Again
@@ -123,17 +102,17 @@ export function CopyProgress(props: CopyProgressProps) {
       <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
         <Stack gap="sm">
           <Text size="sm">{`This project's app needs Allow Localhost to show its pages.`}</Text>
-          {refusal === null ? null : (
+          {job.error === null ? null : (
             <Text size="sm" c="red" role="alert">
-              {refusal}
+              {job.error.message}
             </Text>
           )}
           <Group gap="sm">
             <Button
               size="xs"
-              loading={busy}
+              loading={job.isPending}
               onClick={() => {
-                void run(async () => {
+                job.mutate(async () => {
                   await onAllowLocalhost();
                   await onRetry();
                 });
@@ -141,7 +120,7 @@ export function CopyProgress(props: CopyProgressProps) {
             >
               Allow Localhost
             </Button>
-            <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
+            <Button variant="default" size="xs" onClick={onDiscard} disabled={job.isPending}>
               Cancel
             </Button>
           </Group>
@@ -150,15 +129,11 @@ export function CopyProgress(props: CopyProgressProps) {
     );
   }
   const current = stepIndexOf(copy.state);
-  // A step the queue holds says how long it has waited, not how long it has run.
-  const waitSince = wait?.since ?? memory?.since ?? null;
+  // A step held for memory says how long it has waited, not how long it has run.
+  const waitSince = memory?.since ?? null;
   const waited = waitSince === null ? null : elapsedWords(now - Date.parse(waitSince));
   const elapsed =
-    wait === null && memory === null
-      ? elapsedWords(now - since)
-      : waited === null
-        ? 'waiting'
-        : `waiting ${waited}`;
+    memory === null ? elapsedWords(now - since) : waited === null ? 'waiting' : `waiting ${waited}`;
   const usual = usualWords(copy, project.name, now);
   // A copy shows the setup and the put-back only when it reaches them; the rest always, then Ready.
   const shown = COPY_STEPS.filter(
@@ -176,7 +151,7 @@ export function CopyProgress(props: CopyProgressProps) {
         ? StepState.Done
         : n > at || inSetup !== null
           ? StepState.Todo
-          : wait === null && memory === null
+          : memory === null
             ? StepState.Running
             : StepState.Waiting,
     detail: n === at && inSetup === null ? elapsed : null,
@@ -207,23 +182,21 @@ export function CopyProgress(props: CopyProgressProps) {
   return (
     <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
       <Stack gap="sm">
-        <StepsBar steps={steps} label="Starting the pass" />
+        <StepsBar steps={steps} />
         <Text size="sm" role="status" style={{ overflowWrap: 'anywhere' }}>
           {inSetup !== null
             ? SETUP_ACTION_STEP.words(inSetup)
             : memory !== null
               ? `Waiting for memory: ${memory.ask?.sentence ?? 'starting when another copy app stops or memory frees up.'}`
-              : wait === null
-                ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
-                : copyWaitWords(wait, project.name)}
+              : COPY_STEPS[current]?.words(project.name, copy.dependencies)}
         </Text>
         {memory !== null && memory.ask === null ? (
           <Button
             variant="default"
             size="xs"
-            loading={busy}
+            loading={job.isPending}
             onClick={() => {
-              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+              job.mutate(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
             }}
           >
             Cancel
@@ -232,16 +205,21 @@ export function CopyProgress(props: CopyProgressProps) {
         {memory?.ask == null ? null : (
           <AppBudgetAskView
             ask={memory.ask}
-            busy={busy}
+            busy={job.isPending}
             onAnswer={(answer) => {
-              void run(() => onRetry(answer));
+              job.mutate(() => onRetry(answer));
             }}
             onCancel={() => {
-              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+              job.mutate(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
             }}
           />
         )}
-        {usual === null || wait !== null || memory !== null ? null : (
+        {job.error === null ? null : (
+          <Text size="sm" c="red" role="alert">
+            {job.error.message}
+          </Text>
+        )}
+        {usual === null || memory !== null ? null : (
           <Text size="xs" c="dimmed">
             {usual}
           </Text>
@@ -271,8 +249,7 @@ export function CopyProgress(props: CopyProgressProps) {
 }
 
 /**
- * What the copy's setup action or app command prints while the copy starts, or the setup agent's steps while
- * it works and nothing prints, masked by the daemon; read only while it is open. Its toggle is on the card's footer.
+ * What the copy's setup action or app command prints while the copy starts, masked by the daemon; read only while it is open. Its toggle is on the card's footer.
  */
 function LiveLog({ pass, open }: { readonly pass: PassDto; readonly open: boolean }) {
   const log = usePassCopyLog(pass.id, open);

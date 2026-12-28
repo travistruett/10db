@@ -7,16 +7,21 @@ What 10db works out of a project's app when it is added: one run per project, ke
   (`Git.filesAt`, `fileAt`): `refs/remotes/origin/<base>`, else the local base branch for a project with no origin.
   No model, no working tree, no command. `compose-facts.ts` and `make-facts.ts` are its pure parsers: compose `name:`,
   published ports, profiles and shared volumes; Makefile targets, start variants (`make up EXTRAS=1`: a recipe line
-  that passes `--profile <p>` to an `up`, with the variable it names) and `startRecipe` (a make target's recipe and
-  its prerequisites', the Makefile's own top-level lines, and one level of script file it runs).
+  that passes `--profile <p>` to an `up`, with the variable it names).
 - **`draft-rule.ts` is pure** and drafts `10db.json`'s actions in this order: the base's file, Settings, the
   conventional make targets and package scripts, a framework's serve command with `http://localhost:${PORT}`, a
   Procfile's `web`. A compose stack that publishes a port and has no start of its own gets no app command: a copy needs
   its own project name and port, so the draft says so and stays a stack (`noApp` false, `fixedComposeName` set).
   The variant is never in the draft's command; it is recorded in `variant`.
-- **The fixed-name guard.** `fixedComposeName` is a compose `name:` that the start's recipe (`startRecipe`) does not
+- **The fixed-name guard.** `fixedComposeName` is a compose `name:` that the start (`start-guard.ts`) does not
   adapt to the copy: no `TENDB_COPY_ID`, `TENDB_COPY_NAME`, `TENDB_PLACE` or `TENDB_COMPOSE_PROJECT`, and no `-p` or
   `--project-name`. Prove refuses to start such a stack, since `compose up` from it would take over the builder's own.
+- **What a teardown may delete.** `teardown-risk.ts` says why the copy's teardown may delete data of the builder's own
+  stack: a volume with a fixed `name:` (compose's `down -v` deletes it whoever made it, unless it is external), the
+  volumes of a stack the teardown does not name for the copy, or a volume `docker volume rm` names outright. Prove
+  refuses it before the copy is made, because the runtime's check of what stood before a copy sees containers, and a
+  stack that is down with its volumes kept has none. It fails closed: a teardown Notice could not read whole counts as
+  deleting, and a compose file renames another's volume for the copy only when the teardown loads it later.
 - **`noApp`** ends the run `no_app` with one sentence and no card or notification.
 - **One run per project.** `onboarding.ts` owns it; every start goes through `start`, which joins a run in flight.
   `stop()` aborts the runs and waits. A run that was aborted stays `noticing` until `recover()` starts it again.
@@ -28,11 +33,10 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **A failure is the machine's by kind, never by its text.** `Proved.environment` is set only when the hold says the
   sandbox refused a command Docker (`dockerRefused`, carried from the gate runner's result) or the daemon's picture
   browser is refused (`ProverDeps.browserRefused`). A command's output is the project's to say anything in.
-- **`takeover.ts`** is the engine-side defence behind the guard, and watches by place, not by name: every container
-  whose compose working directory is under the project's folder, read when the copy is cut and after the start. One
-  recreated or gone, or a stack of the project's now mounting the copy, fails the Copy row. The copy is removed
-  without its teardown (which would resolve to the builder's stack too); `tookOver` is kept in the record for
-  Repair, which tries nothing again without a changed start. Notice names an unnamed compose file below the root for
+- **`AppRuntime.takenStack`** is the engine-side defence behind the guard: after the start it names a compose stack
+  that stood before the copy, wherever it was started from, and runs from the copy now, which fails the Copy row. The
+  runtime keeps the copy's teardown off that stack however the run ends (`../app-runtime/AGENTS.md`). `tookOverAt`
+  keeps the commit in the record, and `prove_app` refuses a branch with nothing changed since it. Notice names an unnamed compose file below the root for
   its folder, lowercased, so the guard treats it as fixed.
 - **The draft's commit** (`branch.ts`) is made on `baseSha` by `10db` after a proof and kept at
   `refs/10db/onboarding/<projectId>`; a draft equal to the base's file makes none and the run ends `committed`. The
@@ -84,7 +88,8 @@ What 10db works out of a project's app when it is added: one run per project, ke
   without either fails "The setup session ended without a proof", a spent 30-minute clock "ran out of time". Try Again after a
   session proves the branch tip (`record.tip` is the branch tip while `sha` stays the base). Open as a Task is a normal Board task
   carrying the failure, tail and draft; a run has one until the builder removes it, and the next click makes another.
-- Copy-setup's `setup-clock` and `session-steps` stay in `copy-setup/` and are read from its entry point (moving them made
-  `copy-setup` import this module, a cycle through `mcp/server`); the repair reads them by task.
+- `setup-clock.ts` charges only the lane's own running time, and `session-steps.ts` reads the session's steps from
+  its task's transcript, both harnesses' (`unwrapShell`: how Codex records a command). `nohup` fails in the lane
+  sandbox: a brief that asks for a background server uses `trap '' HUP; ... &`.
 - **Refused hosts and rounds** (`prove.ts`, `run-hosts.ts`, `unlisted-hosts.ts`). The gate every copy command runs under is wrapped by `createRunHosts().gate(...)`: it notes each host the sandbox refused a watched copy (every one, and for a run that exited 0 or timed out too) under the step the proof is at (`RunHosts.step`, set from `onPhase` and `onPlaced`), so a failed step's `blockedHosts` are only its own commands' and a step that fails before its command runs has none; a kept Start's later refusals by the app's own processes are read at release from `GateResult.blockedHostsNow`. The repair is skipped for the Allow button only when such a command was refused and then failed (`Proved.refusalFailed`); a step refused a host it exited 0 for (telemetry) and failed some other way is still repaired. It also gives the copy's runs extra in-memory `SandboxNetworkAccess` rules. A failed proof with `blockedHosts` is proved again, at most three rounds and only while a round adds a host: hosts of the public-download families (`familiesFor`, with `baseHasFile` reading origin's base) and the hosts the limits judge clears (`createUnlistedHostJudge`, send-data-out, once a round) are allowed for the proof, never stored, and listed as `runHosts`. A host the builder removed (`removedNetworkHosts`) is never allowed. Rounds re-prove from a fresh copy. A repair's `prove_app` goes through the same rounds. A failed row never keeps the round's "trying again" line.
 - **Allow and Set Up Again** (`POST …/onboarding/allow-hosts`) stores the hosts as builder rules and retries; **Commit** keeps the run's hosts as `setup` rules unless `keepHosts` is false. An unchanged run has no Commit, so it keeps its public download families as it ends and offers **Keep** (`POST …/onboarding/keep-hosts`, `keepJudgedHosts`) for the hosts the judge cleared: without that click none becomes a project rule. A setup run turns Docker on for a compose project (`dockerTurnedOn`, no card) unless the builder turned it off (`decisions/2026-12-10-app-setup-turns-docker-on-for-a-compose-project.md`).

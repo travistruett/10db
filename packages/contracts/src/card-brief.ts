@@ -29,7 +29,6 @@ export const CardBrief = z.strictObject({
   yours: z.string().min(1).max(300),
   /** Up to three facts 10db tried or checked, in the past tense. */
   did: z.array(z.string().min(1).max(200)).max(3),
-  /** What happens if the card is left. */
   ifLeft: z.string().min(1).max(200),
 });
 export type CardBrief = z.infer<typeof CardBrief>;

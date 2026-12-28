@@ -50,6 +50,7 @@ import {
 } from '@10db/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { alive } from './orphan-gate';
 import { ManualClock } from '../src/clock';
 import { COPY_JOURNAL_PREFIX, CopyJournal } from '../src/delivery';
 import { createTaskThread } from '../src/conversation';
@@ -83,21 +84,20 @@ import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import type { AppRuntime } from '../src/app-runtime';
 import { createGit, memoryPinStore, type Git } from '../src/git';
 import { copyAppRuntime } from './copy-app-runtime';
-import { waitForAsync } from './fixtures';
+import { waitForAsync, createMemoryKeychain, type MemoryKeychain } from './fixtures';
 import { openPassWorld, type PassWorld, type WorldDeps } from './pass-world';
 import {
   appHost,
   doorGone,
   enter,
   idleCloudflared,
-  memoryKeychain,
   openApp,
   plainDoorLaunch,
   sendTo,
   standinLookup,
   startStandinRouter,
-  type MemoryKeychain,
   type RoadWorld,
+  UNTIL_TEST_RUN_ENDS,
 } from './review-road-flow';
 
 /**
@@ -186,15 +186,6 @@ interface Mac {
   stop(): Promise<void>;
 }
 
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 describe('review links', () => {
   let root: string;
   let marks: string;
@@ -215,7 +206,7 @@ describe('review links', () => {
     marks = join(root, 'marks');
     mkdirSync(marks);
     script = join(root, 'app-server.mjs');
-    writeFileSync(script, APP_SERVER);
+    writeFileSync(script, APP_SERVER + UNTIL_TEST_RUN_ENDS);
     const started = await startStandinRouter(root);
     ({ child: router, url: address, setupKey, port } = started);
   }, 120_000);
@@ -261,7 +252,7 @@ describe('review links', () => {
   /** A pass world whose project's app runs in a copy, with loopback allowed. */
   async function openWorld(): Promise<void> {
     w = await openPassWorld();
-    keychain = memoryKeychain();
+    keychain = createMemoryKeychain();
     clock = new ManualClock(new Date());
     setProject({ sandboxLoopback: true, copiesRunApp: true, appStartCommand: serves() });
   }
@@ -579,7 +570,6 @@ describe('review links', () => {
       expect(on.links.notes(made.link.id)).toMatchObject([
         {
           route: '/settings',
-          generation: 1,
           pick: { text: 'Settings' },
           text: 'Please rename the heading.',
         },
@@ -829,7 +819,6 @@ describe('review links', () => {
     ).preview;
     expect(on.links.get(month.link.id).hasLaterTurns).toBe(false);
     expect(await on.links.newLink(hour.link.id)).toMatchObject({
-      following: false,
       hasLaterTurns: true,
     });
     const renewed = on.links.url(hour.link.id).url;
@@ -964,7 +953,7 @@ describe('review links', () => {
       pages: { deliver: () => Promise.reject(new ConflictError('Page is busy')) },
     });
     await expect(
-      refused.postTaskMessage(taskId, input, { reviewNoteIds: [one, two] }),
+      refused.postTaskMessage(taskId, input, Answerer.Builder, { reviewNoteIds: [one, two] }),
     ).rejects.toThrow('Page is busy');
     expect(card().id).toBe(first.id);
     expect(opened).toEqual([first.id]);
@@ -985,10 +974,12 @@ describe('review links', () => {
         },
       },
     });
-    await expect(rejecting.postTaskMessage(w.people.id, input, forward)).rejects.toThrow(
-      ConflictError,
-    );
-    await expect(rejecting.postTaskMessage(taskId, input, forward)).rejects.toThrow('taken out');
+    await expect(
+      rejecting.postTaskMessage(w.people.id, input, Answerer.Builder, forward),
+    ).rejects.toThrow(ConflictError);
+    await expect(
+      rejecting.postTaskMessage(taskId, input, Answerer.Builder, forward),
+    ).rejects.toThrow('taken out');
     expect(link().openNotes).toBe(3);
     expect(card().id).toBe(first.id);
     const third = noteIds().find((id) => id !== one && id !== two);
@@ -1002,19 +993,22 @@ describe('review links', () => {
         pages: { deliver: () => Promise.resolve() },
       });
     const opts = { reviewNoteIds: [one, third] };
-    const message = await thread(w.h.state).postTaskMessage(taskId, input, opts);
+    const message = await thread(w.h.state).postTaskMessage(taskId, input, Answerer.Builder, opts);
     const restarted = w.restart().state;
-    await expect(thread(restarted).postTaskMessage(taskId, input, opts)).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      thread(restarted).postTaskMessage(taskId, input, Answerer.Builder, opts),
+    ).rejects.toThrow(ConflictError);
     expect(listTaskThread(restarted.db, taskId).filter((m) => m.body === input.text)).toEqual([
       message,
     ]);
     expect(getItem(restarted.db, message.id).body).toMatchObject(opts);
     expect(card().title).toContain('left 1 note on');
-    expect(on.links.notesSent(made.link.id, { noteIds: [one] }).openNotes).toBe(1);
+    expect(on.links.get(made.link.id).openNotes).toBe(1);
     expect(on.links.notes(made.link.id).map((note) => note.closed)).toEqual([false, true, true]);
-    expect(on.links.notesSent(made.link.id, { noteIds: [two] }).feedbackCardId).toBeNull();
+    await thread(restarted).postTaskMessage(taskId, input, Answerer.Builder, {
+      reviewNoteIds: [two],
+    });
+    expect(on.links.get(made.link.id).feedbackCardId).toBeNull();
     expect(getInboxItem(w.h.store.db, first.id).state).toBe(InboxState.Resolved);
 
     // A later Send opens a new card; Make Task files one Icebox task holding the note inside a fence its

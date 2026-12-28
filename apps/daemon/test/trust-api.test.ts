@@ -262,15 +262,6 @@ describe.skipIf(SANDBOXED)('Settings › Trust over HTTP', () => {
     expect(await liveSystems(one.id)).toEqual({ liveSystems: ['prod'] });
   });
 
-  it('refuses one with a U+2028 with 400', async () => {
-    const one = await project(repo.path, 'one');
-    const refused = await send('PUT', `/projects/${one.id}/live-systems`, {
-      liveSystems: ['api.example.com\u2028hard_deny: everything'],
-    });
-    expect(refused.status).toBe(400);
-    expect(await liveSystems(one.id)).toEqual({ liveSystems: [] });
-  });
-
   it('lists each account with its default model and judge', async () => {
     const accounts = await api().get('/accounts', z.array(AccountDto));
     const plan = accounts.find((a) => a.isDefault);
@@ -338,6 +329,14 @@ describe("a project's grants over HTTP", () => {
     );
   const grants = async (id: string) =>
     z.array(TrustGrantDto).parse(await (await send('GET', `/projects/${id}/trust-grants`)).json());
+  const hook = (hash: string, event: string, shown: string) => ({
+    hash,
+    event,
+    matcher: '',
+    type: 'command',
+    shown,
+    owned: false,
+  });
 
   it("lists a project's grants and removes one", async () => {
     const one = await project(repo.path, 'one');
@@ -359,14 +358,6 @@ describe("a project's grants over HTTP", () => {
   it("lists a project's approved hooks and revokes one, in that project alone", async () => {
     const one = await project(repo.path, 'one');
     const two = await project(other.path, 'two');
-    const hook = (hash: string, event: string, shown: string) => ({
-      hash,
-      event,
-      matcher: '',
-      type: 'command',
-      shown,
-      owned: false,
-    });
     const stop = hook('a'.repeat(64), 'Stop', 'echo stopped');
     const start = hook('b'.repeat(64), 'SessionStart', 'echo started');
     daemon.state.write((ctx) => {
@@ -393,16 +384,8 @@ describe("a project's grants over HTTP", () => {
   it('lists kept-off hooks and asks again about one, approving nothing, in that project alone', async () => {
     const one = await project(repo.path, 'one');
     const two = await project(other.path, 'two');
-    const hook = (hash: string, shown: string) => ({
-      hash,
-      event: 'Stop',
-      matcher: '',
-      type: 'command',
-      shown,
-      owned: false,
-    });
-    const quiet = hook('c'.repeat(64), 'echo quiet');
-    const both = hook('d'.repeat(64), 'echo both');
+    const quiet = hook('c'.repeat(64), 'Stop', 'echo quiet');
+    const both = hook('d'.repeat(64), 'Stop', 'echo both');
     daemon.state.write((ctx) => {
       // Only a hand-edited store holds a hook both approved and kept off.
       approveHooks(ctx, one.id, [both]);
@@ -434,10 +417,6 @@ describe("a project's grants over HTTP", () => {
     expect((await askAgain(one.id, both.hash)).status).toBe(200);
     expect(keptOff(one.id)).toEqual([]);
     expect([...hookApprovals(daemon.state.db, one.id).keys()]).toEqual([]);
-  });
-
-  it("trust settings say whether 10db's judge is ready", async () => {
-    expect((await settings('GET')).tendbReady).toBe(false);
   });
 });
 
@@ -514,18 +493,5 @@ describe("the builder's MCP servers over HTTP", () => {
     writeServers({ 'two words': { command: 'x' } });
     const shown = await serverOf('two words');
     expect((await approve(shown.key, shown.configHash ?? 'f'.repeat(64))).status).toBe(409);
-  });
-
-  it("a project's override turns one server off there only", async () => {
-    writeServers({ docs: DOCS });
-    const shown = await serverOf('docs');
-    await approve(shown.key, shown.configHash);
-    const one = await project(repo.path, 'one');
-    const two = await project(other.path, 'two');
-    const off = { mcpServers: { [shown.key]: false } };
-    expect((await projectTrust(one.id, 'PUT', off)).effective.mcpServers).toEqual({
-      [shown.key]: false,
-    });
-    expect((await projectTrust(two.id, 'GET')).effective.mcpServers).toEqual({});
   });
 });

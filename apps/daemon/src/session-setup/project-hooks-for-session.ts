@@ -1,4 +1,4 @@
-import { Provider, type ProjectId } from '@10db/contracts';
+import { hookWithoutKeys, Provider, type ProjectId } from '@10db/contracts';
 import type { DbReader } from '@10db/db';
 import { requestHookApproval, type InboxService } from '../inbox';
 import { acknowledgedHooks, hookApprovals, keptOffHooks } from '../permissions';
@@ -15,9 +15,9 @@ export interface ProjectHooksForSession {
 const WAITING = 'waiting for your approval in the chat or Inbox';
 const KEPT_OFF = 'kept off until it changes (Settings › Trust)';
 const CODEX_LACKS = "Codex sessions don't run them yet";
-/** Where a hook runs and the start of it. `shown` is JSON already; the event and matcher are quoted to stay on one line. */
+/** Where a hook runs and the start of it, with no key: a session reads this line. `shown` is JSON already; the event and matcher are quoted to stay on one line. */
 const what = (event: string, matcher: string, shown: string): string =>
-  `the repo's ${JSON.stringify(event)}${matcher === '' ? '' : ` (${JSON.stringify(matcher)})`} hook ${shown.slice(0, 80)}`;
+  `the repo's ${JSON.stringify(event)}${matcher === '' ? '' : ` (${JSON.stringify(matcher)})`} hook ${hookWithoutKeys(shown).slice(0, 80)}`;
 
 /**
  * The repo hooks a sandboxed session starts with: the ones the builder approved by hash, read from the

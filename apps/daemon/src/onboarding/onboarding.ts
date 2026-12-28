@@ -95,20 +95,14 @@ export interface OnboardingDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
   readonly git: Pick<
     Git,
-    | 'remoteTrackingCommit'
-    | 'branchTip'
     | 'remoteUrl'
-    | 'fileAt'
     | 'filesAt'
-    | 'fileCommit'
     | 'keepRef'
     | 'keptRefs'
     | 'commitAt'
     | 'deleteKeptRef'
     | 'head'
-    | 'isAncestor'
     | 'changedPaths'
-    | 'filesChangedBetween'
   > &
     CommitDeps['git'];
   /** What Commit reaches origin and the folder through. */
@@ -381,6 +375,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       | 'variant'
       | 'reads'
       | 'fixedComposeName'
+      | 'teardownRisk'
       | 'noApp'
       | 'landed'
     > = {
@@ -393,6 +388,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       variant: draft.variant,
       reads: [...draft.reads],
       fixedComposeName: draft.fixedComposeName,
+      teardownRisk: draft.teardownRisk,
       noApp: draft.noApp,
       landed: standing === null ? null : record.landed,
     };
@@ -500,7 +496,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         profile: record.profile,
         variant: record.variant,
         fixedComposeName: record.fixedComposeName,
-        background: () => readRecord(deps.state.db, projectId)?.background ?? false,
+        teardownRisk: record.teardownRisk,
         onRow: (update) => {
           applyRow(projectId, update);
         },
@@ -543,12 +539,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         endedAt: ended,
         wait: null,
         failure: { ...result.failure, repairBlocked: blocked },
-        tookOver: result.tookOver,
+        tookOverAt: result.tookOver ? current.sha : null,
       });
-      deps.ended?.(
-        projectId,
-        runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
-      );
+      tellEnded(projectId, current);
       return;
     }
     // The record first, then the picture, then the ref: a daemon that dies between them is put right by
@@ -583,19 +576,19 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     if (made.changed) await keepDraftRef(deps.git, project.repoPath, projectId, made.tip);
     // A draft the base's own file now equals leaves no earlier attempt's ref standing as the project's proposal.
     else await abandonDraftCommit(deps.git, project.repoPath, projectId, record.attempt);
-    deps.ended?.(
-      projectId,
-      runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
-    );
+    tellEnded(projectId, current);
   }
 
-  /** The rows as a session's proof left them: each step it reached has that step's end and start. */
+  /**
+   * The rows as a session's failed proof left them: each step it reached has the proof's state. A row that
+   * already started keeps its start, so the time of a step the session fixed holds the session's own.
+   */
   const provedRows = (rows: readonly RecordRow[], updates: readonly RowUpdate[]): RecordRow[] =>
     updates.reduce<RecordRow[]>(
       (all, update) =>
         all.map((row) =>
           row.step === update.step
-            ? { ...row, state: update.state, startedAt: update.startedAt ?? row.startedAt }
+            ? { ...row, state: update.state, startedAt: row.startedAt ?? update.startedAt }
             : row,
         ),
       [...rows],
@@ -640,7 +633,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       endedAt: null,
       wait: null,
       failure: result.failure,
-      tookOver: result.tookOver,
+      tookOverAt: result.tookOver ? current.sha : null,
       repair: { taskId, wait: null },
       rows: fixingRows(current.rows, result.failure.step),
     });
@@ -680,10 +673,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         decide: said?.decide ?? null,
       },
     });
-    deps.ended?.(
-      projectId,
-      runDto(readRecord(deps.state.db, projectId) ?? record, deps.clock.now()),
-    );
+    tellEnded(projectId, record);
   }
 
   /** Waits for the session of a repairing run to end, by a tool, a spent budget, its lane ending, or a stop. */
@@ -773,7 +763,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         ...current,
         wait: null,
         failure: result.failure,
-        tookOver: result.tookOver,
+        tookOverAt: result.tookOver ? head : current.tookOverAt,
         // The session now fixes the step this proof stopped at, which may be past the one it began on.
         rows: fixingRows(provedRows(current.rows, rows), result.failure.step),
       });
@@ -794,10 +784,19 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const commit: OnboardingCommit | null = unchanged
       ? { kind: OnboardingCommitKind.Folder, url: null, sha: head, at: ended, merged: true }
       : held;
+    // A row that already started keeps its start, so the fixed step's time holds the session's own; the rows
+    // after it, which waited, take the proof's.
     const proved = rows.reduce<RecordRow[]>(
       (all, update) =>
         all.map((row) =>
-          row.step === update.step ? { ...row, state: update.state, lastLine: '' } : row,
+          row.step === update.step
+            ? {
+                ...row,
+                state: update.state,
+                startedAt: row.startedAt ?? update.startedAt ?? null,
+                lastLine: '',
+              }
+            : row,
         ),
       latest.rows.map((row) =>
         row.state === OnboardingRowState.Fixing
@@ -817,6 +816,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       profile: draft.profile,
       variant: draft.variant,
       fixedComposeName: draft.fixedComposeName,
+      teardownRisk: draft.teardownRisk,
       proof: result.proof,
       tip: head,
       branchChanges: files,
@@ -826,10 +826,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     writePicture(projectId, result.picture);
     if (unchanged) keepRunHosts(projectId, latest.runHosts);
     if (!unchanged) await keepDraftRef(deps.git, project.repoPath, projectId, head);
-    deps.ended?.(
-      projectId,
-      runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
-    );
+    tellEnded(projectId, current);
     laneEnds.get(taskId)?.({ kind: 'proved' });
     return `Proved at ${shortSha(head)}. 10db keeps the branch and your session ends now; nothing more is needed.`;
   }
@@ -857,6 +854,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       entry.controller.signal,
     );
     if (!checked.ok) return checked.refusal;
+    const { tookOverAt } = record;
+    if (
+      tookOverAt !== null &&
+      (await deps.git.filesChangedBetween(project.repoPath, tookOverAt, checked.head)).length === 0
+    )
+      return `Nothing has changed since ${shortSha(tookOverAt)}, whose start took over a compose stack that was already there. Give each copy a stack of its own, commit, then call prove_app again.`;
     const flight = laneProofs.get(projectId);
     if (flight !== undefined && flight.head !== checked.head)
       return `A proof of ${shortSha(flight.head)} is running; wait for it, then call prove_app again.`;
@@ -878,7 +881,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             profile: draft.profile,
             variant: draft.variant,
             fixedComposeName: draft.fixedComposeName,
-            background: () => readRecord(deps.state.db, projectId)?.background ?? false,
+            teardownRisk: draft.teardownRisk,
             onRow: (update) => {
               rows.push(update);
             },
@@ -955,14 +958,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const record = readRecord(deps.state.db, projectId);
     if (record === null || !IN_FLIGHT.includes(record.state)) return;
     const reason = error instanceof Error ? error.message : String(error);
+    // A repairing run's row is fixing; one whose row already failed keeps the step it failed at.
     const step =
-      record.rows.find((row) => row.state === OnboardingRowState.Running)?.step ??
+      record.rows.find((row) => isWorking(row.state))?.step ??
+      record.failure?.step ??
       OnboardingStep.Read;
     save({
       ...record,
       state: OnboardingState.Failed,
       endedAt: now(),
       wait: null,
+      repair: null,
       rows: withRow(record.rows, step, { state: OnboardingRowState.Failed }),
       failure: {
         step,
@@ -1017,6 +1023,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       });
   }
 
+  /** Tells the run ended, as its record reads now, or as `before` if the record is gone. */
+  function tellEnded(projectId: ProjectId, before: OnboardingRecord): OnboardingRunDto {
+    const run = runDto(readRecord(deps.state.db, projectId) ?? before, deps.clock.now());
+    deps.ended?.(projectId, run);
+    return run;
+  }
+
   /** Ends the run in flight and waits for its work, and its copy, to be gone. */
   async function abortRun(projectId: ProjectId): Promise<Live | undefined> {
     const entry = live.get(projectId);
@@ -1036,12 +1049,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           file: record.draft,
           ...(record.profile === null ? {} : { profile: record.profile }),
         };
-
-  const lineOf = (text: string): string =>
-    text
-      .split('\n')
-      .filter((l) => l.trim() !== '')
-      .join('\n');
 
   /** A line diff of two texts: lines only one has, the base's marked `-` and the draft's `+`. */
   function simpleDiff(base: string, draft: string): string {
@@ -1077,9 +1084,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       failure: null,
       endedAt: current.endedAt ?? commit.at,
     });
-    const run = runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now());
-    deps.ended?.(projectId, run);
-    return run;
+    return tellEnded(projectId, current);
   }
 
   /** The commit Notice reads of the base, as the 10db.json read it. */
@@ -1197,9 +1202,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         wait: null,
         reads: [],
         fixedComposeName: null,
+        teardownRisk: null,
         noApp: false,
         tip: null,
-        tookOver: false,
+        tookOverAt: null,
         notNow: false,
         openedTask: null,
         pending: null,
@@ -1294,9 +1300,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           stopReason: OnboardingStopReason.ByYou,
         },
       });
-      const ended = runDto(readRecord(deps.state.db, projectId) ?? stopped, deps.clock.now());
-      deps.ended?.(projectId, ended);
-      return ended;
+      return tellEnded(projectId, stopped);
     },
     async speedUp(projectId, stops) {
       const found = readRecord(deps.state.db, projectId);
@@ -1373,12 +1377,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         return Promise.reject(new ConflictError('It is being proved again.'));
       const work = (async () => {
         const project = getProject(deps.state.db, projectId);
-        const commit = await commitOnboarding(
-          commitDeps,
-          project,
-          runDto(found, deps.clock.now()),
-          stopping.signal,
-        );
+        const commit = await commitOnboarding(commitDeps, project, stopping.signal);
         return recordCommit(projectId, commit);
       })().finally(() => {
         committing.delete(projectId);
@@ -1496,7 +1495,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const path = live.get(projectId)?.logPath ?? null;
       if (path === null) return '';
       try {
-        return maskedProse(loginOutputTail(lineOf(readFileSync(path, 'utf8'))));
+        return maskedProse(loginOutputTail(readFileSync(path, 'utf8')));
       } catch {
         return '';
       }

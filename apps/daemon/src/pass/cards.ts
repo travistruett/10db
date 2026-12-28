@@ -51,15 +51,7 @@ async function switchToPass(
     return;
   }
   if (on !== branch) {
-    const why = await switchFolder(
-      deps,
-      pass,
-      repo,
-      on,
-      branch,
-      switchRefusal({ kind: 'gone' }),
-      signal,
-    );
+    const why = await switchFolder(deps, pass, repo, on, branch, signal);
     if (why !== null) {
       raiseFolderCard(deps, pass, on, why);
       return;
@@ -68,24 +60,20 @@ async function switchToPass(
   await passFolderOn(deps, pass.id);
 }
 
-/**
- * Switches the folder from `from` to `branch`, keeping uncommitted changes; why not, or null. `gone`
- * says why when the branch cannot be read.
- */
+/** Switches the folder from `from` to `branch`, keeping uncommitted changes; why not, or null. */
 async function switchFolder(
   deps: PassCardDeps,
   pass: PassDto,
   repo: string,
   from: string,
   branch: string,
-  gone: string,
   signal: AbortSignal,
 ): Promise<string | null> {
   const sha = await deps.git.commitAt(repo, branch).catch((error: unknown) => {
     if (error instanceof GitError) return null;
     throw error;
   });
-  if (sha === null) return gone;
+  if (sha === null) return switchRefusal({ kind: 'gone' });
   // The switch moves Your folder's branch, so it waits for a chat's turn, which may be editing there.
   let token: symbol;
   try {
@@ -115,7 +103,6 @@ async function switchFolder(
  * refusal, or a branch that cannot be read, raises the card again with the reason.
  */
 export function answerPassCard(deps: PassCardDeps, item: InboxItemDto, answer: InboxAnswer): void {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const passId = PassId.safeParse(item.detail?.[PASS_CARD_DETAIL]);
   const kind = PassCardKindSchema.safeParse(item.detail?.[PASS_CARD_KIND]);
   if (!passId.success || !kind.success) return;

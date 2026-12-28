@@ -1,4 +1,11 @@
-import type { DecisionId, GoalId, PrincipleId, ShapeAcceptDto, ShapeId } from '@10db/contracts';
+import {
+  counted,
+  type DecisionId,
+  type GoalId,
+  type PrincipleId,
+  type ShapeAcceptDto,
+  type ShapeId,
+} from '@10db/contracts';
 import { Button, Stack, Text, Textarea } from '@mantine/core';
 import { useState } from 'react';
 import {
@@ -14,7 +21,6 @@ import { shortAgo } from '../../factory/short-ago';
 export interface RemoveDraftGoalTarget {
   readonly goalId: GoalId;
   readonly title: string;
-  readonly taskCount: number;
 }
 
 /** The confirm before Remove Draft Goal: its tasks go with it, and the goal returns to Proposed. */
@@ -203,17 +209,15 @@ export function WithdrawPrincipleModal({
   );
 }
 
-const plural = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-
 /** What Undo Accept takes back, a zero part dropped: "1 goal, 2 tasks; withdraws 1 record". */
 function undoSummary(accept: ShapeAcceptDto): string {
   const board = [
-    accept.goals === 0 ? null : plural(accept.goals, 'goal'),
-    accept.tasks === 0 ? null : plural(accept.tasks, 'task'),
+    accept.goals === 0 ? null : counted(accept.goals, 'goal'),
+    accept.tasks === 0 ? null : counted(accept.tasks, 'task'),
   ]
     .filter((part) => part !== null)
     .join(', ');
-  const records = accept.records === 0 ? '' : `withdraws ${plural(accept.records, 'record')}`;
+  const records = accept.records === 0 ? '' : `withdraws ${counted(accept.records, 'record')}`;
   return [board, records].filter((part) => part !== '').join('; ');
 }
 

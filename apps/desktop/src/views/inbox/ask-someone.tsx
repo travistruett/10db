@@ -8,7 +8,6 @@ import {
 } from '@10db/contracts';
 import {
   Alert,
-  Anchor,
   Button,
   Checkbox,
   Chip,
@@ -19,7 +18,6 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAskSomeone } from '../../daemon/people';
 import { useTasks, useWorkstreams } from '../../daemon/queries';
@@ -27,6 +25,7 @@ import { QUESTION_CATEGORY_HINTS } from '@10db/contracts';
 import { SettingsSectionKey } from '../settings/sections';
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { categoryWord, reachLabel, recipientsOf } from './route-line';
+import { SettingsLink } from '../settings/settings-link';
 
 /** The kinds of question a stakeholder can answer; the others stay with the builder or the lane's own rules. */
 const STAKEHOLDER_CATEGORIES = [
@@ -116,18 +115,9 @@ function NobodyToAsk({ onDone }: { readonly onDone: () => void }) {
   return (
     <Stack gap="sm">
       <Text size="sm">There is nobody to ask yet.</Text>
-      <Anchor
-        size="sm"
-        renderRoot={(props) => (
-          <Link
-            {...props}
-            to="/settings/$section"
-            params={{ section: SettingsSectionKey.People }}
-          />
-        )}
-      >
+      <SettingsLink section={SettingsSectionKey.People}>
         Add someone in Settings › People
-      </Anchor>
+      </SettingsLink>
       <Group justify="flex-end">
         <Button variant="default" onClick={onDone}>
           Cancel

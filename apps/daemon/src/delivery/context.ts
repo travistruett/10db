@@ -4,6 +4,7 @@ import {
   type CopyId,
   type Notice,
   type ProjectId,
+  withBrief,
 } from '@10db/contracts';
 import { clearBatchNotice, findOpenByFoldKey, setBatchNotice, type WriteContext } from '@10db/db';
 import type { Clock } from '../clock';
@@ -53,7 +54,6 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   maxFixAttempts: FIX_ATTEMPT_LIMIT,
 };
 
-/** What every delivery step needs. */
 export interface DeliveryContext {
   readonly state: StateStore;
   /** 10db's own git work reserves Your folder here before it moves HEAD, so a chat's turn is never under it. */
@@ -141,26 +141,8 @@ export function ghCall(ctx: NetworkContext, signal: AbortSignal): GhCall {
   return networkCall(ctx, signal);
 }
 
-/** The flag a delivery card raises. */
 function flagOf(projectId: ProjectId, card: Card) {
-  return {
-    projectId,
-    workstreamId: null,
-    title: card.title,
-    body: card.body,
-    ...(card.foldKey ? { foldKey: card.foldKey } : {}),
-    ...(card.refresh ? { refresh: true } : {}),
-    ...(card.sentUp ? { sentUp: card.sentUp } : {}),
-    tier: card.tier,
-    urgency: card.urgency,
-    closesWhen: card.closesWhen,
-    decision: card.decision,
-    ...(card.escalation ? { escalation: card.escalation } : {}),
-    ...(card.detail ? { detail: card.detail } : {}),
-    ...(card.options ? { options: card.options } : {}),
-    ...(card.brief ? { brief: card.brief } : {}),
-    ...(card.waits ? { waits: true } : {}),
-  };
+  return { ...card, projectId, workstreamId: null };
 }
 
 /**
@@ -200,14 +182,19 @@ export function raiseIn(write: WriteContext, projectId: ProjectId, card: Card): 
 
 /**
  * Brings the project's open card with `card`'s fold key in line with `card`, inside the caller's
- * write: its title and body, and the detail keys `card` has (the others stay), so it says what holds now. A
- * dismissed card stays dismissed, and a card that says this already is not written again.
+ * write: its title, body and brief, and the detail keys `card` has (the others stay), so it says what holds
+ * now. A dismissed card stays dismissed, and a card that says this already is not written again.
  */
 export function rewriteIn(write: WriteContext, projectId: ProjectId, card: Card): void {
   if (card.foldKey === undefined) return;
   const open = findOpenByFoldKey(write.tx, projectId, card.foldKey);
   if (open === undefined) return;
-  const detail = card.detail ? { ...open.detail, ...card.detail } : undefined;
+  const merged = card.detail ? { ...open.detail, ...card.detail } : undefined;
+  // The brief is part of what the card says, and `detail` holds it, as a raise stores it.
+  const detail =
+    card.brief === undefined
+      ? merged
+      : withBrief(merged ?? open.detail ?? {}, card.brief, card.options);
   const same =
     open.title === card.title &&
     open.body === storedBody(card.body, detail ?? open.detail) &&
@@ -240,3 +227,6 @@ export function withdraw(
     if (open) inbox.withdraw(open.id);
   }
 }
+
+/** Whether the daemon stopped; a function, so a check after an await is not read as the one before. */
+export const stopped = (signal: AbortSignal): boolean => signal.aborted;

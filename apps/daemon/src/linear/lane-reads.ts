@@ -1,4 +1,4 @@
-import { Provider } from '@10db/contracts';
+import { isPlainObject, Provider } from '@10db/contracts';
 import { mcpToolPrefix } from '../sessions';
 import { linearToolPrefixes, secretIn } from './reporter-guard';
 
@@ -106,9 +106,6 @@ export function laneLinearPrefixes(session: {
   }).filter((prefix) => !taken.has(prefix));
 }
 
-const isRecord = (input: unknown): boolean =>
-  typeof input === 'object' && input !== null && !Array.isArray(input);
-
 /**
  * Pure: whether a lane's call is a read of the builder's own Linear: a listed read tool on one of
  * `prefixes`, with a record input no longer than `LINEAR_READ_INPUT_MAX_CHARS` and no string matching a
@@ -121,7 +118,7 @@ export function isLaneLinearRead(
 ): boolean {
   const prefix = prefixes.find((p) => toolName.startsWith(p));
   if (prefix === undefined || !LANE_LINEAR_READS.has(toolName.slice(prefix.length))) return false;
-  if (input !== undefined && !isRecord(input)) return false;
+  if (input !== undefined && !isPlainObject(input)) return false;
   if (JSON.stringify(input ?? {}).length > LINEAR_READ_INPUT_MAX_CHARS) return false;
   return secretIn(input) === null;
 }

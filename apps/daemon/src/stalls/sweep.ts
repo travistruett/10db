@@ -9,6 +9,7 @@ import {
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
+  LANE_STATES,
 } from '@10db/contracts';
 import {
   dependencyWaits,
@@ -27,7 +28,7 @@ import {
   setAppSetting,
   type DbReader,
 } from '@10db/db';
-import type { Clock, Timer } from '../clock';
+import { type Clock, repeating } from '../clock';
 import { hasOpenWaitCard } from '../delivery';
 import type { StateStore } from '../events';
 import {
@@ -42,7 +43,6 @@ import {
   planAttach,
   pruneCause,
   resolveStaleCards,
-  SymptomKind,
   type InboxService,
   type Symptom,
 } from '../inbox';
@@ -66,12 +66,6 @@ import {
   type Stall,
 } from './rules';
 import { STALL } from './thresholds';
-
-const ACTIVE_STATES: ReadonlySet<string> = new Set([
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-]);
 
 /** The reason 10db writes on a Stuck card it closed because the item moved. */
 export const STALL_CLEARED_REASON = 'It moved again';
@@ -132,8 +126,6 @@ export function createStallSweep(deps: {
   /** The recovery attempts a run may spend (`limits.maxRecoveryAttempts`). */
   readonly maxRecoveryAttempts: number;
 }): StallSweep {
-  let timer: Timer | null = null;
-  let started = false;
   // Runs whose restart a builder's answer started, until that restart returns.
   const answered = new Set<WorkstreamId>();
   // Silence before this was the daemon being down or a run waiting on 10db's own admission. The sweep
@@ -207,7 +199,7 @@ export function createStallSweep(deps: {
       try {
         deps.state.write((ctx) => {
           const row = getWorkstreamRow(ctx.tx, id);
-          if (!ACTIVE_STATES.has(row.state)) return;
+          if (!LANE_STATES.includes(row.state)) return;
           markHung(ctx, { id, state: row.state, at: ctx.now });
           raiseStallOutOfMoves(ctx, outOfMovesInput(stall, StallFault.StopHung, true));
         });
@@ -273,7 +265,6 @@ export function createStallSweep(deps: {
         waitingOnCard.set(card.id, keys);
         for (const waiting of ended.waiting) {
           const symptom: Symptom = {
-            kind: SymptomKind.Stuck,
             foldKey: runStallKey(waiting.runId),
             line: waiting.title,
             dependencyRunId: ended.failedRunId,
@@ -293,7 +284,6 @@ export function createStallSweep(deps: {
       for (const wait of dependencyWaits(db, run.taskId)) {
         if (wait.heldOn === null || wait.heldRunId === null) continue;
         const symptom: Symptom = {
-          kind: SymptomKind.Stuck,
           foldKey: runStallKey(run.id),
           line: title,
           dependencyRunId: wait.heldRunId,
@@ -348,7 +338,7 @@ export function createStallSweep(deps: {
           );
       });
     const active = listWorkstreams(db, {
-      states: [WorkstreamState.Starting, WorkstreamState.Running, WorkstreamState.Verifying],
+      states: LANE_STATES,
     })
       .filter(inLive)
       .map((run): ActiveRun => {
@@ -374,8 +364,7 @@ export function createStallSweep(deps: {
         if (!hasOpenWaitCard(db, batch.projectId, batch.id)) return true;
         named.add(batchStallKey(batch.id));
         return false;
-      })
-      .filter((batch) => !kept(batch));
+      });
     // The time a batch spent behind its wait card is not quiet time: each look while the card is open
     // marks the batch as kept, so the quiet period starts over when the card closes.
     if (named.size > 0)
@@ -401,6 +390,7 @@ export function createStallSweep(deps: {
         return card === null ? [] : [[when.key, card] as const];
       }),
     );
+    // A batch kept waiting stays watched, so its members still fold into its one stall, dropped here.
     const found = findStalls({
       now,
       queued: unattached,
@@ -408,7 +398,10 @@ export function createStallSweep(deps: {
       batches,
       countFrom,
       carried: new Map([...open].map(([key, card]) => [key, card.since])),
-    });
+    }).filter(
+      ({ key, batchId }) =>
+        batchId === null || key !== batchStallKey(batchId) || !kept({ id: batchId }),
+    );
     // A stall that is waited on or restarted raises no card; one already open is kept as it is. One out
     // of moves gets the Out of Moves card in place of the Stuck card.
     const stalls: Stall[] = [];
@@ -478,7 +471,6 @@ export function createStallSweep(deps: {
         'stall sweep failed',
       );
     }
-    if (started) timer = deps.clock.setTimeout(loop, STALL.sweepMs);
   }
 
   return {
@@ -501,7 +493,7 @@ export function createStallSweep(deps: {
       try {
         deps.state.write((ctx) => {
           const row = getWorkstreamRow(ctx.tx, id);
-          if (ACTIVE_STATES.has(row.state)) markHung(ctx, { id, state: row.state, at: ctx.now });
+          if (LANE_STATES.includes(row.state)) markHung(ctx, { id, state: row.state, at: ctx.now });
         });
         sweep();
       } catch (error) {
@@ -511,14 +503,6 @@ export function createStallSweep(deps: {
         );
       }
     },
-    start() {
-      started = true;
-      timer ??= deps.clock.setTimeout(loop, STALL.sweepMs);
-    },
-    stop() {
-      started = false;
-      timer?.cancel();
-      timer = null;
-    },
+    ...repeating(deps.clock, STALL.sweepMs, loop),
   };
 }

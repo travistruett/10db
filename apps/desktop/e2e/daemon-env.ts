@@ -17,6 +17,7 @@ export function daemonEnv(
     // Playwright merges the caller's environment in; blank values are dropped by the daemon's env
     // parser, so nothing from the caller's shell reaches the E2E daemon.
     TENDB_PARENT_STDIN: '',
+    TENDB_WINDOW_TOKEN_STDIN: '',
     // Blank: the bundle finds the addon, migrations and harness beside itself.
     TENDB_SQLITE_BINDING: '',
     TENDB_CLAUDE_PATH: '',
@@ -57,8 +58,6 @@ export function daemonEnv(
     // Its pass copies, and the apps run in them, stay beside the data dir in the run's own folder (the daemon
     // refuses a root inside it), never under the builder's ~/.10db/worktrees.
     TENDB_WORKTREE_ROOT: resolve(dir, 'worktrees'),
-    // Never the builder's own principles: a folder of the run's, empty until a spec names another.
-    TENDB_AGENT_OS_FOLDER: resolve(dir, 'agent-os'),
     TENDB_PORT: String(daemonPort),
     TENDB_FAKE_SCRIPTS: book,
     TENDB_DEV_UI_TOKEN: E2E_TOKEN,

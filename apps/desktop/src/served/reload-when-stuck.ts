@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useDaemonStatus, type DaemonStatus } from '../daemon/provider';
 import { RELOADED_STUCK_KEY } from './cant-reach-mac';
 
@@ -15,19 +15,18 @@ const STUCK_AFTER_RESUME_MS = 20_000;
 export function useReloadWhenStuck(): void {
   const status = useDaemonStatus();
   const [resumedAt, setResumedAt] = useState<number | null>(null);
-  const latest = useRef<DaemonStatus>(status);
   // The status shown at the return is the one from before the phone slept: only a newer healthy one ends the return.
   const atReturn = useRef<DaemonStatus | null>(null);
   const healed = useRef(false);
-  useEffect(() => {
-    latest.current = status;
+  const returned = useEffectEvent(() => {
+    if (document.visibilityState !== 'visible') return;
+    atReturn.current = status;
+    healed.current = false;
+    setResumedAt(Date.now());
   });
   useEffect(() => {
     const onReturn = (): void => {
-      if (document.visibilityState !== 'visible') return;
-      atReturn.current = latest.current;
-      healed.current = false;
-      setResumedAt(Date.now());
+      returned();
     };
     document.addEventListener('visibilitychange', onReturn);
     window.addEventListener('pageshow', onReturn);

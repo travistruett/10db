@@ -1,4 +1,4 @@
-import type { Clock, Timer } from '../clock';
+import { type Clock, repeating } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { endDueWaits } from './card-waits';
@@ -21,9 +21,6 @@ export function createStatusSweep(deps: {
   readonly clock: Clock;
   readonly logger: Logger;
 }): StatusSweep {
-  let timer: Timer | null = null;
-  let started = false;
-
   /** One half of the sweep: a throw is logged, and the other half still runs. */
   function half(run: () => void): void {
     try {
@@ -50,18 +47,7 @@ export function createStatusSweep(deps: {
       });
       if (ended > 0) deps.logger.info({ ended }, 'failure cards became the builder’s');
     });
-    if (started) timer = deps.clock.setTimeout(loop, STATUS_SWEEP_MS);
   }
 
-  return {
-    start() {
-      started = true;
-      timer ??= deps.clock.setTimeout(loop, STATUS_SWEEP_MS);
-    },
-    stop() {
-      started = false;
-      timer?.cancel();
-      timer = null;
-    },
-  };
+  return repeating(deps.clock, STATUS_SWEEP_MS, loop);
 }

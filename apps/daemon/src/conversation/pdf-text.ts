@@ -6,7 +6,6 @@ import { extractText } from './extraction';
 // folder beside the PDFs. `storeFile` writes only straight into the files folder, so no dropped file's
 // name can ever be this path.
 
-/** Where a PDF's extracted text is kept. */
 export const pdfTextPath = (storedPath: string): string =>
   join(dirname(storedPath), 'text', `${basename(storedPath)}.txt`);
 
@@ -18,9 +17,8 @@ export async function keepPdfText(
   storedPath: string,
   bytes: Uint8Array,
   stillWanted: () => boolean,
-  deadlineMs?: number,
 ): Promise<string | null> {
-  const text = await extractText({ kind: 'pdf', bytes }, deadlineMs);
+  const text = await extractText({ kind: 'pdf', bytes });
   // The daemon may be closing, or the conversation's files removed, by the time the text is ready.
   if (text === null || !stillWanted()) return null;
   const path = pdfTextPath(storedPath);

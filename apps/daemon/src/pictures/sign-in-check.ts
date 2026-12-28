@@ -1,11 +1,10 @@
-import { SignInCheckState, type ProjectDto, type SignInCheckDto } from '@10db/contracts';
-import { pageAreaRoutes } from './kept-route';
-import { pageRouteLoads } from './picture-routes';
-
-// Check Sign-in: runs a project's dev login, signs the picture browser in and loads the app's first
-// routed page, so a dev login that stopped working is found when it stops and not when a picture is
-// wanted. The same check runs when the app address or the command changes, when the daemon starts and
-// once a day, and every hour while its sign-in is failing.
+import {
+  SignInCheckState,
+  type ProjectDto,
+  type SignInCheckDto,
+  pageAreaRoutes,
+  pageRouteLoads,
+} from '@10db/contracts';
 
 /** The page a check loads when the project has no page area that loads. */
 const ROOT_ROUTE = '/';

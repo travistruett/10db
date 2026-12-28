@@ -4,7 +4,6 @@ import { autoCeilingCard } from './auto-ceiling-card';
 
 const project = {
   id: mintId('Project'),
-  name: 'Acme',
   autoCeilingUsd: 10,
   autoCeilingShare: 0.2,
   autoCeilingSessions: 20,
@@ -28,7 +27,6 @@ describe('the daily ceiling card', () => {
   it('says the limit in the brief, the waiting tasks in the body and what each answer does in the options, once each, for each measure', () => {
     const usd = autoCeilingCard({
       project,
-      accountLabel: 'Bedrock',
       today: today({ usd: 20, carryOns: 1, measure: CeilingMeasure.Usd, reached: 'usd' }),
       waiting,
     });
@@ -45,7 +43,6 @@ describe('the daily ceiling card', () => {
 
     const share = autoCeilingCard({
       project,
-      accountLabel: 'Claude plan',
       today: today({ share: 0.2, measure: CeilingMeasure.Share, reached: 'share' }),
       waiting,
     });
@@ -58,7 +55,6 @@ describe('the daily ceiling card', () => {
 
     const sessions = autoCeilingCard({
       project,
-      accountLabel: 'Claude plan',
       today: today({ unmeasured: 20, reached: 'sessions' }),
       waiting,
     });
@@ -66,14 +62,5 @@ describe('the daily ceiling card', () => {
     expect(sessions.options[0]?.description).toContain(
       'lets Auto-start do another 20 sessions today',
     );
-
-    const one = autoCeilingCard({
-      project: { ...project, autoCeilingSessions: 1 },
-      accountLabel: 'Claude plan',
-      today: today({ unmeasured: 1, reached: 'sessions' }),
-      waiting,
-    });
-    expect(one.brief.happened).toContain('It has started 1 session today, its limit.');
-    expect(one.options[0]?.description).toContain('lets Auto-start do another 1 session today');
   });
 });

@@ -59,6 +59,23 @@ function balanced(texts: readonly string[]): boolean {
   return depth === 0;
 }
 
+/** Whether a field line makes its own value optional: not one nested in it, nor one a comment names. */
+function isOptionalField(text: string): boolean {
+  const field = FIELD.exec(text);
+  if (field === null) return false;
+  if (field[2] === '?') return true;
+  let value = text
+    .slice(field[0].length)
+    .replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '')
+    .replace(/\/\/.*/, '');
+  for (let before = ''; before !== value;) {
+    before = value;
+    value = value.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}/g, '');
+  }
+  // What still opens a bracket goes on to later lines.
+  return /\.optional\b/.test(value.replace(/[([{].*/, ''));
+}
+
 /**
  * A file of pure additions is additive when each block of added lines is either a whole new declaration (it starts with
  * an export, its brackets balance, and in a file that already existed it is not a kind TypeScript merges by name) or
@@ -86,11 +103,9 @@ function additionsVerdict(status: string, added: readonly DiffLine[]): Watchpoin
       if (status !== 'A' && texts.some((t) => MERGEABLE.test(t))) return WatchpointChange.Unknown;
       if (!texts.some((t) => exportedNames(t).length > 0)) return WatchpointChange.Unknown;
     } else {
-      const fields = body.every((l) => {
-        const field = FIELD.exec(l.text);
-        const optional = field !== null && (field[2] === '?' || l.text.includes('.optional('));
-        return optional && !CLOSING.test(l.text) && balanced([l.text]);
-      });
+      const fields = body.every(
+        (l) => isOptionalField(l.text) && !CLOSING.test(l.text) && balanced([l.text]),
+      );
       if (!fields) return WatchpointChange.Unknown;
     }
     earned = true;
@@ -118,9 +133,7 @@ function removedVerdict(
     } else if (field?.[1] !== undefined) {
       const now = addedFields.get(field[1]);
       if (now === undefined) return WatchpointChange.Risky;
-      const wasOptional = field[2] === '?' || l.text.includes('.optional(');
-      const isOptional = FIELD.exec(now.text)?.[2] === '?' || now.text.includes('.optional(');
-      if (wasOptional && !isOptional) return WatchpointChange.Risky;
+      if (isOptionalField(l.text) && !isOptionalField(now.text)) return WatchpointChange.Risky;
     } else if (literal !== undefined && !addedLiterals.has(literal)) {
       return WatchpointChange.Risky;
     }

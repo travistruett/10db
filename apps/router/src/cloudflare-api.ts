@@ -215,7 +215,7 @@ export interface TokenProbe {
   tunnels: boolean;
   dns: boolean;
   /** The token can see a Worker, which a tunnels-and-DNS token can't: it is wider than it needs. */
-  wide: boolean;
+  seesWorkers: boolean;
 }
 
 /**
@@ -238,5 +238,9 @@ export async function probeToken(config: RouterConfig): Promise<TokenProbe> {
     lists('list the DNS records', `/zones/${config.zoneId}/dns_records?per_page=1`),
     lists('list the Workers', `/accounts/${config.accountId}/workers/scripts`),
   ]);
-  return { tunnels: tunnels !== null, dns: dns !== null, wide: (workers?.length ?? 0) > 0 };
+  return {
+    tunnels: tunnels !== null,
+    dns: dns !== null,
+    seesWorkers: (workers?.length ?? 0) > 0,
+  };
 }

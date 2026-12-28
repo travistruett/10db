@@ -1,56 +1,32 @@
-import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  mintId,
-  WorkPlace,
-} from '@10db/contracts';
-import { getChat, insertChat, insertConversation, setChatWork, type ChatRow } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ConversationState, WorkPlace } from '@10db/contracts';
+import { getChat, setChatWork, type ChatRow } from '@10db/db';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn, seedChat } from '../../test/fixtures';
 import { chatWorktreeLockReason, ChatWorktreeError, cutChatWorktree } from './chat-worktree-cut';
 
-// A session's worktree is cut at the checkout's HEAD, seeded and installed, or fully undone. Real git, a real
+// A session's worktree is cut at the newest base on origin, seeded and installed, or fully undone. Real git, a real
 // store, a fake pnpm.
 
 let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
-const gitIn = (dir: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 const branchExists = (branch: string): boolean => gitIn(h.repo, 'branch', '--list', branch) !== '';
 
 /** A chat that has recorded where its move goes: the branch and the path, no base yet. */
 function moving(name: string, baseHead: string | null = null): ChatRow {
-  const id = mintId('Chat');
-  const conversationId = h.state.write(
-    (ctx) =>
-      insertConversation(ctx, {
-        projectId: h.project.id,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      }).id,
-  );
-  h.state.write((ctx) => {
-    insertChat(ctx, { id, projectId: h.project.id, conversationId, title: name, tabPosition: 0 });
+  const id = h.state.write((ctx) => {
+    const { id } = seedChat(ctx, h.project.id, { title: name, state: ConversationState.IdleCold });
     setChatWork(ctx, id, null, {
       place: WorkPlace.Moving,
       worktreePath: join(h.worktreeRoot, name),
       branch: name,
       baseHead,
     });
+    return id;
   });
   return getChat(h.state.db, id);
 }
@@ -59,18 +35,53 @@ const cut = (chat: ChatRow) =>
   cutChatWorktree(h.ctx, chat, h.project, new AbortController().signal);
 
 describe('cutting a session’s worktree', () => {
-  it('cuts at HEAD, leaves uncommitted files in the checkout, and locks the worktree for the chat', async () => {
+  it('cuts at the newest base on origin, leaves the checkout as it is, and locks the worktree for the chat', async () => {
     const head = gitIn(h.repo, 'rev-parse', 'HEAD');
+    const newest = h.teammatePush('main', 'newer.txt');
     writeFileSync(join(h.repo, 'draft.txt'), 'uncommitted\n');
     const chat = moving('first');
     const made = await cut(chat);
-    expect(made).toEqual({ baseHead: head });
-    expect(gitIn(chat.worktreePath ?? '', 'rev-parse', 'HEAD')).toBe(head);
+    expect(made).toEqual({ baseHead: newest, from: `origin/main (${newest.slice(0, 7)})` });
+    expect(gitIn(chat.worktreePath ?? '', 'rev-parse', 'HEAD')).toBe(newest);
+    expect(gitIn(h.repo, 'rev-parse', 'HEAD')).toBe(head);
     expect(gitIn(chat.worktreePath ?? '', 'branch', '--show-current')).toBe('first');
     expect(existsSync(join(chat.worktreePath ?? '', 'draft.txt'))).toBe(false);
     expect(readFileSync(join(h.repo, 'draft.txt'), 'utf8')).toBe('uncommitted\n');
     expect(gitIn(h.repo, 'worktree', 'list', '--porcelain')).toContain(
       `locked ${chatWorktreeLockReason(chat)}`,
+    );
+  });
+
+  it('keeps commits the builder has on the base alone, leaves another branch’s behind, and says so', async () => {
+    const newest = h.teammatePush('main', 'newer.txt');
+    const own = h.commit('mine.txt');
+    const kept = await cut(moving('kept'));
+    expect(kept?.baseHead).toBe(own);
+    expect(kept?.from).toBe(
+      'main in your checkout, which has 1 commit origin does not and is 1 commit behind it',
+    );
+    gitIn(h.repo, 'switch', '-q', '-c', 'feature');
+    const left = await cut(moving('left'));
+    expect(left?.baseHead).toBe(newest);
+    expect(left?.from).toContain('without the 1 commit your checkout has on feature');
+  });
+
+  it('starts from the base as last fetched when origin cannot be reached, and says how old it is', async () => {
+    const head = gitIn(h.repo, 'rev-parse', 'HEAD');
+    h.teammatePush('main', 'newer.txt');
+    const ctx: typeof h.ctx = {
+      ...h.ctx,
+      git: { ...h.ctx.git, fetch: () => Promise.reject(new Error('offline')) },
+    };
+    const made = await cutChatWorktree(
+      ctx,
+      moving('offline'),
+      h.project,
+      new AbortController().signal,
+    );
+    expect(made?.baseHead).toBe(head);
+    expect(made?.from).toMatch(
+      /could not be fetched, and its newest commit here is from \d{4}-\d\d-\d\d/,
     );
   });
 
@@ -119,7 +130,7 @@ describe('cutting a session’s worktree', () => {
     const first = await cut(chat);
     const installs = h.pnpm.calls().length;
     const second = await cut(chat);
-    expect(second).toEqual(first);
+    expect(second?.baseHead).toBe(first?.baseHead);
     expect(h.pnpm.calls().length).toBe(installs + 1);
     expect(gitIn(h.repo, 'worktree', 'list')).toContain('twice');
   });

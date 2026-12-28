@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import type { Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import { findDocker } from '../environment';
 import {
   LsofListenAddress,
@@ -62,13 +62,15 @@ export interface PortReaders {
 /** A process of `lsof -F pn -sTCP:LISTEN`: its pid and the `host:port` of each listening socket. */
 const ListeningProcess = z.object({ p: lsofOne(LsofPid), n: lsofList(LsofListenAddress) });
 
-/** The mappings of a `docker ps` `.Ports` column that publish exactly `port`: each one's host address. */
+/**
+ * The mappings of a `docker ps` `.Ports` column that publish `port`: each one's host address. Docker folds
+ * neighbouring ports into one range (`0.0.0.0:3000-3001->3000-3001/tcp`).
+ */
 function publishedOn(ports: string, port: number): string[] {
   const ips: string[] = [];
   for (const mapping of ports.split(',')) {
-    const match = /^\s*(.*):(\d+)->/.exec(mapping);
-    if (match?.[2] !== String(port) || match[1] === undefined) continue;
-    const ip = match[1];
+    const [, ip, first, last = first] = /^\s*(.*):(\d+)(?:-(\d+))?->/.exec(mapping) ?? [];
+    if (ip === undefined || port < Number(first) || port > Number(last)) continue;
     ips.push(ip.startsWith('[') && ip.endsWith(']') ? ip.slice(1, -1) : ip);
   }
   return ips;
@@ -113,12 +115,6 @@ function lsofHolders(port: number): Promise<string> {
   return runLsof(['-nP', `-iTCP:${String(port)}`, '-F', 'pn'], {
     timeoutMs: READ_DEADLINE_MS,
     partial: PartialOutput.OnlyEmpty,
-  });
-}
-
-function sleep(clock: Clock, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    clock.setTimeout(resolve, ms);
   });
 }
 
@@ -168,7 +164,7 @@ export function systemPortReaders(
           }).filter((pid) => pid !== process.pid);
           if (holders.length > 0) return holders;
           if (clock.now().getTime() >= until) return 'unaccepted';
-          await sleep(clock, ACCEPT_POLL_MS);
+          await pause(clock, ACCEPT_POLL_MS, undefined);
         }
       } finally {
         probe.destroy();
@@ -283,6 +279,8 @@ export function createPortOwner(
       tempDir: session.tempDir,
       registeredCheckouts: session.registeredCheckouts,
       loopback: session.loopback,
+      anyLoopback: session.anyLoopback === true,
+      chat: session.owner.kind === 'chat',
       builderAppPort: session.builderApp?.port ?? null,
       laneMembers:
         runtimePublisher || port === session.builderApp?.port
@@ -426,7 +424,7 @@ export function createPortOwner(
       if (!free && !counted && fresh.length >= PORT_CHECKS_PER_MINUTE) {
         return {
           kind: 'refused',
-          why: `this lane checked ${String(PORT_CHECKS_PER_MINUTE)} ports in a minute; wait before trying another`,
+          why: `this ${session.owner.kind === 'chat' ? 'chat' : 'lane'} checked ${String(PORT_CHECKS_PER_MINUTE)} ports in a minute; wait before trying another`,
         };
       }
       const entry = { port, at: now };

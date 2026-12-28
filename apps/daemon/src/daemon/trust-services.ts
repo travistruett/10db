@@ -6,7 +6,6 @@ import {
   NotFoundError,
   YourMcpServerState,
   YourMcpSource,
-  requireProjectHarness,
   type LiveSystemsDto,
   type ProjectId,
   type ProjectTrustDto,
@@ -334,8 +333,8 @@ export function createTrustServices(deps: {
         : await deps.laneSandbox.judgeSetup(project, plan.input, checkouts);
     // A harness that inlines skills gets a plugin's skills and commands as text, so the preview names them alone.
     const skillsOnly =
-      HARNESS_TRAITS[requireProjectHarness(project, getAccountRow(db, project.accountId))]
-        .skills === 'inline';
+      HARNESS_TRAITS[projectHarness(project, getAccountRow(db, project.accountId))].skills ===
+      'inline';
     const planned = plan.leftOut.map((item) => ({
       what: item.what,
       why: item.why,
@@ -368,7 +367,7 @@ export function createTrustServices(deps: {
     const project = getProject(db, projectId);
     const account = getAccountRow(db, project.accountId);
     const harness = projectHarness(project, account);
-    if (harness === null || !usesClaudeAiConnectors(harness, account.kind)) return null;
+    if (!usesClaudeAiConnectors(harness, account.kind)) return null;
     return { id: account.id, kind: account.kind, harness };
   };
 

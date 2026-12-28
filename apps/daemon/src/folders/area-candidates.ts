@@ -1,6 +1,7 @@
 import { matchesGlob, posix } from 'node:path';
 import { AreaRole, AreaRoute } from '@10db/contracts';
 import { isLooseGlob, literalGlob } from './literal-glob';
+import { MANIFESTS } from './manifests';
 
 /** What kind of place a candidate area is, which decides what may merge with it. */
 export const AreaCandidateKind = {
@@ -40,23 +41,6 @@ export interface AreaCandidate extends Holder, Roled {
   /** The tracked files it holds. */
   readonly files: number;
 }
-
-/** A folder holding one of these is a package or an app. */
-const MANIFESTS: ReadonlySet<string> = new Set([
-  'package.json',
-  'Cargo.toml',
-  'go.mod',
-  'pyproject.toml',
-  'setup.py',
-  'pom.xml',
-  'build.gradle',
-  'build.gradle.kts',
-  'Gemfile',
-  'composer.json',
-  'mix.exs',
-  'Package.swift',
-  'deno.json',
-]);
 
 /** Where a framework app keeps its routes, in the order they are looked for. */
 const ROUTE_ROOTS = ['app', 'src/app', 'pages', 'src/pages'] as const;

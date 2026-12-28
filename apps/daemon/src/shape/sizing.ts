@@ -11,6 +11,7 @@ import {
   type ShapeTaskSizeDto,
   type SizingMeasureDto,
   type TaskId,
+  median,
 } from '@10db/contracts';
 import {
   getShape,
@@ -48,21 +49,13 @@ export function withinOneBucket(a: TaskSize, b: TaskSize): boolean {
   return Math.abs(BUCKETS.indexOf(a) - BUCKETS.indexOf(b)) <= 1;
 }
 
-export function median(values: readonly number[]): number {
-  const sorted = [...values].sort((x, y) => x - y);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[mid] ?? 0)
-    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
-
 /** Each bucket's hours for the project: its median over finished tasks, or its midpoint below 10. */
 export function bucketHours(db: DbReader, projectId: ProjectId): Record<TaskSize, number> {
   const hours = listFinishedLaneTimes(db, projectId).map((t) => t.minutes / 60);
   const out = { ...MIDPOINT_HOURS };
   for (const bucket of BUCKETS) {
     const inside = hours.filter((h) => bucketOf(h) === bucket);
-    if (inside.length >= BUCKET_MEDIAN_MIN) out[bucket] = median(inside);
+    if (inside.length >= BUCKET_MEDIAN_MIN) out[bucket] = median(inside) ?? 0;
   }
   return out;
 }
@@ -120,7 +113,7 @@ function derive(
     // A basis task with no lane time recorded is left out; with none left, the size can't be derived.
     const minutes = [...laneTimesOf(db, task.basis).values()].map((t) => t.minutes);
     if (minutes.length === 0) return null;
-    const hours = median(minutes) / 60;
+    const hours = (median(minutes) ?? 0) / 60;
     return { size: bucketOf(hours), hours, from: SizeSource.Basis };
   }
   if (task.size !== undefined)

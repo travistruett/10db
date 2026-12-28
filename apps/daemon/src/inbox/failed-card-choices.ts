@@ -21,7 +21,6 @@ import { CauseChoice, causeSymptomsOf, withCauseOptions } from './cause-detail';
 const ASK = CardTier.Ask;
 const STATUS = CardTier.Status;
 
-/** The fold key prefix of every failure card. */
 export const FAILED_CARD_KEY_PREFIX = 'failed:';
 /** A task has one failed card: a later run's failure folds into it. */
 export const failedCardKey = (taskId: TaskId): string => `${FAILED_CARD_KEY_PREFIX}${taskId}`;
@@ -121,7 +120,6 @@ export function failedCardChoices(
   const waiting = causeSymptomsOf(detail)?.keys.length ?? 0;
   const waitedOn = waiting > 0;
   const offered = withCauseOptions(options, detail);
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const later = offered.find((o) => o.label === LATER_CHOICE) ?? InboxOption.safeParse(held).data;
   // The task's own answers come first and the answers about the waiting tasks after them. The line on the answer
   // that runs the task again is worked out from the tasks that wait now, each time: it says nothing when none do.

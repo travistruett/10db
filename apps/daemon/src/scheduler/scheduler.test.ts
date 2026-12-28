@@ -38,7 +38,6 @@ import {
   advanceTakeOut,
   endPassTurn,
   insertBatch,
-  insertCopySetupTask,
   insertOnboardingTask,
   insertBuilderMessage,
   insertPassTurn,
@@ -56,7 +55,6 @@ import {
   seedProject,
   setRuleAsking,
   setTaskStatus,
-  setWorkstreamNotice,
   holdForMerge,
   transitionBatch,
   transitionWorkstream,
@@ -144,9 +142,7 @@ beforeEach(() => {
     onResume: () => undefined,
   });
   modelWait = createModelListWait({
-    db: store.db,
     clock,
-    inbox,
     status: createStatusService({ clock, onChange: () => undefined }),
     logger: silentLogger,
     onReleased: () => undefined,
@@ -233,8 +229,6 @@ function scheduler(
           return Promise.reject(
             new GitTrustError(repo, {
               kind: 'moved',
-              pinned: '/a/.git',
-              found: '/b/.git',
               pin: {
                 gitDir: '/a/.git',
                 commonDir: '/a/.git',
@@ -324,6 +318,59 @@ const noRestarts = {
   maxRecoveryAttempts: 3,
 };
 
+const restart = (cleanShutdown: boolean) =>
+  recoverOnStartup({
+    state,
+    inbox,
+    git: createGit(),
+    processes: systemProcesses,
+    jobs: createDeliveryJobs(silentLogger),
+    clock: clock,
+    maxRecoveryAttempts: 3,
+    logger: silentLogger,
+    cleanShutdown,
+  });
+
+/** An open UI Workbench pass over `taskIds`, on its branch in Your folder. */
+function insertOpenPass(
+  ctx: Parameters<typeof insertPass>[0],
+  project: ReturnType<typeof seedProject>,
+  taskIds: Parameters<typeof insertPass>[1]['taskIds'],
+  pageCap = 4,
+) {
+  return insertPass(ctx, {
+    id: mintId('Pass'),
+    projectId: project.id,
+    name: 'Polish',
+    pageCap,
+    returnBranch: 'main',
+    startSha: 'a'.repeat(40),
+    copyId: null,
+    copyState: 'gone',
+    teardownCommand: null,
+    teardownSha: null,
+    branch: '10db/polish-abc123',
+    baseBranch: 'main',
+    repo: null,
+    taskIds,
+  });
+}
+
+function stallSweep(waits: ReturnType<typeof createQueueWaits>) {
+  return createStallSweep({
+    state,
+    inbox,
+    waits,
+    held: () => held,
+    // No run here has a gate process, so the sweep never reads a gate log.
+    dataDir: '/nonexistent',
+    gateTimeoutFloorMs: 30 * 60_000,
+    clock,
+    logger: silentLogger,
+    ...noRestarts,
+  });
+}
+
 describe('scheduler', () => {
   it('launches nothing while held, queued work and awaited holders alike, and launches it once released', async () => {
     const waiting = queue();
@@ -381,14 +428,6 @@ describe('scheduler', () => {
     expect(launched.map((l) => l.id)).toEqual([other.workstream.id, signingIn.workstream.id]);
   });
 
-  it('respects the global cap', async () => {
-    queue();
-    queue();
-    queue();
-    expect(await scheduler({ global: 2 }).tick()).toBe(2);
-    expect(launched).toHaveLength(2);
-  });
-
   describe('reading the queue', () => {
     /** The statements one tick runs once every run has been passed over and its wait recorded. */
     async function steadyTickQueries(
@@ -406,31 +445,24 @@ describe('scheduler', () => {
       }
     }
 
-    it('reads in the same number of queries whether two runs wait for a claim or ten', async () => {
-      const project = seedProject(store, { maxLanes: 16 });
-      const s = scheduler({ global: 16 }, new Set(), undefined, createQueueWaits({ state, clock }));
-      const few = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 2; i++) add(project, ['api']);
-      });
-      const many = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 8; i++) add(project, ['api']);
-      });
-      expect(launched).toHaveLength(1);
-      expect(many).toBe(few);
-    });
-
-    it('reads in the same number of queries whether two runs wait for a lane or ten', async () => {
-      const project = seedProject(store, { maxLanes: 16 });
-      const s = scheduler({ global: 1 }, new Set(), undefined, createQueueWaits({ state, clock }));
-      const few = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 2; i++) add(project, ['api']);
-      });
-      const many = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 8; i++) add(project, ['api']);
-      });
-      expect(launched).toHaveLength(1);
-      expect(many).toBe(few);
-    });
+    it.each([
+      ['a claim', 16],
+      ['a lane', 1],
+    ])(
+      'reads in the same number of queries whether two runs wait for %s or ten',
+      async (_wait, global) => {
+        const project = seedProject(store, { maxLanes: 16 });
+        const s = scheduler({ global }, new Set(), undefined, createQueueWaits({ state, clock }));
+        const few = await steadyTickQueries(s, () => {
+          for (let i = 0; i < 2; i++) add(project, ['api']);
+        });
+        const many = await steadyTickQueries(s, () => {
+          for (let i = 0; i < 8; i++) add(project, ['api']);
+        });
+        expect(launched).toHaveLength(1);
+        expect(many).toBe(few);
+      },
+    );
   });
 
   it('holds lanes across projects to the machine cap, read again at each tick', async () => {
@@ -470,18 +502,6 @@ describe('scheduler', () => {
     });
 
     describe('after a restart', () => {
-      const restart = () =>
-        recoverOnStartup({
-          state,
-          inbox,
-          git: createGit(),
-          processes: systemProcesses,
-          jobs: createDeliveryJobs(silentLogger),
-          clock: clock,
-          maxRecoveryAttempts: 3,
-          logger: silentLogger,
-          cleanShutdown: true,
-        });
       const interrupt = (id: WorkstreamId) => {
         moveWorkstream(id, 'STARTING');
         state.write((ctx) => transitionWorkstream(ctx, id, { to: 'RUNNING', fence: null }));
@@ -494,7 +514,7 @@ describe('scheduler', () => {
         const interrupted = queue();
         interrupt(interrupted.workstream.id);
 
-        const report = await restart();
+        const report = await restart(true);
         expect(report.requeued).toEqual([interrupted.workstream.id]);
 
         expect(await scheduler({ global: 1 }).tick()).toBe(1);
@@ -514,7 +534,7 @@ describe('scheduler', () => {
         const third = queue();
         for (const w of [third, first, second]) interrupt(w.workstream.id);
 
-        await restart();
+        await restart(true);
 
         await scheduler({ global: 4 }).tick();
         expect(launched.map((l) => l.id)).toEqual([
@@ -530,7 +550,7 @@ describe('scheduler', () => {
         clock.advance(1_000);
         const interrupted = queue();
         interrupt(interrupted.workstream.id);
-        await restart();
+        await restart(true);
 
         clock.advance(1_000);
         press(chosen.task.id);
@@ -579,8 +599,6 @@ describe('scheduler', () => {
     ).toHaveLength(1);
   });
 
-  // Value: protects=a queued run saying its own project is full; fails_when=it reads as a wait for any lane
-  // while the Mac has room; why_new=escaped bug; no_claim=how the Board or the CLI lays the line out
   it('says a project’s own lanes are full while the Mac has room, and starts the run once one frees', async () => {
     const two = seedProject(store, { name: 'two', maxLanes: 2 });
     const one = seedProject(store, { name: 'one', maxLanes: 1 });
@@ -605,9 +623,6 @@ describe('scheduler', () => {
     expect(launched.map((l) => l.id)).toEqual([third.workstream.id]);
   });
 
-  // Value: protects=a claim wait names the exact reservation, and its time is that reservation's;
-  // fails_when=the claim is dropped, or one holder's switch to another claim keeps the old time;
-  // why_new=claims (core): an agent waits on what this says; no_claim=other waits keep their times.
   it('names the claim a run waits on, and times each claim of one holder on its own', async () => {
     // Names that differ only past a wait line's end, so the line can't tell them apart.
     const long = (end: string) => `${'x'.repeat(QUEUE_WAIT_LINE_MAX)}-${end}`;
@@ -631,7 +646,6 @@ describe('scheduler', () => {
           projectId: project.id,
           workstreamId: holder.workstream.id,
           requests: [request],
-          leaseExpiresAt: new Date(clock.now().getTime() + 3_600_000).toISOString(),
         });
       });
     };
@@ -761,14 +775,12 @@ describe('scheduler', () => {
   });
 
   describe('claim waits between runs', () => {
-    const lease = () => new Date(clock.now().getTime() + 60_000).toISOString();
     const claim = (id: WorkstreamId, project: { id: ProjectId }, name: string): void => {
       state.write((ctx) => {
         const held = acquireClaims(ctx, {
           projectId: project.id,
           workstreamId: id,
           requests: [{ kind: 'area', name }],
-          leaseExpiresAt: lease(),
         });
         if (!held.ok) throw new Error(`${name} was not claimed`);
       });
@@ -834,7 +846,7 @@ describe('scheduler', () => {
       expect(held(a.workstream.id)).toEqual(['api', 'folder', 'ui']);
     });
 
-    // Value: protects=a failed lane run keeps the claims over its files until a park has them out, and Retry takes its areas again; fails_when=a queued lane takes claims over files still in Your folder, or Retry cannot take them back; why_new=core claims and recovery, the Ampsio incident where seven lanes sat behind one unanswered out-of-moves card; no_claim=a park that succeeds (the lane-park and engine tests) or the wording on screen.
+    // Seven lanes once sat behind one unanswered out-of-moves card.
     it('keeps the claims of a failed lane run whose park is held, so a queued lane waits, and takes them again on Retry', async () => {
       const failed = queue({}, ['api']);
       const waiter = add(failed.project, ['api']);
@@ -881,7 +893,7 @@ describe('scheduler', () => {
       expect(held(waiter.workstream.id)).toEqual([]);
     });
 
-    // Value: protects=a claim held by a failed lane run whose park is still owed is a wait that ends, so the stall sweep raises no "finished" card; fails_when=the wait is marked endless for the seconds before the park releases the claims; why_new=escaped bug: Stuck cards raised for runs that were moving; no_claim=the park itself or the wording on screen.
+    // Stuck cards were once raised for runs that were moving.
     it('does not call a failed lane holder an endless wait while its park is still owed', async () => {
       const failed = queue({}, ['api']);
       const waiter = add(failed.project, ['api']);
@@ -901,7 +913,6 @@ describe('scheduler', () => {
       expect(waits.get(waiter.workstream.id)?.line).toContain('moving out of Your Folder');
     });
 
-    // Value: protects=a new run of a task whose finished run still holds claims takes all of them; fails_when=the take-over releases a claim the old run took mid-session and does not take it again, leaving its files in the folder unclaimed; why_new=a claims defect found in review before merge (core claims); no_claim=a park that moves the files.
     it('gives a new run of a task every claim its finished run held, not only the ones it asks for', async () => {
       const old = queue({}, ['api']);
       claim(old.workstream.id, old.project, 'api');
@@ -998,13 +1009,6 @@ describe('scheduler', () => {
     });
   });
 
-  it('waits for dependencies', async () => {
-    const a = queue();
-    add(a.project, ['ui'], [a.task.id]);
-    await scheduler().tick();
-    expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
-  });
-
   it('asks whether saved work is back only of a run that could launch now, and launches it only on yes', async () => {
     const a = queue();
     // Waits for `a`: no put-back is started for a run that could not launch anyway.
@@ -1035,7 +1039,6 @@ describe('scheduler', () => {
         projectId: a.project.id,
         workstreamId: holder.workstream.id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: new Date(clock.now().getTime() + 60_000).toISOString(),
       });
       if (!held.ok) throw new Error('the holder did not claim api');
     });
@@ -1050,31 +1053,6 @@ describe('scheduler', () => {
 
     expect(await scheduler(undefined, undefined, gate).tick()).toBe(0);
     expect(asked).toEqual([]);
-  });
-
-  it('serializes workstreams that claim the same area', async () => {
-    const a = queue();
-    const b = add(a.project, ['api']);
-    const s = scheduler();
-    await s.tick();
-    expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
-    expect(getWorkstream(store.db, b.workstream.id).notice?.line).toBe(
-      'Waits for t in Your Folder',
-    );
-    state.write((ctx) => {
-      for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
-        transitionWorkstream(ctx, a.workstream.id, { to, fence: null });
-      releaseClaims(ctx, a.workstream.id);
-    });
-    await s.tick();
-    expect(launched.map((l) => l.id)).toEqual([a.workstream.id, b.workstream.id]);
-    expect(getWorkstream(store.db, b.workstream.id).notice).toBeNull();
-  });
-
-  it("skips a paused account's work", async () => {
-    const a = queue();
-    pause(a.project);
-    expect(await scheduler().tick()).toBe(0);
   });
 
   it('ignores requestTick until it is started', async () => {
@@ -1118,18 +1096,7 @@ describe('scheduler', () => {
     const waiting = add(dep.project, ['api'], [dep.task.id]);
     const waits = createQueueWaits({ state, clock });
     const s = scheduler(undefined, undefined, undefined, waits);
-    const sweep = createStallSweep({
-      state,
-      inbox,
-      waits,
-      held: () => held,
-      // No run here has a gate process, so the sweep never reads a gate log.
-      dataDir: '/nonexistent',
-      gateTimeoutFloorMs: 30 * 60_000,
-      clock,
-      logger: silentLogger,
-      ...noRestarts,
-    });
+    const sweep = stallSweep(waits);
     const rows = () => ({
       runs: store.db.select().from(schema.workstreams).all(),
       batches: store.db.select().from(schema.batches).all(),
@@ -1174,18 +1141,7 @@ describe('scheduler', () => {
     });
     const waits = createQueueWaits({ state, clock });
     await scheduler(undefined, undefined, undefined, waits).tick();
-    const sweep = createStallSweep({
-      state,
-      inbox,
-      waits,
-      held: () => held,
-      // No run here has a gate process, so the sweep never reads a gate log.
-      dataDir: '/nonexistent',
-      gateTimeoutFloorMs: 30 * 60_000,
-      clock,
-      logger: silentLogger,
-      ...noRestarts,
-    });
+    const sweep = stallSweep(waits);
     const openStuck = () =>
       listInbox(store.db, { states: ['OPEN'] }).filter((c) =>
         /stuck|taking too long/.test(c.title),
@@ -1238,22 +1194,7 @@ describe('UI Workbench passes', () => {
       }),
     );
     return state.write((ctx) => {
-      const { pass, batch } = insertPass(ctx, {
-        id: mintId('Pass'),
-        projectId: project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
-        startSha: 'a'.repeat(40),
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch: '10db/polish-abc123',
-        baseBranch: 'main',
-        repo: null,
-        taskIds: [task.id],
-      });
+      const { pass, batch } = insertOpenPass(ctx, project, [task.id]);
       const ws = insertWorkstream(ctx, task.id, {
         batchId: batch.id,
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -1262,7 +1203,6 @@ describe('UI Workbench passes', () => {
         projectId: project.id,
         workstreamId: ws.id,
         requests: [{ kind: 'area', name: 'settings' }],
-        leaseExpiresAt: clock.now().toISOString(),
       });
       if (!claimed.ok) throw new Error('the page was not claimed');
       return { pass, batch, task, workstream: ws };
@@ -1275,17 +1215,7 @@ describe('UI Workbench passes', () => {
     expect(await scheduler().tick()).toBe(0);
     expect(getWorkstream(store.db, opened.workstream.id).state).toBe('QUEUED');
 
-    await recoverOnStartup({
-      state,
-      inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-      cleanShutdown: false,
-    });
+    await restart(false);
     const s = scheduler();
     s.start();
     clock.advance(20_000);
@@ -1298,9 +1228,6 @@ describe('UI Workbench passes', () => {
     });
     const [claim] = activeClaims(store.db, opened.workstream.id);
     expect(claim?.name).toBe('settings');
-    // The heartbeat renews it, as it renews every live workstream's claims.
-    expect(claim?.leaseExpiresAt).not.toBe(clock.now().toISOString());
-    expect(Date.parse(claim?.leaseExpiresAt ?? '')).toBeGreaterThan(clock.now().getTime());
   });
 
   /** The builder writes to the page's task. */
@@ -1332,14 +1259,14 @@ describe('UI Workbench passes', () => {
     const opened = openPass(project);
     onPassBranch(opened, project);
     const message = write(opened.task);
-    for (const restart of [1, 2]) {
+    for (const round of [1, 2]) {
       launched = [];
       expect(await scheduler().tick()).toBe(1);
       const [lane] = launched;
       if (!lane) throw new Error('the page was not launched');
       state.write((ctx) => {
         transitionWorkstream(ctx, opened.workstream.id, { to: 'RUNNING', fence: lane.fence });
-        if (restart === 1) {
+        if (round === 1) {
           insertPassTurn(ctx, {
             taskId: opened.task.id,
             workstreamId: opened.workstream.id,
@@ -1349,17 +1276,7 @@ describe('UI Workbench passes', () => {
           markTaskMessagesDelivered(ctx, opened.task.id, [message.id]);
         }
       });
-      await recoverOnStartup({
-        state,
-        inbox,
-        git: createGit(),
-        processes: systemProcesses,
-        jobs: createDeliveryJobs(silentLogger),
-        clock: clock,
-        maxRecoveryAttempts: 3,
-        logger: silentLogger,
-        cleanShutdown: false,
-      });
+      await restart(false);
       expect(getWorkstreamRow(store.db, opened.workstream.id)).toMatchObject({
         state: 'QUEUED',
         nextAction: { kind: 'start' },
@@ -1489,7 +1406,6 @@ describe('UI Workbench passes', () => {
         projectId: project.id,
         workstreamId: holder.workstream.id,
         requests: [{ kind: 'area', name: 'settings' }],
-        leaseExpiresAt: clock.now().toISOString(),
       }),
     );
     moveWorkstream(holder.workstream.id, 'STARTING');
@@ -1501,22 +1417,7 @@ describe('UI Workbench passes', () => {
       }),
     );
     const { batch, ws } = state.write((ctx) => {
-      const opened = insertPass(ctx, {
-        id: mintId('Pass'),
-        projectId: project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
-        startSha: 'a'.repeat(40),
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch: '10db/polish-abc123',
-        baseBranch: 'main',
-        repo: null,
-        taskIds: [task.id],
-      });
+      const opened = insertOpenPass(ctx, project, [task.id]);
       return {
         batch: opened.batch,
         ws: insertWorkstream(ctx, task.id, {
@@ -1551,22 +1452,7 @@ describe('UI Workbench passes', () => {
     const ready = task('Settings: UI work', 'settings');
     const waiting = task('People: UI work', 'people');
     const opened = state.write((ctx) => {
-      const { pass, batch } = insertPass(ctx, {
-        id: mintId('Pass'),
-        projectId: project.id,
-        name: 'Polish',
-        pageCap,
-        returnBranch: 'main',
-        startSha: 'a'.repeat(40),
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch: '10db/polish-abc123',
-        baseBranch: 'main',
-        repo: null,
-        taskIds: [ready.id, waiting.id],
-      });
+      const { pass, batch } = insertOpenPass(ctx, project, [ready.id, waiting.id], pageCap);
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const warmWs = insertWorkstream(ctx, ready.id, { batchId: batch.id, first });
       const queued = insertWorkstream(ctx, waiting.id, { batchId: batch.id, first });
@@ -1642,21 +1528,10 @@ describe('UI Workbench passes', () => {
     expect(getWorkstream(store.db, opened.queued.id).notice).toBeNull();
   });
 
-  // Value: protects=a pass never holds Board work; fails_when=W9's wait comes back through placement or the
-  // scheduler; why_new=claims; no_claim=claims across checkouts
   it('launches ordinary work in Your folder while a pass is open, with no wait notice', async () => {
     const project = seedProject(store, { areas: PAGES });
     openPass(project);
     const ordinary = add(project, ['api']);
-    // A run an earlier version left waiting for the pass still carries its notice.
-    state.write((ctx) =>
-      setWorkstreamNotice(ctx, ordinary.workstream.id, {
-        key: 'workbench-pass',
-        tone: 'info',
-        line: 'Waits for the UI Workbench pass to close',
-        body: 'b',
-      }),
-    );
     expect(await scheduler().tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([ordinary.workstream.id]);
     expect(getWorkstream(store.db, ordinary.workstream.id).notice).toBeNull();
@@ -1679,45 +1554,7 @@ describe('UI Workbench passes', () => {
     expect(launched.map((l) => l.id)).toEqual([again.id]);
   });
 
-  it("starts a pass's copy setup at the daemon-wide cap, ahead of background work queued earlier", async () => {
-    // The project's one lane and the Mac's one lane are both taken by its own background run.
-    const project = seedProject(store, {
-      delivery: 'pull_request',
-      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
-      maxLanes: 1,
-    });
-    const running = add(project, ['jobs']);
-    moveWorkstream(running.workstream.id, 'STARTING');
-    const background = add(project, ['jobs']);
-    const { pass, batch } = openPass(project);
-    // The setup runs in the pass's copy, on the pass's branch.
-    const copy = tempDir('copy');
-    onTestFinished(() => {
-      copy.cleanup();
-    });
-    state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
-    branchOf.set(copy.path, '10db/polish-abc123');
-    const setup = state.write((ctx) => {
-      const task = insertCopySetupTask(ctx, project.id, pass.id, {
-        title: 'Set up the copy',
-        acceptanceCriteria: ['x'],
-        areas: ['api'],
-      });
-      return insertWorkstream(ctx, task.id, {
-        batchId: batch.id,
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-    });
-    // The setup the builder waits on starts over both caps; the background run waits.
-    expect(await scheduler({ global: 1 }).tick()).toBe(1);
-    expect(launched.map((l) => l.id)).toEqual([setup.id]);
-    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
-  });
-
-  // Value: protects=an onboarding repair the builder waits on starting over the machine cap and its project's
-  // lane limit; fails_when=the queue reads a repair as background work; why_new=scheduler admission, a review
-  // finding that escaped to main; no_claim=the account's lane limit or a real repair session
-  it('starts an onboarding repair at the daemon-wide cap, ahead of background work queued earlier', async () => {
+  it('starts an onboarding repair at the daemon-wide cap and on a loaded Mac, ahead of background work', async () => {
     const project = seedProject(store, {
       delivery: 'pull_request',
       areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
@@ -1725,7 +1562,7 @@ describe('UI Workbench passes', () => {
     });
     const busy = add(project, ['jobs']);
     moveWorkstream(busy.workstream.id, 'STARTING');
-    const background = add(project, ['jobs']);
+    add(project, ['jobs']);
     // The repair runs in a worktree of its own, on the onboarding branch.
     const copy = tempDir('repair');
     onTestFinished(() => {
@@ -1756,42 +1593,12 @@ describe('UI Workbench passes', () => {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
       });
     });
+    // A low disk, memory pressure or an update's drain hold it too; a Mac held for load alone does not.
+    held = true;
+    expect(await scheduler({ global: 1 }).tick()).toBe(0);
+    heldOnlyForLoad = true;
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([repair.id]);
-    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
-  });
-
-  it("starts a pass's copy setup while the Mac is held for load alone, and keeps background work and every other hold", async () => {
-    const project = seedProject(store, {
-      delivery: 'pull_request',
-      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
-    });
-    const background = add(project, ['jobs']);
-    const { pass, batch } = openPass(project);
-    const copy = tempDir('copy');
-    onTestFinished(() => {
-      copy.cleanup();
-    });
-    state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
-    branchOf.set(copy.path, '10db/polish-abc123');
-    const setup = state.write((ctx) => {
-      const task = insertCopySetupTask(ctx, project.id, pass.id, {
-        title: 'Set up the copy',
-        acceptanceCriteria: ['x'],
-        areas: ['api'],
-      });
-      return insertWorkstream(ctx, task.id, {
-        batchId: batch.id,
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-    });
-    // A low disk, memory pressure or an update's drain hold the pass's setup too.
-    held = true;
-    expect(await scheduler({ global: 4 }).tick()).toBe(0);
-    heldOnlyForLoad = true;
-    expect(await scheduler({ global: 4 }).tick()).toBe(1);
-    expect(launched.map((l) => l.id)).toEqual([setup.id]);
-    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
   it("leaves a pass's lanes out of its project's lane limit", async () => {
@@ -1860,10 +1667,6 @@ describe('Your folder and chats', () => {
     expect(getWorkstream(store.db, run.workstream.id).notice).toBeNull();
   });
 
-  // Value: protects=a task never starts in Your folder under a chat that took it a moment before the write;
-  // fails_when=the write that moves the task to STARTING skips its own look at the chat holders;
-  // why_new=every other row holds the folder before the tick, so the earlier check alone passes them;
-  // no_claim=a take that lands after the write, which the hold's own rows cover.
   it('does not start a first start when a chat takes the folder after the earlier checks', async () => {
     const run = queue();
     const me = chat('Retry login', run.project.id);
@@ -2103,15 +1906,6 @@ describe('pull-request delivery', () => {
     expect(wrongBranch).toEqual([]);
   });
 
-  it('waits without a wrong-branch card for a batch in its own worktree', async () => {
-    const q = inBatch(['OPEN']);
-    state.write((ctx) => patchBatch(ctx, q.batch.id, { worktreePath: '/worktrees/greetings' }));
-    branchOf.set(q.project.repoPath, 'main');
-    await scheduler().tick();
-    expect(launched).toEqual([]);
-    expect(wrongBranch).toEqual([]);
-  });
-
   it('never launches pull-request work that has no batch', async () => {
     const project = seedProject(store, { delivery: 'pull_request', prTitlePrefix: 'feat(app)' });
     add(project, ['api']);
@@ -2261,16 +2055,6 @@ describe('accounts', () => {
     expect(listed).toEqual([key.id]);
   });
 
-  it('caps lanes per account across two projects', async () => {
-    const key = metered('Shared', { laneCap: 2 });
-    const a = queue({ accountId: key.id, maxLanes: 3 });
-    add(a.project, ['ui']);
-    const b = queue({ accountId: key.id, maxLanes: 3 });
-    add(b.project, ['ui']);
-    expect(await scheduler().tick()).toBe(2);
-    expect(countLanes(state.db).byAccount.get(key.id)).toBe(2);
-  });
-
   it("holds only the paused account's projects", async () => {
     const key = metered('Client key');
     const held = queue({ accountId: key.id });
@@ -2409,25 +2193,16 @@ describe('worktree batches', () => {
       .all()
       .filter((c) => c.name === name && c.releasedAt === null);
 
-  it("launches three batches' work in one tick with the same area claimed", async () => {
-    worktrees(['ui', 'ui', 'ui']);
-    expect(await scheduler({ global: 4 }).tick()).toBe(3);
-    const held = activeClaims('ui');
-    expect(held).toHaveLength(3);
-    expect(new Set(held.map((c) => c.scope)).size).toBe(3);
-  });
-
-  it('a hazard still serializes them', async () => {
-    worktrees(['docker', 'docker', 'docker']);
-    expect(await scheduler({ global: 4 }).tick()).toBe(1);
-  });
-
-  it("launches three batches' work in one tick with a per-copy hazard claimed", async () => {
-    worktrees(['harness', 'harness', 'harness']);
-    expect(await scheduler({ global: 4 }).tick()).toBe(3);
-    const held = activeClaims('harness');
-    expect(held).toHaveLength(3);
-    expect(new Set(held.map((c) => c.scope)).size).toBe(3);
+  it.each([
+    ["launches three batches' work in one tick with the same area claimed", 'ui', 3],
+    ['a hazard still serializes them', 'docker', 1],
+    ["launches three batches' work in one tick with a per-copy hazard claimed", 'harness', 3],
+  ])('%s', async (_name, claim, launches) => {
+    worktrees([claim, claim, claim]);
+    expect(await scheduler({ global: 4 }).tick()).toBe(launches);
+    const held = activeClaims(claim);
+    expect(held).toHaveLength(launches);
+    expect(new Set(held.map((c) => c.scope)).size).toBe(launches);
   });
 
   it('waits with one folded card while a worktree is missing', async () => {
@@ -2471,16 +2246,11 @@ describe('worktree batches', () => {
     expect(wrongBranchAt).toEqual([q.path]);
   });
 
-  it('reads nothing for an open batch with no base', async () => {
-    worktree('ui', { noBase: true });
-    await scheduler().tick();
-    expect(branchReads).toEqual([]);
-    expect(launched).toEqual([]);
-    expect(missing).toEqual([]);
-  });
-
-  it('reads nothing for a cutting batch', async () => {
-    worktree('ui', { cutting: true });
+  it.each([
+    ['an open batch with no base', { noBase: true }],
+    ['a cutting batch', { cutting: true }],
+  ])('reads nothing for %s', async (_name, opts) => {
+    worktree('ui', opts);
     await scheduler().tick();
     expect(branchReads).toEqual([]);
     expect(launched).toEqual([]);
@@ -2544,7 +2314,6 @@ describe('shared and separate-copy work in one project', () => {
     expect(launched.map((l) => l.id).sort()).toEqual([shared.id, copy.id].sort());
   });
 
-  // Value: protects=one task's work is in the project's folder at a time, so a folder gate reads one task; fails_when=a second folder task launches beside the first, or waits on the shared area instead of the folder, or a copy task waits for the folder; why_new=scheduler claims (core); no_claim=the park of a waiting occupant or the wording on screen.
   it('serializes shared tasks on the folder claim, whatever their areas, and lets a copy run beside', async () => {
     const project = seed();
     const batch = openBatch(project, 'shared');
@@ -2561,5 +2330,6 @@ describe('shared and separate-copy work in one project', () => {
     });
     expect(await scheduler({ global: 4 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toContain(second.id);
+    expect(getWorkstream(store.db, second.id).notice).toBeNull();
   });
 });

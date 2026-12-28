@@ -27,7 +27,6 @@ export function removeDraftGoalOffer(
 
 export interface RemoveDraftGoalAction {
   readonly offer: RemoveDraftGoalOffer;
-  /** Opens the confirm. */
   readonly open: () => void;
   /** The confirm modal; render it once, beside the control that opens it. */
   readonly modal: ReactNode;
@@ -44,7 +43,6 @@ export function useRemoveDraftGoalAction(summary: GoalSummaryDto): RemoveDraftGo
       setTarget({
         goalId: summary.goal.id,
         title: summary.goal.title,
-        taskCount: summary.digest.progress.total,
       });
     },
     modal: (

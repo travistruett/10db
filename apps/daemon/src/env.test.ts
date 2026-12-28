@@ -32,18 +32,8 @@ describe('loadEnv', () => {
     });
   });
 
-  it('reads the fake script path', () => {
-    expect(loadEnv({ TENDB_FAKE_SCRIPTS: '/tmp/book.json' }).TENDB_FAKE_SCRIPTS).toBe(
-      '/tmp/book.json',
-    );
-  });
-
   it('coerces the port', () => {
     expect(loadEnv({ TENDB_PORT: '0' }).TENDB_PORT).toBe(0);
-  });
-
-  it('reads the days an eval run keeps its lane transcripts', () => {
-    expect(loadEnv({ TENDB_LANE_TRANSCRIPT_DAYS: '30' }).TENDB_LANE_TRANSCRIPT_DAYS).toBe(30);
   });
 
   it('treats empty values as unset, as an exported .env.example leaves them', () => {
@@ -65,13 +55,6 @@ describe('loadEnv', () => {
   ])('rejects %s, naming the variable', (_name, source, variable) => {
     expect(() => loadEnv(source)).toThrow(EnvError);
     expect(() => loadEnv(source)).toThrow(variable);
-  });
-
-  it('accepts a long dev UI token and an absolute claude path', () => {
-    const token = 'a'.repeat(43);
-    expect(
-      loadEnv({ TENDB_DEV_UI_TOKEN: token, TENDB_CLAUDE_PATH: '/usr/local/bin/claude' }),
-    ).toMatchObject({ TENDB_DEV_UI_TOKEN: token, TENDB_CLAUDE_PATH: '/usr/local/bin/claude' });
   });
 
   it.each([
@@ -148,82 +131,21 @@ describe('loadEnv', () => {
     expect(() => loadEnv(source)).not.toThrow(String(Object.values(source)[0]));
   });
 
-  it.each([
-    ['on', 'on'],
-    ['off', 'off'],
-    ['absent', undefined],
-  ])('reads TENDB_CATALOGUE when it is %s', (name, expected) => {
-    const source = name === 'absent' ? {} : { TENDB_CATALOGUE: name };
-    expect(loadEnv(source).TENDB_CATALOGUE).toBe(expected);
+  const switches = ['TENDB_BENCHMARKS', 'TENDB_CATALOGUE', 'TENDB_JUDGE', 'TENDB_SLACK'] as const;
+
+  it.each(switches)('reads %s as on or off, and unset when absent or empty', (variable) => {
+    expect(loadEnv({ [variable]: 'on' })[variable]).toBe('on');
+    expect(loadEnv({ [variable]: 'off' })[variable]).toBe('off');
+    expect(loadEnv({})[variable]).toBeUndefined();
+    expect(loadEnv({ [variable]: '' })[variable]).toBeUndefined();
   });
 
-  it('reads TENDB_CATALOGUE_SNAPSHOT as an absolute path, and leaves it unset when absent', () => {
-    expect(
-      loadEnv({ TENDB_CATALOGUE_SNAPSHOT: '/x/catalogue.json' }).TENDB_CATALOGUE_SNAPSHOT,
-    ).toBe('/x/catalogue.json');
-    expect(loadEnv({}).TENDB_CATALOGUE_SNAPSHOT).toBeUndefined();
-  });
-
-  it('rejects TENDB_CATALOGUE as a boolean word, naming the variable and not the value', () => {
-    expect(() => loadEnv({ TENDB_CATALOGUE: 'false' })).toThrow('TENDB_CATALOGUE');
-    expect(() => loadEnv({ TENDB_CATALOGUE: 'false' })).not.toThrow(': false');
-  });
-
-  it.each([
-    ['on', 'on'],
-    ['off', 'off'],
-    ['absent', undefined],
-    ['empty, which means unset', undefined],
-  ])('reads TENDB_BENCHMARKS when it is %s', (name, expected) => {
-    const source =
-      name === 'absent' ? {} : { TENDB_BENCHMARKS: name.startsWith('empty') ? '' : name };
-    expect(loadEnv(source).TENDB_BENCHMARKS).toBe(expected);
-  });
-
-  it.each([
-    ['uppercase', 'OFF'],
-    ['a boolean word', 'false'],
-    ['a number', '0'],
-  ])('rejects TENDB_BENCHMARKS as %s, naming the variable and not the value', (_name, value) => {
-    expect(() => loadEnv({ TENDB_BENCHMARKS: value })).toThrow(EnvError);
-    expect(() => loadEnv({ TENDB_BENCHMARKS: value })).toThrow('TENDB_BENCHMARKS');
-    expect(() => loadEnv({ TENDB_BENCHMARKS: value })).not.toThrow(`: ${value}`);
-  });
-
-  it.each([
-    ['on', 'on'],
-    ['off', 'off'],
-    ['absent', undefined],
-    ['empty, which means unset', undefined],
-  ])('reads TENDB_JUDGE when it is %s', (name, expected) => {
-    const source = name === 'absent' ? {} : { TENDB_JUDGE: name.startsWith('empty') ? '' : name };
-    expect(loadEnv(source).TENDB_JUDGE).toBe(expected);
-  });
-
-  it.each([
-    ['uppercase', 'OFF'],
-    ['a boolean word', 'false'],
-  ])('rejects TENDB_JUDGE as %s, naming the variable and not the value', (_name, value) => {
-    expect(() => loadEnv({ TENDB_JUDGE: value })).toThrow('TENDB_JUDGE');
-    expect(() => loadEnv({ TENDB_JUDGE: value })).not.toThrow(`: ${value}`);
-  });
-
-  it.each([
-    ['on', 'on'],
-    ['off', 'off'],
-    ['absent', undefined],
-    ['empty, which means unset', undefined],
-  ])('reads TENDB_SLACK when it is %s', (name, expected) => {
-    const source = name === 'absent' ? {} : { TENDB_SLACK: name.startsWith('empty') ? '' : name };
-    expect(loadEnv(source).TENDB_SLACK).toBe(expected);
-  });
-
-  it.each([
-    ['uppercase', 'OFF'],
-    ['a boolean word', 'false'],
-  ])('rejects TENDB_SLACK as %s, naming the variable and not the value', (_name, value) => {
-    expect(() => loadEnv({ TENDB_SLACK: value })).toThrow('TENDB_SLACK');
-    expect(() => loadEnv({ TENDB_SLACK: value })).not.toThrow(`: ${value}`);
+  it.each(switches)('rejects any other word for %s, naming it and not the value', (variable) => {
+    for (const value of ['OFF', 'false', '0']) {
+      expect(() => loadEnv({ [variable]: value })).toThrow(EnvError);
+      expect(() => loadEnv({ [variable]: value })).toThrow(variable);
+      expect(() => loadEnv({ [variable]: value })).not.toThrow(`: ${value}`);
+    }
   });
 
   it('never puts a value in the error message', () => {

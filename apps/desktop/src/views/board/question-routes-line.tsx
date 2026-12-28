@@ -1,9 +1,9 @@
 import type { QuestionRouteDto, TaskDto } from '@10db/contracts';
-import { Anchor, Group, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Group, Text } from '@mantine/core';
 import { useQuestionRoutes } from '../../daemon/people';
 import { SettingsSectionKey } from '../settings/sections';
 import { BriefRow } from './brief-row';
+import { SettingsLink } from '../settings/settings-link';
 
 const FROM_WORDS: Readonly<Record<QuestionRouteDto['from'], string>> = {
   task: 'this task',
@@ -41,21 +41,10 @@ export function QuestionRoutesLine({ task }: { readonly task: TaskDto }) {
     .map((g) => `${g.people} (${g.kinds.join(', ')}), from ${FROM_WORDS[g.from]}`)
     .join('; ');
   return (
-    <BriefRow label="Questions to" value={words}>
+    <BriefRow label="Questions to" value={words} opening>
       <Group gap="xs">
         <Text size="sm">{words}</Text>
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/settings/$section"
-              params={{ section: SettingsSectionKey.RoutingRules }}
-            />
-          )}
-        >
-          Change
-        </Anchor>
+        <SettingsLink section={SettingsSectionKey.RoutingRules}>Change</SettingsLink>
       </Group>
     </BriefRow>
   );

@@ -84,7 +84,7 @@ async function passWithPr(
   const opened = await openPass(
     h.ctx,
     { projectId: h.project.id, name: 'Polish pages', taskIds: [task.id] },
-    { leaseMs: 60_000, putBack: nothingKept },
+    { putBack: nothingKept },
   );
   const branch = opened.batch.branch ?? '';
   const url = h.gh.openPr(branch, PrState.Open, 'main');
@@ -109,7 +109,6 @@ async function watch(asked: PullRequestLanding): Promise<void> {
     ctx: h.ctx,
     clock: new ManualClock(),
     intervalMs: 120_000,
-    ciFix: true,
     landing: asked,
   });
   w.start();

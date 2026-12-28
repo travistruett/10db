@@ -65,6 +65,8 @@ export function ResearchBox({
   const start = useStartResearchRun();
   const startWatch = useStartWatch();
   const customize = useCustomizeIdea();
+  // Each Customize makes a draft, so a second press waits for the first.
+  const customizing = useRef(false);
   const length = text.trim().length;
   const tooLong = length > RESEARCH_INPUT_MAX;
   // Until the project list loads, "All projects" stands for no project at all, so a send then would check every
@@ -168,11 +170,18 @@ export function ResearchBox({
                     size="sm"
                     c="dimmed"
                     onClick={() => {
+                      // With nothing checked the box already says to pick a project.
+                      if (body === null || customizing.current) return;
+                      customizing.current = true;
                       keepIdeaBox({ text, idea, checked });
-                      customize(idea).catch((error: unknown) => {
-                        dropIdeaBox();
-                        setFailure(error instanceof Error ? error.message : String(error));
-                      });
+                      customize(idea, body)
+                        .catch((error: unknown) => {
+                          dropIdeaBox();
+                          setFailure(error instanceof Error ? error.message : String(error));
+                        })
+                        .finally(() => {
+                          customizing.current = false;
+                        });
                     }}
                   >
                     Customize…

@@ -1,4 +1,3 @@
-import { isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import {
   isSearch,
   KNOWLEDGE_PAGE_SIZE,
@@ -7,30 +6,32 @@ import {
   PrincipleKind,
   SortDirection,
   type PrincipleItem,
+  type ProjectViewDto,
 } from '@10db/contracts';
-import { MultiSelect, Text } from '@mantine/core';
+import { MultiSelect, Stack, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useKnowledgePrinciples, type KnowledgeFilter } from '../../daemon/knowledge-queries';
 import type { TracedRecord } from '../../daemon/knowledge-queries';
 import {
-  firstColumnFiltering,
-  ScopeFilter,
-  ShelfSearchFilter,
+  emptyAtPlace,
+  firstColumnFilter,
+  firstColumnTitle,
   type ListControls,
 } from './knowledge-filters';
-import { dateText, PRINCIPLE_KIND_LABELS, scopeText, shortDateText } from './knowledge-labels';
+import { PRINCIPLE_KIND_LABELS } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
 import { KnowledgeShelf } from './knowledge-shelf';
+import { KindBadge, KnowledgeTable, OpenRecordText } from './knowledge-table';
 import {
-  ACTIONS_COLUMN,
-  ActionsCell,
-  KindBadge,
-  KnowledgeTable,
-  OpenRecordText,
-} from './knowledge-table';
-import { emptyText, ListStates, StateBadge } from './record-cells';
+  emptyText,
+  failureOf,
+  isLoadingList,
+  ListStates,
+  PastState,
+  recordColumns,
+} from './record-cells';
 
 /** Policies first, then heuristics and beliefs, as the context pack orders them. */
 const BY_KIND: DataTableSortStatus<PrincipleItem> = {
@@ -42,7 +43,6 @@ const SORTS: SortColumns = {
   principleKind: KnowledgeSort.Kind,
   scope: KnowledgeSort.Scope,
   createdAt: KnowledgeSort.CreatedAt,
-  state: KnowledgeSort.State,
 };
 
 const KIND_CHOICES = Object.values(PrincipleKind).map((k) => ({
@@ -59,12 +59,14 @@ const isKind = (v: string): v is PrincipleKind => KINDS.includes(v);
  * pages them.
  */
 export function PrincipleList({
+  project,
   filter,
   controls,
   onTrace,
   actions,
   openId,
 }: {
+  readonly project: ProjectViewDto;
   readonly filter: KnowledgeFilter;
   readonly controls: ListControls;
   readonly onTrace: (record: TracedRecord) => void;
@@ -97,27 +99,29 @@ export function PrincipleList({
   const columns: DataTableColumn<PrincipleItem>[] = [
     {
       accessor: 'statement',
-      title: 'Principle',
+      title: firstColumnTitle('Principle', controls.shelf),
       resizable: true,
-      filtering: firstColumnFiltering(controls),
-      filter: <ShelfSearchFilter controls={controls} />,
+      ...firstColumnFilter(controls),
       render: (p) => (
-        <OpenRecordText
-          label={p.statement}
-          onOpen={() => {
-            open(p);
-          }}
-        >
-          <Text component="span" size="sm" lineClamp={2}>
-            {p.statement}
-          </Text>
-        </OpenRecordText>
+        <Stack gap={4} align="flex-start">
+          <OpenRecordText
+            label={p.statement}
+            onOpen={() => {
+              open(p);
+            }}
+          >
+            <Text component="span" size="sm" lineClamp={2}>
+              {p.statement}
+            </Text>
+          </OpenRecordText>
+          {past ? <PastState state={p.state} /> : null}
+        </Stack>
       ),
     },
     {
       accessor: 'principleKind',
       title: 'Type',
-      width: 120,
+      width: 140,
       sortable: true,
       resizable: true,
       toggleable: true,
@@ -137,52 +141,16 @@ export function PrincipleList({
       ),
       render: (p) => <KindBadge kind={p.principleKind} />,
     },
-    {
-      accessor: 'scope',
-      title: 'Scope',
-      width: 140,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
-      filter: <ScopeFilter controls={controls} />,
-      render: (p) => scopeText(p),
-    },
-    {
-      accessor: 'createdAt',
-      title: 'Date',
-      width: 110,
-      noWrap: true,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      render: (p) => <span title={dateText(p.createdAt)}>{shortDateText(p.createdAt)}</span>,
-    },
-    ...(past
-      ? [
-          {
-            accessor: 'state',
-            title: 'State',
-            width: 130,
-            sortable: true,
-            resizable: true,
-            toggleable: true,
-            render: (p: PrincipleItem) => <StateBadge state={p.state} />,
-          },
-        ]
-      : []),
-    {
-      accessor: ACTIONS_COLUMN,
-      title: '',
-      width: 56,
-      render: (p) => <ActionsCell>{actions(p)}</ActionsCell>,
-    },
+    ...recordColumns(project, actions),
   ];
   return (
-    <ListStates query={principles} what="principles">
+    <ListStates query={principles} also={controls.also}>
       <KnowledgeTable
         label="Principles"
         storeKey="knowledge-principles"
+        flush
+        loading={isLoadingList(principles) ? 'Loading principles' : null}
+        failure={failureOf(principles, 'principles')}
         records={rows}
         columns={columns}
         idOf={(p) => p.id}
@@ -191,14 +159,20 @@ export function PrincipleList({
         sort={sort ?? BY_KIND}
         onSort={setSort}
         paging={{ ...paging, total: answer?.total ?? 0, page: answer?.page ?? paging.page }}
-        empty={emptyText(
-          principles.data,
-          'principles',
-          past
-            ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
-            : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.',
-          kinds.length > 0,
-        )}
+        empty={
+          <>
+            {emptyText(
+              principles.data,
+              'principles',
+              emptyAtPlace('principles', controls) ??
+                (past
+                  ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
+                  : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.'),
+              kinds.length > 0,
+            )}
+            {controls.also}
+          </>
+        }
       />
     </ListStates>
   );

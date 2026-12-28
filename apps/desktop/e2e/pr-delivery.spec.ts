@@ -8,6 +8,8 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DIR, WORKER_INDEX, workerDir } from './paths';
 import { test } from './routed-test';
 import { auth, createRepository } from './shape-project';
+import { selectProject } from './select-project';
+import { gitEnv } from './isolated-git-env';
 
 // Core flow 12: a task asked about, started and delivered by pull request. The project's origin is github.com/acme/widgets, which the
 // daemon's fetches and pushes reach through fake-ssh.mjs, a bare repository on disk, and its `gh` is fake-gh.mjs. The stand-in reports a
@@ -28,17 +30,10 @@ function publishRepository(repo: string): void {
   createRepository(repo, {}, true);
   const bare = `${repo}-origin.git`;
   const dir = workerDir(WORKER_INDEX);
-  const empty = join(dir, 'empty-gitconfig');
-  writeFileSync(empty, '');
   writeFileSync(join(dir, 'fake-gh.json'), JSON.stringify({ bare }));
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: empty,
-  };
   execFileSync('git', ['remote', 'set-url', 'origin', ORIGIN_URL], {
     cwd: repo,
-    env,
+    env: gitEnv,
     stdio: 'ignore',
   });
 }
@@ -63,25 +58,22 @@ async function createDelivery(request: APIRequestContext, repo: string): Promise
   const projectId = Id.parse(await project.json()).id;
   const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: auth,
-    data: { title: TITLE, acceptanceCriteria: ['the file is written'], areas: ['repo'] },
+    data: { title: TITLE, acceptanceCriteria: [], areas: ['repo'] },
   });
   expect(task.ok()).toBe(true);
   return projectId;
 }
 
-test('a task is asked about in its drawer, started from the answer, and delivered by pull request: a failed check, the CI fix, green checks and the merge', async ({
+test('a task gets its acceptance criteria from its chat, is asked about, started from the answer, and delivered by pull request: a failed check, the CI fix, green checks and the merge', async ({
   page,
   request,
 }) => {
-  test.setTimeout(120_000);
   const repo = join(E2E_DIR, 'pr-delivery-repo');
   publishRepository(repo);
   const projectId = await createDelivery(request, repo);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/board');
 
@@ -94,6 +86,24 @@ test('a task is asked about in its drawer, started from the answer, and delivere
   const drawer = page.getByRole('dialog', { name: 'Task' });
   const now = drawer.getByTestId('task-now');
 
+  // It says nothing of what done means, so the drawer offers to suggest it. The chat's list is worked on under the
+  // answer: one line is dropped, one is reworded, and what is left is on the task.
+  await drawer
+    .getByTestId('no-criteria')
+    .getByRole('button', { name: 'Suggest Some', exact: true })
+    .click();
+  const answers = drawer.getByRole('region', { name: 'Discussion' });
+  await expect(answers.getByText('Should the notes name a person or a team?')).toBeVisible();
+  const list = drawer.getByRole('list', { name: 'Suggested acceptance criteria' });
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+  await list.getByRole('checkbox', { name: 'Keep suggestion 3' }).uncheck();
+  await list.getByRole('textbox', { name: 'Suggestion 2' }).fill('The notes name the team to ask');
+  await drawer.getByRole('button', { name: 'Add 2 Criteria' }).click();
+  await expect(
+    drawer.getByRole('list', { name: 'Acceptance criteria' }).getByRole('listitem'),
+  ).toHaveText(['notes/widget.txt holds the notes', 'The notes name the team to ask']);
+  await expect(list).toBeHidden();
+
   // The box at the foot of the drawer is one line until it is used, then offers the questions that fit the task.
   const ask = drawer.getByRole('textbox', { name: 'Ask about this task' });
   const suggested = drawer.getByRole('group', { name: 'Suggested questions' });
@@ -101,7 +111,6 @@ test('a task is asked about in its drawer, started from the answer, and delivere
   await expect(suggested).toBeHidden();
   await ask.click();
   await suggested.getByRole('button', { name: 'Is anything unclear in it?' }).click();
-  const answers = drawer.getByRole('region', { name: 'Discussion' });
   await expect(answers.getByText('it is ready to start')).toBeVisible();
   // Of the two actions the answer offers, only the one the task can take now is drawn; pressing it takes it.
   const offers = drawer.getByTestId('task-offers');

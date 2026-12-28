@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { onTestFinished } from 'vitest';
 import {
   chmodSync,
   existsSync,
@@ -50,6 +51,7 @@ import {
   createDevMigrate,
   createWorktreeGenerators,
   DEFAULT_DELIVERY_LIMITS,
+  recoverBatches,
   subscribeShipTrigger,
   templatesRoot,
   type BaseUpdates,
@@ -59,6 +61,7 @@ import {
   type Shipper,
   copyIdForBatch,
 } from '../src/delivery';
+import type { PullRequestLanding } from '../src/delivery/pr-watch';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../src/events';
 import { createFolderHold } from '../src/folder-hold';
 import { createGit, memoryPinStore, type Git, type GitTrustError, type PinStore } from '../src/git';
@@ -83,6 +86,16 @@ import {
   NETWORK_ENV,
   tempDir,
 } from './fixtures';
+
+/** A landing that does nothing: every ask is taken and no pull request's branch is busy. */
+export const quietLanding: PullRequestLanding = {
+  catchUp: () => undefined,
+  restartCi: () => true,
+  catchUpToBase: () => true,
+  retryMerge: () => undefined,
+  lineBusyNow: () => null,
+  lineBusy: () => Promise.resolve({ kind: 'free' }),
+};
 
 /** A state a test moves a workstream to, along the shortest run of allowed transitions. */
 type Settled = WorkstreamState;
@@ -185,7 +198,7 @@ const installSandbox: GateSandbox = {
 };
 
 /** The shortest run of allowed transitions from `from` to `to`, as the runner would take it. */
-function pathBetween(from: WorkstreamState, to: WorkstreamState): WorkstreamState[] {
+export function pathBetween(from: WorkstreamState, to: WorkstreamState): WorkstreamState[] {
   const previous = new Map<WorkstreamState, WorkstreamState>();
   const queue: WorkstreamState[] = [from];
   for (let state = queue.shift(); state !== undefined; state = queue.shift()) {
@@ -312,6 +325,8 @@ export function createDeliveryHarness(
   project: Partial<ProjectInput> = {},
   opts: {
     readonly gateTimeoutMs?: number;
+    /** Left open when the test that made it ends, for a world a whole suite shares, which closes it itself. */
+    readonly outlivesTest?: boolean;
     /** The fix tasks a failing ship gate may file; 0 keeps the batch FAILED with the gate's card. */
     readonly maxFixAttempts?: number;
     readonly networkTimeoutMs?: number;
@@ -501,6 +516,18 @@ export function createDeliveryHarness(
       other.cleanup();
     }
   };
+  let closed = false;
+  const closeHarness = () => {
+    if (closed) return;
+    closed = true;
+    unsubscribe();
+    close();
+    data.cleanup();
+    worktrees.cleanup();
+    remote.cleanup();
+    network.cleanup();
+  };
+  if (!opts.outlivesTest) onTestFinished(closeHarness);
   return {
     store,
     bus,
@@ -580,13 +607,28 @@ export function createDeliveryHarness(
         throw new Error(`expected exactly one, got ${String(items.length)}`);
       return item;
     },
-    close() {
-      unsubscribe();
-      close();
-      data.cleanup();
-      worktrees.cleanup();
-      remote.cleanup();
-      network.cleanup();
-    },
+    close: closeHarness,
   };
 }
+
+/**
+ * Start-up's batch recovery over the harness, as the daemon runs it after a restart. `git` and `inbox`
+ * stand in for a restarted daemon's own.
+ */
+export const recoverOn = (
+  h: DeliveryHarness,
+  own: { readonly git?: Git; readonly inbox?: InboxService } = {},
+) =>
+  recoverBatches({
+    folderHold: h.ctx.folderHold,
+    jobs: h.jobs,
+    state: h.state,
+    git: h.git,
+    inbox: h.inbox,
+    processes: systemProcesses,
+    shipper: h.shipper,
+    starter: h.starter,
+    logger: silentLogger,
+    ...own,
+    worktrees: { ctx: { ...h.ctx, ...own }, root: h.worktreeRoot },
+  });

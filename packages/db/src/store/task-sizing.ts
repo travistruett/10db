@@ -3,6 +3,7 @@ import {
   RigorSource,
   TaskKindSource,
   TaskStatus,
+  TaskAutoChange,
   type JudgeCallId,
   type Rigor,
   type TaskDto,
@@ -140,7 +141,8 @@ export type PlacementForKinds = (
   kinds: readonly TaskKind[],
 ) => Placement | undefined;
 
-const PINNED_KIND_SOURCES: readonly TaskKind['source'][] = [
+/** The kind sources a sizing leaves as they are: what the builder or an agent gave. */
+export const PINNED_KIND_SOURCES: readonly TaskKind['source'][] = [
   TaskKindSource.Builder,
   TaskKindSource.Agent,
 ];
@@ -223,7 +225,12 @@ export function applyTaskSizing(
     })
     .where(eq(schema.tasks.id, taskId))
     .run();
-  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: taskId });
+  ctx.emit({
+    type: EventType.TaskChanged,
+    entityType: 'task',
+    entityId: taskId,
+    data: { auto: TaskAutoChange.Sizing },
+  });
   return getTask(ctx.tx, taskId);
 }
 

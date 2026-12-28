@@ -5,6 +5,7 @@ import {
   EventType,
   InboxKind,
   InboxState,
+  isFromAgent,
   Answerer,
   pageLabel,
   PASS_SIGN_OFF_CHOICE,
@@ -17,11 +18,11 @@ import {
   type PassHoldDto,
   type PassId,
   type NextAction,
-  type PassSignOffDto,
   type TaskDto,
   type TaskId,
   type WorkstreamId,
   type WorkstreamState,
+  errorText,
 } from '@10db/contracts';
 import {
   clearLease,
@@ -52,7 +53,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { hasPageTaskTitle, jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
+import { hasPageTaskTitle, passCheckout, refuseBeforeReady, runCutJob } from '../delivery';
 import { withdrawFailedCard } from '../inbox';
 import type { EventBus } from '../events';
 import type { Git } from '../git';
@@ -79,7 +80,6 @@ import type { StopPassLane } from './take-out';
 // files as one commit, and ends the page's run in one write. A sign-off that needs a hold still open
 // in another page's turn waits on a row, so a restart finds it.
 
-/** Who asked for a sign-off. */
 export const SignOffFrom = {
   /** The builder, on a Ready page: its route, or Sign Off on its `check` item. */
   Page: 'page',
@@ -95,7 +95,6 @@ export interface SignOffInput {
   readonly from: SignOffFrom;
 }
 
-/** What a sign-off did. */
 export type SignOffOutcome =
   | {
       readonly kind: 'signed_off';
@@ -207,9 +206,6 @@ function othersNeeded(db: DbReader, passId: PassId, taskId: TaskId): PassHoldDto
   return sharedNeeded(db, passId, taskId).openHolds.filter((h) => h.taskId !== taskId);
 }
 
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /**
  * Opens the page's Ready item again when the Sign Off its answer closed did not land, so the page is
  * Ready again and the builder can sign it off or send it a message. Only while the run still waits on
@@ -264,21 +260,13 @@ function signOffFailed(deps: SignOffDeps, taskId: TaskId, error: unknown): void 
 }
 
 /**
- * Starts the builder's Sign Off on a Ready page as a job under the project's delivery key, and
- * answers what it will do: land now, or wait for another page's turn that holds a shared change the
- * page needs. A page already waiting answers its wait and starts nothing more. The caller has asked
+ * Starts the builder's Sign Off on a Ready page as a job under the project's delivery key. A page
+ * already waiting for another page's turn starts nothing more. The caller has asked
  * `signOffRefusal` first.
  */
-export function startSignOff(deps: SignOffDeps, taskId: TaskId): PassSignOffDto {
-  const db = deps.state.db;
-  const task = getTask(db, taskId);
-  const waitingFor = (holder: TaskId): PassSignOffDto => ({
-    taskId,
-    state: 'waiting',
-    waitsFor: { taskId: holder, title: getTask(db, holder).title },
-  });
-  const wait = listSignOffWaits(db).find((w) => w.taskId === taskId);
-  if (wait) return waitingFor(wait.waitsForTaskId);
+export function startSignOff(deps: SignOffDeps, taskId: TaskId): void {
+  const task = getTask(deps.state.db, taskId);
+  if (listSignOffWaits(deps.state.db).some((w) => w.taskId === taskId)) return;
   if (task.passId == null) throw new ConflictError(`${task.title} is in no pass`);
   // The page reads Signing off, and a second Sign Off is refused, until this one lands or does not.
   const ws = task.workstreamId;
@@ -289,24 +277,19 @@ export function startSignOff(deps: SignOffDeps, taskId: TaskId): PassSignOffDto 
   signOff(deps, { taskId, from: SignOffFrom.Page }).catch((error: unknown) => {
     signOffFailed(deps, taskId, error);
   });
-  const holder = othersNeeded(db, task.passId, taskId)[0];
-  return holder === undefined
-    ? { taskId, state: 'signing_off', waitsFor: null }
-    : waitingFor(holder.taskId);
 }
 
 /**
  * The builder's Sign Off on a page (`POST /passes/:passId/tasks/:taskId/sign-off`): refused with a
  * ConflictError (409) by `signOffRefusal`, else started (`startSignOff`).
  */
-export function askSignOff(deps: SignOffDeps, passId: PassId, taskId: TaskId): PassSignOffDto {
-  // A page already waiting answers its wait: its Ready item is closed by the Sign Off that waits.
-  if (listSignOffWaits(deps.state.db, passId).some((w) => w.taskId === taskId))
-    return startSignOff(deps, taskId);
+export function askSignOff(deps: SignOffDeps, passId: PassId, taskId: TaskId): void {
+  // A page already waiting is not refused: its Ready item is closed by the Sign Off that waits.
+  if (listSignOffWaits(deps.state.db, passId).some((w) => w.taskId === taskId)) return;
   refuseBeforeReady(deps.state.db, getPass(deps.state.db, passId));
   const refused = signOffRefusal(deps.state.db, passId, taskId);
   if (refused !== null) throw new ConflictError(refused);
-  return startSignOff(deps, taskId);
+  startSignOff(deps, taskId);
 }
 
 /**
@@ -357,7 +340,10 @@ async function pageChange(
         );
   const landed = getPassProgress(db, pass.id).sharedLanded;
   const shared = listSharedChanges(db, pass.id)
-    .filter((c) => c.taskId === task.id && c.seq > landed)
+    // A change the builder dropped, and the row that dropped it, are no part of the page.
+    .filter(
+      (c) => c.taskId === task.id && c.seq > landed && c.dropOf === null && c.droppedBy === null,
+    )
     .flatMap((c) => c.paths);
   if (paths.length === 0 && shared.length === 0) return null;
   const patch =
@@ -370,7 +356,8 @@ async function pageChange(
   const area = project.areas.find((a) => a.role === AreaRole.Page && task.areas.includes(a.name));
   return {
     page: area === undefined ? task.title : pageLabel(area),
-    asks: said(TaskMessageAuthor.Builder, TaskMessageKind.Message),
+    // What an agent wrote on the page is no ask of the builder's.
+    asks: said(TaskMessageAuthor.Builder, TaskMessageKind.Message).filter((m) => !isFromAgent(m)),
     replies: said(TaskMessageAuthor.Agent, TaskMessageKind.Reply),
     files: [...paths, ...shared],
     diff: patch,
@@ -687,18 +674,7 @@ export async function signOffSteps(
 /** Signs a page off as a job under the project's delivery key, as a take-out runs. */
 export function signOff(deps: SignOffDeps, input: SignOffInput): Promise<SignOffOutcome> {
   const task = getTask(deps.state.db, input.taskId);
-  return new Promise<SignOffOutcome>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: task.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await signOffSteps(deps, input));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, task.projectId, () => signOffSteps(deps, input));
 }
 
 /**

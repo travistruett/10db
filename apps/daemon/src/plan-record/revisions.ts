@@ -1,11 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ShapeAttachmentId } from '@10db/contracts';
-import {
-  getDocumentAttachment,
-  insertAttachmentRevision,
-  type AttachmentRevisionRow,
-  type WriteContext,
-} from '@10db/db';
+import { getDocumentAttachment, insertAttachmentRevision, type WriteContext } from '@10db/db';
 import { indexSections } from './sections';
 
 /** Hex SHA-256 of a text's UTF-8 bytes. */
@@ -26,9 +21,9 @@ export function appendRevision(
     readonly bundleNumber: number | null;
     readonly authoredAt: string | null;
   },
-): { row: AttachmentRevisionRow; created: boolean } {
+): void {
   const attachment = getDocumentAttachment(ctx.tx, attachmentId);
-  return insertAttachmentRevision(ctx, {
+  insertAttachmentRevision(ctx, {
     attachmentId,
     body,
     sha256: sha256Of(body),

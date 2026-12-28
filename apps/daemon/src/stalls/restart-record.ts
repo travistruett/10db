@@ -1,12 +1,5 @@
-import { isTerminal, NotFoundError, TaskId, WorkstreamId, WorkstreamState } from '@10db/contracts';
-import {
-  deleteAppSetting,
-  getAppSetting,
-  getWorkstreamRow,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-} from '@10db/db';
+import { TaskId, WorkstreamId, WorkstreamState } from '@10db/contracts';
+import { type DbReader, type WriteContext, runHasEnded, listSetting } from '@10db/db';
 import { z } from 'zod';
 
 /** The app setting that holds one record for each run a stall was acted on. */
@@ -24,33 +17,7 @@ export const StallRestart = z.object({
 });
 export type StallRestart = z.infer<typeof StallRestart>;
 
-/** Unset or unreadable reads as no records. */
-function readAll(db: DbReader): StallRestart[] {
-  const parsed = z.array(StallRestart).safeParse(getAppSetting(db, STALL_RESTARTS_KEY));
-  return parsed.success ? parsed.data : [];
-}
-
-function writeAll(w: WriteContext, records: readonly StallRestart[]): void {
-  if (records.length === 0) {
-    deleteAppSetting(w, STALL_RESTARTS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    STALL_RESTARTS_KEY,
-    records.map((record) => ({ ...record })),
-  );
-}
-
-/** A run whose row is gone, with its deleted project, has ended too. */
-function ended(db: DbReader, id: WorkstreamId): boolean {
-  try {
-    return isTerminal(getWorkstreamRow(db, id).state);
-  } catch (error) {
-    if (error instanceof NotFoundError) return true;
-    throw error;
-  }
-}
+const { read: readAll, write: writeAll } = listSetting(STALL_RESTARTS_KEY, StallRestart);
 
 export function readRestart(db: DbReader, id: WorkstreamId): StallRestart | null {
   return readAll(db).find((record) => record.workstreamId === id) ?? null;
@@ -109,6 +76,6 @@ export function clearRestart(w: WriteContext, id: WorkstreamId): void {
 /** Drops the records of runs that have ended. */
 export function forgetEndedRestarts(w: WriteContext): void {
   const records = readAll(w.tx);
-  const live = records.filter((r) => !ended(w.tx, r.workstreamId));
+  const live = records.filter((r) => !runHasEnded(w.tx, r.workstreamId));
   if (live.length !== records.length) writeAll(w, live);
 }

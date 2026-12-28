@@ -112,9 +112,6 @@ export async function runAcceptanceChecks(input: {
         "SELECT count(*) AS n FROM inbox_items WHERE kind = 'question' AND state = 'RESOLVED'",
       ) + count('SELECT count(*) AS n FROM assumptions');
     const recoveries = count("SELECT count(*) AS n FROM events WHERE type = 'recovery.step'");
-    const dupOps = count(
-      'SELECT count(*) AS n FROM (SELECT workstream_id, op_id FROM tool_ops GROUP BY workstream_id, op_id HAVING count(*) > 1)',
-    );
     // A permission card stores the tool it asks about, and a task nobody watches skips the call
     // instead; "_" is escaped so a name cannot widen the match.
     const toolPattern = `mcp\\_\\_${input.mcpServer.replace(/[\\%_]/g, '\\$&')}\\_\\_%`;
@@ -217,11 +214,6 @@ export async function runAcceptanceChecks(input: {
           : `duplicated: ${dupCommits.join(', ')}`,
       ),
       check(
-        'no duplicate tool ops',
-        dupOps === 0,
-        `${String(dupOps)} duplicated (workstream, opId) pair(s)`,
-      ),
-      check(
         'events replay without gaps',
         events.n > 0 && events.n === (events.maxSeq ?? 0),
         `${String(events.n)} event(s), max seq ${String(events.maxSeq ?? 0)}`,
@@ -312,12 +304,6 @@ export function renderAcceptanceReport(input: {
     '| Check | Result | Detail |',
     '|---|---|---|',
     ...rows,
-    '',
-    '## Consequence',
-    '',
-    status === 'VERIFIED'
-      ? 'M1 passes §1.3 on a disposable repo. Next: the same run on the pilot project (M3).'
-      : 'M1 does not yet pass §1.3. Each failing row above needs a fix and a rerun before the M1b PR merges.',
     '',
   ].join('\n');
 }

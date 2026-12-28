@@ -130,8 +130,8 @@ async function shellConnection(): Promise<DaemonConnection> {
 }
 
 /**
- * In the app, the shell answers the Mac the window shows: this one's port and token as its daemon announced
- * them, or a host's url and the token the Keychain keeps for it. The first call of a load pins
+ * In the app, the shell answers the Mac the window shows: this one's port as its daemon announced it and the
+ * token the shell handed that daemon, or a host's url and the token the Keychain keeps for it. The first call of a load pins
  * `HostState.selected`; a later call that reads another selection reloads the window and never resolves, so a
  * client is never swapped onto another Mac in place. In a browser (Vite dev, Playwright), the connection comes
  * from the dev server under `pnpm dev:factory`, or from VITE_DAEMON_URL and VITE_DAEMON_TOKEN.

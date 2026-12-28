@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -7,7 +6,6 @@ import {
   AbandonStep,
   ConflictError,
   InvalidError,
-  mintId,
   PassCheckDetail,
   SHARED_ASK_ALLOW_CHOICE,
   SharedAskDetail,
@@ -28,7 +26,6 @@ import {
   getWorkstreamRow,
   insertBuilderMessage,
   insertHold,
-  insertPass,
   insertPassTurn,
   insertSignOffWait,
   insertTakeOut,
@@ -54,7 +51,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
 import { createDeliveryJobs } from '../delivery';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
@@ -71,21 +68,22 @@ import {
 } from '../pass';
 import { THREAD_UNREAD_NOTICE } from './read-back';
 import { DEFAULT_RUNNER_LIMITS } from './runner';
-import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { handoffArgs, waitFor, gitIn } from '../../test/fixtures';
+import {
+  openPassRow,
+  PAGE_AREAS,
+  PAGE_TITLE,
+  PASS_BRANCH,
+  seedPagePass,
+} from '../../test/pass-page';
 import { ConversationUnreadError, type FakeScriptBook } from '../sessions';
 
-/** One step of a fake session's script. */
 type FakeStep = FakeScriptBook[string][number][number];
 
 // Workbench spec §6.2, §6.3: a pass task's session runs turn after turn. A turn ends Ready with its
 // work kept, never as a step; the session stays open for the builder's next message.
 
-const PAGE_AREAS = {
-  gateCommand: null,
-  areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page' as const, route: '/x' }],
-};
 const PAGE_FILE = 'src/settings/page.tsx';
-const TITLE = 'Settings: tidy the form';
 
 let engine: TestEngine;
 afterEach(async () => {
@@ -93,12 +91,7 @@ afterEach(async () => {
 });
 
 function git(...args: string[]): string {
-  return execFileSync('git', ['-C', engine.repoPath, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+  return gitIn(engine.repoPath, ...args);
 }
 
 /** A turn of the fake agent: it takes the messages, writes the page and says what it did. */
@@ -117,42 +110,11 @@ async function openPage(
   runner: Parameters<typeof createTestEngine>[2] = {},
   setup: Parameters<typeof createTestEngine>[3] = {},
 ): Promise<{ task: TaskDto; pass: PassDto; id: WorkstreamId }> {
-  engine = await createTestEngine({ [TITLE]: sessions }, project, runner, setup);
-  const branch = '10db/polish-abc123';
-  const startSha = git('rev-parse', 'HEAD');
-  git('switch', '-q', '-c', branch);
-  const { task, pass, ws } = engine.state.write((ctx) => {
-    const t = insertTask(ctx, engine.project.id, {
-      title: TITLE,
-      acceptanceCriteria: ['x'],
-      areas: ['settings'],
-    });
-    const opened = insertPass(ctx, {
-      id: mintId('Pass'),
-      projectId: engine.project.id,
-      name: 'Polish',
-      pageCap: 4,
-      returnBranch: 'main',
-      startSha,
-      copyId: null,
-      copyState: 'gone',
-      teardownCommand: null,
-      teardownSha: null,
-      branch,
-      baseBranch: 'main',
-      repo: null,
-      taskIds: [t.id],
-    });
-    const w = insertWorkstream(ctx, t.id, {
-      batchId: opened.batch.id,
-      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-    });
-    insertBuilderMessage(ctx, t.id, { body: first, files: [] });
-    return { task: t, pass: opened.pass, ws: w };
-  });
+  engine = await createTestEngine({ [PAGE_TITLE]: sessions }, project, runner, setup);
+  const opened = seedPagePass(engine, first);
   beforeLaunch();
-  engine.launch(ws.id);
-  return { task, pass, id: ws.id };
+  engine.launch(opened.id);
+  return opened;
 }
 
 const row = (id: WorkstreamId): WorkstreamRow => getWorkstreamRow(engine.store.db, id);
@@ -193,6 +155,33 @@ async function write(task: TaskDto, body: string): Promise<void> {
   );
   await engine.runner.deliverMessage(task.id, message.id, { redo: false });
 }
+
+const onChatGpt = { account: { kind: 'codex_signin' as const, label: 'ChatGPT plan' } };
+/** The account's sign-in, as the fake Codex reports it. */
+const signedIn = () => {
+  engine.state.write((ctx) => {
+    patchAccount(ctx, engine.project.accountId, {
+      expectedIdentity: 'chatgpt@example.com · ws-1',
+    });
+  });
+};
+const passScheduler = () =>
+  createScheduler({
+    folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
+    state: engine.state,
+    clock: engine.clock,
+    caps: { global: 4 },
+    instanceId: 'test-daemon',
+    leaseMs: 60_000,
+    tickMs: 2_000,
+    logger: silentLogger,
+    runner: engine.runner,
+    accounts: { ...engine.accounts, prepare: () => undefined },
+    branches: createGit(),
+    onWrongBranch: () => undefined,
+    onWorktreeMissing: () => undefined,
+    keptWork: { ready: () => true },
+  });
 
 describe('a pass task turn by turn', () => {
   it('runs three turns in one session under the pass policy, each Ready with its work kept, never failing or verifying', async () => {
@@ -422,33 +411,14 @@ describe("a builder message's hand-over to a warm session", () => {
     expect(engine.runner.isRunning(id)).toBe(false);
     expect(engine.adapter.sent).toEqual([]);
     expect(row(id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'feedback' } });
-    expect(
-      listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-        (i) => i.detail?.['passCard'] === 'folder',
-      ),
-    ).toHaveLength(1);
-
-    // The scheduler holds the page while the folder is away, and runs it once it is back.
     const folderCards = () =>
       listInbox(engine.store.db, { states: ['OPEN'] }).filter(
         (i) => i.detail?.['passCard'] === 'folder',
       );
-    const scheduler = createScheduler({
-      folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
-      state: engine.state,
-      clock: engine.clock,
-      caps: { global: 4 },
-      instanceId: 'test-daemon',
-      leaseMs: 60_000,
-      tickMs: 2_000,
-      logger: silentLogger,
-      runner: engine.runner,
-      accounts: { ...engine.accounts, prepare: () => undefined },
-      branches: createGit(),
-      onWrongBranch: () => undefined,
-      onWorktreeMissing: () => undefined,
-      keptWork: { ready: () => true },
-    });
+    expect(folderCards()).toHaveLength(1);
+
+    // The scheduler holds the page while the folder is away, and runs it once it is back.
+    const scheduler = passScheduler();
     expect(await scheduler.tick()).toBe(0);
     expect(folderCards()).toHaveLength(1);
     git('switch', '-q', '10db/polish-abc123');
@@ -543,7 +513,6 @@ describe('a message to a page whose sign-off waits', () => {
         projectId: engine.project.id,
         workstreamId: id,
         requests: [{ kind: 'area', name: 'src' }],
-        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
       });
       const claim = held.ok ? held.claims.find((c) => c.name === 'src') : undefined;
       if (!claim) throw new Error('src was not claimed');
@@ -605,16 +574,6 @@ describe("the builder's hand edits before a turn that starts a session", () => {
 });
 
 describe('a pass on a ChatGPT account', () => {
-  const onChatGpt = { account: { kind: 'codex_signin' as const, label: 'ChatGPT plan' } };
-  /** The account's sign-in, as the fake Codex reports it. */
-  const signedIn = () => {
-    engine.state.write((ctx) => {
-      patchAccount(ctx, engine.project.accountId, {
-        expectedIdentity: 'chatgpt@example.com · ws-1',
-      });
-    });
-  };
-
   it("runs the page's turns on the project's own account, each message taken on evidence, as on Claude", async () => {
     const { task, pass, id } = await openPage(
       [
@@ -693,14 +652,6 @@ describe('a pass on a ChatGPT account', () => {
 });
 
 describe('a pass on a ChatGPT account whose Codex drops a message', () => {
-  const onChatGpt = { account: { kind: 'codex_signin' as const, label: 'ChatGPT plan' } };
-  const signedIn = () => {
-    engine.state.write((ctx) => {
-      patchAccount(ctx, engine.project.accountId, {
-        expectedIdentity: 'chatgpt@example.com · ws-1',
-      });
-    });
-  };
   const messageRow = (task: TaskDto, body: string) => {
     const found = listTaskThread(engine.store.db, task.id).find((m) => m.body === body);
     if (!found) throw new Error(`no message ${body}`);
@@ -958,7 +909,7 @@ describe('the guard of a pass lane', () => {
   it('denies a page of the pass another task holds, though a shared hold covers it', async () => {
     engine = await createTestEngine(
       {
-        [TITLE]: [
+        [PAGE_TITLE]: [
           [
             { do: 'consume' },
             {
@@ -982,13 +933,11 @@ describe('the guard of a pass lane', () => {
         ],
       },
     );
-    const branch = '10db/polish-abc123';
     const startSha = git('rev-parse', 'HEAD');
-    git('switch', '-q', '-c', branch);
-    const lease = new Date(Date.now() + 60_000).toISOString();
+    git('switch', '-q', '-c', PASS_BRANCH);
     const ids = engine.state.write((ctx) => {
       const settings = insertTask(ctx, engine.project.id, {
-        title: TITLE,
+        title: PAGE_TITLE,
         acceptanceCriteria: ['x'],
         areas: ['settings'],
       });
@@ -997,20 +946,9 @@ describe('the guard of a pass lane', () => {
         acceptanceCriteria: ['x'],
         areas: ['people'],
       });
-      const opened = insertPass(ctx, {
-        id: mintId('Pass'),
+      const opened = openPassRow(ctx, {
         projectId: engine.project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
         startSha,
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch,
-        baseBranch: 'main',
-        repo: null,
         taskIds: [settings.id, people.id],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
@@ -1020,14 +958,12 @@ describe('the guard of a pass lane', () => {
         projectId: engine.project.id,
         workstreamId: theirs.id,
         requests: [{ kind: 'area', name: 'people' }],
-        leaseExpiresAt: lease,
       });
       // This page's agent holds the shared area, as request_claim grants it for a turn.
       acquireClaims(ctx, {
         projectId: engine.project.id,
         workstreamId: mine.id,
         requests: [{ kind: 'area', name: 'src' }],
-        leaseExpiresAt: lease,
       });
       insertBuilderMessage(ctx, settings.id, { body: 'Make the form tidy', files: [] });
       return { mine: mine.id };
@@ -1153,9 +1089,8 @@ describe("a pass turn's question about a shared area", () => {
       {},
       { claims: { sliceMs: 200, pollMs: 20 } },
     );
-    const branch = '10db/polish-abc123';
     const startSha = git('rev-parse', 'HEAD');
-    git('switch', '-q', '-c', branch);
+    git('switch', '-q', '-c', PASS_BRANCH);
     const { settings, people, passId } = engine.state.write((ctx) => {
       const tasks = ['Settings: form', PEOPLE].map((title, at) =>
         insertTask(ctx, engine.project.id, {
@@ -1166,20 +1101,9 @@ describe("a pass turn's question about a shared area", () => {
       );
       const [s, p] = tasks;
       if (!s || !p) throw new Error('no tasks');
-      const opened = insertPass(ctx, {
-        id: mintId('Pass'),
+      const opened = openPassRow(ctx, {
         projectId: engine.project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
         startSha,
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch,
-        baseBranch: 'main',
-        repo: null,
         taskIds: [s.id, p.id],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
@@ -1470,17 +1394,7 @@ describe('a pass page across a restart', () => {
   async function restart(whileDown: () => void = () => undefined): Promise<void> {
     await engine.runner.stopAll('shutdown');
     whileDown();
-    await recoverOnStartup({
-      state: engine.state,
-      inbox: engine.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: engine.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-      cleanShutdown: false,
-    });
+    await recoverEngine(engine, { cleanShutdown: false });
   }
 
   it('keeps a Ready page waiting on its Ready item', async () => {
@@ -1743,20 +1657,11 @@ describe('a take-out or Abandon across a restart', () => {
           setAbandonStep(ctx, pass.id, AbandonStep.Abandoning);
           abandonPassAndBatch(ctx, pass.id);
         }
-        const opened = insertPass(ctx, {
-          id: mintId('Pass'),
+        const opened = openPassRow(ctx, {
           projectId: engine.project.id,
-          name: 'Again',
-          pageCap: 4,
-          returnBranch: 'main',
           startSha: git('rev-parse', 'HEAD'),
-          copyId: null,
-          copyState: 'gone',
-          teardownCommand: null,
-          teardownSha: null,
+          name: 'Again',
           branch: '10db/again-def456',
-          baseBranch: 'main',
-          repo: null,
           taskIds: [task.id],
         });
         const ws = insertWorkstream(ctx, task.id, {
@@ -1810,22 +1715,7 @@ describe('a message to a signed-off page', () => {
     });
     expect(getTask(engine.store.db, task.id).status).toBe('open');
     // The scheduler claims the page for the new run and launches it.
-    const scheduler = createScheduler({
-      folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
-      state: engine.state,
-      clock: engine.clock,
-      caps: { global: 4 },
-      instanceId: 'test-daemon',
-      leaseMs: 60_000,
-      tickMs: 2_000,
-      logger: silentLogger,
-      runner: engine.runner,
-      accounts: { ...engine.accounts, prepare: () => undefined },
-      branches: createGit(),
-      onWrongBranch: () => undefined,
-      onWorktreeMissing: () => undefined,
-      keptWork: { ready: () => true },
-    });
+    const scheduler = passScheduler();
     expect(await scheduler.tick()).toBe(1);
     await waitFor(isReady(again, 2));
     askSignOff(deps, pass.id, task.id);
@@ -1833,8 +1723,8 @@ describe('a message to a signed-off page', () => {
 
     expect(row(again).state).toBe('DONE');
     expect(git('log', '--format=%s', `${pass.startSha}..10db/polish-abc123`).split('\n')).toEqual([
-      TITLE,
-      TITLE,
+      PAGE_TITLE,
+      PAGE_TITLE,
     ]);
     expect(git('show', '10db/polish-abc123:src/settings/extra.tsx')).toBe('by hand');
   });

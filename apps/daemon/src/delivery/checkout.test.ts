@@ -1,23 +1,16 @@
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  mintId,
-  type ProjectId,
-} from '@10db/contracts';
+import { ConversationState, type ProjectId } from '@10db/contracts';
 import {
   clearWorktreePath,
   createTestStore,
   insertBatch,
-  insertChat,
-  insertConversation,
   seedProject,
   setChatWork,
   type Store,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { allCheckouts, batchCheckout, checkoutOf, projectAtCheckout } from './checkout';
+import { seedChat } from '../../test/fixtures';
 
 let store: Store;
 let close: () => void;
@@ -70,19 +63,12 @@ describe('checkoutOf', () => {
 });
 
 function chatOf(projectId: ProjectId, worktreePath: string | null) {
-  const id = mintId('Chat');
-  store.write((ctx) => {
-    const conversation = insertConversation(ctx, {
-      projectId,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.IdleCold,
-    });
-    insertChat(ctx, { id, projectId, conversationId: conversation.id, title: 'C', tabPosition: 0 });
+  return store.write((ctx) => {
+    const { id } = seedChat(ctx, projectId, { title: 'C', state: ConversationState.IdleCold });
     if (worktreePath !== null)
       setChatWork(ctx, id, null, { place: 'branch', worktreePath, branch: 'chat/c' });
-  });
-  return id;
+    return id;
+  }).value;
 }
 
 describe('allCheckouts', () => {

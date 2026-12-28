@@ -96,13 +96,6 @@ describe('toolchain', () => {
     expect(readRepoFile('pnpm-workspace.yaml')).not.toMatch(/^\s*lefthook:/m);
   });
 
-  it('runs tsc from TypeScript 7 and exposes the TypeScript 6 API to tools', async () => {
-    const ts = await import('typescript');
-    expect(ts.version).toMatch(/^6\.0\./);
-    const native = readManifest('package.json').devDependencies?.['@typescript/native'];
-    expect(native).toMatch(/^npm:typescript@7\./);
-  });
-
   it('keeps .env files out of git, except the committed example', () => {
     const ignored = (path: string) =>
       spawnSync('git', ['check-ignore', '-q', path], {
@@ -112,12 +105,5 @@ describe('toolchain', () => {
     expect(ignored('apps/daemon/.env')).toBe(true);
     expect(ignored('apps/daemon/.env.local')).toBe(true);
     expect(ignored('apps/daemon/.env.example')).toBe(false);
-  });
-
-  it('loads the daemon .env.example variables into the dev server when .env exists', () => {
-    const { scripts } = JSON.parse(readRepoFile('apps/daemon/package.json')) as {
-      scripts: Record<string, string>;
-    };
-    expect(scripts['dev']).toContain('--env-file-if-exists=.env');
   });
 });

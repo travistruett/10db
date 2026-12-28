@@ -25,3 +25,4 @@ export const systemClock: Clock = {
 export { ManualClock } from './manual-clock';
 export { pause } from './pause';
 export { timerAt } from './timer-at';
+export { repeating } from './repeating';

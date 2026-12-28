@@ -13,9 +13,11 @@ import {
   type PassId,
   type TaskDto,
   type TaskId,
+  counted,
 } from '@10db/contracts';
 import {
   getPass,
+  getBatch,
   getProject,
   getWorkstreamRow,
   listPassTasks,
@@ -23,6 +25,7 @@ import {
   openPassTurn,
   type DbReader,
 } from '@10db/db';
+import { signedOffTasks } from '../delivery';
 import type { PassWorkDeps } from './kept-work';
 import { sharedNeeded } from './shared-chain';
 import { sharedUnlanded } from './shared-drop';
@@ -51,25 +54,21 @@ export interface CloseListDeps extends Pick<PassWorkDeps, 'state' | 'git'> {
   readonly gateWhere: (pass: PassDto) => CloseGateWhere;
 }
 
-const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
-
 /** The line above the modal's footer: what lands where, and what follows. */
 async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
-  const signed = listPassTasks(db, pass.id).filter(
-    (t) =>
-      t.workstreamId !== null &&
-      getWorkstreamRow(db, t.workstreamId).state === WorkstreamState.Done,
-  ).length;
+  const signed = signedOffTasks(db, pass.id).length;
   const shared = listSharedChanges(db, pass.id).filter(
     (c) => c.dropOf === null && c.droppedBy === null && c.landedSha === null && c.paths.length > 0,
   ).length;
-  const what = `Lands ${plural(signed, 'page')} and ${plural(shared, 'shared change')}`;
+  const what = `Lands ${counted(signed, 'page')} and ${counted(shared, 'shared change')}`;
   const hasOrigin = (await deps.git.remoteUrl(project.repoPath, 'origin')) !== null;
+  // A pull request needs the branch's repository on GitHub, which `origin` need not be.
+  const onGithub = hasOrigin && getBatch(db, pass.batchId).repo !== null;
   // Where nothing can merge, the close itself lands the pass, by fast-forward only.
-  if (project.delivery === Delivery.Local || !hasOrigin)
-    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${hasOrigin ? '; opens a pull request as a record of the pass' : ''}.`;
+  if (project.delivery === Delivery.Local || !onGithub)
+    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${onGithub ? '; opens a pull request as a record of the pass' : ''}.`;
   return `${what} on the pass's branch; opens a pull request for review.`;
 }
 
@@ -151,13 +150,14 @@ export function closeChanges(request: PassCloseRequest, now: PassClosePreviewDto
       if (!chosen.has(change.seq))
         lines.push(`${page.title} has shared change ${String(change.seq)}`);
   if (now.foreignCommits.length > 0)
-    lines.push(`The branch holds ${plural(now.foreignCommits.length, 'commit')} 10db did not make`);
+    lines.push(
+      `The branch holds ${counted(now.foreignCommits.length, 'commit')} 10db did not make`,
+    );
   return lines.length > 0 ? lines : ['The lists changed since they were shown'];
 }
 
 /** What a confirmed close is checked against beside its lists, read from the pass's rows. */
 export interface ClosePages {
-  /** The pages signed off already. */
   readonly signedOff: ReadonlySet<TaskId>;
   /** The highest number of the shared chain each unfinished page needs to sign off (`sharedNeeded`). */
   readonly needsUpTo: ReadonlyMap<TaskId, number>;

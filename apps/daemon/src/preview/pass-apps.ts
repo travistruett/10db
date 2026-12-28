@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   AppUrl,
   AreaRole,
@@ -43,7 +44,7 @@ import { passAppProject } from '../project-file';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { areaMatches } from '../guard';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import type { Logger } from '../log';
 import {
   firstRoutedPage,
@@ -62,6 +63,7 @@ import { composeFilesOf, composeHoldsWeb } from './compose-web';
 import { freePort as anyFreePort } from './free-port';
 import { maskedLogTail, maskedTail } from './log-tail';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
+import { exitedWithin, NO_TIMEOUT_MS } from './preview-process';
 import { statusAt as defaultStatusAt } from './probe';
 import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
 import { Framework, inferServeCommand, webPackageOf } from './serve-command';
@@ -77,8 +79,6 @@ import { readServePackages } from './serve-inputs';
 const NOTICE_ID = 'preview-server';
 /** The pass's notice while 10db restarts for an update; the app's start clears it once it answers. */
 const UPDATING = "10db is updating, which restarts the pass's app; it is back in about a minute.";
-/** The longest a timer can wait: the app runs until it is stopped, with no timeout of its own. */
-const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a stopped app's notice keeps. */
 const TAIL_LINES = 20;
 /** How many looks at a 500 make a served app a stack that needs its setup. */
@@ -162,7 +162,7 @@ export interface PassApps {
 }
 
 /** Where a pass's copy command output is read from: its running log's path, or what it printed once it returned. */
-export type CopyLogSource = { readonly path: string } | { readonly tail: string };
+type CopyLogSource = { readonly path: string } | { readonly tail: string };
 
 /** What the daemon holds: the pass copy's view of the apps, and the shutdown's way to end all of them. */
 export interface RunningPassApps extends PassApps {
@@ -176,11 +176,6 @@ export interface RunningPassApps extends PassApps {
    * kept. A restart opens a new one.
    */
   ledgerPath(passId: PassId): string | null;
-  /**
-   * Where the pass's setup check of the handed commands writes its output (null: none now), so `copyLog`
-   * shows it while 10db checks them. A path is read as the command prints; a tail is the masked output.
-   */
-  setupLog(passId: PassId, log: CopyLogSource | null): void;
   /** The name of the 10db.json setup action running in the pass's copy now; null while none runs. */
   setupAction(passId: PassId): string | null;
   /**
@@ -292,12 +287,6 @@ const isStopped = (signal: AbortSignal): boolean => signal.aborted;
 const STOPPED_UP = { up: false, stack: false, problem: 'Stopped', tried: [], tail: '' } as const;
 const STOPPED: PassAppUp = STOPPED_UP;
 
-/** A real timer on purpose: it paces a real child process, as the other preview timers do. */
-const pause = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
 export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const { db } = deps.state;
   const timing = { ...DEFAULT_TIMING, ...deps.timing };
@@ -305,7 +294,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const pick = deps.freePort ?? anyFreePort;
   const log = deps.logger;
   const entries = new Map<PassId, Entry>();
-  /** What copy-setup's own check of the handed commands is printing, by pass. */
+  /** What the 10db.json setup action prints, or printed when it failed, by pass. */
   const setupLogs = new Map<PassId, CopyLogSource>();
   /** What the cut said of each pass's copy, masked; kept apart because a command's output replaces `setupLogs`. */
   const copyNotes = new Map<PassId, string>();
@@ -449,17 +438,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   async function end(served: Served | null): Promise<void> {
     if (served === null) return;
     served.abort.abort();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const exited = await Promise.race([
-      served.done.then(() => true),
-      new Promise<boolean>((resolve) => {
-        // A real timer on purpose: it bounds a real child process.
-        timer = setTimeout(() => {
-          resolve(false);
-        }, timing.stopWithinMs);
-      }),
-    ]);
-    clearTimeout(timer);
+    const exited = await exitedWithin(served.done, timing.stopWithinMs);
     // A descendant in a group of its own can hold the output open: the ledger ends the tree it saw.
     if (!exited || served.kept === true) await served.ledger?.end();
     // The run's temp dir goes only once nothing it started is left running.
@@ -503,7 +482,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (getProject(ctx.tx, project.id).previewCommand !== project.previewCommand) return;
       patchProject(ctx, project.id, { previewCommand: command });
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: project.id,
         taskId: null,
         key: `preview-command-set:${project.id}`,
@@ -570,7 +548,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     log.info({ passId }, 'a pass has no app to run in its copy');
     deps.state.write((ctx) => {
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: project.id,
         taskId: null,
         key: `pass-no-app:${passId}`,
@@ -650,6 +627,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return;
     }
     entry.healthy = false;
+    // Nothing of it runs any more; a later start is let in again.
+    deps.budget.releasePass(entry.passId);
     const result = served.exit?.result;
     const tail = result === undefined || result === null ? '' : tailOf(result.tail);
     notice(
@@ -664,7 +643,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const startedAt = now();
     let late = false;
     for (;;) {
-      await pause(timing.probeEveryMs);
+      // A real timer on purpose: it paces a real child process.
+      await delay(timing.probeEveryMs);
       if (entry.served !== served || served.abort.signal.aborted || entry.abort.signal.aborted)
         return;
       if (entry.appUrl !== null && (await statusAt(entry.appUrl, entry.route)) !== null) {
@@ -720,7 +700,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
           reason: 'silent',
           tail: '',
         };
-      await pause(timing.probeEveryMs);
+      // A real timer on purpose: it paces a real child process.
+      await delay(timing.probeEveryMs);
     }
   }
 
@@ -806,7 +787,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     }
     if (isStopped(signal)) return STOPPED;
     setupLogs.set(passId, { tail: maskedTail(ran.output) });
-    // The repository's own file is wrong, not the handed commands: a setup agent would not fix it.
+    // The repository's own file is wrong, which no setup session may change.
     return {
       up: false,
       stack: false,
@@ -949,7 +930,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         if (ended) return STOPPED;
         return {
           up: false,
-          // A command that only ran out of time is slow, not wrong: a setup agent would rewrite it for
+          // A command that only ran out of time is slow, not wrong: a Work It Out repair would rewrite it for
           // nothing, so the pass fails here and Try Again runs it again.
           stack: ran.timedOut !== true && !fileApp,
           problem: ran.problem,
@@ -1187,7 +1168,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     });
   }
 
-  /** The masked last lines the pass's command or setup check has printed; empty when there are none. */
+  /** The masked last lines the pass's command or setup action has printed; empty when there are none. */
   function printedFor(passId: PassId): Promise<string> {
     const entry = entries.get(passId);
     if (entry?.logPath != null) return maskedLogTail(entry.logPath);
@@ -1232,10 +1213,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     copyNote(passId, note) {
       if (note === null) copyNotes.delete(passId);
       else copyNotes.set(passId, maskedTail(note));
-    },
-    setupLog(passId, log) {
-      if (log === null) setupLogs.delete(passId);
-      else setupLogs.set(passId, log);
     },
     setupAction: (passId) => setupsRunning.get(passId) ?? null,
     announceUpdate() {

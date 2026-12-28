@@ -36,10 +36,33 @@ function failingFields(error: z.ZodError): string {
   return error.issues.map((issue) => issue.path.join('.') || '(root)').join(', ');
 }
 
+/** A run of `\xNN` bytes, or one of lsof's other backslash escapes. */
+const ESCAPED = /(?:\\x[0-9a-f]{2})+|\\[\\bfnrt]/g;
+const ESCAPES: Readonly<Record<string, string>> = {
+  '\\': '\\',
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+};
+
+/**
+ * A name as it is on disk. lsof escapes what its locale can't print (each byte of `é` under C) and the
+ * backslash itself. A control character it writes as `^X` is left so, since a caret in a name is not escaped.
+ */
+function unescaped(name: string): string {
+  return name.replace(ESCAPED, (found) =>
+    found.startsWith('\\x')
+      ? Buffer.from(found.replaceAll('\\x', ''), 'hex').toString('utf8')
+      : (ESCAPES[found.slice(1)] ?? found),
+  );
+}
+
 /**
  * The records in `lsof -F` output, each read through `schema`. Each line is a one-character field id followed by its
  * value, and a record runs from one `p` line to the next, so the schema is given `{ <id>: <values in order> }` and,
- * as a non-strict object, drops ids it did not ask for. Empty output has no records. Anything else that does not fit
+ * as a non-strict object, drops ids it did not ask for. A name (`n`) is unescaped. Empty output has no records. Anything else that does not fit
  * throws LsofUnreadableError naming the record and its fields, never their values.
  */
 export function lsofRecords<T extends z.ZodType>(output: string, schema: T): z.output<T>[] {
@@ -53,7 +76,8 @@ export function lsofRecords<T extends z.ZodType>(output: string, schema: T): z.o
     if (current === undefined) {
       throw new LsofUnreadableError('lsof output does not start with a process record');
     }
-    (current[id] ??= []).push(line.slice(1));
+    const value = line.slice(1);
+    (current[id] ??= []).push(id === 'n' ? unescaped(value) : value);
   }
   return grouped.map((fields, index) => {
     const parsed = schema.safeParse(fields);

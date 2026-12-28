@@ -1,15 +1,13 @@
+import { isPlainObject } from '@10db/contracts';
 import { z } from 'zod';
 
 /** What `generate` writes into every snapshot whatever the schema: never part of the comparison. */
 const SNAPSHOT_BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'prevId', '_meta']);
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** `value` with each object's keys sorted: `--custom` copies a snapshot in another key order. */
 function sortedKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortedKeys);
-  if (!isObject(value)) return value;
+  if (!isPlainObject(value)) return value;
   return Object.fromEntries(
     Object.entries(value)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -21,10 +19,10 @@ function sortedKeys(value: unknown): unknown {
 function schemaFields(text: string): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!isObject(parsed)) return null;
+    if (!isPlainObject(parsed)) return null;
     const fields = Object.entries(parsed).filter(([key]) => !SNAPSHOT_BOOKKEEPING.has(key));
     const sorted = sortedKeys(Object.fromEntries(fields));
-    return isObject(sorted) ? sorted : null;
+    return isPlainObject(sorted) ? sorted : null;
   } catch {
     return null;
   }
@@ -53,11 +51,11 @@ function mergedValue(
 ): unknown {
   if (same(ours, theirs) || same(theirs, ancestor)) return ours;
   if (same(ours, ancestor)) return theirs;
-  if (!isObject(ours) || !isObject(theirs)) {
+  if (!isPlainObject(ours) || !isPlainObject(theirs)) {
     conflicts.push(at);
     return ours;
   }
-  const base = isObject(ancestor) ? ancestor : {};
+  const base = isPlainObject(ancestor) ? ancestor : {};
   const merged = Object.keys({ ...base, ...ours, ...theirs }).map((key) => [
     key,
     mergedValue(base[key], ours[key], theirs[key], at === '' ? key : `${at}.${key}`, conflicts),

@@ -39,6 +39,17 @@ export const AcceptanceCriterionResult = z.object({
 });
 export type AcceptanceCriterionResult = z.infer<typeof AcceptanceCriterionResult>;
 
+/**
+ * One check a merged change left open, on `GET /tasks/:taskId/open-checks`: what the last read made of it and what it
+ * found, ready to print. The task's drawer is the only place that says it.
+ */
+export const OpenCheckDto = z.object({
+  criterion: z.string(),
+  verdict: z.enum(['not_met', 'unclear', 'unread']),
+  found: z.string(),
+});
+export type OpenCheckDto = z.infer<typeof OpenCheckDto>;
+
 export const AcceptanceDetail = z.object({
   criteria: z.array(AcceptanceCriterionResult),
   /** Set when the change likely does something the task didn't ask for. */
@@ -48,11 +59,6 @@ export const AcceptanceDetail = z.object({
   /** Whether a Review followed the run when the check read it; null on a row stored before it was recorded. */
   reviewFollows: z.boolean().nullable().default(null),
   /**
-   * True on a card that asks the builder to try the change once it is in their hands: the criteria it lists are
-   * ones only they can check, and the card says what to do. False on every other acceptance card.
-   */
-  tryIt: z.boolean().default(false),
-  /**
    * True on the row 10db wrote when the change landed: it copies the run's last read and replaces each
    * measurement criterion 10db times itself with the landing's numbers.
    */
@@ -61,10 +67,7 @@ export const AcceptanceDetail = z.object({
 export type AcceptanceDetail = z.infer<typeof AcceptanceDetail>;
 
 /** What the acceptance check read, before the run's move and the plan around it are known. */
-export type AcceptanceRead = Omit<
-  AcceptanceDetail,
-  'sentBack' | 'reviewFollows' | 'tryIt' | 'atLanding'
->;
+export type AcceptanceRead = Omit<AcceptanceDetail, 'sentBack' | 'reviewFollows' | 'atLanding'>;
 
 /**
  * The answers to an acceptance card: accept the criteria without proof, send the work back with a note, or drop

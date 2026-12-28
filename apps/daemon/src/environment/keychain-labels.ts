@@ -4,7 +4,6 @@ import { AccountKind } from '@10db/contracts';
 // label can change without anything moving. The `security -i` line quotes a label with double quotes, so no
 // label holds `"` or `\`; names are wrapped in parentheses rather than quotes for the same reason.
 
-/** The comment on every item 10db writes. */
 export const KEYCHAIN_COMMENT = 'Managed by 10db; remove it in 10db Settings.';
 
 /** The labels of the items that hold one fixed thing. */
@@ -25,7 +24,6 @@ function labelText(name: string): string {
   return kept.length > NAME_LIMIT ? `${kept.slice(0, NAME_LIMIT - 3)}...` : kept;
 }
 
-/** The label of one Slack workspace's bot token. */
 export const slackBotLabel = (workspaceName: string): string =>
   `10db: Slack bot (${labelText(workspaceName)})`;
 

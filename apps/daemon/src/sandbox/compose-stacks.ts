@@ -129,7 +129,6 @@ export function socketComposeEngine(): ComposeEngine {
   };
 }
 
-/** What the removal of one stack did. */
 export interface StackRemoval {
   readonly stack: ComposeStack;
   readonly containers: number;

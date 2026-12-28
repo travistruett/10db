@@ -7,9 +7,16 @@ import type {
   ShapeId,
 } from '@10db/contracts';
 import type { AccountExpectation } from '../environment';
-import type { LimitNotes, ReadRequest, WaitObserver } from '../inbox';
+import type { LimitNotes, ReadRequest, UnsandboxedAsk, WaitObserver } from '../inbox';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { FileAccessContext, LaneSandboxSpec, OpenReads, SessionSetup } from '../sandbox';
-import type { SessionMcpServer, ToolDecision, ToolRequest, YourSessionServer } from '../sessions';
+import type {
+  SessionMcpServer,
+  StartStep,
+  ToolDecision,
+  ToolRequest,
+  YourSessionServer,
+} from '../sessions';
 import type { ShapeAccess } from './confinement';
 
 // What a Plan conversation's session is built from: the launch the project's account resolves, and
@@ -65,6 +72,8 @@ export interface ShapePrepareInput {
   readonly signal: AbortSignal;
   /** Told when a call waits on the builder's card. */
   readonly observer: WaitObserver;
+  /** Told as the setup and the sandbox finish. */
+  readonly onStartStep?: (step: StartStep) => void;
   /**
    * The session's turn holds Your folder, so its commands may write the checkout (never git state). Absent, the
    * sandbox is read-only, as Plan's always is.
@@ -96,27 +105,7 @@ export interface ShapePrepareInput {
    * Set only by a chat that is not Full access: its sandbox lets a command ask to run outside it, the
    * broker asks the builder, and `mayRun` says why the call may not (null: it may) at the call and at the yes.
    */
-  readonly unsandboxedAsk?: {
-    readonly mayRun: () => string | null;
-    /**
-     * Counts the calls let through that could change something, and moves when the turn ends or another chat
-     * joins the checkout; a remembered command lasts until it moves. The asking call's own sandboxed attempt
-     * (a Codex escalation's, by its `toolUseId`) is not counted.
-     */
-    readonly changes: (toolUseId: string | null) => number;
-    /** Counts a command the builder allowed to run outside the sandbox: it may have changed anything. */
-    readonly bump: () => void;
-    /** Whether a background task or job is running now, which may still write. */
-    readonly background: () => boolean;
-    /**
-     * False once the session started something in the background, and while something that can write
-     * the checkout shares it (not a waiting chat, nor a closed pass waiting for its merge): no command
-     * is remembered then.
-     */
-    readonly remembers: () => boolean;
-    /** The checkout's HEAD and working tree now, as one value; null when they can't be read. */
-    readonly checkoutState: () => Promise<string | null>;
-  };
+  readonly unsandboxedAsk?: UnsandboxedAsk;
 }
 
 /** A session's read-only sandbox, the project's approved MCP servers and its permission broker. */
@@ -161,6 +150,8 @@ export interface ShapePrepared {
   canUseTool(req: ToolRequest): Promise<ToolDecision>;
   /** How the session asks the builder to read a folder outside its checkout; present with the sandbox. */
   readonly readRequest?: ReadRequest;
+  /** What the sandbox lends a browser that reaches the session's own servers; present with the sandbox. */
+  readonly browser?: Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess' | 'members'>;
   /** Watches what runs under the session's Claude Code process, so its commands end with it. */
   trackProcesses(pid: number): void;
   /** Remembers what the session runs now (its agent and servers), at its first command. */

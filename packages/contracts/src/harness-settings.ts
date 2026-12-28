@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPlainObject } from './plain-object';
 
 /**
  * Every top-level key of Claude Code's settings, as the Agent SDK's `Settings` type lists them. The daemon
@@ -230,9 +231,6 @@ export const TENDB_CLAUDE_ENV_NAMES = [
 
 /** The most text the editor stores, in UTF-16 code units. */
 export const CLAUDE_HARNESS_SETTINGS_MAX = 16_384;
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Why the text is not a settings object, or null when it is one. */
 function settingsProblem(text: string): string | null {

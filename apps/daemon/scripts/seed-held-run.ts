@@ -1,10 +1,8 @@
 import { ProjectId, SkipKind, SkipSource, WorkstreamState } from '@10db/contracts';
 import {
-  createStore,
   getProject,
   getWorkstreamRow,
   insertTask,
-  openDatabase,
   patchWorkstream,
   recordSkip,
   transitionWorkstream,
@@ -12,6 +10,7 @@ import {
 import { z } from 'zod';
 import { raiseHeldCard } from '../src/runner';
 import { insertPlannedWorkstream, planForStart } from '../src/team';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds a run that ended holding only its branch, as a lane that reported itself blocked leaves it: a task
@@ -26,10 +25,7 @@ const Seed = z.object({
   dependentTitle: z.string().min(1).optional(),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-held-run.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-held-run.ts', Seed);
 store.write((ctx) => {
   const task = insertTask(ctx, seed.projectId, {
     title: seed.title,

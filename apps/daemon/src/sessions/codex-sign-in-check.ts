@@ -14,13 +14,12 @@ const NOT_LOGGED_IN = /not logged in/i;
 export function codexLoginStatus(
   codexPath: string,
   env: Readonly<Record<string, string | undefined>>,
-  timeoutMs: number = LOGIN_STATUS_MS,
 ): Promise<SignInState> {
   return new Promise((resolve) => {
     execFile(
       codexPath,
       ['login', 'status'],
-      { env: { ...env }, timeout: timeoutMs, maxBuffer: 1_000_000 },
+      { env: { ...env }, timeout: LOGIN_STATUS_MS, maxBuffer: 1_000_000 },
       (error, stdout, stderr) => {
         if (error === null) {
           resolve('signed_in');

@@ -1,7 +1,6 @@
 import {
   cardType,
   CardType,
-  isCardType,
   BuilderOwns,
   CardDecider,
   DecisionRule,
@@ -14,7 +13,6 @@ import {
   WorkstreamId,
   WorkstreamState,
   type ClaimKind,
-  type InboxItemDto,
   type InboxItemId,
   type Notice,
   type ProjectId,
@@ -44,6 +42,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { pause, systemClock } from '../clock';
 import { claimScopeOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { InboxService } from '../inbox';
@@ -151,7 +150,10 @@ async function answerOrTurnEnd(
     (error: unknown) => ({ error }),
   );
   for (;;) {
-    const next = await Promise.race([answered, sleep(a.pollMs, a.signal).then(() => null)]);
+    const next = await Promise.race([
+      answered,
+      pause(systemClock, a.pollMs, a.signal).then(() => null),
+    ]);
     if (next !== null) {
       if ('error' in next) throw next.error;
       return next.result;
@@ -495,29 +497,19 @@ export function forgetEndedYields(bus: EventBus, waits: ClaimWaits): () => void 
 
 /**
  * Clears the waits a stopped daemon left showing on its tasks. Their waits ended with it, and a notice
- * that outlived its wait would name a holder nobody waits for. Also closes the wait cards an earlier
- * build raised, which a task's card shows instead now, and each pass's shared-area question, whose
- * asking call ended with the daemon: the agent asks again.
+ * that outlived its wait would name a holder nobody waits for. Also closes each deadlock card, which
+ * belongs to a wait (an answer to it would free nothing, or cancel a task for a deadlock that is gone),
+ * and each pass's shared-area question, whose asking call ended with the daemon: the agent asks again.
  */
 export function withdrawStaleClaimWaits(state: StateStore, inbox: InboxService): void {
   state.write((ctx) => clearWorkstreamNotices(ctx));
   for (const item of listInbox(state.db, { states: [InboxState.Open] }))
     if (
-      (item.kind === InboxKind.Flag && (isWaitCard(item) || isDeadlockCard(item))) ||
+      (item.kind === InboxKind.Flag && item.detail?.[DEADLOCK_DETAIL] !== undefined) ||
       (item.kind === InboxKind.Question && SharedAskDetail.safeParse(item.detail).success)
     )
       inbox.withdraw(item.id);
 }
-
-const isWaitCard = (item: InboxItemDto): boolean => item.detail?.['waitingFor'] !== undefined;
-
-/**
- * A deadlock card belongs to a wait, and every wait ended with the daemon: an answer to it would free
- * nothing, or cancel a task for a deadlock that is gone. An earlier build's card carries only `heldBy`.
- */
-const isDeadlockCard = (item: InboxItemDto): boolean =>
-  item.detail?.[DEADLOCK_DETAIL] !== undefined ||
-  (item.detail?.['heldBy'] !== undefined && isCardType(item, CardType.ClaimDeadlock));
 
 const taskTitleOf = (db: DbReader, workstreamId: WorkstreamId): string =>
   getTask(db, getWorkstream(db, workstreamId).taskId).title;
@@ -541,7 +533,7 @@ function heldNow(a: Asking): AcquireResult | null {
 }
 
 /**
- * One try, in one write: the claim shares the workstream's lease, which the scheduler's heartbeat renews.
+ * One try, in one write: the claim is the workstream's until a write releases it.
  * A claim held by a task queued behind another is taken in the same write, but only while that task can't
  * run: a pair's record queues it, its row is `Queued`, it holds no lease and it is not a lane run (the
  * scheduler parks a lane run, which puts its files out first). The asker may be the task it is queued behind
@@ -561,7 +553,6 @@ function tryAcquire(a: Asking): {
       projectId: a.projectId,
       workstreamId: me,
       requests: [{ kind: a.kind, name: a.name }],
-      leaseExpiresAt: row.leaseExpiresAt ?? ctx.now,
       copyHazards: copyHazardNames(getProject(ctx.tx, a.projectId)),
       ...(areaScope ? { areaScope } : {}),
     };
@@ -676,7 +667,6 @@ async function breakDeadlock(
     const report =
       move === DeadlockMove.YieldQueueAndReport ? a.reportRepeat(ctx, pair, line) : null;
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: a.projectId,
       taskId: getWorkstreamRow(ctx.tx, me).taskId,
       key: deadlockNoticeKey(pair.a, pair.b),
@@ -770,8 +760,8 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
   const askerHolds = waits.claimsAwaitedFrom(a.workstreamId, heldBy);
   const holderHolds = [{ kind: a.kind, name: a.name }];
   const { options, detail } = deadlockAnswers([
-    { workstreamId: a.workstreamId, title: asker, yields: askerHolds },
-    { workstreamId: heldBy, title: holder, yields: holderHolds },
+    { workstreamId: a.workstreamId, yields: askerHolds },
+    { workstreamId: heldBy, yields: holderHolds },
   ]);
   // The answers name the tasks by letter, so both are above them whole, with what each holds.
   const block = blockDetail([
@@ -958,19 +948,6 @@ function withdrawDeadlock(a: Asking): void {
   if (card) a.inbox.withdraw(card.id);
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    if (signal.aborted) done();
-    else signal.addEventListener('abort', done, { once: true });
-  });
-}
-
 /**
  * Takes the claim, or waits for the holder to free it and takes it then. The wait shows a notice on the
  * waiting task that names the holder's task; it is cleared when the wait ends.
@@ -1120,7 +1097,7 @@ async function claimOrWait(a: Asking, wait: WaitState, waits: ClaimWaits): Promi
         wait.heldBy = holder;
         waits.waitingOn();
       }
-      await sleep(a.pollMs, a.signal);
+      await pause(systemClock, a.pollMs, a.signal);
       if (a.signal.aborted)
         throw new InvalidError(
           'This session stopped waiting for the claim and did not get it. End your turn.',

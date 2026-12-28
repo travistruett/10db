@@ -22,7 +22,6 @@ export interface LiveSession {
   checkpoint(kind: CheckpointKind): void;
   /** The session's handoff was recorded, so its band asks nothing more. */
   handoffWritten(): void;
-  /** The answer to the session's keep_context. */
   keepContext(reason: string): KeepAnswer;
   /**
    * Hands the session the pictures a tool answered, as a message. Present only for an agent that drops

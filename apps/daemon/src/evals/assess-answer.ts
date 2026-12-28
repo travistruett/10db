@@ -1,6 +1,6 @@
 import { EvalLiveKey, EvalLiveModels, EvalManifest } from '@10db/contracts';
 import { z } from 'zod';
-import { modelJson } from '../folders';
+import { modelJson } from '../judge';
 
 /** What the model's answer made of: the manifest it describes, or why nothing is recorded. */
 export type AssessAnswer =

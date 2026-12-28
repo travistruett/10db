@@ -1,5 +1,5 @@
 import { listProjects, projectGateVerdicts, type WriteContext } from '@10db/db';
-import type { Clock, Timer } from '../clock';
+import { type Clock, repeating } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { closeGateCrashCause, crashOpenedAt, openGateCrashCause } from './gate-crash-cause';
@@ -39,9 +39,6 @@ export function createGateCrashSweep(deps: {
   readonly clock: Clock;
   readonly logger: Logger;
 }): GateCrashSweep {
-  let timer: Timer | null = null;
-  let started = false;
-
   function loop(): void {
     try {
       const closed = deps.state.write((ctx) => closeEndedGateCrashes(ctx));
@@ -52,18 +49,7 @@ export function createGateCrashSweep(deps: {
         'gate-crash sweep failed',
       );
     }
-    if (started) timer = deps.clock.setTimeout(loop, SWEEP_MS);
   }
 
-  return {
-    start() {
-      started = true;
-      timer ??= deps.clock.setTimeout(loop, SWEEP_MS);
-    },
-    stop() {
-      started = false;
-      timer?.cancel();
-      timer = null;
-    },
-  };
+  return repeating(deps.clock, SWEEP_MS, loop);
 }

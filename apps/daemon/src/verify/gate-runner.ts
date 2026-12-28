@@ -18,6 +18,7 @@ import {
   type GateRun,
   type GateSandbox,
 } from '../sandbox';
+import { killGroup } from '../kill-group';
 
 export interface GateResult {
   readonly exitCode: number;
@@ -217,6 +218,19 @@ function unstarted(logPath: string, message: string): GateResult {
   };
 }
 
+/** A gate stopped before it started: nothing ran, so it has no output. */
+export function stoppedGate(logPath: string): GateResult {
+  return {
+    exitCode: ABORT_EXIT,
+    durationMs: 0,
+    tail: '',
+    logPath,
+    timedOut: false,
+    aborted: true,
+    blockedHosts: [],
+  };
+}
+
 /** Runs one spawnable in its own process group, logging its output, until it exits. */
 function runGroup(
   target: Spawnable,
@@ -239,14 +253,17 @@ function runGroup(
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  // Decoded per stream, so a character split between two chunks stays whole.
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   // A log that cannot be written must not take the daemon down; the gate still runs and reports its tail.
   log.on('error', () => undefined);
   // A kept process may still write after the verdict; the pipes keep draining, and nothing more is recorded.
   let finished = false;
-  const onData = (chunk: Buffer | string): void => {
+  const onData = (chunk: string): void => {
     if (finished) return;
     log.write(chunk);
-    tail = (tail + chunk.toString()).slice(-TAIL_BYTES);
+    tail = (tail + chunk).slice(-TAIL_BYTES);
   };
   // Only a sandboxed gate has srt's proxy to refuse a host; its debug log shares the command's stderr.
   const filter =
@@ -260,43 +277,29 @@ function runGroup(
   const secret = sandboxed === null ? undefined : request.secretEnv;
   const outScrub = secret === undefined ? null : createSecretScrubber(secret);
   const errScrub = secret === undefined ? null : createSecretScrubber(secret);
-  const onErr = (chunk: Buffer | string): void => {
-    const text = errScrub === null ? chunk : errScrub.push(chunk.toString());
+  const onErr = (chunk: string): void => {
+    const text = errScrub === null ? chunk : errScrub.push(chunk);
     if (text !== '') onData(text);
   };
-  if (outScrub === null) {
-    child.stdout.on('data', onData);
-  } else {
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      const text = outScrub.push(chunk);
-      if (text !== '') onData(text);
-    });
-  }
-  if (filter === null) {
-    child.stderr.on('data', onErr);
-  } else {
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => {
-      const kept = filter.push(chunk);
-      if (kept !== '') onErr(kept);
-    });
-  }
-  const killGroup = (): void => {
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-    } catch {
-      // ESRCH: the group already exited. Throwing here would be an uncaught exception in a timer.
-    }
+  child.stdout.on('data', (chunk: string) => {
+    const text = outScrub?.push(chunk) ?? chunk;
+    if (text !== '') onData(text);
+  });
+  child.stderr.on('data', (chunk: string) => {
+    const kept = filter?.push(chunk) ?? chunk;
+    if (kept !== '') onErr(kept);
+  });
+  const stopGroup = (): void => {
+    killGroup(child.pid);
   };
   // A real timer on purpose: it bounds a real child process, so the injected clock does not apply.
   const timer = setTimeout(() => {
     timedOut = true;
-    killGroup();
+    stopGroup();
   }, timeoutMs);
   const onAbort = (): void => {
     aborted = true;
-    killGroup();
+    stopGroup();
   };
   if (signal?.aborted) onAbort();
   else signal?.addEventListener('abort', onAbort, { once: true });
@@ -318,7 +321,7 @@ function runGroup(
       signal?.removeEventListener('abort', onAbort);
       const keeps = request.keepProcesses === true && code === 0 && !timedOut && !aborted;
       // Whatever the gate left running in its group must not outlive its verdict, but a started app's.
-      if (!keeps) killGroup();
+      if (!keeps) stopGroup();
       const rest = filter?.end() ?? '';
       if (rest !== '') onErr(rest);
       for (const scrub of [outScrub, errScrub]) {
@@ -377,7 +380,7 @@ function runGroup(
         // The caller could not record the group, so nothing may keep running unobserved.
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
-        killGroup();
+        stopGroup();
         // The log may still be opening; a caller that removes its directory next must not race it.
         endLog(() => {
           reject(error instanceof Error ? error : new Error(String(error)));
@@ -414,15 +417,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
   return {
     async run(request) {
       if (request.beforeStart && !(await request.beforeStart()))
-        return {
-          exitCode: ABORT_EXIT,
-          durationMs: 0,
-          tail: '',
-          logPath: request.logPath,
-          timedOut: false,
-          blockedHosts: [],
-          aborted: true,
-        };
+        return stoppedGate(request.logPath);
       const timeoutMs =
         typeof request.timeoutMs === 'function' ? request.timeoutMs() : request.timeoutMs;
       request.onStarted?.();

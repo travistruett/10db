@@ -1,6 +1,16 @@
 # apps/daemon/src/lane-browser
 
-The browser a lane drives against its own servers: its reach (what a page may load), its lifecycle, its driver and its tools.
+The browser a lane or a chat drives against its own servers: its reach (what a page may load), its lifecycle, its driver and its tools.
+Below, "lane" holds for a chat too unless the first bullet says otherwise
+(`decisions/2026-12-28-a-chat-gets-the-lane-browser-for-the-app-it-started.md`).
+
+- **A chat's browser** (`session.owner.kind` is `chat`, built by `chat/hooks.ts`): refusals say "chat", the tools
+  carry `CHAT_BROWSER_TOOL_DESCRIPTIONS`, and it has no builder app, runtime app or sign-in. A Full access
+  chat's session sets `anyLoopback`: any loopback listener is owned, with no ledger, probe or compose reading
+  (the daemon's and the proxies' ports are still refused first), and `fileAccess` is null, so `browser_upload`
+  refuses. A chat with no sandbox and no Full access is offered the tools and each answers `noBrowser`. Its
+  screenshot is a `conversation_files` row on a `notice` item whose body is a `picture`, not a task screen; its
+  budget is the conversation's inline files.
 
 - **Targets** (`lane-reach.ts`, pure): http or https to exactly `localhost`, `127.0.0.1` or `[::1]`, any
   other spelling (`0.0.0.0`, `127.0.0.2`, `[::ffff:127.0.0.1]`, `*.localhost`, a decimal or hex address)
@@ -108,8 +118,8 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   pass unless they are a main-frame navigation; every other scheme is aborted. WebSockets connect only to a
   loopback target. A main-frame navigation the route cannot see (to a scheme other than http(s)) is sent to
   `about:blank`. Each refusal goes in the next answer's `refused` as `<method> <origin><path>: <why>`; the
-  proxy's own 403 (no body, no content type) and a bare `ERR_FAILED` or tunnel failure are read as proxy
-  refusals.
+  proxy's own 403 (marked `PROXY_DENIED`, which it strips from an app's plain-HTTP answers; an https answer passes
+  through the tunnel unread) and a bare `ERR_FAILED` or tunnel failure are read as proxy refusals.
 - **Pages, dialogs, snapshot**: a popup or new tab becomes current; past `BROWSER_MAX_PAGES` the oldest closes
   with a note. `alert` and `beforeunload` are accepted; `confirm` and `prompt` are dismissed unless the
   `browser_act` in flight said `dialog: "accept"`; each is reported in `dialogs`. A snapshot is

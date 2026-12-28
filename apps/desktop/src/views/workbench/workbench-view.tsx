@@ -5,6 +5,7 @@ import {
   type AppAnswer,
   type InboxItemDto,
   type PageRow,
+  type PassAbandonedDto,
   type PassJoinRequest,
   type PassDto,
   type PassOpenRequest,
@@ -22,7 +23,6 @@ import { closePreview, previewShownFor } from '../../desktop/preview';
 import { tryItTasks } from '../board/try-it-tasks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  setupKeys,
   useAbandonPass,
   useAddPages,
   useRetryPassCopy,
@@ -32,7 +32,7 @@ import {
   usePassStart,
   useWorkbenchSetup,
 } from '../../daemon/pass-queries';
-import { useInbox, usePatchProject, useTasks } from '../../daemon/queries';
+import { queryKeys, useInbox, usePatchProject, useTasks } from '../../daemon/queries';
 import { PageIntro } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
@@ -44,14 +44,13 @@ import { AppProblems } from './app-problems';
 import { AbandonModal } from './abandon-modal';
 import { AddPageModal } from './add-page-modal';
 import { ClosePassModal } from './close-pass-modal';
-import { ClosedPassLine } from './closed-pass-line';
+import { ClosedPassLine, DiscardedPassLines } from './closed-pass-line';
 import { CopyProgress } from './copy-progress';
 import { copyBeforeReady } from './copy-state';
 import { HeaderNotices } from './header-notices';
 import { PassHeader } from './pass-header';
 import { PassWorkspace } from './pass-workspace';
 import { queueRows } from './queue-rows';
-import type { PassWorkspaceProps } from './pass-workspace-props';
 import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
@@ -126,8 +125,7 @@ export interface WorkbenchActions {
   readonly start: (request: PassOpenRequest) => Promise<unknown>;
   /** Adds pages to the open pass: `POST /passes/:passId/pages`. */
   readonly addPages: (request: PassJoinRequest) => Promise<unknown>;
-  /** Abandons the open pass. */
-  readonly abandon: () => Promise<unknown>;
+  readonly abandon: () => Promise<PassAbandonedDto>;
   /** Goes on with the pass's copy from where it stopped: `POST /passes/:passId/copy/retry`. */
   readonly retryCopy: (answer?: AppAnswer) => Promise<unknown>;
   /** Turns Allow Localhost on for the project: `PATCH /projects/:projectId`. */
@@ -136,13 +134,12 @@ export interface WorkbenchActions {
   readonly findPages: () => Promise<unknown>;
 }
 
-export interface WorkbenchScreenProps {
+interface WorkbenchScreenProps {
   readonly project: ProjectViewDto;
   /** The project's live pass; null with none, undefined until read. */
   readonly live: PassViewDto | null | undefined;
   /** What Start Pass says; undefined until read. */
   readonly start: PassStartDto | undefined;
-  /** The project's tasks. */
   readonly tasks: readonly TaskDto[];
   /** The open Inbox items. */
   readonly inbox: readonly InboxItemDto[];
@@ -155,8 +152,6 @@ export interface WorkbenchScreenProps {
   readonly now: number;
   /** Selects a page of the pass; the view's address holds the selection. */
   readonly onSelect: (taskId: TaskId) => void;
-  /** Draws the pass's queue and the selected page's thread. */
-  readonly renderWorkspace: (props: PassWorkspaceProps) => ReactNode;
   readonly actions: WorkbenchActions;
 }
 
@@ -179,7 +174,7 @@ function closeFinished(before: PassDto | null, after: PassDto | null): PassDto |
  * The Workbench (spec §4) for one project: why a pass needs a page area when it has none, the picker
  * while no pass is open, else the pass's header over its workspace.
  */
-export function WorkbenchScreen(props: WorkbenchScreenProps) {
+function WorkbenchScreen(props: WorkbenchScreenProps) {
   const navigate = useNavigate();
   // The checklist follows the address, above whichever state the Workbench is in: a notification, a card or the
   // start page's line opens it, whether or not a pass is open; its own close takes it out of the address.
@@ -189,7 +184,6 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         <Paper withBorder radius="md" p="md" mb="md" aria-label="App Setup">
           <WorkItOut
             projectId={props.project.id}
-            place="workbench"
             onHide={() => {
               void navigate({
                 to: '/workbench',
@@ -209,22 +203,29 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
 
 function WorkbenchBody(props: WorkbenchScreenProps) {
   const { project, live, start, tasks, inbox, search, goalPages, now, newPages } = props;
-  const { onSelect, renderWorkspace, actions } = props;
+  const { onSelect, actions } = props;
   const [dialog, setDialog] = useState<Dialog>(null);
   // The live pass last read, and the one whose close finished while it was on screen, which the picker
   // confirms in a line until another pass opens.
   const [lastPass, setLastPass] = useState<PassDto | null>(null);
   const [closed, setClosed] = useState<PassDto | null>(null);
+  // What the last Discard Pass left behind, said above the picker: the dialog goes with the pass.
+  const [discarded, setDiscarded] = useState<PassAbandonedDto | null>(null);
   const current = live?.pass ?? null;
   if (live !== undefined && (current?.id !== lastPass?.id || current?.state !== lastPass?.state)) {
     setLastPass(current);
     setClosed(closeFinished(lastPass, current) ?? (current === null ? closed : null));
+    if (current !== null && current.id !== lastPass?.id) setDiscarded(null);
   }
   // Scan for Pages: the button that opened the setup, which gets focus back when it closes. A click does not
   // focus a button in WebKit, so Mantine's own return would land on the page.
   const scanOpener = useRef<HTMLElement | null>(null);
   const closeDialog = () => {
     setDialog(null);
+  };
+  const abandon = async () => {
+    const answer = await actions.abandon();
+    setDiscarded(answer);
   };
   const closeSetup = () => {
     setDialog(null);
@@ -284,7 +285,6 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         <CopyProgress
           project={project}
           pass={live.pass}
-          wait={live.copyWait}
           setupAction={live.copySetupAction}
           onRetry={actions.retryCopy}
           onAllowLocalhost={actions.allowLocalhost}
@@ -298,7 +298,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
             inbox={inbox}
             now={now}
             onClose={closeDialog}
-            abandon={actions.abandon}
+            abandon={abandon}
           />
         ) : null}
       </Stack>
@@ -313,7 +313,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
           <SetupCard project={project} />
         ) : (
           <Paper withBorder radius="md" p="md" aria-label="App Setup">
-            <WorkItOut projectId={project.id} place="workbench" />
+            <WorkItOut projectId={project.id} />
           </Paper>
         )}
       </>
@@ -331,6 +331,14 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         />
         <HeldNoteAsk project={project} />
         <WorkbenchSetupModal project={project} opened={dialog === 'setup'} onClose={closeSetup} />
+        {discarded === null ? null : (
+          <DiscardedPassLines
+            discarded={discarded}
+            onClose={() => {
+              setDiscarded(null);
+            }}
+          />
+        )}
         {closed === null ? null : (
           <Text size="sm" role="status">
             {`${closed.name} finished; its work is on ${closed.returnBranch}.`}
@@ -389,24 +397,24 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       />
       <HeaderNotices view={live} inbox={inbox} />
       <HeldNoteAsk project={project} />
-      {renderWorkspace({
-        view: live,
-        inbox,
-        project,
-        selected: search.task ?? null,
-        onSelect,
-        onAddPage: () => {
+      <PassWorkspace
+        view={live}
+        inbox={inbox}
+        project={project}
+        selected={search.task ?? null}
+        onSelect={onSelect}
+        onAddPage={() => {
           setDialog('add-page');
-        },
-        passActions: {
+        }}
+        passActions={{
           onClose: () => {
             setDialog('close');
           },
           onAbandon: () => {
             setDialog('abandon');
           },
-        },
-      })}
+        }}
+      />
       {dialog === 'add-page' ? (
         <AddPageModal
           project={project}
@@ -420,13 +428,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       ) : null}
       {dialog === 'close' ? <ClosePassModal view={live} onClose={closeDialog} /> : null}
       {dialog === 'abandon' ? (
-        <AbandonModal
-          view={live}
-          inbox={inbox}
-          now={now}
-          onClose={closeDialog}
-          abandon={actions.abandon}
-        />
+        <AbandonModal view={live} inbox={inbox} now={now} onClose={closeDialog} abandon={abandon} />
       ) : null}
     </Stack>
   );
@@ -440,7 +442,6 @@ class NoPassOpenError extends Error {
   override readonly name = 'NoPassOpenError';
 }
 
-/** The Workbench of one project, over the daemon. */
 function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
   const search = useSearch({ from: '/workbench' });
   const navigate = useNavigate();
@@ -511,7 +512,8 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     retryCopy: (answer) =>
       retrying.mutateAsync({ passId: passId(), ...(answer === undefined ? {} : { answer }) }),
     allowLocalhost: () => patching.mutateAsync({ sandboxLoopback: true }),
-    findPages: () => queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) }),
+    findPages: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.workbenchSetup(project.id) }),
   };
   // A read that failed with nothing read before says why; a refetch that fails keeps what was read, so
   // a daemon blip never takes the pass, and its drafts, off the screen. The picker needs what Start Pass
@@ -545,7 +547,6 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
       onSelect={(task) => {
         void navigate({ to: '/workbench', search: { task } });
       }}
-      renderWorkspace={(props) => <PassWorkspace {...props} />}
       actions={actions}
     />
   );

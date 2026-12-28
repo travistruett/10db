@@ -1,15 +1,15 @@
-import { realpathSync } from 'node:fs';
 import type { ProjectDto } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
   findBatchByWorktreePath,
   findChatByWorktreePath,
-  getAppSetting,
   getProject,
   listProjects,
   setAppSetting,
   type DbReader,
 } from '@10db/db';
+import { jsRealPathOrNull } from '../guard';
 import { shareCopyAt } from '../delivery';
 import type { StateStore } from '../events';
 import {
@@ -21,14 +21,6 @@ import {
   type PinStore,
 } from '../git';
 
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
-
 /** The project whose checkout is at `repo`, a real path, or whose batch, chat or review link has a copy there. */
 export function projectAt(db: DbReader, repo: string): ProjectDto | undefined {
   return pinOwner(db, repo)?.project;
@@ -39,7 +31,9 @@ function pinOwner(
   db: DbReader,
   repo: string,
 ): { readonly project: ProjectDto; readonly key: string } | undefined {
-  const project = listProjects(db).find((candidate) => realOrNull(candidate.repoPath) === repo);
+  const project = listProjects(db).find(
+    (candidate) => jsRealPathOrNull(candidate.repoPath) === repo,
+  );
   if (project) return { project, key: projectPinKey(project.id) };
   const batch = findBatchByWorktreePath(db, repo);
   if (batch) return { project: getProject(db, batch.projectId), key: worktreePinKey(batch.id) };
@@ -61,9 +55,7 @@ export function createProjectPinStore(state: StateStore, fallback: PinStore): Pi
     get(repo) {
       const owner = pinOwner(state.db, repo);
       if (!owner) return fallback.get(repo);
-      // The stored value is JSON read back from the database: a boundary, so parse it.
-      const parsed = CheckoutPin.safeParse(getAppSetting(state.db, owner.key));
-      return parsed.success ? parsed.data : undefined;
+      return readAppSetting(state.db, owner.key, CheckoutPin, undefined);
     },
     set(repo, pin) {
       const owner = pinOwner(state.db, repo);

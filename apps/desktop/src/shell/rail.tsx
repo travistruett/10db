@@ -1,26 +1,14 @@
 import { Tooltip, VisuallyHidden } from '@mantine/core';
-import {
-  IconBulb,
-  IconFlask,
-  IconBuildingFactory2,
-  IconClick,
-  IconInbox,
-  IconLayoutKanban,
-  IconMessages,
-  IconRadar2,
-  IconSettings,
-  IconTarget,
-  type Icon,
-} from '@tabler/icons-react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { usePrefetchBoard } from '../daemon/board-prefetch';
-import { firstAppSection } from '../views/settings/sections';
+import { SettingsSectionKey } from '../views/settings/sections';
 import { HostSwitcher } from '../hosts/host-switcher';
 import { AgentDownloadStatus } from './agent-download-status';
 import { FactoryStatusDot } from './factory-status';
 import { ProjectSwitcher } from './project-switcher';
 import { RailModeContext, useRailMode } from './rail-mode';
+import { RAIL_ICONS } from './rail-icons';
 import {
   RAIL_ITEMS,
   RAIL_ORDER,
@@ -33,19 +21,6 @@ import { lastInboxSearch } from '../views/inbox/inbox-search';
 import { useSelectedProject } from './selected-project';
 import classes from './rail.module.css';
 
-const ICONS: Readonly<Record<RailSection, Icon>> = {
-  inbox: IconInbox,
-  factory: IconBuildingFactory2,
-  sessions: IconMessages,
-  radar: IconRadar2,
-  goals: IconTarget,
-  board: IconLayoutKanban,
-  workbench: IconClick,
-  knowledge: IconBulb,
-  evals: IconFlask,
-  settings: IconSettings,
-};
-
 /** What a rail item holds: its icon, its name for assistive tech, and its count as a separate phrase. */
 function RailItemContent({
   section,
@@ -54,7 +29,7 @@ function RailItemContent({
   readonly section: RailSection;
   readonly badge?: ReactNode;
 }) {
-  const Glyph = ICONS[section];
+  const Glyph = RAIL_ICONS[section];
   const { labels } = useRailMode();
   const { label } = RAIL_ITEMS[section];
   return (
@@ -103,7 +78,7 @@ function SettingsLink({ active }: { readonly active: boolean }) {
       <Link
         {...itemProps(active, labels)}
         to="/settings/$section"
-        params={{ section: firstAppSection() }}
+        params={{ section: SettingsSectionKey.Overview }}
       >
         <RailItemContent section={RailSection.Settings} />
       </Link>
@@ -166,17 +141,10 @@ function RailEntryView({
   switch (entry.kind) {
     case 'divider':
       return <div className={classes['divider']} role="separator" />;
-    case 'spacer':
-      return <div className={classes['spacer']} />;
     case 'project-tile':
       return <ProjectSwitcher />;
-    case 'download-status':
-      return <AgentDownloadStatus />;
-    case 'item': {
-      const active = entry.section === current;
-      if (entry.section === RailSection.Settings) return <SettingsLink active={active} />;
-      return <SectionLink section={entry.section} active={active} />;
-    }
+    case 'item':
+      return <SectionLink section={entry.section} active={entry.section === current} />;
   }
 }
 
@@ -209,15 +177,6 @@ export function Rail({ labels }: { readonly labels: boolean }) {
   }, [projectId, prefetchBoard]);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const current = railSectionForPath(pathname);
-  const foot = RAIL_ORDER.findIndex((entry) => entry.kind === 'spacer');
-  const body = RAIL_ORDER.slice(0, foot);
-  const rest = RAIL_ORDER.slice(foot);
-  const settings = rest.filter((entry) => entry.kind === 'item');
-  const controls = rest.filter((entry) => entry.kind === 'download-status');
-  const entries = (list: readonly RailEntry[]) =>
-    list.map((entry, index) => (
-      <RailEntryView key={`${entry.kind}-${String(index)}`} entry={entry} current={current} />
-    ));
   return (
     <RailModeContext value={{ labels }}>
       {/* The group shares one delay, so scanning down the icons does not wait at each. */}
@@ -230,16 +189,16 @@ export function Rail({ labels }: { readonly labels: boolean }) {
           data-labelled={labels ? '' : undefined}
           onKeyDown={moveWithArrows}
         >
-          {body.map((entry, index) => (
+          {RAIL_ORDER.map((entry, index) => (
             <RailEntryView key={`${entry.kind}-${String(index)}`} entry={entry} current={current} />
           ))}
           <div className={classes['spacer']} />
           {/* The host switcher sits right above Settings in both modes. */}
           <div className={classes['foot']}>
-            {labels ? null : entries(controls)}
+            {labels ? null : <AgentDownloadStatus />}
             <HostSwitcher place="rail" />
-            {entries(settings)}
-            {labels ? entries(controls) : null}
+            <SettingsLink active={current === RailSection.Settings} />
+            {labels ? <AgentDownloadStatus /> : null}
           </div>
         </nav>
       </Tooltip.Group>

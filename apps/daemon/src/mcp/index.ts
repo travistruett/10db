@@ -1,4 +1,4 @@
-export { createClaimDeadlockAnswers, DEADLOCK_TITLE } from './claim-deadlock';
+export { createClaimDeadlockAnswers } from './claim-deadlock';
 export {
   dropPair,
   endTurn,
@@ -21,7 +21,7 @@ export {
   parksReader,
   type ClaimPark,
 } from './claim-parks';
-export { hasHolds, releaseAnsweredHolds } from './prerequisite-holds';
+export { hasHolds, isHeldOn, releaseAnsweredHolds } from './prerequisite-holds';
 export { reportClaimDeadlock } from './claim-deadlock-report';
 export {
   ClaimWaits,
@@ -34,4 +34,4 @@ export { KEEP_NOT_OFFERED, TOOL_DESCRIPTIONS } from './tools';
 export { mintSessionToken } from './tokens';
 export { ToolImages, TOOL_PICTURES_CAPTION } from './tool-images';
 export type { ShapeToolHandlers, ShapeToolsFor } from './shape-tools';
-export type { ChatToolHandlers, ChatToolsFor } from './chat-tools';
+export type { ChatSessionIds, ChatToolHandlers, ChatToolsFor } from './chat-tools';

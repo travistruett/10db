@@ -11,15 +11,17 @@ import {
 import { dirname, join } from 'node:path';
 import { BuilderOwns, type BatchDto } from '@10db/contracts';
 import { getBatch, listWorkstreams, patchProject, patchWorkstream, setBatchNotice } from '@10db/db';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { journal } from '../../test/drizzle-kit';
 import { pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { createTempRepo, isolatedGitEnv, gitIn } from '../../test/fixtures';
+import { createGit } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
 import { LOST_MIGRATIONS_DETAIL, LostChoice } from './cards';
 import type { DeliveryContext } from './context';
 import { createBaseUpdates, createLostMigrationsAnswers } from './index';
-import { addedTags } from './migration-carry';
+import { addedTags, ownMigrations } from './migration-carry';
 import { NOTICE_KEY, uncarriedSaid } from './notices';
 import type { CarriedMigration } from './worktree-generated';
 
@@ -41,28 +43,14 @@ const lostNotices = (batchId: BatchDto['id']): BatchDto['notices'] =>
 const regenerateNotice = (batchId: BatchDto['id']): BatchDto['notices'][number] =>
   h.only(getBatch(h.store.db, batchId).notices.filter((n) => n.key === NOTICE_KEY.baseRegenerate));
 
-const journal = (...tags: string[]): string =>
-  `${JSON.stringify({
-    version: '7',
-    dialect: 'sqlite',
-    entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })),
-  })}\n`;
-
 /** A drizzle snapshot whose schema is `tables`, under an id of its own, as `generate` writes it. */
 const snapshot = (id: string, ...tables: string[]): string =>
   `${JSON.stringify({ id, prevId: `before-${id}`, version: '6', tables })}\n`;
 
-const headOf = (dir: string): string =>
-  execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const headOf = (dir: string): string => gitIn(dir, 'rev-parse', 'HEAD');
 
 const statusOf = (dir: string): string =>
-  execFileSync('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=all'], {
-    env: isolatedGitEnv(),
-  })
-    .toString()
-    .trim();
+  gitIn(dir, 'status', '--porcelain', '--untracked-files=all');
 
 let commits = 0;
 
@@ -200,11 +188,46 @@ describe('which files a merge dropped are migrations the branch added', () => {
   });
 });
 
-describe('carrying a batch over when main and the batch both added migrations', () => {
-  afterEach(() => {
-    h.close();
+describe('whether a migration on both sides is the branch’s own', () => {
+  it('goes by the SQL alone when one side has deleted its snapshot', async () => {
+    const repo = createTempRepo();
+    const env = isolatedGitEnv();
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: repo.path, env, stdio: 'pipe' }).toString().trim();
+    const commit = (files: Record<string, string>): string => {
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(repo.path, path)), { recursive: true });
+        writeFileSync(join(repo.path, path), text);
+        git('add', path);
+      }
+      git('commit', '-q', '-m', 'files');
+      return git('rev-parse', 'HEAD');
+    };
+    try {
+      const base = commit({ [JOURNAL]: journal('0000_init') });
+      const landed = {
+        [JOURNAL]: journal('0000_init', '0001_theirs'),
+        [`${DB}/0001_theirs.sql`]: 'alter table a add c;\n',
+      };
+      const main = commit(landed);
+      git('checkout', '-q', '-b', 'branch', base);
+      const snap = { [`${DB}/meta/0001_snapshot.json`]: snapshot('theirs', 'a', 'c') };
+      const same = commit({ ...landed, ...snap });
+      expect(await ownMigrations(createGit(), repo.path, same, main)).toMatchObject({
+        migrations: [],
+        contested: [],
+      });
+      const other = commit({ [`${DB}/0001_theirs.sql`]: 'alter table a add d;\n' });
+      expect(await ownMigrations(createGit(), repo.path, other, main)).toMatchObject({
+        contested: ['0001_theirs'],
+      });
+    } finally {
+      repo.cleanup();
+    }
   });
+});
 
+describe('carrying a batch over when main and the batch both added migrations', () => {
   it("keeps main's migrations, re-creates the branch's after them under its name with no card, tells the batch what was renumbered, and adds what a later catch-up renumbered", async () => {
     const batch = await bothSidesAdded([{ tag: '0001_mine', sql: 'alter table a add b;\n' }]);
     const calls: (readonly CarriedMigration[])[] = [];

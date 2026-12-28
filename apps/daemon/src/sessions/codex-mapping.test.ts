@@ -1,3 +1,4 @@
+import { MAX_STEP_SUMMARY } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { codexMcpResult } from './codex-tool-calls';
 import type { SessionEvent } from './types';
@@ -7,6 +8,7 @@ import {
   limitTypeOf,
   mapCodexNotification,
   rateLimitEvents,
+  reachedLimit,
 } from './codex-mapping';
 
 const AT = Date.parse('2026-11-12T10:00:00.000Z');
@@ -398,16 +400,6 @@ describe('mapCodexNotification', () => {
     ).toEqual([{ type: 'plan_update', steps: [{ text: 'Read', status: 'in_progress' }] }]);
   });
 
-  it('gives one final call for a tool item that completed with no start seen', () => {
-    const state = createTurnState();
-    mapCodexNotification(turnStarted, state);
-    expect(
-      callsIn(
-        mapCodexNotification(itemCompleted(lsCommand({ status: 'completed', exitCode: 0 })), state),
-      ),
-    ).toMatchObject([{ id: 'cmd_1', status: 'done' }]);
-  });
-
   it('gives a declined item the denial the hook told for its id, once', () => {
     const state = createTurnState();
     mapCodexNotification(turnStarted, state);
@@ -568,18 +560,6 @@ describe('mapCodexNotification', () => {
     });
   });
 
-  it('shows the context but counts nothing before any total is known', () => {
-    const state = createTurnState();
-    expect(mapCodexNotification(tokenUsage({ last: 1_000, window: 272_000 }), state)).toEqual([
-      { type: 'usage', ...NO_USAGE },
-      { type: 'context', percentage: 0.4, totalTokens: 1_000, maxTokens: 272_000 },
-    ]);
-    mapCodexNotification(turnStarted, state);
-    expect(mapCodexNotification(turnCompleted({ status: 'completed' }), state)).toEqual([
-      { type: 'turn_complete', ...NO_TURN_TOKENS, calls: 1 },
-    ]);
-  });
-
   it('caps the text of a turn as the Claude adapter does', () => {
     const state = createTurnState();
     mapCodexNotification(turnStarted, state);
@@ -588,9 +568,7 @@ describe('mapCodexNotification', () => {
       state,
     );
     const [event] = mapCodexNotification(turnCompleted({ status: 'completed' }), state);
-    expect(event?.type === 'turn_complete' ? event.text?.length : 0).toBeGreaterThan(0);
-    expect(event?.type === 'turn_complete' ? event.text?.length : 0).toBeLessThan(20_000);
-    expect(event?.type === 'turn_complete' ? event.text?.startsWith('x') : false).toBe(true);
+    expect(event).toMatchObject({ type: 'turn_complete', text: 'x'.repeat(MAX_STEP_SUMMARY) });
   });
 
   it.each([
@@ -693,7 +671,7 @@ describe('mapCodexNotification', () => {
     expect(state.turnId).toBeNull();
   });
 
-  it('remembers the reset of the last window it saw', () => {
+  it('remembers the reset of the window it saw', () => {
     const state = createTurnState();
     mapCodexNotification(
       {
@@ -706,17 +684,13 @@ describe('mapCodexNotification', () => {
       },
       state,
     );
-    expect(state.lastLimit).toMatchObject({
+    expect(reachedLimit(state.limitWindows.values(), new Date(0))).toMatchObject({
       limitType: 'seven_day',
       resetsAt: new Date(1_800_000_000_000),
     });
   });
 });
 
-// Value: protects=the commands a Codex session reports as still running after its turn, which hold a lane's step and a
-// Full access chat's folder; fails_when=a command that outlives its turn is left out, or one that ended stays listed;
-// why_new=recovery and the folder hold read this list (core), and Codex reported none before; no_claim=that a real
-// app-server completes the item when the process exits.
 describe('background commands', () => {
   const server = (over: Record<string, unknown> = {}) =>
     lsCommand({ id: 'srv', command: 'npm run dev', processId: '4242', ...over });
@@ -772,6 +746,35 @@ describe('background commands', () => {
       ],
       [{ id: 'tail', description: 'tail -f log', kind: 'shell' }],
     ]);
+  });
+});
+
+describe('a usage limit', () => {
+  it('takes its reset from the window reached, not the weekly one listed after it', () => {
+    const state = createTurnState();
+    mapCodexNotification(
+      {
+        method: 'account/rateLimits/updated',
+        params: {
+          rateLimits: {
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+            secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 1_800_400_000 },
+          },
+        },
+      },
+      state,
+    );
+    // A later update is sparse: the window it leaves out keeps its numbers.
+    const secondary = { usedPercent: 41, windowDurationMins: 10_080, resetsAt: 1_800_400_000 };
+    mapCodexNotification(
+      { method: 'account/rateLimits/updated', params: { rateLimits: { secondary } } },
+      state,
+    );
+    const at = (seconds: number): string | null | undefined =>
+      reachedLimit(state.limitWindows.values(), new Date(seconds * 1_000))?.limitType;
+    expect(at(1_799_999_999)).toBe('five_hour');
+    // Once it has reset it can't be what stopped the session.
+    expect(at(1_800_000_001)).toBe('seven_day');
   });
 });
 

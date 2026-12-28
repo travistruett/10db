@@ -85,6 +85,28 @@ describe('classifyContract', () => {
       Unknown,
     ],
     [
+      'a required field holding an optional one',
+      [
+        '   id: TaskId,',
+        '+  owner: z.object({ id: z.string().optional() }),',
+        '   title: z.string(),',
+      ],
+      Unknown,
+    ],
+    [
+      'a required field whose comment names optional',
+      ['   id: TaskId,', '+  due: z.string(), // was .optional()', '   title: z.string(),'],
+      Unknown,
+    ],
+    [
+      'a field that stopped being optional but holds an optional one',
+      [
+        '-  owner: z.object({ id: z.string() }).optional(),',
+        '+  owner: z.object({ id: z.string().optional() }),',
+      ],
+      Risky,
+    ],
+    [
       'an optional field with a closing line',
       ['   id: TaskId,', '+  owner: z.string().optional(),', '+});', '   title: z.string(),'],
       Unknown,

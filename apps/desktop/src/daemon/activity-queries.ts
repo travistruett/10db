@@ -10,6 +10,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type UseInfiniteQueryResult,
 } from '@tanstack/react-query';
 import { z } from 'zod';
 import { readJson, type DaemonClient } from './client';
@@ -39,11 +40,40 @@ async function fetchActivity(
         ...(list.task === undefined ? {} : { task: list.task }),
         ...(list.q === undefined ? {} : { q: list.q }),
         ...(list.decided === undefined ? {} : { decided: list.decided }),
+        ...(list.agents === undefined ? {} : { agents: list.agents }),
         ...(paging.after == null ? {} : { after: paging.after }),
       },
     }),
     ActivityPageDto,
   );
+}
+
+/** What a list that pages by cursor says beside its rows. */
+export function pagedRows(
+  query: Pick<
+    UseInfiniteQueryResult,
+    | 'hasNextPage'
+    | 'isFetchingNextPage'
+    | 'fetchNextPage'
+    | 'isPending'
+    | 'isPlaceholderData'
+    | 'isFetchNextPageError'
+    | 'error'
+  >,
+) {
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  return {
+    hasMore: hasNextPage,
+    loadingMore: isFetchingNextPage,
+    loadMore: () => {
+      if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+    },
+    isPending: query.isPending,
+    /** The rows are the previous list's, kept until the new list's first page arrives. */
+    isPlaceholder: query.isPlaceholderData,
+    error: query.isFetchNextPageError ? null : query.error,
+    moreError: query.isFetchNextPageError ? query.error : null,
+  };
 }
 
 /**
@@ -60,21 +90,8 @@ export function useActivityRows(list: ActivityList) {
     getNextPageParam: (page) => page.next,
     placeholderData: keepPreviousData,
   });
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
   const rows: readonly ActivityRow[] = (query.data?.pages ?? []).flatMap((page) => page.rows);
-  return {
-    rows,
-    hasMore: hasNextPage,
-    loadingMore: isFetchingNextPage,
-    loadMore: () => {
-      if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-    },
-    isPending: query.isPending,
-    /** The rows are the previous list's, kept until the new list's first page arrives. */
-    isPlaceholder: query.isPlaceholderData,
-    error: query.isFetchNextPageError ? null : query.error,
-    moreError: query.isFetchNextPageError ? query.error : null,
-  };
+  return { rows, ...pagedRows(query) };
 }
 
 /**

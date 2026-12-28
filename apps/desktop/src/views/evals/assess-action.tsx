@@ -38,12 +38,10 @@ export function useEvalAssessment(assessment: EvalAssessmentDto, projectId: Proj
 export function AssessAction({
   assessment,
   project,
-  variant = 'default',
   size = 'xs',
 }: {
   readonly assessment: EvalAssessment;
   readonly project: Pick<ProjectViewDto, 'id' | 'name'>;
-  readonly variant?: 'default' | 'light';
   /** `sm` beside an empty state's main button, which is that size. */
   readonly size?: 'xs' | 'sm';
 }) {
@@ -52,7 +50,7 @@ export function AssessAction({
     return (
       <Button
         size={size}
-        variant={variant}
+        variant="default"
         leftSection={<IconCopy size={14} stroke={1.5} />}
         onClick={() => {
           clipboard.copy(assessAsk(project));
@@ -65,7 +63,7 @@ export function AssessAction({
   return (
     <Button
       size={size}
-      variant={variant}
+      variant="default"
       loading={assessment.busy}
       leftSection={<IconSparkles size={14} stroke={1.5} />}
       onClick={assessment.run}

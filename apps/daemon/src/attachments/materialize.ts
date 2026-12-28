@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
+import type { NewTaskAttachment } from '@10db/db';
 import { readRepoBytesIn, RepoConfigFileError } from '../sessions';
+import { isMissing } from '../error-code';
 
 // A task's attached files in a lane's copy: `.10db/attachments/<name>`, read-only, beside a `.gitignore`
 // of `*` that ignores itself and every file, so git status, `git add -A` and every commit pass them by and
@@ -14,13 +16,7 @@ export const ATTACHMENTS_DIR = '.10db/attachments';
 const IGNORE_ALL = '*\n';
 
 /** What a placing needs of an attachment's row. */
-export interface AttachmentToPlace {
-  readonly name: string;
-  readonly size: number;
-  readonly sha256: string;
-  readonly storedPath: string;
-  readonly description: string;
-}
+export type AttachmentToPlace = Omit<NewTaskAttachment, 'mediaType'>;
 
 /** A file as the lane finds it: its name in `.10db/attachments`, which may differ from the row's. */
 export interface PlacedAttachment {
@@ -43,9 +39,6 @@ export class AttachmentsPathTakenError extends Error {
     );
   }
 }
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 // A lane writes its copy and the daemon runs outside the sandbox, so every entry here is read as the entry it
 // is, never as what a link points at: a link is told by `lstat`, and a file is opened by `openInRoot`, which
@@ -121,6 +114,28 @@ async function placeCopy(from: string, to: string, dir: string): Promise<void> {
   } finally {
     await rm(temporary, { force: true });
   }
+}
+
+/**
+ * The files of `rows` already in the checkout's `.10db/attachments`, under the names placing gave them. It
+ * writes nothing, so a session may ask for it at any time.
+ */
+export async function placedAttachments(
+  checkout: string,
+  rows: readonly AttachmentToPlace[],
+): Promise<PlacedAttachment[]> {
+  const placed: PlacedAttachment[] = [];
+  for (const row of rows) {
+    for (const name of candidates(row.name)) {
+      const path = `${ATTACHMENTS_DIR}/${name}`;
+      // Placing takes the first free name, so nothing of this file's is past a name no entry holds.
+      if ((await entryAt(join(checkout, path))) === null) break;
+      if (!(await holds(checkout, name, row))) continue;
+      placed.push({ name, path, size: row.size, description: row.description });
+      break;
+    }
+  }
+  return placed;
 }
 
 /**

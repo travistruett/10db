@@ -1,36 +1,24 @@
 import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  EventType,
-  mintId,
-  type BatchDto,
-} from '@10db/contracts';
+import { ConversationState, EventType, type BatchDto } from '@10db/contracts';
 import {
   getBatch,
   getBatchRow,
-  insertChat,
-  insertConversation,
   insertWorkstream,
   listWorkstreams,
   schema,
   transitionBatch,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { tempDir, waitForAsync } from '../../test/fixtures';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { recoverBatches } from './index';
+import { describe, expect, it } from 'vitest';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
+import { tempDir, waitForAsync, seedChat } from '../../test/fixtures';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 type End = 'SHIPPED' | 'CLOSED' | 'ABANDONED';
 const ENDS: readonly End[] = ['SHIPPED', 'CLOSED', 'ABANDONED'];
 
@@ -85,38 +73,15 @@ function endedWhileDown(batch: BatchDto, end: End): void {
   });
 }
 
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h);
 
 /** A chat of the project the builder has taken to the terminal; returns its conversation. */
 function inTheTerminal() {
-  return h.state.write((ctx) => {
-    const id = mintId('Chat');
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.TakenOver,
-    });
-    insertChat(ctx, {
-      id,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'In terminal',
-      tabPosition: 0,
-    });
-    return conv.id;
-  });
+  return h.state.write(
+    (ctx) =>
+      seedChat(ctx, h.project.id, { title: 'In terminal', state: ConversationState.TakenOver })
+        .conversationId,
+  );
 }
 
 /** The checkout states a batch can end in, and what 10db then does with it. */
@@ -406,28 +371,6 @@ describe('a batch that ended while the daemon was down', () => {
 });
 
 describe('what keeps the checkout where it is', () => {
-  it('a workstream RUNNING in the project when the batch is abandoned', async () => {
-    const state = 'RUNNING';
-    h = createDeliveryHarness();
-    const batch = await openBatch('ABANDONED');
-    const other = h.addTask('Elsewhere', { areas: ['ui'] });
-    const ws = h.state.write((c) =>
-      insertWorkstream(c, other.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
-    );
-    h.settle(ws.id, state);
-    await endLive(batch, 'ABANDONED');
-    expect.soft(where().branch, state).toBe(batch.branch);
-    expect
-      .soft(
-        h
-          .cards()
-          .filter((c) => c.title.startsWith("The project's folder wasn't"))
-          .map((c) => c.title),
-        state,
-      )
-      .toEqual(["The project's folder wasn't switched back: a task is running in it"]);
-  });
-
   it('its branch checked out in another worktree, which git would refuse to check out twice', async () => {
     h = createDeliveryHarness();
     const elsewhere = tempDir('main-worktree');

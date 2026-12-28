@@ -1,3 +1,5 @@
+import { diffLines } from './diff-lines.ts';
+
 /** A line is cut to this many characters before a pattern is tested, so no pattern runs long on a minified line. */
 const MAX_LINE_CHARS = 2000;
 
@@ -8,18 +10,11 @@ const MAX_LINE_CHARS = 2000;
  * content, even one that starts `---`.
  */
 export function changedLines(patch: string): { lines: string[]; cut: boolean; hunk: boolean } {
-  const lines: string[] = [];
-  let cut = false;
-  let inHunk = false;
-  let hunk = false;
-  for (const raw of patch.split('\n')) {
-    if (raw.startsWith('diff --git ')) inHunk = false;
-    else if (raw.startsWith('@@')) inHunk = hunk = true;
-    else if (inHunk && (raw.startsWith('+') || raw.startsWith('-'))) {
-      const line = raw.slice(1).replace(/\r$/, '');
-      if (line.length > MAX_LINE_CHARS) cut = true;
-      lines.push(line.slice(0, MAX_LINE_CHARS));
-    }
-  }
-  return { lines, cut, hunk };
+  const texts = diffLines(patch).map((line) => line.text);
+  return {
+    lines: texts.map((text) => text.slice(0, MAX_LINE_CHARS)),
+    cut: texts.some((text) => text.length > MAX_LINE_CHARS),
+    // Split on newlines alone: a multiline `^` also matches after a lone carriage return or U+2028 in a file's name.
+    hunk: patch.split('\n').some((line) => line.startsWith('@@')),
+  };
 }

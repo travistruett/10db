@@ -1,21 +1,19 @@
 import {
   KnowledgeItemKind,
-  KnowledgeScope,
   PrincipleKind,
   topicKeyFrom,
   type KnowledgeItemDto,
-  type KnowledgeTarget,
   type TopicKey,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { Alert, Button, Group, Radio, Stack, Text, Textarea } from '@mantine/core';
+import { Alert, Button, Input, SegmentedControl, Stack, Text, Textarea } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { DaemonRequestError } from '../../daemon/client';
 import { FormModal } from '../../shell/form-modal';
 import { PRINCIPLE_KIND_DESCRIPTIONS, PRINCIPLE_KIND_LABELS } from './knowledge-labels';
-import { TargetSelect } from './target-select';
+import { AppliesToField, newApplies, type Applies } from './applies-to-field';
 
-export interface PrincipleFields {
-  readonly target: KnowledgeTarget;
+export interface PrincipleFields extends Applies {
   readonly statement: string;
   readonly kind: PrincipleKind;
   readonly topicKey: TopicKey;
@@ -23,6 +21,10 @@ export interface PrincipleFields {
 
 const KINDS: readonly string[] = Object.values(PrincipleKind);
 const isKind = (v: string): v is PrincipleKind => KINDS.includes(v);
+
+/** A check the daemon refused over the record: the save goes on, meets the same refusal and says why. */
+export const refusedAsTheSaveWouldBe = (failure: unknown): boolean =>
+  failure instanceof DaemonRequestError && failure.status >= 400 && failure.status < 500;
 
 /** The record a save would replace, and the fields it was asked about: an edit after it asks again. */
 interface Replacing {
@@ -46,7 +48,9 @@ export function PrincipleDialog({
   title,
   submitLabel,
   initial,
+  part = null,
   fixedTarget,
+  suggestAtOnce = false,
   kinds = Object.values(PrincipleKind),
   pending,
   error,
@@ -58,8 +62,12 @@ export function PrincipleDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: PrincipleFields;
+  /** The part a new record starts at; none is the whole project. */
+  readonly part?: string | null;
   /** Where the principle goes, said as a line in place of the scope choice, for a caller that decides it. */
   readonly fixedTarget?: string;
+  /** Whether the words the form opens with are asked about, because nobody has tagged them. */
+  readonly suggestAtOnce?: boolean;
   /** The kinds offered; every kind when absent. */
   readonly kinds?: readonly PrincipleKind[];
   readonly pending: boolean;
@@ -72,14 +80,16 @@ export function PrincipleDialog({
   const formId = useId();
   const [statement, setStatement] = useState(initial?.statement ?? '');
   const [kind, setKind] = useState<PrincipleKind>(initial?.kind ?? PrincipleKind.Heuristic);
-  const [target, setTarget] = useState<KnowledgeTarget>(
-    initial?.target ?? { scope: KnowledgeScope.Project, projectId: project.id },
+  const [applies, setApplies] = useState<Applies>(
+    initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
   );
+  // A new record's words are asked about once they are written; a proposal's, which come with no tags, at once.
+  const [about, setAbout] = useState(suggestAtOnce ? statement : '');
   const [problem, setProblem] = useState<string | null>(null);
   const [replacing, setReplacing] = useState<Replacing | null>(null);
   const [checking, setChecking] = useState(false);
   const fields: PrincipleFields = {
-    target,
+    ...applies,
     statement: statement.trim(),
     kind,
     topicKey: initial?.topicKey ?? topicKeyFrom(statement),
@@ -96,7 +106,16 @@ export function PrincipleDialog({
     setProblem(null);
     if (preview && shownReplacing === null) {
       setChecking(true);
-      const replaces = await preview(fields).catch(() => null);
+      let replaces: KnowledgeItemDto | null = null;
+      try {
+        replaces = await preview(fields);
+      } catch (failure) {
+        if (!refusedAsTheSaveWouldBe(failure)) {
+          setChecking(false);
+          setProblem("Couldn't check what this replaces. Try again.");
+          return;
+        }
+      }
       setChecking(false);
       if (replaces !== null) {
         setReplacing({ fields: asked, text: textOf(replaces) });
@@ -140,6 +159,9 @@ export function PrincipleDialog({
             onChange={(e) => {
               setStatement(e.currentTarget.value);
             }}
+            onBlur={() => {
+              if (statement.trim() !== (initial?.statement ?? '')) setAbout(statement.trim());
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -147,33 +169,29 @@ export function PrincipleDialog({
               }
             }}
           />
-          <Radio.Group
-            label="How Agents Use It"
-            value={kind}
-            onChange={(next) => {
-              if (isKind(next)) setKind(next);
-            }}
-          >
-            <Stack gap="xs" mt={4}>
-              {kinds.map((k) => (
-                <Radio.Card key={k} value={k} radius="md" p="sm">
-                  <Group wrap="nowrap" align="flex-start" gap="sm">
-                    <Radio.Indicator mt={2} />
-                    <div>
-                      <Text size="sm" fw={500}>
-                        {PRINCIPLE_KIND_LABELS[k]}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {PRINCIPLE_KIND_DESCRIPTIONS[k]}
-                      </Text>
-                    </div>
-                  </Group>
-                </Radio.Card>
-              ))}
-            </Stack>
-          </Radio.Group>
+          <Input.Wrapper label="How Agents Use It" labelElement="div">
+            <SegmentedControl
+              aria-label="How Agents Use It"
+              fullWidth
+              mt={4}
+              value={kind}
+              onChange={(next) => {
+                if (isKind(next)) setKind(next);
+              }}
+              data={kinds.map((k) => ({ value: k, label: PRINCIPLE_KIND_LABELS[k] }))}
+            />
+            <Text size="xs" c="dimmed" mt={6}>
+              {PRINCIPLE_KIND_DESCRIPTIONS[kind]}
+            </Text>
+          </Input.Wrapper>
           {fixedTarget === undefined ? (
-            <TargetSelect project={project} value={target} onChange={setTarget} />
+            <AppliesToField
+              project={project}
+              value={applies}
+              onChange={setApplies}
+              about={about}
+              {...(kind === PrincipleKind.Belief ? { verb: 'find this when they search,' } : {})}
+            />
           ) : (
             <Text size="xs" c="dimmed">
               {fixedTarget}

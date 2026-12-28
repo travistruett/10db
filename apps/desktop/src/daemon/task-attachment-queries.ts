@@ -126,7 +126,6 @@ export function useSendTaskAttachment() {
   };
 }
 
-/** Takes a file off a task. */
 export function useRemoveTaskAttachment(taskId: TaskId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -196,7 +195,6 @@ export function useAddTaskLink(taskId: TaskId) {
   });
 }
 
-/** Takes a link off a task. */
 export function useRemoveTaskLink(taskId: TaskId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();

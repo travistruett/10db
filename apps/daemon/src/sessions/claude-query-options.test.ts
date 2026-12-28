@@ -1,7 +1,7 @@
 import { effectiveClaudeSettings, TENDB_CLAUDE_DEFAULT_SETTINGS } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import type { LaneSandboxSpec } from '../sandbox';
 import { claudeQueryOptions, type ClaudeProfile } from './claude-query-options';
+import { laneSandboxSpec } from './claude-test-support';
 
 const lane: ClaudeProfile = {
   kind: 'lane',
@@ -20,26 +20,7 @@ const lane: ClaudeProfile = {
   tendbEnvNames: [],
 };
 
-const sandbox: LaneSandboxSpec = {
-  settings: {
-    enabled: true,
-    failIfUnavailable: true,
-    allowUnsandboxedCommands: false,
-    allowAppleEvents: false,
-    autoAllowBashIfSandboxed: false,
-    filesystem: { denyRead: ['/'], allowRead: [], allowWrite: [], denyWrite: [] },
-    network: { allowedDomains: [], allowMachLookup: [], allowUnixSockets: [] },
-    credentials: { envVars: [] },
-  },
-  checkout: '/w/lane',
-  env: { TENDB_SANDBOX: '1' },
-  shellEnv: {},
-  disallowedTools: [],
-  secretPatterns: [],
-  openReads: null,
-  closedSettings: null,
-  askRules: ['Read(//secret/**)'],
-};
+const sandbox = laneSandboxSpec({ checkout: '/w/lane', env: { TENDB_SANDBOX: '1' } });
 
 describe('an unsandboxed lane', () => {
   it('loads the project settings but not CLAUDE.md or the rules, which 10db already inlines', () => {

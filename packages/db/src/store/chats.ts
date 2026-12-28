@@ -3,29 +3,25 @@ import {
   ChatMode,
   ChatOriginKind,
   ChatTitleSource,
-  ConversationItemAuthor,
   ConversationItemKind,
-  HandedToNotice,
   InvalidError,
   ConversationState,
   EventType,
   mintId,
   NotFoundError,
-  TaskStatus,
   WorkPlace,
   type ChatId,
   type ChatOrigin,
   type ChatParent,
   type ChatWork,
   type ConversationId,
+  type InboxItemId,
   type NestedKnows,
-  type PassId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
-import { insertItem, listItems } from './conversation-items';
 import { ofActiveProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 
@@ -49,14 +45,13 @@ export interface ChatRowView {
   readonly lastActivityAt: string | null;
   readonly archivedAt: string | null;
   readonly lastReplyAt: string | null;
-  readonly tasksFiled: number;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
   readonly parent: ChatParent | null;
 }
 
 /**
- * What each chat was started to discuss (a task, a Radar report or a finding), read from the columns that name it:
+ * What each chat was started to discuss (a task, an Inbox card, a Radar report or a finding), read from the columns that name it:
  * one query per table for the whole list. A chat started in Sessions has no entry. A finding's own discussion wins
  * over a report's.
  */
@@ -114,21 +109,44 @@ export function chatOrigins(
       taskId: about.taskId,
       title: about.title,
     });
+  for (const about of db
+    .select({
+      chatId: schema.chats.id,
+      cardId: schema.inboxItems.id,
+      title: schema.inboxItems.title,
+    })
+    .from(schema.chats)
+    .innerJoin(schema.inboxItems, eq(schema.inboxItems.id, schema.chats.aboutCardId))
+    .where(inArray(schema.chats.id, ids))
+    .all())
+    origins.set(about.chatId, {
+      kind: ChatOriginKind.InboxCard,
+      cardId: about.cardId,
+      title: about.title,
+    });
   return origins;
 }
 
+/** The chat the builder asks about the task in, from its drawer; null when none is open. */
+export const taskDiscussion = (db: DbReader, taskId: TaskId): ChatId | null =>
+  newestTaking(db, eq(schema.chats.aboutTaskId, taskId));
+
+/** The chat the builder asks about the Inbox card in, from under it; null when none is open. */
+export const cardDiscussion = (db: DbReader, cardId: InboxItemId): ChatId | null =>
+  newestTaking(db, eq(schema.chats.aboutCardId, cardId));
+
 /**
- * The chat the builder asks about the task in: the newest started from its drawer that still takes messages, or null.
- * An archived one takes none, nor does a sealed one, whose work was handed to a task.
+ * The newest chat about one thing that still takes messages, or null. An archived one takes none, nor does a sealed
+ * one, whose work was handed to a task.
  */
-export function taskDiscussion(db: DbReader, taskId: TaskId): ChatId | null {
+function newestTaking(db: DbReader, about: SQL): ChatId | null {
   const row = db
     .select({ id: schema.chats.id })
     .from(schema.chats)
     .innerJoin(schema.conversations, eq(schema.conversations.id, schema.chats.conversationId))
     .where(
       and(
-        eq(schema.chats.aboutTaskId, taskId),
+        about,
         isNull(schema.chats.archivedAt),
         ne(schema.conversations.state, ConversationState.Sealed),
       ),
@@ -145,7 +163,6 @@ function workOf(row: ChatRow): ChatWork | null {
   return {
     place: row.workPlace,
     branch: row.branch,
-    base: row.baseHead,
     worktree: row.worktreePath,
     askedAt: row.workAskedAt,
   };
@@ -338,6 +355,8 @@ export function insertChat(
     readonly parent?: { readonly chatId: ChatId; readonly knows: NestedKnows };
     /** The task it is started to ask about. */
     readonly aboutTaskId?: TaskId;
+    /** The Inbox card it is started to ask about. */
+    readonly aboutCardId?: InboxItemId;
   },
 ): ChatRow {
   const row: ChatRow = {
@@ -364,6 +383,7 @@ export function insertChat(
     parentKnows: input.parent?.knows ?? null,
     parentSeq: null,
     aboutTaskId: input.aboutTaskId ?? null,
+    aboutCardId: input.aboutCardId ?? null,
   };
   ctx.tx.insert(schema.chats).values(row).run();
   placeTab(ctx, row.id, input.tabPosition);
@@ -460,95 +480,6 @@ export function recordChatTask(ctx: WriteContext, chatId: ChatId, taskId: TaskId
   changed(ctx, row);
 }
 
-/**
- * Hands the chat's work to a task (Do It), in the caller's write: the chat's `task_id` (and `pass_id` for a pass
- * of one), its mode, and a `chat_tasks` row, so Recent counts the task as filed and the chat's `edit_task`
- * reaches it. Called again with the same task, it changes nothing more.
- */
-export function linkChatToTask(
-  ctx: WriteContext,
-  chatId: ChatId,
-  input: { readonly taskId: TaskId; readonly passId: PassId | null },
-): void {
-  const row = getChat(ctx.tx, chatId);
-  ctx.tx
-    .update(schema.chats)
-    .set({
-      mode: ChatMode.HandsOn,
-      taskId: input.taskId,
-      passId: input.passId,
-      updatedAt: ctx.now,
-    })
-    .where(eq(schema.chats.id, chatId))
-    .run();
-  ctx.tx
-    .insert(schema.chatTasks)
-    .values({ chatId, taskId: input.taskId, createdAt: ctx.now })
-    .onConflictDoNothing()
-    .run();
-  changed(ctx, row);
-}
-
-/**
- * Puts a chat back as it was before `linkChatToTask`, for a start that was refused: explore mode, no task, no
- * pass. The `chat_tasks` row goes too, since the task it names is removed with it.
- */
-export function unlinkChatFromTask(ctx: WriteContext, chatId: ChatId, taskId: TaskId): void {
-  const row = getChat(ctx.tx, chatId);
-  ctx.tx
-    .update(schema.chats)
-    .set({ mode: ChatMode.Explore, taskId: null, passId: null, updatedAt: ctx.now })
-    .where(eq(schema.chats.id, chatId))
-    .run();
-  ctx.tx
-    .delete(schema.chatTasks)
-    .where(and(eq(schema.chatTasks.chatId, chatId), eq(schema.chatTasks.taskId, taskId)))
-    .run();
-  changed(ctx, row);
-}
-
-/**
- * Stores the notice that Do It handed the chat's work to a task, in the caller's write, and with `closeTab`
- * takes the chat's tab away, since the task's tab takes its place. Once per task: with the notice already
- * stored it changes nothing, so a tab the builder reopened stays open.
- */
-export function storeHandedTo(
-  ctx: WriteContext,
-  chatId: ChatId,
-  notice: HandedToNotice,
-  closeTab: boolean,
-): void {
-  const row = getChat(ctx.tx, chatId);
-  const stored = listItems(ctx.tx, row.conversationId).some((item) => {
-    if (item.kind !== ConversationItemKind.Notice) return false;
-    const parsed = HandedToNotice.safeParse(item.body);
-    return parsed.success && parsed.data.taskId === notice.taskId;
-  });
-  if (stored) return;
-  insertItem(ctx, row.conversationId, {
-    author: ConversationItemAuthor.System,
-    kind: ConversationItemKind.Notice,
-    body: notice,
-  });
-  if (closeTab) placeTab(ctx, chatId, null);
-  changed(ctx, row);
-}
-
-/** Chats whose work Do It handed to a task in a separate copy: linked to a task with no pass of their own. */
-export function chatsHandedToCopies(db: DbReader): ChatRow[] {
-  return db
-    .select()
-    .from(schema.chats)
-    .where(
-      and(
-        eq(schema.chats.mode, ChatMode.HandsOn),
-        isNull(schema.chats.passId),
-        isNotNull(schema.chats.taskId),
-      ),
-    )
-    .all();
-}
-
 /** The chat Do It made the task from: the latest to file it, or undefined for a task no chat filed. */
 export function chatThatMadeTask(db: DbReader, taskId: TaskId): ChatRow | undefined {
   const link = db
@@ -602,12 +533,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     .orderBy(desc(schema.conversationItems.seq))
     .limit(1)
     .get();
-  const filed = db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.chatTasks)
-    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.chatTasks.taskId))
-    .where(and(eq(schema.chatTasks.chatId, chatId), ne(schema.tasks.status, TaskStatus.Cancelled)))
-    .get();
   return {
     id: row.id,
     projectId: row.projectId,
@@ -622,7 +547,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     lastActivityAt: row.lastActivityAt,
     archivedAt: row.archivedAt,
     lastReplyAt: reply?.at ?? null,
-    tasksFiled: filed?.n ?? 0,
     work: workOf(row),
     fullAccess: row.fullAccess,
     parent: parentOf(db, row),

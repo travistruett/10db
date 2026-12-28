@@ -9,17 +9,14 @@ export const humanTouchKeys = {
 } as const;
 
 /** How often a person was needed in the project over the last 14 days; cards and runs move it. */
-export function useHumanTouch(projectId: ProjectId | null) {
+export function useHumanTouch(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? humanTouchKeys.project(projectId) : ['human-touch', 'none'],
+    queryKey: humanTouchKeys.project(projectId),
     queryFn: async () =>
-      projectId
-        ? readJson(
-            await client.projects[':projectId']['human-touch'].$get({ param: { projectId } }),
-            HumanTouchDto,
-          )
-        : { days: [] },
-    enabled: projectId !== null,
+      readJson(
+        await client.projects[':projectId']['human-touch'].$get({ param: { projectId } }),
+        HumanTouchDto,
+      ),
   });
 }

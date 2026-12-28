@@ -1,6 +1,7 @@
 import {
   AccountKind,
   EVAL_LIVE_MAX_CAP_USD,
+  EVAL_LIVE_REFUSAL_TEXT,
   EvalAssessmentState,
   EvalKeyProvider,
   EvalLiveRefusal,
@@ -11,11 +12,12 @@ import {
   type EvalLivePreviewDto,
   type EvalLiveRunDto,
   type ProjectId,
+  andList,
 } from '@10db/contracts';
 import { Button, Code, Group, Modal, NumberInput, Select, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { z } from 'zod';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { DaemonRequestError } from '../../daemon/client';
@@ -31,23 +33,10 @@ import { useSelectedProject } from '../../shell/selected-project';
 import { SettingsSectionKey } from '../settings/sections';
 import { AssessAction, useEvalAssessment } from './assess-action';
 import { costText, dayTimeText } from './eval-figures';
+import { ModalActions } from '../../shell/modal-actions';
+import { useNow } from '../../shell/relative';
 
 const RefusalBody = z.object({ refusal: z.string() });
-
-export const REFUSAL_WORDS: Readonly<Record<EvalLiveRefusal, string>> = {
-  [EvalLiveRefusal.NoLive]:
-    '10db does not know how this command runs yet. Assess the evals to find out.',
-  [EvalLiveRefusal.NoSandbox]: "This 10db runs no sandbox, so it can't run a live eval.",
-  [EvalLiveRefusal.DockerOff]: "This runs in Docker and the project's Docker switch is off.",
-  [EvalLiveRefusal.ManifestChanged]: 'What the suite runs changed since this window opened.',
-  [EvalLiveRefusal.Busy]: 'A live eval is already running in this project.',
-  [EvalLiveRefusal.NoModels]: 'This suite takes no model from 10db.',
-  [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
-  [EvalLiveRefusal.SpendUnreadable]:
-    "10db couldn't read this account's spend, so it can't hold the cap. Try again, or bill another account.",
-  [EvalLiveRefusal.NoAccount]:
-    'None of your accounts can pay for the key this suite spends. Add one in Settings › Accounts.',
-};
 
 const STATE_WORDS: Readonly<Record<EvalLiveRunState, string>> = {
   [EvalLiveRunState.Running]: 'Running',
@@ -84,10 +73,6 @@ const PAYER_WORDS: Readonly<Record<AccountKind, string>> = {
   [AccountKind.CodexSignin]: 'ChatGPT plan accounts',
 };
 
-/** How much of a confirm window shows at once: a sweep shows it all, a Run keeps its command under Details. */
-export const ConfirmLayout = { Full: 'full', Brief: 'brief' } as const;
-export type ConfirmLayout = (typeof ConfirmLayout)[keyof typeof ConfirmLayout];
-
 /** The run in words: its state and, once it ended, the exit code. */
 function runWords(run: EvalLiveRunDto): string {
   const code = run.exitCode === null ? '' : `, exit code ${String(run.exitCode)}`;
@@ -113,15 +98,7 @@ function elapsedText(startedAt: string, now: number): string {
 }
 
 function Elapsed({ startedAt }: { readonly startedAt: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
+  const now = useNow(1000);
   return <>{elapsedText(startedAt, now)}</>;
 }
 
@@ -296,7 +273,7 @@ function Details({
  * The confirm window's body, shared by Run and a model sweep: the command as stored, what it may reach, how Stop
  * ends it, its time limit, and a refusal in words with its way out. `before` is what a sweep adds above the notes;
  * `billing` is who a Run bills and its cap, shown even when the run is refused, and `ready` false holds the action.
- * The Brief layout puts the billing first and the command and notes under Details; `action` labels the button
+ * With `billing`, the billing comes first and the command and notes go under Details; `action` labels the button
  * where it says more than `verb`.
  */
 export function ConfirmBody({
@@ -305,7 +282,6 @@ export function ConfirmBody({
   onAccept,
   verb,
   action = verb,
-  layout = ConfirmLayout.Full,
   before = null,
   billing = null,
   ready = true,
@@ -321,7 +297,6 @@ export function ConfirmBody({
   readonly onAccept: () => void;
   readonly verb: string;
   readonly action?: string;
-  readonly layout?: ConfirmLayout;
   readonly before?: ReactNode;
   readonly billing?: ReactNode;
   readonly ready?: boolean;
@@ -333,7 +308,7 @@ export function ConfirmBody({
   const navigate = useNavigate();
   const changed = preview.previewHash !== seen;
   const refusal = preview.refusal;
-  const brief = layout === ConfirmLayout.Brief;
+  const brief = billing !== null;
   return (
     <Stack gap="md">
       {brief ? null : <Code block>{preview.command}</Code>}
@@ -349,7 +324,7 @@ export function ConfirmBody({
           <Text size="sm" c="red" data-testid="live-refusal">
             {refusal === EvalLiveRefusal.Busy && preview.running === null
               ? 'What an interrupted run left running is still being stopped. Try again in a moment.'
-              : REFUSAL_WORDS[refusal]}
+              : EVAL_LIVE_REFUSAL_TEXT[refusal]}
           </Text>
           {refusal === EvalLiveRefusal.DockerOff ? (
             <Button
@@ -369,7 +344,7 @@ export function ConfirmBody({
         </Stack>
       ) : (
         <>
-          {brief ? null : <Notes preview={preview} billed={billing !== null} />}
+          {brief ? null : <Notes preview={preview} billed={false} />}
           {error === null ? null : (
             <Text size="sm" c="red">
               {error}
@@ -379,12 +354,15 @@ export function ConfirmBody({
       )}
       {brief ? <Details preview={preview} notes={refusal === null} /> : null}
       {refusal !== null && onBack === undefined ? null : (
-        <Group justify={onBack === undefined ? 'flex-end' : 'space-between'}>
-          {onBack === undefined ? null : (
-            <Button variant="subtle" onClick={onBack}>
-              Back
-            </Button>
-          )}
+        <ModalActions
+          start={
+            onBack === undefined ? undefined : (
+              <Button variant="subtle" onClick={onBack}>
+                Back
+              </Button>
+            )
+          }
+        >
           {refusal !== null ? null : changed ? (
             <Button variant="default" onClick={onAccept}>
               Show what runs now
@@ -394,7 +372,7 @@ export function ConfirmBody({
               {action}
             </Button>
           )}
-        </Group>
+        </ModalActions>
       )}
     </Stack>
   );
@@ -413,12 +391,6 @@ function keyLimitText(billing: EvalLiveBillingDto): string | null {
   const left =
     billing.keyLimitRemainingUsd === null ? '' : `, ${costText(billing.keyLimitRemainingUsd)} left`;
   return `This key's own OpenRouter limit: ${costText(billing.keyLimitUsd)}${left}`;
-}
-
-/** A list of words as a sentence says it: `a`, `a and b`, `a, b and c`. */
-function listWords(words: readonly string[]): string {
-  if (words.length <= 1) return words.join('');
-  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`;
 }
 
 /** The suite spends a provider's key that 10db hands it, and none of the builder's accounts can pay for it. */
@@ -445,7 +417,7 @@ function ChargeTo({ billing }: { readonly billing: EvalLiveBillingDto }) {
   } else if (billing.provider === null) {
     body = <Text size="sm">The keys in this suite&apos;s own setup</Text>;
   } else {
-    const kinds = listWords(billing.payKinds.map((k) => PAYER_WORDS[k]));
+    const kinds = andList(billing.payKinds.map((k) => PAYER_WORDS[k]));
     body = (
       <Stack gap={6} align="flex-start">
         <Text size="sm" c="yellow">
@@ -596,7 +568,6 @@ function Confirm({
       }}
       verb="Run"
       action={capped && capUsd !== null ? `Run · up to ${capDollars(capUsd)}` : 'Run'}
-      layout={ConfirmLayout.Brief}
       billing={
         billing !== undefined ? (
           <Billing billing={billing} cap={cap} onAccount={onAccount} onCap={setTypedCap} />
@@ -781,7 +752,7 @@ export function LiveRunControls({
     return (
       <Stack gap={4} align="flex-start">
         <Text size="xs" c="dimmed">
-          {REFUSAL_WORDS[EvalLiveRefusal.NoLive]}
+          {EVAL_LIVE_REFUSAL_TEXT[EvalLiveRefusal.NoLive]}
         </Text>
         {project === null ? null : <AssessAction assessment={assessment} project={project} />}
       </Stack>

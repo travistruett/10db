@@ -17,7 +17,6 @@ export function holdRootOf(batch: Pick<BatchDto, 'id' | 'ciFixOf'>): BatchId {
   return batch.ciFixOf ?? batch.id;
 }
 
-/** The one card of the root batch's held pull request. */
 export const guardrailHoldCardKey = (rootId: BatchId): string => `guardrail-hold:${rootId}`;
 
 /** The app setting holding what the builder approved for the root batch's pull request. */
@@ -29,7 +28,6 @@ export type GuardrailHold = z.infer<typeof GuardrailHold>;
 
 /** The hash the builder approved for the root's pull request; null when none, or when the row can't be read. */
 export function approvedHashOf(db: DbReader, rootId: BatchId): string | null {
-  // Read from the database: parsed, as at every boundary.
   const stored = GuardrailHold.safeParse(getAppSetting(db, guardrailHoldKey(rootId)));
   return stored.success ? stored.data.approved : null;
 }
@@ -125,7 +123,7 @@ export async function readGuardrailHold(
       .digest('hex');
     return {
       action: holdAction({ hits: hits.length, diffHash, approved }),
-      hits: hits.map(({ path, label }) => ({ path, label })),
+      hits,
       diffHash,
       diff: read.diff,
     };

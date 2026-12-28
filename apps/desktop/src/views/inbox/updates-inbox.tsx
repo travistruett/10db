@@ -152,6 +152,7 @@ export function UpdatesInbox({
     onMove: selection.move,
     onChoose: () => undefined,
     onNote: () => undefined,
+    onAsk: () => undefined,
     onSubmit: () => undefined,
     onDismiss: () => undefined,
     onHelp: () => undefined,
@@ -185,7 +186,6 @@ export function UpdatesInbox({
                   onScrollTop={(scrollTop) => {
                     rememberScroll(InboxTab.Updates, scrollTop);
                   }}
-                  focusOnArrival
                   onPick={(row) => {
                     // The row on show again: it may have more in it since it was read.
                     if (row.key === selection.key) read(row.update);

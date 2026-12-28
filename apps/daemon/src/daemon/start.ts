@@ -1,7 +1,6 @@
 import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
-  createUnprovenMoves,
   markByJudge,
   markByRules,
   settleFixTaskSource,
@@ -17,6 +16,7 @@ import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-se
 import {
   AcceptanceChoice,
   AccountKind,
+  Answerer,
   Provider,
   ConversationOwnerKind,
   Delivery,
@@ -35,7 +35,7 @@ import {
   AgentSkillNotInstallable,
   isTerminal,
   harnessRule,
-  requireProjectHarness,
+  projectHarness,
   WorkstreamId,
   HoldFor,
   WorkstreamState,
@@ -55,7 +55,8 @@ import {
   QueueWaitKind,
   type PassId,
   type ProjectId,
-  type ShapeId,
+  type SessionId,
+  type SelfUpdateStatusDto,
   type SystemCheckDto,
   type CodexFeaturesDto,
   TaskId,
@@ -66,6 +67,7 @@ import {
   TITLE_MAX,
   OnboardingStopReason,
   BrowserState,
+  TERMINAL_STATES,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -74,7 +76,6 @@ import {
   countBatchesInFlight,
   countWaitingOnCard,
   listLanesAtWork,
-  listOpenByFoldKeyPrefix,
   listRunningGates,
   isLaneWaitingOnCard,
   getBatch,
@@ -112,7 +113,6 @@ import {
   patchAccount,
   patchTask,
   queryCount,
-  refuseGatewayAccounts,
   seedDefaultAccount,
   setAppSetting,
   getSessionOfConversationThread,
@@ -135,7 +135,6 @@ import {
   createMoveBack,
   MoveCause,
   giveOpenRouterHomes,
-  removeLegacyOpenRouterKey,
   createStartGate,
   createStartFailures,
   createOutageBreaker,
@@ -145,14 +144,8 @@ import {
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
 import { createApp, type SelfUpdateServices } from '../api';
-import { createAgentOsSync } from '../agent-os';
 import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
-import {
-  createBenchmarkSync,
-  createOpenRouterSync,
-  type BenchmarkSync,
-  type OpenRouterSync,
-} from '../benchmarks';
+import { createBenchmarkSync, createOpenRouterSync, type OpenRouterSync } from '../benchmarks';
 import {
   createAccountLists,
   createCatalogueSync,
@@ -167,7 +160,6 @@ import {
   createCreditsWatch,
   createJudgeOutageWatch,
   type JudgeCallHealth,
-  type JudgeService,
   type SessionAsker,
   type SessionScope,
 } from '../judge';
@@ -216,7 +208,6 @@ import { createReporterLaunch } from './reporter-launch';
 import { createStakeholderApiServices } from './stakeholder-services';
 import {
   boundTeam,
-  cleanUpSlackSignIns,
   createReplyWatches,
   createSlackClients,
   createSlackConnections,
@@ -286,6 +277,7 @@ import {
   createBatchCardAnswers,
   createBranchCardAnswers,
   createCiStopAnswers,
+  resumeCiStopAnswers,
   createGuardrailHoldAnswers,
   answerWatchpointCardBeforeShipper,
   createWatchpointHoldAnswers,
@@ -320,6 +312,7 @@ import {
   resumeRestoredBatch,
   moveRetiredLandings,
   createPassCopyRuns,
+  createCopySetupDrop,
   resumeReadyPasses,
   openPass,
   retryPassCopy,
@@ -333,9 +326,10 @@ import {
   keptRoot,
   closeFinishedSkippedCards,
   closeSkippedCardsThatTell,
-  closeStartRefusalsUnderTitleKeys,
   resolveCoveredFindingCards,
+  closeOpenCheckCards,
   resolveFinishedAssumptionCards,
+  resolveFinishedReadCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -374,7 +368,6 @@ import {
   taskChangedFiles,
   templatesRoot,
   type DeliveryContext,
-  type DeliveryLimits,
   type PassCopyDeps,
   type PassOnboarding,
   type PassOpenWithCopyDeps,
@@ -386,21 +379,19 @@ import {
   settleClosedAssumptions,
   startPendingChangeTasks,
 } from '../assumptions';
-import { createCopySetup } from '../copy-setup';
 import { watchProjectFiles } from '../project-file';
 import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
-  ACCOUNT_NAMES_VERIFIED_ON,
   type AgentTool,
-  CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
   sessionConfigDir,
   createLauncher,
   exportAwsCredentials,
   downloadFile,
   ensurePinned,
+  sweepPinnedStaging,
   extractZipWithTar,
   REQUIRED_TOOLS,
   slackBotAccount,
@@ -411,18 +402,11 @@ import {
   type Keychain,
   type GhLoginProbe,
   type ResolvedTools,
-  projectAgentOf,
   type AccountAgent,
   toolReadyOn,
 } from '../environment';
 import { outboundFetch } from '../outbound';
-import {
-  createEventBus,
-  createLiveFrames,
-  createStateStore,
-  type LiveFrames,
-  type StateStore,
-} from '../events';
+import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../events';
 import { createGit, memoryPinStore, resolveGit, runGit } from '../git';
 import { oneLine, readCommitted, readComposeServices } from '../folders';
 import { createHazardAssessor, subscribeHazardAssessment } from '../hazards';
@@ -441,14 +425,12 @@ import {
   resolveGh,
   spawnGhLogin,
   type Gh,
-  type GhLoginSpawn,
   type GhTools,
 } from '../github';
 import { createGithubServices } from './github-services';
 import {
   applyPrecedentConflictAnswer,
   applySignInSetupChoice,
-  addKeepOffToOpenHookCards,
   cannotSignInCard,
   clearPictureSignInCard,
   createAutoCeilingAnswers,
@@ -459,7 +441,9 @@ import {
   createCreditsCard,
   createJudgeOutageCard,
   createOffsiteBackupCard,
+  applyIceboxRetireAnswer,
   applyRepeatFindingsAnswer,
+  retireUntouchedFiled,
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
@@ -475,7 +459,6 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
-  turnSettingUpCardsToStatus,
   projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
@@ -485,11 +468,12 @@ import {
 } from '../inbox';
 import { repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
-import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
 import {
   createAgentSkill,
+  createMcpRegistration,
   openSkillMailbox,
   type AgentSkillPlacement,
+  type BridgeCommand,
   type SkillMailbox,
 } from '../agent-skill';
 import {
@@ -508,19 +492,20 @@ import {
   savedGateSlots,
   createDiskHold,
   createLaneTempDirs,
+  createFileChangeServiceWatch,
   createLoadMonitor,
   containerMemory,
   systemProcessSnapshot,
   createMemoryHold,
-  type EngineMemory,
   engineMemory,
+  systemFileChangeService,
   systemFreeBytes,
   systemMemoryPressure,
   type LoadMonitorOptions,
 } from '../load';
 import { createLogger, openLogFile, rotateLogFile, type Logger } from '../log';
 import { protectedPaths } from '../guard';
-import { createBuilderMcpHandler, createBuilderTools } from '../builder';
+import { createBuilderTools } from '../builder';
 import type { LaneBrief } from '../briefing';
 import {
   createExploreEngine,
@@ -539,7 +524,6 @@ import {
   createChatWorkStateReader,
   createTitleRowGit,
   type ChatWorkService,
-  finishSeals,
   createChatTools,
   createConversationFiles,
   sessionsSettings,
@@ -552,6 +536,7 @@ import {
   forgetEndedParks,
   forgetEndedYields,
   hasHolds,
+  isHeldOn,
   mintSessionToken,
   releaseAnsweredHolds,
   withdrawStaleClaimWaits,
@@ -569,6 +554,7 @@ import {
   createFolderOpener,
   joinPass,
   openPassInEditor,
+  openTaskFolderInEditor,
   putBackKeptWork,
   resumePassWork,
   startAbandon,
@@ -585,12 +571,12 @@ import {
   type TakeOutDeps,
 } from '../pass';
 import {
+  copyOfTask,
   BROWSER_PIN,
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
   createGuestPageCheck,
-  createSignedInLoad,
   createSignInReporter,
   createSignInRepairStarter,
   markNotNow,
@@ -617,6 +603,7 @@ import {
   launchPlaywrightDriver,
 } from '../lane-browser';
 import {
+  maskedLogTail,
   appAnswers,
   appStatusAt,
   createPassApps,
@@ -626,12 +613,7 @@ import {
   type Preview,
 } from '../preview';
 import { createProjectIcons } from '../projects';
-import {
-  CLEAN_SHUTDOWN_KEY,
-  recoverOnStartup,
-  systemProcesses,
-  type ProcessTerminator,
-} from '../recovery';
+import { CLEAN_SHUTDOWN_KEY, recoverOnStartup, systemProcesses } from '../recovery';
 import { offeredModels } from '../routing';
 import {
   createScreenBroker,
@@ -703,18 +685,15 @@ import {
   reapLaneProcessLedgers,
   secretFilesIn,
   dockerAccess,
-  sweepSystemTempDirs,
-  sweepSystemTempFiles,
-  type SweepReport,
+  laneWritableRoots,
+  SYSTEM_TEMP_ROOTS,
   socketComposeEngine,
   socketCopyStacks,
   socketParkEngine,
   systemProcessTable,
   tmutilExclusion,
   warmOpenReads,
-  type BackupExclusion,
   type CoreBudget,
-  type LaneProcessSetup,
   type LedgerSweep,
   type SandboxRuntime,
 } from '../sandbox';
@@ -803,7 +782,6 @@ import { GATE_HOLD_RETRY_MS, holdStaleGates } from './gate-hold';
 import { commandCallsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
 import { createAppStart, dockerAnswers, type AppStart } from '../app-start';
 import { createProjectPinStore } from './checkout-pins';
-import { resolveNoticeCards } from './notice-sweep';
 import {
   createCheckoutTrustedHandler,
   createGitCardAnswers,
@@ -820,8 +798,9 @@ import { createPageDescriber } from './page-description-launch';
 import { createSessionJudge } from './judge-session';
 import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
 import { createAreaNamer } from './area-namer';
-import { systemListeners, type ListenerReader } from './listening-ports';
-import { loopbackProbe, type AddressProbe } from './loopback-probe';
+import { createTagSuggester } from '../tag-suggestions';
+import { systemListeners } from './listening-ports';
+import { loopbackProbe } from './loopback-probe';
 import {
   createEvalLiveRuns,
   createEvalSweeps,
@@ -842,7 +821,6 @@ import {
   createRepair,
   leftoversOf,
   onboardingTools,
-  watchStacks,
   type Onboarding,
 } from '../onboarding';
 import { createDataTransfer } from './data-transfer';
@@ -857,6 +835,7 @@ import {
   sandboxesFor,
   type SandboxRootOptions,
 } from './sandbox-roots';
+import { createWhatGoes } from './what-goes';
 import { assertWorktreeRootAllowed, DEFAULT_WORKTREE_BASE, worktreeRootFor } from './worktree-root';
 
 /** How long one Slack call may take before it counts as unreachable. */
@@ -879,19 +858,14 @@ export interface DaemonOptions {
    * machine's: `tmpRoot` the temp dirs of Claude lanes, gates and MCP servers (`laneTempRoot()`),
    * `codexLaneTempRoot` a ChatGPT lane's (`~/.10db/lanes`), `filesRoot` the sealed files, env files
    * and process ledgers (`~/.10db/run`), and `systemTempRoots` the system temp dirs every ChatGPT
-   * lane writes (`SYSTEM_TEMP_ROOTS`), swept once the daemon listens. `runtime` (tests) replaces srt,
+   * lane writes (`SYSTEM_TEMP_ROOTS`). `runtime` (tests) replaces srt,
    * which runs the gate. Required,
    * so no caller can forget it: null runs lanes and gates unsandboxed, which only fake sessions and
-   * tests ask for, and the Claude adapter refuses such a session. `processes` (tests) replaces how
-   * lane processes are read and signalled, for the sessions and for the start-up sweep of a dead
-   * daemon's leftovers. `backups` (tests) replaces `tmutil addexclusion`, which asks Time Machine to
-   * skip each root.
+   * tests ask for, and the Claude adapter refuses such a session.
    */
   readonly sandbox:
     | (SandboxRootOptions & {
         readonly runtime?: SandboxRuntime;
-        readonly processes?: LaneProcessSetup;
-        readonly backups?: BackupExclusion;
       })
     | null;
   /**
@@ -904,13 +878,13 @@ export interface DaemonOptions {
    * (Settings › Trust). Defaults to the user's home; tests give a temp one.
    */
   readonly builderHome?: string;
-  /** Read for the builder's principles until Settings names a folder (`TENDB_AGENT_OS_FOLDER`). */
-  readonly agentOsFolder?: string;
   /**
    * Whether this daemon installs the shipped `10db-task` skill into the builder's home, and where the
    * shipped copy is. Absent: from source, nothing is installed.
    */
   readonly agentSkill?: AgentSkillPlacement;
+  /** The bridge 10db adds to the builder's agent tools as its MCP server; only the installed app has it. */
+  readonly agentServerBridge?: BridgeCommand;
   /** better_sqlite3.node for bundled runs; source runs leave it unset. */
   readonly sqliteBinding?: string;
   /**
@@ -946,8 +920,8 @@ export interface DaemonOptions {
    */
   readonly caps?: { readonly global: number };
   /**
-   * The monitors that read the whole Mac: the load guard, the file-event probe and the hand-made worktree
-   * look. Off unless given, so a test never reads the runner's machine; the entry point turns them on for
+   * The monitors that read the whole Mac: the load guard, the file-event probe, the look at macOS's file-change
+   * service and the hand-made worktree look. Off unless given, so a test never reads the runner's machine; the entry point turns them on for
    * the bundled daemon, or with `TENDB_MONITORS=on`. A given `load` starts the guard by itself.
    */
   readonly monitors?: boolean;
@@ -960,36 +934,25 @@ export interface DaemonOptions {
   /**
    * Watch memory pressure and the container engine's free memory and hold new lanes while it is short.
    * Off unless given, so a test never reads the runner's memory; the entry point turns it on with
-   * `monitors`, unless `TENDB_DISK=off`. `pressure` and `engine` replace the reads (tests).
+   * `monitors`, unless `TENDB_DISK=off`.
    */
-  readonly memory?: {
-    readonly pressure?: () => Promise<number | null>;
-    readonly engine?: () => Promise<EngineMemory | null>;
-  };
+  readonly memory?: Record<string, never>;
   /** Recovery attempts, fix attempts, the gate timeout and the gate slots; merged over the runner defaults. */
   readonly limits?: Partial<RunnerLimits>;
-  /** How long a lane lease lasts before the scheduler renews it. */
-  readonly leaseMs?: number;
   /** How often the scheduler looks for work when nothing asks it to. */
   readonly tickMs?: number;
-  /** How long a start from the Board, the API or the builder's MCP waits for sizing in flight; 4 s when left out. */
+  /** How long a start from the Board, the API or a chat waits for sizing in flight; 4 s when left out. */
   readonly sizingWaitMs?: number;
   /** The GitHub CLI wrapper; tests pass a fake. */
   readonly gh?: Gh;
-  /** Starts `gh auth login` for Sign In; tests pass a fake, so none signs in for real. */
-  readonly githubLoginSpawn?: GhLoginSpawn;
   /** The login environment fetch, push and gh run in (main.ts builds it from the login shell). */
   readonly networkEnv?: () => Readonly<Record<string, string>>;
-  readonly deliveryLimits?: Partial<DeliveryLimits>;
   /** How often shipped pull requests are read; defaults to 2 minutes. */
   readonly prWatchIntervalMs?: number;
-  /** How long a provider stays paused when its usage limit gives no reset time. */
-  readonly defaultPauseMs?: number;
   /** The environment sessions and gates start from: the captured login shell in production. */
   readonly loginEnv?: Readonly<Record<string, string>>;
   /** Where account secrets are read and written: the login Keychain in production. */
   readonly keychain?: Keychain;
-  readonly processes?: ProcessTerminator;
   readonly migrationsDir?: string;
   /** The builder's Artificial Analysis key (the Keychain in production); absent means no sync. */
   readonly aaKey?: () => string | null;
@@ -1040,19 +1003,14 @@ export interface DaemonOptions {
    * asks a model it did not mean to; the entry point turns it on unless `TENDB_JUDGE=off`.
    */
   readonly shortTitles?: boolean;
-  /** What listens on this Mac, for the Workbench setup's app address; `lsof` unless given. */
-  readonly listeners?: ListenerReader;
-  /** Whether a loopback address answers, for the Workbench setup's app address; one GET unless given. */
-  readonly probe?: AddressProbe;
   /** The harness plugin folder the default personas are read from. */
   readonly harnessDir?: string;
-  readonly allowedOrigins?: readonly string[];
-  /** The one browser origin to accept beside `allowedOrigins` or the webview's (`TENDB_DEV_UI_ORIGIN`). */
+  /** The one browser origin to accept beside the webview's (`TENDB_DEV_UI_ORIGIN`). */
   readonly devUiOrigin?: string;
   /** A fixed UI token (dev and Playwright); otherwise a random one per start. */
   readonly uiToken?: string;
-  /** The live channel conversations stream on; one is made when none is given. */
-  readonly liveFrames?: LiveFrames;
+  /** `uiToken` came from the app over stdin, so no file may hold it: `ui-token` gets the agents' token instead. */
+  readonly uiTokenHandedOver?: boolean;
   readonly caffeinate?: CaffeinateSpawner;
   /** The system check, given the git and gh the daemon resolved so it reports the ones it runs. */
   readonly systemCheck?: (
@@ -1087,30 +1045,15 @@ export interface DaemonOptions {
     ) => Promise<readonly string[]>;
     readonly installer?: ScriptInstaller;
   };
-  /** What reads the load and the busy processes, and how much and how long counts as overloaded; tests replace them. */
-  readonly load?: Pick<
-    LoadMonitorOptions,
-    'read' | 'processes' | 'sampleMs' | 'overloadFactor' | 'sustainedMs' | 'clearFactor'
-  >;
+  /** What reads the load and how often; tests replace them. */
+  readonly load?: Pick<LoadMonitorOptions, 'read' | 'sampleMs'>;
 }
 
 export interface RunningDaemon {
   readonly url: string;
-  readonly port: number;
-  readonly mcpUrl: string;
   readonly token: string;
   readonly state: StateStore;
-  readonly runner: Runner;
   readonly scheduler: Scheduler;
-  readonly benchmarks: BenchmarkSync;
-  /**
-   * Fetches the catalogue, reads every account's list again, rebuilds the model profiles and then updates scores. A
-   * call during a run joins it. With `force` every account is read even when the fetch failed; without it a failed
-   * fetch leaves alone the accounts read in the last day. Does nothing when `catalogueSync` is off.
-   */
-  refreshModels(opts: { readonly force: boolean }): Promise<void>;
-  /** What routine decisions ask; reads the OpenRouter key from `keychain` for each call. */
-  readonly judge: JudgeService;
   stop(): Promise<void>;
 }
 
@@ -1142,9 +1085,9 @@ function servedPickerFile(): string | null {
 /** Used when no system check is wired (tests): every tool reads as not found. */
 function noSystemCheck(): Promise<SystemCheckDto> {
   return Promise.resolve({
-    loginEnv: { source: 'inherited', warning: 'The login environment was not captured' },
-    claudeCode: { verifiedOn: ACCOUNT_NAMES_VERIFIED_ON, warning: null },
-    codex: { verifiedOn: CODEX_VERIFIED_ON, warning: null },
+    loginEnv: { warning: 'The login environment was not captured' },
+    claudeCode: { warning: null },
+    codex: { warning: null },
     tools: REQUIRED_TOOLS.map((t) => ({
       name: t.name,
       path: null,
@@ -1197,6 +1140,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   await sweepConnectorProbeRoot(connectorProbeRoot(opts.dataDir)).catch((error: unknown) => {
     logger.warn({ err: error }, 'could not empty the connector probe folder');
   });
+  // As does a download of a pinned tool that an exit cut off.
+  await sweepPinnedStaging(opts.dataDir).catch((error: unknown) => {
+    logger.warn({ err: error }, 'could not remove a cut-off download');
+  });
 
   bootSteps.reached('Opening the database');
   const backupsDir = join(opts.dataDir, 'backups');
@@ -1235,8 +1182,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }
   }
   migrateDatabase(db, migrationsDir);
-  // Before anything parses an account: a retired kind would fail there with no hint of what to remove.
-  refuseGatewayAccounts(db);
   // Before the knowledge check below: the first run rewrites the file, which can renumber the rows the search
   // indexes point at, and the rewrite rebuilds them. Nothing else runs or listens yet.
   const judgeLogStore = createStore(db, () => clock.now());
@@ -1254,14 +1199,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The sandbox's roots, made private before anything is put there. A refused one refuses every lane
   // session and gate, as a temp dir the sandbox can't make does.
   const sandboxRoots = opts.sandbox ? openSandboxRoots(opts.sandbox, homedir()) : null;
-  /** Logs what a sweep of the system temp dirs removed, or which daemon's mark kept it. */
-  const logSweep = (report: SweepReport, what: string): void => {
-    if (report.removed === 0 && report.failed === 0 && report.sharedWith === null) return;
-    logger.info(
-      { removed: report.removed, failed: report.failed, sharedWith: report.sharedWith },
-      `swept ${what} from the system temp dirs`,
-    );
-  };
   // The roots lanes write: Claude lanes', ChatGPT lanes', and the system temp dirs, which Codex's base
   // policy opens to every ChatGPT lane. With no sandbox no lane runs, so none is.
   const laneWrittenRoots = sandboxRoots === null ? [] : laneWrittenRootsOf(sandboxRoots);
@@ -1309,22 +1246,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
   // A live frame goes to the event socket's clients and is never stored.
-  const liveFrames =
-    opts.liveFrames ??
-    createLiveFrames((error) => {
-      logger.error({ err: error }, 'live frame listener failed');
-    });
+  const liveFrames = createLiveFrames((error) => {
+    logger.error({ err: error }, 'live frame listener failed');
+  });
   // Specs and evals kept before revisions existed get their revision 1, before anything reads them.
   backfillAttachmentRevisions(state);
   // A copy made before copies had names gets one before any command of its own can run.
   state.write(nameUnnamedCopies);
-  // The projects there are when page labels first ship wait for a label guess; later ones never do.
-  seedPendingPageLabels(state);
   // A malformed persona file throws and the daemon doesn't start, the same policy as a failed migration.
   seedTeam(state, readDefaultPersonas(opts.harnessDir ?? HARNESS_PLUGIN_DIR));
   // Projects keep the hazard lists they were added with; give them the stock commands added since, once.
   state.write((ctx) => {
     addStockHazardCommands(ctx);
+  });
+  const launcher = createLauncher({
+    base: opts.loginEnv ?? { PATH: DEFAULT_SESSION_PATH },
+    clientApp: CLIENT_APP,
+    keychain: opts.keychain ?? unavailableKeychain,
   });
   const agentSkill = createAgentSkill({
     state,
@@ -1334,15 +1272,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shippedDir: null,
     },
     home: builderHome,
+    servers:
+      opts.agentServerBridge === undefined
+        ? null
+        : createMcpRegistration({
+            bridge: opts.agentServerBridge,
+            home: builderHome,
+            launcher,
+            closedRoots: () => [
+              opts.dataDir,
+              ...laneWritableRoots({
+                checkouts: allCheckouts(state.db),
+                worktreeBase: worktreeRoot,
+                sandboxTempRoots: allSandboxRoots,
+                systemTempRoots: SYSTEM_TEMP_ROOTS,
+              }).map((root) => root.path),
+            ],
+            logger: logger.child({ component: 'agent-servers' }),
+          }),
     logger,
   });
   // A failed install is kept for Settings and never stops the daemon.
   agentSkill.atStart();
-  const launcher = createLauncher({
-    base: opts.loginEnv ?? { PATH: DEFAULT_SESSION_PATH },
-    clientApp: CLIENT_APP,
-    keychain: opts.keychain ?? unavailableKeychain,
-  });
   // The builder's current login is the default account, so a project made without one binds to it: the
   // login shell's own Claude Code directory, else Claude Code's default.
   const seeded = state.write((ctx) =>
@@ -1477,8 +1428,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         })
       : null;
   giveOpenRouterHomes(state, join(opts.dataDir, 'accounts'));
-  // The key an older version kept in its own item is not used any more; an OpenRouter account holds its own.
-  if (opts.judgeOff !== true) removeLegacyOpenRouterKey(judgeKeychain, logger);
   // A config saved before the second opinion on limits existed reads with OpenRouter's model for it.
   if (opts.judgeOff !== true)
     state.write((ctx) => {
@@ -1492,8 +1441,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const instanceId = randomUUID();
   const live = createLiveSessions();
   const limits: RunnerLimits = { ...DEFAULT_RUNNER_LIMITS, ...opts.limits };
-  const processes = opts.processes ?? systemProcesses;
   let mcpUrl = '';
+  const mcp = {
+    get url() {
+      return mcpUrl;
+    },
+  };
   // The inbox, pauses and runner call into each other, so each reaches the others through these
   // references; they are set before anything can fire a callback.
   let runner: Runner | null = null;
@@ -1676,12 +1629,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onParkAnswer: parkAnswers,
     log: logger,
+    refuseAgentTurn: (conversationId) => {
+      exploreEngine.refuseAgent(conversationId, Answerer.Agent);
+    },
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const held = applyHeldAnswer(runner, ctx, item, answer, logger);
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
+      applyIceboxRetireAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
@@ -1838,9 +1795,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // A lane that finds no model profile for its account waits for the profiles instead of retrying every tick.
   const modelWait = createModelListWait({
-    db,
     clock,
-    inbox,
     status,
     logger: logger.child({ component: 'catalogue' }),
     onReleased: () => {
@@ -1915,20 +1870,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // gateSlots is made below; the hold reads it only once started.
     busy: () => gateSlots.busy > 0 || busyLanes() > 0,
     floorBytes: () => capacitySettings(state.db).memoryFloorGb * 1_000_000_000,
-    pressure: opts.memory
-      ? (opts.memory.pressure ?? systemMemoryPressure)
-      : () => Promise.resolve(null),
+    pressure: opts.memory ? systemMemoryPressure : () => Promise.resolve(null),
     engine: opts.memory
-      ? (opts.memory.engine ??
-        engineMemory({
+      ? engineMemory({
           sockets: () => dockerAccess(homedir(), launcher.projectEnv()).sockets,
           wanted: () => listProjects(state.db).some((project) => project.sandboxDocker),
-        }))
+        })
       : () => Promise.resolve(null),
     clock,
     db: state.db,
     inbox,
     logger: logger.child({ component: 'memory' }),
+  });
+  const fileChangeService = createFileChangeServiceWatch({
+    read: systemFileChangeService,
+    clock,
+    db: state.db,
+    inbox,
+    logger: logger.child({ component: 'file-changes' }),
   });
   const laneCaps = opts.caps ?? {
     get global() {
@@ -2000,7 +1959,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ? Promise.resolve()
       : keepRootsOutOfBackups(
           sandboxRoots,
-          opts.sandbox?.backups ?? tmutilExclusion,
+          tmutilExclusion,
           logger.child({ component: 'sandbox' }),
           backupsAbort.signal,
         );
@@ -2024,7 +1983,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // machine whose processes can't be read leaves is swept again while the daemon runs, and so is
   // what a session of this daemon could not stop as it ended; the next start takes whatever is
   // still left.
-  const laneProcesses = opts.sandbox?.processes ?? { table: systemProcessTable };
+  const laneProcesses = { table: systemProcessTable };
   let ledgerSweep: LedgerSweep | null = null;
   if (sandboxRoots !== null && sandboxRoots.refusal === null) {
     const ledgerRoot = sandboxRoots.files;
@@ -2064,6 +2023,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ledgerSweep.later();
     }
   }
+  const processLedgers =
+    ledgerSweep && sandboxRoots
+      ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+      : null;
   // Every browser, pictures' and each lane's, is launched and found under one lock, and they share one
   // fetch of the pinned build: the fetch is lazy, and neither fetches while the other does.
   const browserLaunches = createBrowserLaunches();
@@ -2124,11 +2087,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           clock,
           logger: logger.child({ component: 'lane-browser' }),
         });
-  // After the reap, before any lane session or gate can start: a sealed file of 10db's in a system
-  // temp dir is readable to every ChatGPT lane, and a ledger there could be one a lane wrote.
-  if (sandboxRoots !== null) {
-    logSweep(sweepSystemTempFiles(sandboxRoots.systemTemps), "10db's files");
-  }
   // Every command a separate copy runs is told the copy's name beside its id. A command test's copy
   // has no row; its name comes from the test, made further on.
   const copyName = (copyId: CopyId) =>
@@ -2151,9 +2109,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               loginCodexHome: launcher.loginCodexHome(),
               gitDirs: (repo) => git.gitDirs(repo),
               ...sandboxDepsOf(sandboxRoots),
-              ...(opts.sandbox?.processes === undefined
-                ? {}
-                : { processes: opts.sandbox.processes }),
               ...(ledgerSweep === null ? {} : { ledgers: ledgerSweep }),
               log: logger.child({ component: 'sandbox' }),
               runtime,
@@ -2219,10 +2174,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // the ledger reap above and before any route serves.
   const evalLiveRuns = createEvalLiveRuns({
     gates: gateRunner,
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
     sandboxed: sandboxes?.gate != null,
     dataDir: opts.dataDir,
     state,
@@ -2320,15 +2272,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
   };
   const deliveryJobs = createDeliveryJobs(logger.child({ component: 'delivery' }));
+  // What a runner of a project's own commands reads: the login env, the builder's allow rules and every checkout.
+  const projectCommandAccess = {
+    sessionEnv: () => launcher.projectEnv(),
+    rules: (project: { readonly id: ProjectId }) => listPermissionRules(state.db, project.id, null),
+    checkouts: () => allCheckouts(state.db),
+  };
   // What the install and the generators of a worktree run with: the gate's sandbox and login env.
   const worktreeTools = {
     gate: gateRunner,
     clock,
     dataDir: opts.dataDir,
     logger: logger.child({ component: 'worktree-install' }),
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project: ProjectDto) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     timeoutMs: limits.gateTimeoutMs,
     copyIdOf: (batchId: BatchId) => copyIdForBatch(state.db, batchId),
     resolvePnpm,
@@ -2366,7 +2322,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     limits: {
       ...DEFAULT_DELIVERY_LIMITS,
       gateTimeoutMs: limits.gateTimeoutMs,
-      ...opts.deliveryLimits,
     },
     networkEnv: opts.networkEnv ?? (() => ({ PATH: DEFAULT_SESSION_PATH })),
     held: () => admission.held(),
@@ -2396,9 +2351,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger: logger.child({ component: 'copy-teardown' }),
       ran: commandRan,
       timeoutMs: limits.gateTimeoutMs,
-      sessionEnv: () => launcher.projectEnv(),
-      rules: (project) => listPermissionRules(state.db, project.id, null),
-      checkouts: () => allCheckouts(state.db),
+      ...projectCommandAccess,
     }),
     // The builder's declared migrate command, in their own folder: the project's dev database only.
     devMigrate: createDevMigrate({
@@ -2407,12 +2360,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       dataDir: opts.dataDir,
       logger: logger.child({ component: 'dev-migrate' }),
       timeoutMs: DEV_MIGRATE_TIMEOUT_MS,
-      sessionEnv: () => launcher.projectEnv(),
-      rules: (project) => listPermissionRules(state.db, project.id, null),
-      checkouts: () => allCheckouts(state.db),
+      ...projectCommandAccess,
       usesDocker: (project, command) => commandCallsDocker(git, project, command),
     }),
   };
+  const network = () => ({
+    env: delivery.networkEnv(),
+    timeoutMs: delivery.limits.networkTimeoutMs,
+  });
   answerBranchCard = createBranchCardAnswers(delivery);
   answerCiStopCard = createCiStopAnswers(delivery);
   // A pass's work in Your folder, and its cards (set below, once its take-outs are built).
@@ -2433,7 +2388,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       return routedPages(getProject(state.db, task.projectId), task);
     },
   });
-  answerStartCard = createStartCardAnswers({ state, starter });
+  answerStartCard = createStartCardAnswers({
+    state,
+    starter,
+    startTask: (taskId) => {
+      services.startTask(taskId);
+    },
+  });
   answerLostMigrationsCard = createLostMigrationsAnswers(delivery);
   // One for the runner and the shipper alike, so a batch's verify and shipping gates run in turn.
   const baseUpdates = createBaseUpdates(delivery);
@@ -2471,7 +2432,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     judge,
     sessionEnv: () => launcher.projectEnv(),
-    identifyProcess: (pid) => processes.identify(pid),
+    identifyProcess: (pid) => systemProcesses.identify(pid),
     isRunning: (id) => runner?.isRunning(id) ?? false,
     load: loadGuard,
     gateFacts: (input) =>
@@ -2526,7 +2487,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     dataDir: opts.dataDir,
     sessionEnv: () => launcher.projectEnv(),
-    identifyProcess: (pid) => processes.identify(pid),
+    identifyProcess: (pid) => systemProcesses.identify(pid),
     slack: picturePost,
     review: {
       adapter,
@@ -2534,7 +2495,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         const account = getAccountRow(state.db, project.accountId);
         const session = launcher.session(
           account,
-          requireProjectHarness(project, account),
+          projectHarness(project, account),
           model,
           listAccountModels(state.db, account.id),
         );
@@ -2584,20 +2545,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     shipper,
   });
-  const unprovenMoves = createUnprovenMoves(state);
   answerOutOfMovesCard = createOutOfMovesAnswers({
     db,
-    ...unprovenMoves,
-    dropUnproven: (id) => {
-      unprovenMoves.dropUnproven(id);
-      // Dropping the open checks can make a loop issue's chain verified, so its status is checked now.
-      const holder = loopLinkHolderOf(db, getWorkstreamRow(db, id).taskId);
-      if (holder === null) return;
-      state.write((ctx) => {
-        queueIssueCheck(ctx, holder, `dropped:${id}:${ctx.now}`);
-      });
-      lateLinearReporter?.poke(holder);
-    },
     moreFixes: (id, more, forceInside) => {
       shipper.moreFixes(id, more, forceInside);
     },
@@ -2664,13 +2613,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     alert: createOffsiteBackupCard({ state, inbox }),
     ...(opts.sqliteBinding ? { sqliteBinding: opts.sqliteBinding } : {}),
   });
-  const agentOs = createAgentOsSync({
-    state,
-    clock,
-    logger: logger.child({ component: 'agent-os' }),
-    builderHome,
-    ...(opts.agentOsFolder === undefined ? {} : { defaultFolder: opts.agentOsFolder }),
-  });
   const accountPauses = createAccountPauses({
     state,
     clock,
@@ -2700,13 +2642,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     inbox,
     pauses: accountPauses,
-    defaultPauseMs: opts.defaultPauseMs ?? DEFAULTS.defaultPauseMs,
+    defaultPauseMs: DEFAULTS.defaultPauseMs,
     startFailures,
     outages: outageBreaker,
   });
   const reports = createUsageReports({
     clock,
-    staleMs: opts.defaultPauseMs ?? DEFAULTS.defaultPauseMs,
+    staleMs: DEFAULTS.defaultPauseMs,
   });
   // Built after the moves, which tell it when a project moved.
   let accountLimits: AccountLimits | null = null;
@@ -2719,7 +2661,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     inbox,
     pauses: accountPauses,
     reports,
-    defaultPauseMs: opts.defaultPauseMs ?? DEFAULTS.defaultPauseMs,
+    defaultPauseMs: DEFAULTS.defaultPauseMs,
     back: (projectId, to) => {
       moves.move(projectId, to, { cause: MoveCause.MoveBack });
     },
@@ -2827,10 +2769,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     await benchmarks.syncForCatalogue({ force: builderAsked });
   }
   // One path for the daily timer, the start-up catch-up and the Models page: a call during a run joins it.
-  // Off, nothing is fetched and no account is probed.
+  // Off (`catalogueSync`), nothing is fetched and no account is probed.
   const modelRefreshOn = opts.catalogueSync === true;
   /** A forced refresh is waiting for the run in flight to read the accounts. */
   let forced = false;
+  /**
+   * Fetches the catalogue, reads every account's list again, rebuilds the model profiles and then updates
+   * scores. With `force` every account is read even when the fetch failed; without it a failed fetch leaves
+   * alone the accounts read in the last day.
+   */
   const refreshModels = async ({ force }: { readonly force: boolean }): Promise<void> => {
     if (!modelRefreshOn) return;
     forced ||= force;
@@ -2903,7 +2850,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // A start the account runtime holds (a pause, a monthly cap) waits it out, as a lane's does.
     accountBlocked: (accountId, projectId) =>
       accounts.blocked(getAccountRow(db, accountId), projectId),
-    defaultPauseMs: opts.defaultPauseMs ?? DEFAULTS.defaultPauseMs,
+    defaultPauseMs: DEFAULTS.defaultPauseMs,
     withdrawCard: (id) => {
       inbox.withdraw(id);
     },
@@ -2914,7 +2861,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const project = accountId === undefined ? found : { ...found, accountId };
     const inputs = routingInputs(db, {
       accountId: project.accountId,
-      harness: requireProjectHarness(found, getAccountRow(db, project.accountId)),
+      harness: projectHarness(found, getAccountRow(db, project.accountId)),
     });
     return {
       default: planConversationModel(db, project, null)?.model ?? null,
@@ -2933,7 +2880,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // The builder's pick runs at the conversation's effort snapped to that model's own efforts; one the
     // account has stopped offering gives way to the Plan cell's model.
     const modelId = run.model;
-    const harness = requireProjectHarness(project, row);
+    const harness = projectHarness(project, row);
     const session = launcher.session(row, harness, modelId, listAccountModels(db, row.id));
     return {
       cwd: project.repoPath,
@@ -2965,32 +2912,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
     };
   };
-  // Plan's and a chat's sessions run commands only in a read-only lane sandbox; with none they run none.
-  const conversationPrepare =
-    laneSandbox === null
-      ? undefined
-      : createShapePreparer({
-          state,
-          inbox,
-          git,
-          logger: logger.child({ component: 'shape' }),
-          laneSandbox,
-          protectedPaths: guarded,
-          projectEnv: () => launcher.projectEnv(),
-          exportAwsCredentials,
-          builderHome,
-          laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-          worktreeBase: worktreeRoot,
-          codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
-          listDirectory: directoryListings,
-        });
-  // A Full access chat's session: no sandbox of its own, so it needs none to start.
-  const conversationPrepareFullAccess = createFullAccessPreparer({
+  // What every chat, takeover and reporter session reads to set itself up.
+  const sessionReadDeps = {
     state,
     inbox,
     git,
-    logger: logger.child({ component: 'shape' }),
-    laneSandbox,
     protectedPaths: guarded,
     projectEnv: () => launcher.projectEnv(),
     exportAwsCredentials,
@@ -2998,10 +2924,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
     worktreeBase: worktreeRoot,
     codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
+  };
+  // Plan's and a chat's sessions run commands only in a read-only lane sandbox; with none they run none.
+  const conversationPrepare =
+    laneSandbox === null
+      ? undefined
+      : createShapePreparer({
+          ...sessionReadDeps,
+          logger: logger.child({ component: 'shape' }),
+          laneSandbox,
+          listDirectory: directoryListings,
+        });
+  // A Full access chat's session: no sandbox of its own, so it needs none to start.
+  const conversationPrepareFullAccess = createFullAccessPreparer({
+    ...sessionReadDeps,
+    logger: logger.child({ component: 'shape' }),
+    laneSandbox,
     listDirectory: directoryListings,
   });
   // The chat's open sessions: the shape service takes a session's owed planning rules from them.
   const chatLive = createChatLiveSessions();
+  /** A chat's open session by its session id, found by its conversation; undefined for any other. */
+  const chatOfSession = (id: SessionId) => {
+    const conversationId = getSession(db, id).conversationId;
+    return conversationId === null ? undefined : (chatLive.get(conversationId, id) ?? undefined);
+  };
   const shape = createShapeService({
     state,
     adapter,
@@ -3023,9 +2970,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       judge,
       log: logger.child({ component: 'shape-jev' }),
-      now: () => clock.now(),
     }),
-    models: conversationModels,
     launch: conversationLaunch,
   });
   const chat = createChatService({
@@ -3039,7 +2984,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const project = getProject(db, projectId);
       const row = getAccountRow(db, project.accountId);
       // What Full access brings across, by harness: a new harness says here what loads from its own settings.
-      const harness = requireProjectHarness(project, row);
+      const harness = projectHarness(project, row);
       switch (harness) {
         case Provider.Codex:
           return [
@@ -3055,18 +3000,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               ];
       }
     },
-    clock,
     dataDir: opts.dataDir,
     shapesDir,
     log: logger.child({ component: 'chat-service' }),
-    now: () => clock.now(),
     modelsOf: conversationModels,
-    webSearchOf: (projectId) => {
-      const project = getProject(db, projectId);
-      return webReach(
-        adapter.capabilities(projectAgentOf(project, getAccountRow(db, project.accountId)), null),
-      );
-    },
     dropContexts: async (row) => {
       // A Running opinion's reviewer still reads its folder; its run deletes it when it ends.
       for (const opinion of opinionsOf(db, row.conversationId).filter(
@@ -3161,18 +3098,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneSandbox === null
       ? null
       : createTakeoverPreparer({
-          state,
-          inbox,
-          git,
+          ...sessionReadDeps,
           logger: logger.child({ component: 'takeover' }),
           laneSandbox,
-          protectedPaths: guarded,
-          projectEnv: () => launcher.projectEnv(),
-          exportAwsCredentials,
-          builderHome,
-          laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-          worktreeBase: worktreeRoot,
-          codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
         });
   const NO_SANDBOX_NOTE =
     "The sandbox is unavailable, so this terminal has none of the chat's MCP servers or setup.";
@@ -3253,15 +3181,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       git,
       gh: delivery.gh,
-      net: () => ({
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      }),
+      net: network,
       folderHold,
       clock,
     }),
-    carryOn: (chatId, text, shown) => {
-      chat.carryOn(chatId, text, shown);
+    carryOn: (chatId, text, shown, by) => {
+      chat.carryOn(chatId, text, shown, by);
     },
     log: logger.child({ component: 'chat-work' }),
     now: () => clock.now(),
@@ -3279,11 +3204,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,
       now: () => clock.now(),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       launch: conversationLaunch,
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
       prepareFullAccess: conversationPrepareFullAccess,
@@ -3307,6 +3228,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       firstChange: (chatId, kind) => {
         chatWork.firstChange(chatId, kind);
       },
+      ...(laneBrowsers === null ? {} : { endLaneBrowser: (id) => laneBrowsers.end(id) }),
     }),
   );
   const conversationFiles = createConversationFiles({
@@ -3320,6 +3242,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const laneLive = createLiveRegistry();
   // What each queued run waits for, and each verifying run's gate.
   const queueWaits = createQueueWaits({ state, clock });
+  const waitsAtHold = (id: WorkstreamId): boolean => {
+    const kind = queueWaits.get(id)?.kind;
+    return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
+  };
   const createdRunner = createRunner({
     starter,
     evals: evalsService,
@@ -3389,21 +3315,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...(watcher
       ? { afterSession: (id: WorkstreamId) => watcher.stepEnd(id).then(() => undefined) }
       : {}),
-    identifyProcess: (pid) => processes.identify(pid),
+    identifyProcess: (pid) => systemProcesses.identify(pid),
     // The reporter is made after the runner; a lane starts only once both exist.
     linearSnapshot: async (taskId) =>
       (await linearReads.snapshot(taskId)) ?? linearReporter.snapshot(taskId),
     ...(opts.laneBrief === undefined ? {} : { laneBrief: opts.laneBrief }),
   });
   runner = createdRunner;
-  const closedNoticeCards = resolveNoticeCards(state.db, inbox);
-  if (closedNoticeCards > 0) {
-    logger.info({ closed: closedNoticeCards }, 'closed open cards that are notices now');
-  }
-  // A setting-up card an earlier daemon left is a status now, kept in place for the task it names.
-  const turnedSettingUp = turnSettingUpCardsToStatus(state);
-  if (turnedSettingUp > 0)
-    logger.info({ turned: turnedSettingUp }, 'setting-up cards became statuses');
   // One gate for the scheduler and the parks of a lane run's work, which hold the task's next start.
   const keptWork = createKeptWorkGate(delivery);
   // Made once the services it starts tasks through exist; the scheduler starts after that.
@@ -3447,7 +3365,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     instanceId,
     logger,
     caps: laneCaps,
-    leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
+    leaseMs: DEFAULTS.leaseMs,
     tickMs: opts.tickMs ?? DEFAULTS.tickMs,
     branches: git,
     waitingForThisMac: (repoPath, batchId) => waitingForThisMac(state.db, repoPath, batchId),
@@ -3537,12 +3455,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     git,
     gate: turnCheckGate,
     bus,
-    processes,
+    processes: systemProcesses,
     logger: logger.child({ component: 'gate' }),
     clock,
     dataDir: opts.dataDir,
     sessionEnv: () => launcher.projectEnv(),
-    identifyProcess: (pid) => processes.identify(pid),
+    identifyProcess: (pid) => systemProcesses.identify(pid),
     timeoutMs: Math.min(TURN_CHECK_TIMEOUT_MS, limits.gateTimeoutMs),
   });
   // What the close and Abandon stop of a pass's checks: its pull request's, then its turn check.
@@ -3567,7 +3485,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     git,
     jobs: deliveryJobs,
     clock,
-    processes,
+    processes: systemProcesses,
     maxRecoveryAttempts: limits.maxRecoveryAttempts,
     logger,
     cleanShutdown,
@@ -3616,14 +3534,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         states: [WorkstreamState.Queued, WorkstreamState.Starting, WorkstreamState.Running],
         projectId,
       }).some((ws) => startWait(state.db, ws.id).waits > 0));
+  const closeFinishedReads = (): number =>
+    resolveFinishedReadCards(state.db, inbox, (id) => isHeldOn(state.db, id));
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
       resolveFinishedAssumptionCards(state.db, inbox);
+      closeFinishedReads();
       resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
-      // A fix task that was cancelled leaves its run's checks with no attempt: that run raises its card now.
+      // A fix task that ended with no change puts the checks it was filed for on the checklist now.
       const changed = TaskId.safeParse(event.entityId);
       if (changed.success) {
         try {
@@ -3647,15 +3568,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       }
     } else if (
       event.type === EventType.WorkstreamChanged &&
-      [WorkstreamState.Done, WorkstreamState.Failed, WorkstreamState.Cancelled].some(
-        (ended) => ended === event.data['to'],
-      )
+      TERMINAL_STATES.some((ended) => ended === event.data['to'])
     ) {
       watcher?.resolveSettledStrays().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not close the stray-write cards of an ended run');
       });
       // A stopped or cancelled run no longer waits to start: its account's card has nothing left to say.
       accounts.closeIdleStartCards(waitsToStart);
+      closeFinishedReads();
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
         shipWithoutStopped(getWorkstreamRow(state.db, ended.data).batchId);
@@ -3685,12 +3605,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const closedAtStart =
     closeFinishedSkippedCards(state.db, inbox) +
     closeSkippedCardsThatTell(state.db, inbox) +
-    closeStartRefusalsUnderTitleKeys(state.db, inbox) +
     closeGoneMergedWorktreeCards(state.db, inbox) +
     closeGoneOrphanWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
     resolveFinishedAssumptionCards(state.db, inbox) +
+    closeFinishedReads() +
+    closeOpenCheckCards(state.db, inbox) +
     resolveRerunFailedCards(state.db, inbox) +
     resolveCoveredFindingCards(state.db, inbox) +
     accounts.closeIdleStartCards(waitsToStart) +
@@ -3709,8 +3630,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A card a crash left waiting for triage takes the lane's rule, a routed card without its message gets
   // one. A send that was mid-post is looked for by its workspace's reply watch.
   for (const after of state.write((ctx) => sweepDrafts(ctx, draftOpts))) after();
-  // Slack tokens are kept by workspace: the old single item and contacts of no signed-in workspace go.
-  if (slackClients !== null) cleanUpSlackSignIns({ state, keychain: judgeKeychain, log: logger });
   // Labels say what each item is, and items of removed accounts or workspaces are reported once.
   void tidyKeychain({ state, keychain: judgeKeychain, slack: slackClients !== null, log: logger });
   const slackConnections = createSlackConnections({ state, off: slackClients === null });
@@ -3866,8 +3785,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             );
           }
   };
-  // A pass's copy: cut and installed, then its app, then the saved work put back; a stack project's app is
-  // first worked out by the copy setup, a session of the project's own account.
+  // A pass's copy: cut and installed, then its app, then the saved work put back. A project whose app isn't
+  // worked out waits on Work It Out.
   // The pictures browser the app's sign-in check loads pages with is made further on; each call waits for it.
   const cameraReady = Promise.withResolvers<PageCamera>();
   const passAppCamera: Pick<PageCamera, 'signIn' | 'shoot'> = {
@@ -3881,9 +3800,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     camera: passAppCamera,
     dataDir: opts.dataDir,
     now: () => clock.now().getTime(),
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     answers: appAnswers,
     ran: commandRan,
     stacks: copyStacks,
@@ -3901,14 +3818,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     memory: () => memoryHold.reading(),
     processes: systemProcessSnapshot(),
     containerMemory: containerMemory(),
+    listeners: systemListeners,
     openLedger: () =>
-      ledgerSweep && sandboxRoots
-        ? openPreviewLedger(
-            { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses },
-            (failure, error) => {
-              logger.warn({ failure, err: error }, 'a copy app ledger failed');
-            },
-          )
+      processLedgers
+        ? openPreviewLedger(processLedgers, (failure, error) => {
+            logger.warn({ failure, err: error }, 'a copy app ledger failed');
+          })
         : null,
     // Asked only at a hold, by which time the pass apps below exist.
     passLedger: (passId) => passApps.ledgerPath(passId),
@@ -3920,12 +3835,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'try-copy' }),
     runtime: copyAppRuntime,
     signIn: passAppSignIn,
-  });
-  // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
-  const passAppSignedInLoad = createSignedInLoad({
-    signIn: passAppSignIn,
-    camera: passAppCamera,
-    project: (projectId) => getProject(state.db, projectId),
   });
   // Each pass's own app, in its copy, on a port 10db picks: under the gate's sandbox, its processes in a ledger.
   const passApps = createPassApps({
@@ -3939,40 +3848,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     camera: passAppCamera,
     budget: copyAppRuntime,
     git,
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
   });
   restartPassApp = (passId) => {
     void passApps.restart(passId);
   };
-  const copySetup = createCopySetup({
+  const copySetupDrop = createCopySetupDrop({
     state,
     git,
     runner: {
       cancel: (id) => runner.cancel(id),
     },
     teardown: delivery.copyTeardown,
-    signIn: passAppSignIn,
-    signedInLoad: passAppSignedInLoad,
-    daemonPort: () => listenPort ?? opts.port,
-    onWorkQueued: () => {
-      delivery.onWorkQueued();
-    },
-    copyLog: (passId, log) => {
-      passApps.setupLog(passId, log);
-    },
-    clock,
-    logger: logger.child({ component: 'copy-setup' }),
-    waitsAtHold: (id) => {
-      const kind = queueWaits.get(id)?.kind;
-      return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
-    },
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    logger: logger.child({ component: 'drop-copy-setup' }),
   });
   // What a pass's copy reads of the project's onboarding run, which is built further on.
   const passOnboarding: PassOnboarding = {
@@ -3981,16 +3869,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
       return onboardingOfFiles.start(projectId, why, options);
     },
-    retry: (projectId) => {
-      if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
-      return onboardingOfFiles.retry(projectId);
-    },
     isWorkedOut: (projectId) => onboardingOfFiles?.isWorkedOut(projectId) ?? true,
     passDraft: (projectId) => onboardingOfFiles?.passDraft(projectId) ?? null,
   };
   const passCopyDeps: PassCopyDeps = {
     apps: passApps,
-    setup: copySetup,
+    setup: copySetupDrop,
     onboarding: passOnboarding,
     askAgain: (passId) => {
       pictures?.askAgain(passId);
@@ -3999,7 +3883,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
   const passOpenDeps: PassOpenWithCopyDeps = {
-    leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
     putBack: (input) => putBackKeptWork(passWork, input),
     copies: passCopies,
   };
@@ -4069,12 +3952,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     git,
     inbox,
     jobs: delivery.jobs,
-    processes,
+    processes: systemProcesses,
     shipper,
     starter,
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // An answer to a stopped pull request the last daemon was carrying out is finished.
+  resumeCiStopAnswers(delivery);
   // What a restore brought here without its worktree is made again, where the repository is here.
   remakeRestoredCopies({ ctx: delivery, starter, shipper });
   // A batch whose last run settled just before the daemon stopped has had no event since: it ships without a run
@@ -4124,28 +4009,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     bus,
     gate: gateRunner,
     dataDir: opts.dataDir,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     logger: logger.child({ component: 'preview' }),
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
   });
   const previewNow = preview;
   // A worktree lane's own app for one check_design, on a port of its own, under the same sandbox and ledger.
   const worktreePreviews = createWorktreePreviews({
     gate: gateRunner,
     dataDir: opts.dataDir,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     logger: logger.child({ component: 'worktree-preview' }),
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
   });
   // The project's own start command brings its dev stack up when a picture or the dev login finds the
   // app address down, run under the gate's sandbox with Docker allowed.
@@ -4157,25 +4032,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     logger: logger.child({ component: 'app-start' }),
     ran: commandRan,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     dockerSockets: () => dockerAccess(homedir(), launcher.projectEnv()).sockets,
     usesDocker: (project) => commandCallsDocker(git, project, project.appStartCommand),
   });
   appStart = appStartNow;
-  // The card an earlier build raised for a failed picture sign-in has a fold key nothing closes now.
-  for (const old of listOpenByFoldKeyPrefix(state.db, 'pictures-sign-in:')) inbox.withdraw(old.id);
-  // A hook card stores its answers, so an open one raised without Keep Off gains it here.
-  addKeepOffToOpenHookCards(state, (projectId, error) => {
-    logger.warn({ projectId, err: error }, 'could not add Keep Off to the open hook card');
-  });
   pictures = startPictures({
     appRuntime: copyAppRuntime,
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
     picturesNeed: (taskId) => readTaskPicturesNeed(state.db, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
     appAnswers,
+    logTail: maskedLogTail,
     onNoAnswer: (projectId) => {
       void previewNow.lost(projectId);
     },
@@ -4230,19 +4098,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     daemonPort: listening.promise,
     prepareBrowser,
     git,
-    signIn: {
-      gate: gateRunner,
-      dataDir: opts.dataDir,
-      now: () => clock.now().getTime(),
-      sessionEnv: () => launcher.projectEnv(),
-      rules: (project) => listPermissionRules(state.db, project.id, null),
-      checkouts: () => allCheckouts(state.db),
-      answers: appAnswers,
-      ran: commandRan,
-      stacks: copyStacks,
-      copyName,
-      statusAt: appStatusAt,
-    },
+    // The plain gate: what an onboarding proof allows for itself does not reach a picture run.
+    signIn: { ...passAppSignIn, gate: gateRunner },
     dataDir: opts.dataDir,
     clock,
     logger: logger.child({ component: 'pictures' }),
@@ -4367,15 +4224,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.warn({ err: error }, 'tasks on retired landing branches not moved');
     },
   );
-  // Pages of the projects listed at the first start take the labels the app's nav shows. It reads
-  // git, so it runs beside the start and ends with it.
-  const pageLabelsAbort = new AbortController();
-  const pageLabels = guessPendingPageLabels(
-    { state, git, logger: logger.child({ component: 'page-labels' }) },
-    pageLabelsAbort.signal,
-  ).catch((error: unknown) => {
-    if (!pageLabelsAbort.signal.aborted) logger.warn({ err: error }, 'page labels not guessed');
-  });
   const unsubscribeShip = subscribeShipTrigger(bus, state.db, shipper);
   // A copy waiting for room under its project's cap is cut when a copy at work ends, and once now:
   // recovery left a waiting copy as it was, so one whose room opened while the daemon was down goes on.
@@ -4404,7 +4252,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
-    ciFix: true,
     startTask: (taskId) => {
       startBaseFix(taskId);
     },
@@ -4449,15 +4296,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copyAppRuntime.lanesChanged();
     }
     if (event.type === EventType.SharingChanged) keepAwake.refresh();
-  });
-  // A record saved by anyone may settle, or open, a difference with agent-os at once.
-  const unsubscribeAgentOs = bus.subscribe((event) => {
-    if (event.type !== EventType.PrincipleSaved) return;
-    try {
-      agentOs.check();
-    } catch (error) {
-      logger.warn({ err: error }, 'could not compare agent-os with Knowledge');
-    }
   });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {
@@ -4577,15 +4415,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const evalSuggester = createEvalSuggester({
     db: state.db,
     git,
+    evals: evalsService,
     asker: areaNamer,
     logger: logger.child({ module: 'evals' }),
   });
   const unsubscribeEvalAssessment = subscribeEvalAssessment(
     bus,
     {
-      projectOfWorkstream: (id) => {
+      runOf: (id) => {
         try {
-          return getWorkstreamRow(state.db, id).projectId;
+          return getWorkstreamRow(state.db, id);
         } catch {
           return null;
         }
@@ -4595,16 +4434,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   );
   const github = createGithubServices({
     clock,
-    spawn: opts.githubLoginSpawn ?? spawnGhLogin({ git: gitBin }),
+    spawn: spawnGhLogin({ git: gitBin }),
     resolveGh: () => {
       ghBin = resolveGh(opts.ghPath);
       return ghBin;
     },
-    readLogin: () =>
-      delivery.gh.authLogin({
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      }),
+    readLogin: () => delivery.gh.authLogin(network()),
     env: () => delivery.networkEnv(),
     emit: (data) => {
       state.write((ctx) => {
@@ -4716,17 +4551,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reviewerHooks({
       state,
       log: logger.child({ component: 'shape-reviewer' }),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: shape.reviewerRuns,
       planFilesDir: (shapeId) => shape.planParts.filesDir(shapeId),
       launch: conversationLaunch,
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
   );
+  const radarLaunch = createRadarLaunch({
+    db,
+    launcher,
+    access: (projectId) => ({
+      checkout: getProject(db, projectId).repoPath,
+      home: homedir(),
+      protectedReads: guarded.map((p) => p.path),
+      sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
+    }),
+  });
   // Radar: a run is a session of its own on the explore engine that files one report.
   const radarRuns = createRadarRuns({
     state,
@@ -4743,22 +4584,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       judge,
       log: logger.child({ component: 'radar' }),
       git,
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: radarRuns,
-      launch: createRadarLaunch({
-        db,
-        launcher,
-        access: (projectId) => ({
-          checkout: getProject(db, projectId).repoPath,
-          home: homedir(),
-          protectedReads: guarded.map((p) => p.path),
-          sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
-        }),
-      }),
+      launch: radarLaunch,
       filesDir: (runId) => join(opts.dataDir, 'radar', runId),
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
@@ -4768,24 +4596,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     secondOpinionHooks({
       state,
       log: logger.child({ component: 'second-opinion' }),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: secondOpinionRuns,
       contextDir: (id) => contextDirOf(opts.dataDir, id),
       secretFiles: (root) => secretFilesIn(root),
-      launch: createRadarLaunch({
-        db,
-        launcher,
-        access: (projectId) => ({
-          checkout: getProject(db, projectId).repoPath,
-          home: homedir(),
-          protectedReads: guarded.map((p) => p.path),
-          sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
-        }),
-      }),
+      launch: radarLaunch,
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
   );
@@ -4794,28 +4609,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reporterHooks({
       state,
       log: logger.child({ component: 'linear-reporter' }),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: linearReporter,
       signIns: linearSignIns,
       launch: createReporterLaunch({ db, launcher }),
       prepare: createReporterPreparer({
         linearKeys: linearReads,
-        state,
-        inbox,
-        git,
+        ...sessionReadDeps,
         logger: logger.child({ component: 'linear-reporter' }),
         laneSandbox,
-        protectedPaths: guarded,
-        projectEnv: () => launcher.projectEnv(),
-        exportAwsCredentials,
-        builderHome,
-        laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-        worktreeBase: worktreeRoot,
-        codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
       }),
     }),
   );
@@ -4866,10 +4668,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     worktreeRoot,
     clock,
     logger: logger.child({ component: 'onboarding-repair' }),
-    waitsAtHold: (id) => {
-      const kind = queueWaits.get(id)?.kind;
-      return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
-    },
+    waitsAtHold,
   });
   const onboarding = createOnboarding({
     state,
@@ -4909,7 +4708,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     prover: createProver({
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
-      stacks: (roots) => watchStacks(delivery.copyContainers, roots),
       browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
       runHosts: onboardingHosts,
@@ -4952,6 +4750,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     backupsDir,
     worktreeRoot,
+    sandboxRoots: allSandboxRoots,
     migrationsDir,
     ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
     clock,
@@ -4991,7 +4790,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keepAwake,
     bandTrial,
     offsite,
-    agentOs,
     agentSkill,
     admission,
     gateSlots,
@@ -5000,12 +4798,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     updates,
     systemCheck: () =>
       opts.systemCheck
-        ? opts.systemCheck({ git: gitBin, gh: ghBin }, () =>
-            delivery.gh.authLogin({
-              env: delivery.networkEnv(),
-              timeoutMs: delivery.limits.networkTimeoutMs,
-            }),
-          )
+        ? opts.systemCheck({ git: gitBin, gh: ghBin }, () => delivery.gh.authLogin(network()))
         : noSystemCheck(),
     codexFeatures:
       opts.codexFeatures ??
@@ -5059,7 +4852,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       fetch: outbound,
       watches: replyWatches,
       draftOpts,
-      githubLogin: () => Promise.resolve(github.cachedLogin()),
       linear: linearImport,
       linearIssues,
       onSlackSharingSaved: () => {
@@ -5100,7 +4892,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       dataDir: opts.dataDir,
       laneLive,
       task: {
-        post: (taskId, message, how) => thread.postTaskMessage(taskId, message, how),
+        post: (taskId, message, by, how) => thread.postTaskMessage(taskId, message, by, how),
       },
     }),
     chat: createChatApiServices({
@@ -5119,10 +4911,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         gh: delivery.gh,
         filesDir: (conversationId) => chatFolder(opts.dataDir, conversationId),
         secretFilesOf: secretFilesIn,
-        net: () => ({
-          env: delivery.networkEnv(),
-          timeoutMs: delivery.limits.networkTimeoutMs,
-        }),
+        net: network,
       }),
       git: (repo, args) => runGit(repo, args, { bin: gitBin }),
       now: () => clock.now(),
@@ -5154,8 +4943,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       taskAttachmentThumbnail: (taskId, id) => attachmentThumbnail(db, taskId, id),
       openTaskAttachment: (taskId, id) => openTaskAttachment(db, taskId, id),
       listTaskLinks: (taskId) => taskLinks(db, taskId),
-      addTaskLink: (taskId, path) =>
-        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path),
+      addTaskLink: (taskId, path, by) =>
+        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path, by),
       removeTaskLink: (taskId, id) => {
         removeTaskLink({ state }, taskId, id);
       },
@@ -5163,6 +4952,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     knowledge: createKnowledgeServices({
       state,
       searchAvailable: knowledgeIndex.failed.length === 0,
+      git,
+      // The mid-size model: on real records the small one filed a rule where no task would see it.
+      suggestTags: createTagSuggester({
+        question: (projectId) =>
+          prepareProjectQuestion(projectQuestions, projectId, {
+            tier: ModelTier.Balanced,
+            effort: Effort.Low,
+          }),
+        log: logger.child({ component: 'tag-suggestions' }),
+      }),
     }),
     starter,
     sizing,
@@ -5181,15 +4980,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           ? undefined
           : { path: target.path, ...(target.line === undefined ? {} : { line: target.line }) },
       ),
+    openTaskInEditor: (taskId, signal) =>
+      openTaskFolderInEditor(passEditorOpens, copyOfTask(state.db, taskId)?.folder ?? null, signal),
     retryPassCopy: (passId, answer) => {
       retryPassCopy(delivery, passCopies, passId, answer);
     },
-    joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
+    joinPass: (passId, input, by) => joinPass(delivery, passId, input, by, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     discardKeptWorkWith: (taskId, inWrite) => discardKeptWorkWith(passWork, taskId, inWrite),
     passPullRequests,
     closes: passCloses,
-    signOff: (passId, taskId) => askSignOff(passTakeOuts, passId, taskId),
+    signOff: (passId, taskId) => {
+      askSignOff(passTakeOuts, passId, taskId);
+    },
     cancelSignOff: (passId, taskId) => {
       cancelSignOffWait(passTakeOuts, passId, taskId);
     },
@@ -5198,16 +5001,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     autoCeiling,
     worktreeRoot,
     git,
-    branchOnOrigin: (repoPath, branch) =>
-      git.branchOnOrigin(repoPath, branch, {
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      }),
+    branchOnOrigin: (repoPath, branch) => git.branchOnOrigin(repoPath, branch, network()),
     protectedRoots: [opts.dataDir, ...allSandboxRoots, worktreeRoot],
     areaNamer,
     projectIcons: createProjectIcons({ dataDir: opts.dataDir, state }),
-    listeners: opts.listeners ?? systemListeners,
-    probe: opts.probe ?? loopbackProbe(),
+    listeners: systemListeners,
+    probe: loopbackProbe,
     hazards: hazardAssessor,
     evals: evalsService,
     evalsAssessor,
@@ -5254,6 +5053,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   settleAssumptions();
   startFollowUps();
+  /** Starts one task by its project's delivery: a batch of one for pull requests, else the task itself. */
+  const startByDelivery = (
+    task: { readonly id: TaskId; readonly projectId: ProjectId; readonly title: string },
+    own: { readonly selfStarted?: boolean; readonly pulled?: boolean },
+  ): void => {
+    if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
+      services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
+    else services.startTask(task.id, undefined, own);
+  };
   /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
   const startOnItsOwn = (
     taskId: TaskId,
@@ -5261,10 +5069,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     opts: { readonly selfStarted?: boolean } = {},
   ): void => {
     try {
-      const task = getTask(db, taskId);
-      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
-      else services.startTask(taskId, undefined, opts);
+      startByDelivery(getTask(db, taskId), opts);
     } catch (error) {
       // The task stays on the board, where the builder can start it.
       logger.warn(
@@ -5298,10 +5103,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
-      const own = { selfStarted: true, pulled: true };
-      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
-      else services.startTask(task.id, undefined, own);
+      startByDelivery(task, { selfStarted: true, pulled: true });
     },
     together: {
       judge,
@@ -5330,11 +5132,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     // 10db started it by itself, so its run counts toward, and waits at, the daily ceiling.
     begin: (taskId) => {
-      const task = getTask(db, taskId);
-      const own = { selfStarted: true };
-      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, own);
-      else services.startTask(taskId, undefined, own);
+      startByDelivery(getTask(db, taskId), { selfStarted: true });
     },
     endRun: async (taskId) => {
       const run = latestWorkstreamOf(db, taskId);
@@ -5369,26 +5167,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startAnsweredHolds();
   const build = opts.build ?? null;
   let selfUpdate: SelfUpdate | null = null;
-  // What an update waits for, as counts. A queued ship, checkout return or cleanup is a delivery job
-  // before it is a row. A lane or gate parked by the drain has begun nothing: it is not cut off by
-  // the quit (the stop leaves its saved action for recovery), and counting it would keep the drain
-  // going for ever. A shaping conversation with a turn under way counts: it is no workstream, and
-  // the quit would cut off the answer in front of the builder. The drain and the install's hold park
-  // a turn that has not started (it waits in one of them, so `parked()` takes it off the count, and
-  // the quit tells the builder it went unanswered); one running finishes. A lane waiting on a card counts until the drain begins and not after: it runs nothing, the quit ends
-  // its session and recovery parks it on its card again, so it must not hold the install, and every
-  // lane behind it, for as long as the builder leaves the card.
-  // `shapes`, `batches` and `jobs` are the kinds of work among `working` that are no lane or gate, so
-  // a drain only they hold can say where to look instead of naming a running step the Board lacks.
-  // `steps` names the lanes and gates; one that waits at a hold runs nothing, so it is not named.
-  const midSessionWaits = (): {
-    working: number;
-    steps: string[];
-    waitingOnCard: number;
-    batches: number;
-    jobs: number;
-    shapes: { id: ShapeId; title: string }[];
-  } => {
+  // What an update waits for: midSessionWork's counts, as SelfUpdateStatusDto.midSession describes them,
+  // less what is parked at the drain, the install's hold or the load guard. That has begun nothing and
+  // the quit cuts nothing off (a lane's saved action is left for recovery), so counting it would keep
+  // the drain going for ever.
+  const midSessionWaits = (): SelfUpdateStatusDto['midSession'] => {
     const waitingOnCard = countWaitingOnCard(state.db);
     const shapeTurns = shape.turnSnapshot();
     const working = Math.max(
@@ -5408,10 +5191,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     return {
       working,
       steps: listLanesAtWork(state.db)
-        .filter((lane) => {
-          const kind = queueWaits.get(lane.id)?.kind;
-          return kind !== QueueWaitKind.Update && kind !== QueueWaitKind.Machine;
-        })
+        .filter((lane) => !waitsAtHold(lane.id))
         .map((lane) => lane.title),
       waitingOnCard,
       batches: countBatchesInFlight(state.db),
@@ -5448,18 +5228,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       updateLogger.warn({}, 'gh is not installed, so the app cannot update itself');
     } else {
       const ghExec = createSystemGhExec(ghTools);
-      const ghCall = () => ({
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      });
       const updateIntervalMs = opts.selfUpdate?.intervalMs ?? DEFAULTS.selfUpdateIntervalMs;
       const fromRelease = build.channel === UpdateChannel.Release;
       const github = fromRelease
         ? createPublishedRelease({ fetch: outbound, clock })
         : {
-            headOf: githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
-            isAhead: githubMainIsAhead(ghExec, ghCall),
-            commitSubjects: githubCommitSubjects(ghExec, ghCall),
+            headOf: githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, network)),
+            isAhead: githubMainIsAhead(ghExec, network),
+            commitSubjects: githubCommitSubjects(ghExec, network),
           };
       selfUpdate = createSelfUpdate({
         state,
@@ -5577,7 +5353,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         availableCommit: progress?.availableCommit ?? null,
         readyCommit: progress?.readyCommit ?? null,
         installRequested: progress?.installRequested ?? false,
-        updatedTo: progress?.updatedTo ?? null,
         notInstalling: progress?.notInstalling ?? null,
         waitMinutes: selfUpdateWaitMinutes(state.db),
         waitingSince: progress?.waitingSince?.toISOString() ?? null,
@@ -5592,10 +5367,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     installNow: () => {
       selfUpdate?.installNow();
-      return selfUpdateServices.selfUpdateStatus();
-    },
-    dismissUpdated: () => {
-      selfUpdate?.dismissUpdated();
       return selfUpdateServices.selfUpdateStatus();
     },
     setSelfUpdate: (enabled) => {
@@ -5805,7 +5576,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const radar = createRadar({
     state,
     runs: radarRuns,
-    inbox,
     services,
     chat,
     topics: radarTopics,
@@ -5833,21 +5603,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     tickets: streamTickets,
     sockets: deviceSockets,
     skillVersion: agentSkill.shippedVersion(),
-    devUiOrigin: opts.devUiOrigin ?? null,
     devUiOrigins: () => devUiOrigins(db, opts.devUiOrigin ?? null),
     // Only when a dev UI is opted in; it reads and nothing else, and outlives a restart.
     devUi: opts.devUiOrigin ? { token: devUiToken(opts.dataDir), mayRead: devUiMayRead } : null,
     selfUpdate: selfUpdateServices,
     startedAt,
-    allowedOrigins: [
-      ...(opts.allowedOrigins ?? UI_ORIGINS),
-      ...(opts.devUiOrigin ? [opts.devUiOrigin] : []),
-    ],
+    allowedOrigins: [...UI_ORIGINS, ...(opts.devUiOrigin ? [opts.devUiOrigin] : [])],
     token,
     agentSkillToken,
     services,
+    askFirst: {
+      whatGoes: createWhatGoes({
+        db,
+        git,
+        services,
+        radar: radar.routes,
+        selfUpdate: selfUpdateServices,
+      }),
+      now: () => clock.now(),
+    },
     taskRemoval: services,
-    builderMcp: createBuilderMcpHandler({ services, log: logger }),
     screens: {
       claim: (signal, ask) => screenBroker.claim(signal, ask),
       release: (id) => screenBroker.release(id),
@@ -5914,7 +5689,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       pictures: picturesNow,
       serveWorktree: (input) =>
         worktreePreviews.serve({ ...input, avoid: listenPort === null ? [] : [listenPort] }),
-      copySetup,
       onboardingTools: (workstreamId) => onboardingTools({ db, onboarding }, workstreamId),
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
@@ -5927,7 +5701,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           }),
         headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
-          await services.patchProject(projectId, { devLoginCommand });
+          await services.patchProject(projectId, { devLoginCommand }, Answerer.Builder);
         },
         tried: (projectId, attempt) => {
           noteSignInSetupTry({ state, inbox }, projectId, attempt);
@@ -5944,7 +5718,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
       ...(laneBrowsers === null
         ? {}
-        : { laneBrowser: { browsers: laneBrowsers, sessionOf: (id) => live.get(id)?.browser } }),
+        : {
+            laneBrowser: {
+              browsers: laneBrowsers,
+              sessionOf: (id) => live.get(id)?.browser ?? chatOfSession(id)?.browser,
+              whyNot: (id) => chatOfSession(id)?.noBrowser,
+            },
+          }),
       reporter: linearReporter,
       radar: radar.tools,
       reviewer: shape.reviewerRuns,
@@ -5965,15 +5745,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           gh: delivery.gh,
           filesDir: (conversationId) => chatFolder(opts.dataDir, conversationId),
           repoOf: (projectId) => getProject(state.db, projectId).repoPath,
+          baseBranchOf: (projectId) => getProject(state.db, projectId).baseBranch,
           placeOf: (chatId) => {
             const row = getChat(state.db, chatId);
             return { place: row.workPlace, worktree: row.worktreePath };
           },
           secretFilesOf: secretFilesIn,
-          net: () => ({
-            env: delivery.networkEnv(),
-            timeoutMs: delivery.limits.networkTimeoutMs,
-          }),
+          net: network,
           takeHere: (chatId) => {
             chatWork.takeHereForGitTool(chatId);
           },
@@ -5999,13 +5777,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   doneFindings.start();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
   takeover.recover();
-  await finishSeals({
-    state,
-    engine: exploreEngine,
-    chat,
-    tasks: { start: (taskId) => services.startTask(taskId) },
-    logger: logger.child({ component: 'do-it' }),
-  });
   const wss = new WebSocketServer({ noServer: true });
   keepSocketsAlive(wss, clock, logger.child({ component: 'events', listener: Listener.Main }));
   const server = serve({
@@ -6053,21 +5824,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startedAt: startedAt.toISOString(),
       mailbox: skillMailbox?.dir ?? null,
     },
-    token,
+    opts.uiTokenHandedOver === true ? agentSkillToken : token,
     agentSkillToken,
   );
-  // Once the daemon listens, off the event loop, which a lane can fill with names; `stop()` ends it.
-  const systemTempAbort = new AbortController();
-  const systemTempSwept = (
-    sandboxRoots === null
-      ? Promise.resolve()
-      : sweepSystemTempDirs(sandboxRoots.systemTemps, systemTempAbort.signal).then((report) => {
-          logSweep(report, "10db's temp dirs");
-        })
-  ).catch((error: unknown) => {
-    logger.warn({ err: error }, "could not sweep 10db's temp dirs from the system temp dirs");
-  });
-
   // Every project's folders are listed once in the background, at launch and when one is added, so a chat's
   // start checks timestamps instead of reading each tree. One project at a time, to keep the disk free.
   const openReadsAbort = new AbortController();
@@ -6125,6 +5884,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     async () => {
       const local = await backupDatabase(db, backupsDir, 'nightly', clock.now());
       pruneBackups(backupsDir, 'nightly', DEFAULTS.nightlyBackupsKept);
+      // Only once tonight's backup holds what it removes: a backup that failed threw above.
+      retireUntouchedFiled({ state, logger });
       // After the local copy, so a Drive that is offline or full costs nothing but its own copy; it never throws.
       await offsite.run(local);
       await pruneSessionEvents();
@@ -6171,11 +5932,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   statusSweep.start();
   stoppedRuns.start();
   gateCrashSweep.start();
-  agentOs.start();
   createdScheduler.requestTick();
   // A guard never started holds nothing. A test that gives its own reads wants it sampling.
   if (opts.monitors === true || opts.load !== undefined) loadGuard.start();
   memoryHold.start();
+  if (opts.monitors === true) fileChangeService.start();
   prWatch.start();
   // Each pull-request project's base is read once, so its settings show how it lands pull requests.
   void landingProtections.refreshProjects();
@@ -6200,12 +5961,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   reviewRoad?.mailbox.start();
   // A note left Pending by an earlier daemon is cropped again.
   reviewRoad?.crops.wake();
+  agentSkill.onceServing();
   logger.info({ port, dataDir: opts.dataDir }, 'daemon started');
 
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
     openReadsAbort.abort();
     unsubscribeOpenReads();
+    // It waits only for an agent tool writing its own settings, so the rest stops beside it.
+    const agentToolsSettled = agentSkill.stop();
     judgeLog.stop();
     bandTrial.stop();
     try {
@@ -6243,8 +6007,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       statusSweep.stop();
       await stoppedRuns?.stop();
       gateCrashSweep.stop();
-      unsubscribeAgentOs();
-      agentOs.stop();
       precedents.stop();
       // A move under way leaves its worktree and its row for the next start to finish.
       chatMovesAbort.abort();
@@ -6274,10 +6036,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await prWatch.stop();
       await Promise.all([replyWatches.stop(), timerWatch.stop()]);
       retiredLandingsAbort.abort();
-      pageLabelsAbort.abort();
-      await Promise.all([retiredLandings, pageLabels]);
-      systemTempAbort.abort();
-      await systemTempSwept;
+      await retiredLandings;
       backupsAbort.abort();
       await rootsKeptOutOfBackups;
       // A pass's gate and review on its pushed tip run outside the delivery jobs, as its turn checks do.
@@ -6368,14 +6127,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // After the runner: a lane or gate held for load ends on its own stop, and nothing samples again.
       loadGuard.stop();
       memoryHold.stop();
-      updateDrain.stop();
-      installHold.stop();
+      fileChangeService.stop();
+      updateDrain.end();
+      installHold.end();
       // After every source that holds or releases a line: a pending timer must not write to the closed database.
       status.stop();
       // After the runner too: what its sessions could not stop stays for the next start.
       ledgerSweep?.stop();
       await preparer.idle();
       await loginStopped;
+      await agentToolsSettled;
       // A tick asked for before the stop may still be reading the branches; it launches nothing now,
       // but it reads and writes the database until it ends.
       await createdScheduler.idle();
@@ -6414,15 +6175,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
 
   return {
     url,
-    port,
-    mcpUrl,
     token,
     state,
-    runner: createdRunner,
     scheduler: createdScheduler,
-    benchmarks,
-    refreshModels,
-    judge,
     stop() {
       stopping ??= shutdown();
       return stopping;

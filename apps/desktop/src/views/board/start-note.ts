@@ -33,7 +33,6 @@ export const START_ANSWER_MS = 30_000;
 /** What a card says about its Start: it is on its way, it was refused, or nothing came back. */
 export interface StartNote {
   readonly kind: 'starting' | 'refused' | 'unanswered';
-  /** One plain line for the card. */
   readonly line: string;
   /** Whether an Inbox card holds the details. */
   readonly inbox: boolean;

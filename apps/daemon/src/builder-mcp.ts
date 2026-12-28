@@ -5,9 +5,6 @@ import { createBuilderBridge } from './builder-bridge';
 import { EnvError, loadDataDirEnv } from './env';
 import { defaultDataDir } from './runtime-files';
 
-/** A call that gets no answer in this long fails; a task start can take a few seconds. */
-const CALL_TIMEOUT_MS = 60_000;
-
 let dataDir: string;
 try {
   // Only the data dir is read: a client passes its own environment, and a stray daemon variable
@@ -18,7 +15,7 @@ try {
   process.exit(1);
 }
 
-const bridge = createBuilderBridge({ dataDir, timeoutMs: CALL_TIMEOUT_MS });
+const bridge = createBuilderBridge({ dataDir });
 // The client closing our stdin is how a session ends.
 process.stdin.on('close', () => {
   process.exit(0);

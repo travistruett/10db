@@ -1,7 +1,6 @@
 import {
   RIGORS,
   StepRole,
-  type CellSetting,
   type PlaybookCellDto,
   type PlaybookDto,
   type PlaybookRowDto,
@@ -21,15 +20,17 @@ function layers(playbook: PlaybookScopes) {
   ];
 }
 
-/** The first non-null field a layer sets, else the default's, with who set it. */
-function pick<K extends keyof CellSetting>(
+/** The first non-null field a layer's row or cell sets, else the default's, with who set it. */
+function pick<R, K extends keyof R, D>(
   field: K,
-  found: readonly { readonly source: PlaybookSource; readonly cell: CellSetting }[],
-  fallback: CellSetting | undefined,
-): { value: CellSetting[K]; source: PlaybookSource } {
-  const set = found.find((f) => f.cell[field] !== null);
-  if (set !== undefined) return { value: set.cell[field], source: set.source };
-  return { value: fallback?.[field] ?? null, source: 'default' };
+  found: readonly { readonly source: PlaybookSource; readonly record: R }[],
+  fallback: D,
+) {
+  for (const { source, record } of found) {
+    const value = record[field];
+    if (value !== null) return { value, source };
+  }
+  return { value: fallback, source: 'default' as const };
 }
 
 /**
@@ -41,35 +42,18 @@ export function playbookView(playbook: PlaybookScopes): PlaybookDto {
   const sources = layers(playbook);
   const rows = RIGORS.map((rigor: Rigor): PlaybookRowDto => {
     const found = sources.flatMap(({ source, scope }) =>
-      scope.rows.filter((r) => r.rigor === rigor).map((row) => ({ source, row })),
+      scope.rows.filter((r) => r.rigor === rigor).map((record) => ({ source, record })),
     );
     const fallback = DEFAULT_PROCESS[rigor];
-    const steps = found.find((f) => f.row.steps !== null);
-    const rounds = found.find((f) => f.row.reviewRounds !== null);
-    const fix = found.find((f) => f.row.fixBy !== null);
-    const approves = found.find((f) => f.row.approvesPlan !== null);
-    const inBuild = found.find((f) => f.row.plansInBuild !== null);
-    const ships = found.find((f) => f.row.ships !== null);
+    const steps = pick('steps', found, DEFAULT_ROWS[rigor]);
     return {
       rigor,
-      steps: {
-        value: [...(steps?.row.steps ?? DEFAULT_ROWS[rigor])],
-        source: steps?.source ?? 'default',
-      },
-      reviewRounds: {
-        value: rounds?.row.reviewRounds ?? defaultReviewRounds(rigor, playbook),
-        source: rounds?.source ?? 'default',
-      },
-      fixBy: { value: fix?.row.fixBy ?? fallback.fixBy, source: fix?.source ?? 'default' },
-      approvesPlan: {
-        value: approves?.row.approvesPlan ?? fallback.approvesPlan,
-        source: approves?.source ?? 'default',
-      },
-      plansInBuild: {
-        value: inBuild?.row.plansInBuild ?? fallback.plansInBuild,
-        source: inBuild?.source ?? 'default',
-      },
-      ships: { value: ships?.row.ships ?? fallback.ships, source: ships?.source ?? 'default' },
+      steps: { value: [...steps.value], source: steps.source },
+      reviewRounds: pick('reviewRounds', found, defaultReviewRounds(rigor, playbook)),
+      fixBy: pick('fixBy', found, fallback.fixBy),
+      approvesPlan: pick('approvesPlan', found, fallback.approvesPlan),
+      plansInBuild: pick('plansInBuild', found, fallback.plansInBuild),
+      ships: pick('ships', found, fallback.ships),
     };
   });
   const cells = RIGORS.flatMap((rigor) =>
@@ -77,15 +61,15 @@ export function playbookView(playbook: PlaybookScopes): PlaybookDto {
       const found = sources.flatMap(({ source, scope }) =>
         scope.cells
           .filter((c) => c.rigor === rigor && c.role === role)
-          .map((cell) => ({ source, cell })),
+          .map((record) => ({ source, record })),
       );
       const fallback = DEFAULT_CELLS[rigor][role];
       return {
         rigor,
         role,
-        personaId: pick('personaId', found, fallback),
-        model: pick('model', found, fallback),
-        effort: pick('effort', found, fallback),
+        personaId: pick('personaId', found, fallback?.personaId ?? null),
+        model: pick('model', found, fallback?.model ?? null),
+        effort: pick('effort', found, fallback?.effort ?? null),
       };
     }),
   );

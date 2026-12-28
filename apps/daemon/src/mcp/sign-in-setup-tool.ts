@@ -37,7 +37,6 @@ export interface SignInSetup {
     sha: string,
     forRun: WorkstreamId,
   ): Promise<TryCopyResult>;
-  /** The commit a folder's HEAD is at. */
   headOf(folder: string): Promise<string>;
   /** Saves the project's dev login, as Settings › App Preview does. */
   save(projectId: ProjectId, command: string): Promise<void>;

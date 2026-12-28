@@ -153,11 +153,7 @@ export interface RunPatcher {
  * lists, so a run's change patches its row and no list is read whole. A run that cannot be read (removed, or
  * the daemon unreachable) leaves the lists to be read again.
  */
-export function createRunPatcher(
-  queryClient: QueryClient,
-  client: DaemonClient,
-  windowMs: number = INVALIDATION_WINDOW_MS,
-): RunPatcher {
+export function createRunPatcher(queryClient: QueryClient, client: DaemonClient): RunPatcher {
   const held = new Set<WorkstreamId>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -183,7 +179,7 @@ export function createRunPatcher(
   return {
     add(id) {
       held.add(id);
-      timer ??= setTimeout(flush, windowMs);
+      timer ??= setTimeout(flush, INVALIDATION_WINDOW_MS);
     },
     cancel() {
       clearTimeout(timer);

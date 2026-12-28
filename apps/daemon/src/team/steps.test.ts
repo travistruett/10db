@@ -15,10 +15,7 @@ import { retryWorkstream } from './steps';
 let close: (() => void) | undefined;
 afterEach(() => close?.());
 
-// Value: protects=a retried run with no batch in a pull-request project being refused instead of
-// queued; fails_when=the retry queues it, where it waits for a batch that never opens, with no card;
-// why_new=escaped bug (a Spend More Attempts left a run QUEUED for ever); no_claim=a fresh start of
-// the task cuts a batch.
+// A Spend More Attempts once left a run QUEUED for ever.
 describe('retrying a run that has no batch', () => {
   it('refuses once the project delivers by pull request, leaving the run failed', () => {
     const test = createTestStore();

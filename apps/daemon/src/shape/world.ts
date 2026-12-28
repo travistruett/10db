@@ -1,6 +1,6 @@
 import {
-  NotFoundError,
   Delivery,
+  isFromAgent,
   landingTarget,
   ShapeMessageAuthor,
   ShapeMessageKind,
@@ -14,6 +14,7 @@ import {
   type ShapeId,
   type ConversationItemId,
   type TaskId,
+  orNull,
 } from '@10db/contracts';
 import {
   decisionSuccessor,
@@ -23,6 +24,7 @@ import {
   getProject,
   getShape,
   getTask,
+  getTaskByExternal,
   isSpentTask,
   latestWorkstreamOf,
   listPeople,
@@ -67,12 +69,29 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
     listShapeMessages(db, shapeId)
       .filter(
         (m) =>
-          (m.author === ShapeMessageAuthor.Builder && m.kind === ShapeMessageKind.Text) ||
+          (m.author === ShapeMessageAuthor.Builder &&
+            m.kind === ShapeMessageKind.Text &&
+            !isFromAgent(m.body)) ||
           m.kind === ShapeMessageKind.Event,
       )
       .map((m) => m.id),
   );
   const proposals = listShapeProposals(db, shapeId);
+  // An accepted task whose issue was already on the Board got no link: its key stands for that card. The
+  // card stays out of `created`, so the plan can't change or remove it.
+  for (const row of proposals.filter((r) => r.state === ShapeProposalState.Accepted)) {
+    const drafts =
+      row.kind === 'task'
+        ? [{ key: row.key, external: ShapeProposalBody.task.parse(row.body).external }]
+        : row.kind === 'goal'
+          ? ShapeProposalBody.goal.parse(row.body).tasks
+          : [];
+    for (const { key, external } of drafts) {
+      if (external === undefined || convertedTasks.has(key)) continue;
+      const card = getTaskByExternal(db, project.id, external);
+      if (card !== null) convertedTasks.set(key, card.id);
+    }
+  }
   // A removal, from a converted proposal or the task's own Remove action, cancels its task and leaves
   // the link, so the key stays in `convertedTasks`. The task's status covers both doors.
   const removedIds = new Set<TaskId>([
@@ -103,12 +122,7 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
       if (convertedGoals.has(id)) return true;
       if (discussed !== id) return false;
       // A discussed goal that has been removed since takes nothing.
-      try {
-        return getGoal(db, id).projectId === project.id;
-      } catch (error) {
-        if (error instanceof NotFoundError) return false;
-        throw error;
-      }
+      return orNull(() => getGoal(db, id))?.projectId === project.id;
     },
     storedSources: new Set(proposals.map((r) => r.key)),
     storedKeys: new Set(proposals.flatMap((r) => [r.key, ...tasksInside(r)])),

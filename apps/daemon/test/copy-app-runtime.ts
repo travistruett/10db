@@ -37,6 +37,8 @@ export function copyAppRuntime(
     readonly copyName?: CopyNameOf;
     /** Opens the app process ledger; absent, a test app has no host process proof. */
     readonly openLedger?: Parameters<typeof createAppRuntime>[0]['openLedger'];
+    /** The Mac's TCP listeners; absent, there are none. */
+    readonly listeners?: Parameters<typeof createAppRuntime>[0]['listeners'];
     /** The project's permission rules, as its commands are given them; absent, it has none. */
     readonly rules?: SignInDeps['rules'];
   } = {},
@@ -94,6 +96,7 @@ export function copyAppRuntime(
     camera: extra.camera ?? { shoot: unused },
     daemonPort: () => 4000,
     openLedger: extra.openLedger ?? (() => null),
+    listeners: extra.listeners ?? (() => Promise.resolve([])),
     passLedger: extra.passLedger ?? (() => null),
     // An idle Mac with no engine and no process to measure.
     memory:

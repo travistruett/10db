@@ -78,7 +78,7 @@ function rank(c: Candidate, query: string, words: readonly string[]): number | n
 export function searchSettings(
   query: string,
   index: readonly SettingsIndexEntry[],
-  sections: readonly SettingsSection[] = SETTINGS_SECTIONS.filter((s) => s.built),
+  sections: readonly SettingsSection[] = SETTINGS_SECTIONS,
 ): readonly SettingsHit[] {
   const text = query.trim().toLowerCase();
   if (text === '') return [];

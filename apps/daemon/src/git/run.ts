@@ -153,9 +153,10 @@ function abortReason(signal: AbortSignal): Error {
  * Runs one local git call in `repo` with `DAEMON_GIT_CONFIG`, a cleaned environment and a timeout.
  * Resolves with stdout as bytes; rejects with a `GitError` on a non-zero exit, a timeout or too much
  * output. With `capBytes`, stdout beyond that many bytes is not wanted: the child is killed once it
- * has printed them, and what it printed so far resolves, whatever the child's exit.
+ * has printed them, so a huge output is never held, and what it printed so far resolves, whatever
+ * the child's exit; the caller sees only that the result is `capBytes` long.
  */
-function runGitBytes(
+export function runGitBytes(
   repo: string,
   args: readonly string[],
   opts: RunOptions,
@@ -237,18 +238,4 @@ export async function runGit(
   opts: RunOptions,
 ): Promise<string> {
   return (await runGitBytes(repo, args, opts)).toString('utf8');
-}
-
-/**
- * The first `capBytes` bytes of stdout, or all of it when it is shorter. A call that prints more is
- * killed once it has printed them, so a huge output is never held; the caller sees only that the
- * result is `capBytes` long.
- */
-export function runGitCapped(
-  repo: string,
-  args: readonly string[],
-  opts: RunOptions,
-  capBytes: number,
-): Promise<Buffer> {
-  return runGitBytes(repo, args, opts, capBytes);
 }

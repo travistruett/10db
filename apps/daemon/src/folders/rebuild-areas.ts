@@ -93,7 +93,6 @@ const hintOf = (page: PlannedPage, name: string): PageHint => ({
   label: page.label,
 });
 
-/** The files of `files` that `area`'s globs match. */
 const filesOf = (area: AreaDef, files: readonly string[]): string[] =>
   files.filter((f) => area.globs.some((g) => globReaches(f, g)));
 

@@ -1,3 +1,10 @@
 .suite:hover {
   background: var(--mantine-color-default-hover);
 }
+
+/* A cell whose lines are cut: it asks the table for no width of its own, so a long line never pushes the
+   columns after it past the panel's edge. */
+.fit {
+  width: 0;
+  min-width: 100%;
+}

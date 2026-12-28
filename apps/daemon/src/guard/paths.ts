@@ -1,6 +1,7 @@
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, resolve, sep } from 'node:path';
 import { areaGlobCovers, hasGitPartIn, type AreaDef, type HazardDef } from '@10db/contracts';
+import { isMissing } from '../error-code';
 
 const MAX_LINK_HOPS = 40;
 const MAX_PATH_LENGTH = 4096;
@@ -18,26 +19,23 @@ export function isOverLongPath(p: string): boolean {
 /** Whether the file system folds case, so `PACKAGE.JSON` and `package.json` are the same file. */
 const CASE_INSENSITIVE = process.platform === 'darwin' || process.platform === 'win32';
 
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
 /** A path cannot be resolved the way the kernel would: a link loop, or `..` past a missing part. */
 export class PathResolutionError extends Error {
   override readonly name = 'PathResolutionError';
 }
 
 /**
- * Resolves `p` the way the kernel opens it, without requiring it to exist. A resolved directory
- * and a stack of the components that remain (the next one on top) are kept: `.` is skipped, `..`
- * goes to the resolved directory's parent, and a link's target components go on top of the stack
- * (an absolute target restarts at its root). A link, even a dangling one, is therefore followed
- * through its target, and a `..` inside a link target applies to where the link really leads.
- * Components after the first missing one are appended as written; a `..` among them throws, as the
- * kernel would fail it. A path that cannot be examined (EACCES, ENOTDIR) or loops through links
- * throws, and so does one longer than `isOverLongPath` allows.
+ * The real path `p` names, following links through every existing component; `p` need not exist. It
+ * resolves `p` the way the kernel opens it. A resolved directory and a stack of the components that
+ * remain (the next one on top) are kept: `.` is skipped, `..` goes to the resolved directory's
+ * parent, and a link's target components go on top of the stack (an absolute target restarts at its
+ * root). A link, even a dangling one, is therefore followed through its target, and a `..` inside a
+ * link target applies to where the link really leads. Components after the first missing one are
+ * appended as written; a `..` among them throws, as the kernel would fail it. A path that cannot be
+ * examined (EACCES, ENOTDIR) or loops through links throws, and so does one longer than
+ * `isOverLongPath` allows.
  */
-function resolveThroughLinks(p: string): string {
+export function realPathOf(p: string): string {
   if (isOverLongPath(p)) throw new PathResolutionError('a path is too long to resolve');
   let directory = parse(p).root;
   const stack = p.slice(directory.length).split(sep).reverse();
@@ -73,11 +71,6 @@ function resolveThroughLinks(p: string): string {
   return realpathSync.native(directory);
 }
 
-/** The real path `p` names, following links through every existing component; `p` need not exist. Throws when a component cannot be examined (EACCES, ENOTDIR), a `..` follows a missing part, links loop, or `p` is too long. */
-export function realPathOf(p: string): string {
-  return resolveThroughLinks(p);
-}
-
 /**
  * The repo-relative paths a file path names, read both ways: as the kernel opens it (links resolve
  * as they are met, and `..` follows them), and with `..` collapsed as text first. Inside only when
@@ -90,13 +83,10 @@ export function resolveInRepoReadings(
 ): { inside: true; rels: string[] } | { inside: false } {
   try {
     const root = realpathSync.native(repoPath);
-    const base = resolve(repoPath);
-    const readings = [
-      resolveThroughLinks(isAbsolute(filePath) ? filePath : `${base}${sep}${filePath}`),
-      resolveThroughLinks(resolve(base, filePath)),
-    ];
+    const { paths, complete } = realPathReadings(joinedAsWritten(resolve(repoPath), filePath));
+    if (!complete) return { inside: false };
     const rels: string[] = [];
-    for (const target of readings) {
+    for (const target of paths) {
       const rel = relative(root, target);
       if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         return { inside: false };
@@ -156,6 +146,11 @@ export function isSecretFileName(name: string): boolean {
   return foldPathCase(name).startsWith(SECRET_FILE_PREFIX) && !isEnvTemplateName(name);
 }
 
+/** `path` from `base` with its `..` kept as written, for `realPathReadings`. */
+export function joinedAsWritten(base: string, path: string): string {
+  return isAbsolute(path) ? path : `${base}${sep}${path}`;
+}
+
 /**
  * The real paths an absolute path names on each reading that resolves: as the kernel opens it, and
  * with `..` collapsed as text first. `complete` is false when a reading cannot be resolved (a `..`
@@ -169,7 +164,7 @@ export function realPathReadings(p: string): {
   let complete = true;
   for (const reading of [p, resolve(p)]) {
     try {
-      const real = resolveThroughLinks(reading);
+      const real = realPathOf(reading);
       if (!paths.includes(real)) paths.push(real);
     } catch {
       complete = false;

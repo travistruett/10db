@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-01
 - **Amends:** `~/Agents/notes/10db/specs/2026-12-01-a-linear-project-runs-to-done-design.md` (the Out of moves row: "A coordinating agent can take it")
+- **Amended by:** `decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`, the Out of moves card for checks still unproven, or whose fix task was cancelled
 
 ## Decision
 

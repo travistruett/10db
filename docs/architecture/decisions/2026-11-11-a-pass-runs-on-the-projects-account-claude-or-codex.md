@@ -18,7 +18,7 @@
   turn completes; the session reports it then as the `consumed` event the runner already reads.
 - **A message a turn dropped goes back to 10db's queue.** A turn that fails, or that the guard interrupts, before
   taking a message it was handed drops it; the session reports it on `turn_complete` as `dropped`. For a page
-  the runner hands it back (`markTaskMessagesHandedBack`: no longer pushed, its uuids kept, never taken back as
+  the runner hands it back (no longer pushed, its uuids kept, never taken back as
   unsent) and fails the turn, so Retry Turn or the builder's next message sends it, under a fresh uuid. A turn
   the handle's own `interrupt` stopped reports nothing dropped: its caller pushes again what the receipt does not
   name.

@@ -10,7 +10,7 @@ import { copyIncludedFiles, type IncludeResult } from './worktree-include';
 import { seedDirs, seedWorktree } from './worktree-seed';
 
 /**
- * Brings a new worktree's ignored directories and packages in, for a batch's cut and a session's alike: the
+ * Brings a new worktree's ignored directories and packages in, for a batch's cut, its repair and a session's alike: the
  * seed is cloned from the checkout, then the install makes it match the worktree's own lockfile.
  *
  * A shared lane writes the main checkout's ignored directories, `node_modules` included, and a clone would carry
@@ -36,6 +36,8 @@ export async function seedAndInstall(
      * neither its other ignored directories nor the files `.worktreeinclude` names.
      */
     readonly packagesOnly?: boolean;
+    /** False for a repair: only a cut builds or sweeps `node_modules` templates. */
+    readonly buildTemplates?: boolean;
   },
 ): Promise<
   | { seeded: boolean; installMakes: boolean; dirs: string[]; installed: DependencyRefresh }
@@ -173,7 +175,7 @@ export async function seedAndInstall(
       path,
       signal,
       seeded: seeded && !makingPackages.includes(packageDir),
-      makeTemplate: true,
+      ...(input.buildTemplates === false ? {} : { makeTemplate: true }),
       packageDir,
       ...(input.onWay === undefined ? {} : { onWay: input.onWay }),
     });

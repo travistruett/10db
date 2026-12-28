@@ -42,7 +42,7 @@ function withoutComments(text: string): string {
   while (i < text.length) {
     const ch = text[i] ?? '';
     if (ch === '"') {
-      const end = stringEnd(text, i);
+      const end = jsonStringEnd(text, i);
       out += text.slice(i, end);
       i = end;
     } else if (ch === '/' && text[i + 1] === '/') {
@@ -58,8 +58,22 @@ function withoutComments(text: string): string {
   return out;
 }
 
+/**
+ * The index just past the string literal that opens at `start`, looking no further than `limit`. A
+ * `'` or `"` string ends at a line's end too, so an apostrophe in JSX text hides nothing after it.
+ */
+export function stringEnd(text: string, start: number, limit = text.length): number {
+  const quote = text[start];
+  let i = start + 1;
+  while (i < limit && text[i] !== quote) {
+    if (text[i] === '\n' && quote !== '`') return i;
+    i += text[i] === '\\' ? 2 : 1;
+  }
+  return Math.min(i + 1, limit);
+}
+
 /** The index just past the JSON string that opens at `start`. */
-function stringEnd(text: string, start: number): number {
+function jsonStringEnd(text: string, start: number): number {
   let i = start + 1;
   while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
   return i + 1;
@@ -72,7 +86,7 @@ function withoutTrailingCommas(text: string): string {
   while (i < text.length) {
     const ch = text[i] ?? '';
     if (ch === '"') {
-      const end = stringEnd(text, i);
+      const end = jsonStringEnd(text, i);
       out += text.slice(i, end);
       i = end;
       continue;
@@ -91,6 +105,9 @@ function withoutTrailingCommas(text: string): string {
   return out;
 }
 
+/** JSON with comments and trailing commas, as tsconfig and dev container files are, as plain JSON. */
+export const plainJson = (text: string): string => withoutTrailingCommas(withoutComments(text));
+
 /** A path relative to `dir`, as a repository path; null when it leaves the repository. */
 function within(dir: string, path: string): string | null {
   const joined = posix.normalize(posix.join(dir === '' ? '.' : dir, path));
@@ -107,7 +124,7 @@ export function readPathAliases(config: { path: string; text: string } | null): 
   if (config === null) return NO_ALIASES;
   let raw: unknown;
   try {
-    raw = JSON.parse(withoutTrailingCommas(withoutComments(config.text)));
+    raw = JSON.parse(plainJson(config.text));
   } catch {
     return NO_ALIASES;
   }
@@ -188,14 +205,7 @@ class ImportScanner {
 
   /** Steps past the string or template literal that opens here. */
   skipString(): void {
-    const quote = this.text[this.at];
-    this.at += 1;
-    while (this.at < this.text.length && this.text[this.at] !== quote) {
-      // A `'` or `"` string ends at a line's end, so an apostrophe in JSX text hides nothing after it.
-      if (this.text[this.at] === '\n' && quote !== '`') return;
-      this.at += this.text[this.at] === '\\' ? 2 : 1;
-    }
-    this.at += 1;
+    this.at = stringEnd(this.text, this.at);
   }
 
   /** The one-line `'…'` or `"…"` literal that opens here, read past; null (reading nothing) otherwise. */
@@ -233,12 +243,14 @@ class ImportScanner {
     const locals: string[] = [];
     let braces = false;
     let renaming = false;
+    let starred = false;
     let words = 0;
     for (;;) {
       this.skipSpace();
       const ch = this.text[this.at];
       if (ch === '{' || ch === '}' || ch === ',' || ch === '*') {
         braces = ch === '{' ? true : ch === '}' ? false : braces;
+        starred = ch === '*';
         this.at += 1;
         continue;
       }
@@ -250,13 +262,15 @@ class ImportScanner {
         const specifier = this.readSpecifier();
         return specifier === null ? null : { specifier, locals };
       }
-      if (word === 'as') renaming = true;
+      // The name after `* as` is a binding of its own, so it replaces none.
+      if (word === 'as') renaming = !starred;
       else if (word === 'type' && (words === 1 || braces)) continue;
       else if (renaming) {
         locals.pop();
         locals.push(word);
         renaming = false;
       } else locals.push(word);
+      starred = false;
     }
   }
 

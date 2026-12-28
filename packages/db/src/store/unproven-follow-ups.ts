@@ -42,6 +42,15 @@ export function unprovenFollowUpOf(
   );
 }
 
+/** Every run a fix task was filed for, whether or not that task is still on record. */
+export function listUnprovenFollowUpSources(db: DbReader): WorkstreamId[] {
+  return db
+    .select({ id: schema.unprovenFollowUps.sourceWorkstreamId })
+    .from(schema.unprovenFollowUps)
+    .all()
+    .map((r) => r.id);
+}
+
 /** The run whose unproven criteria `taskId` was filed to fix, or null for a task no unproven run filed. */
 export function sourceRunOfFixTask(db: DbReader, taskId: TaskId): WorkstreamId | null {
   return (

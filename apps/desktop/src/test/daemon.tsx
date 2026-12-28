@@ -1,25 +1,20 @@
 import {
   AccountId,
   AdmissionDto,
-  AgentOsStatus,
-  ConversationId,
   EventsHead,
   BandTrialView,
   KeepAwakeStatus,
   LanePermissionsDto,
   InboxDelegationDto,
+  NONE_ANSWERED_BY_AGENTS,
   OffsiteBackupStatus,
   PicturesStatusDto,
   ProjectId,
-  PlanRecordDto,
   PROTOCOL_VERSION,
   SelfUpdateStatusDto,
   StepRole,
   SystemCheckDto,
-  TaskScreensDto,
 } from '@10db/contracts';
-import { CodeHighlightAdapterProvider } from '@mantine/code-highlight';
-import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -32,21 +27,19 @@ import { delay, http, HttpResponse, ws, type HttpHandler, type WebSocketHandler 
 import { setupServer } from 'msw/node';
 import type { ReactElement, ReactNode } from 'react';
 import { App } from '../app';
-import { shikiAdapter } from '../conversation/shiki';
 import type { ConnectionResolver, DaemonConnection } from '../daemon/connection';
 import { DaemonProvider, type DaemonIntervals } from '../daemon/provider';
 import { DaemonQueryClient } from '../daemon/query-client';
 import { createAppRouter, type AppRouter } from '../router';
 import type { ShellStartupReader } from '../startup/startup-steps';
-import { cssVariablesResolver, theme } from '../theme';
 import { DEFAULT_ACCOUNT } from './account-fixtures';
 import { folderDto } from './folder-fixtures';
 import { githubStatusDto } from './github-fixtures';
 import { modelMeasuresDto, rolePickDto, rolePicksDto } from './model-fixtures';
 import { playbookDto } from './playbook-fixtures';
 import { projectViewDto } from './fixtures';
-import { conversationDto } from './conversation-fixtures';
 import { BUILDER_PERSON, slackConnection } from './people-fixtures';
+import { Themed } from './theme';
 
 /** The daemon every UI test talks to, through MSW. */
 export const TEST_CONNECTION: DaemonConnection = {
@@ -57,7 +50,6 @@ export const TEST_CONNECTION: DaemonConnection = {
 /** Shared MSW server; `setup.ts` starts it with `onUnhandledFrame: 'error'`. */
 export const server = setupServer();
 
-/** The test daemon's event stream. */
 export const eventStream = ws.link('ws://127.0.0.1:4999/events/stream');
 
 export function daemonUrl(path: string, base: string = TEST_CONNECTION.url): string {
@@ -117,9 +109,7 @@ export function baseHandlers(
     http.get(daemonUrl('/projects/:projectId/tasks', base), () => HttpResponse.json([])),
     // A principle proposal's Inbox card reads its proposal; none pending.
     http.get(daemonUrl('/projects/:projectId/proposals', base), () => HttpResponse.json([])),
-    http.get(daemonUrl('/projects/:projectId/goals', base), () =>
-      HttpResponse.json({ goals: [], ungrouped: null }),
-    ),
+    http.get(daemonUrl('/projects/:projectId/goals', base), () => HttpResponse.json({ goals: [] })),
     http.get(daemonUrl('/projects/:projectId/human-touch', base), () =>
       HttpResponse.json({ days: [] }),
     ),
@@ -155,7 +145,7 @@ export function baseHandlers(
     ),
     // Settings › Areas and hazards lists what 10db added to the hazards by itself; nothing yet.
     http.get(daemonUrl('/projects/:projectId/hazard-assessment', base), () =>
-      HttpResponse.json({ additions: [], assessedAt: null, commit: null, pendingRemovals: 0 }),
+      HttpResponse.json({ additions: [], assessedAt: null, pendingRemovals: 0 }),
     ),
     // The model list the task drawer reads; none yet.
     http.get(daemonUrl('/models', base), () => HttpResponse.json([])),
@@ -167,7 +157,6 @@ export function baseHandlers(
     http.get(daemonUrl('/projects/:projectId/playbook', base), () =>
       HttpResponse.json(playbookDto()),
     ),
-    http.get(daemonUrl('/playbook/move-report', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/kinds', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/personas', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/models/picks', base), ({ request }) =>
@@ -180,49 +169,8 @@ export function baseHandlers(
     ),
     // A model's drawer asks for its stored OpenRouter rows; none yet.
     http.get(daemonUrl('/models/measures', base), () => HttpResponse.json(modelMeasuresDto())),
-    // A goal's and a task's drawer ask which conversation made them (Shape spec §12); none did.
-    http.get(daemonUrl('/goals/:goalId/shape', base), () => HttpResponse.json({ shapeId: null })),
-    http.get(daemonUrl('/tasks/:taskId/shape', base), () => HttpResponse.json({ shapeId: null })),
-    // and whether the judge put it in one pull request with another; it did not.
-    http.get(daemonUrl('/tasks/:taskId/ship-together', base), () => HttpResponse.json(null)),
-    // A task's drawer asks what its lane got of a Plan; a task filed by hand has none.
-    http.get(daemonUrl('/tasks/:taskId/plan-context', base), () =>
-      HttpResponse.json({ context: null, packed: null, checks: [] }),
-    ),
-    // A Plan conversation reads its conversation: idle, holding the items its fixture gave, streaming nothing.
-    http.get(daemonUrl('/conversations/:conversationId', base), ({ params }) =>
-      HttpResponse.json(conversationDto({ id: ConversationId.parse(params['conversationId']) })),
-    ),
-    http.get(daemonUrl('/conversations/:conversationId/items', base), () =>
-      HttpResponse.json({ items: [], nextAfterSeq: null }),
-    ),
-    http.get(daemonUrl('/conversations/:conversationId/live', base), ({ params }) =>
-      HttpResponse.json({
-        conversationId: params['conversationId'],
-        items: [],
-        waitingForFolder: false,
-      }),
-    ),
-    // A conversation asks for its Plan's record, to offer the Record; a conversation holds none.
-    http.get(daemonUrl('/shapes/:shapeId/record', base), ({ params }) =>
-      HttpResponse.json(
-        PlanRecordDto.parse({
-          shapeId: params['shapeId'],
-          projectId: BASE_PROJECT.id,
-          title: 'Board polish',
-          importedAt: null,
-          origin: null,
-          documents: [],
-          counts: { decisions: 0, evidence: 0, reviews: 0, questions: 0, tasks: 0 },
-        }),
-      ),
-    ),
-    // A task's thread and drawer show its pictures of the app; none taken.
-    http.get(daemonUrl('/tasks/:taskId/screens', base), ({ params }) =>
-      HttpResponse.json(
-        TaskScreensDto.parse({ taskId: params['taskId'], screens: [], fromGoal: [] }),
-      ),
-    ),
+    // A task's drawer asks which checks are open; none are.
+    http.get(daemonUrl('/tasks/:taskId/open-checks', base), () => HttpResponse.json([])),
     // Settings › General says how the browser for pictures stands; off until a project needs it.
     http.get(daemonUrl('/projects/:projectId/pictures', base), () =>
       HttpResponse.json(
@@ -258,7 +206,6 @@ export function baseHandlers(
           availableCommit: null,
           readyCommit: null,
           installRequested: false,
-          updatedTo: null,
           notInstalling: null,
           waitMinutes: 15,
           waitingSince: null,
@@ -311,15 +258,6 @@ export function baseHandlers(
         }),
       ),
     ),
-    http.get(daemonUrl('/settings/agent-os', base), () =>
-      HttpResponse.json(
-        AgentOsStatus.parse({
-          folder: '/Users/builder/Projects/agent-os',
-          state: 'not_found',
-          principles: 0,
-        }),
-      ),
-    ),
     http.get(daemonUrl('/settings/sessions', base), () =>
       HttpResponse.json({ notifyReplies: true }),
     ),
@@ -332,14 +270,16 @@ export function baseHandlers(
       HttpResponse.json(LanePermissionsDto.parse({ autoMode: true })),
     ),
     http.get(daemonUrl('/settings/inbox-delegation', base), () =>
-      HttpResponse.json(InboxDelegationDto.parse({ delegation: null })),
+      HttpResponse.json(
+        InboxDelegationDto.parse({ delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS }),
+      ),
     ),
     http.get(daemonUrl('/system', base), () =>
       HttpResponse.json(
         SystemCheckDto.parse({
-          loginEnv: { source: 'login_shell', warning: null },
-          claudeCode: { verifiedOn: '2.1.302', warning: null },
-          codex: { verifiedOn: '0.154.0', warning: null },
+          loginEnv: { warning: null },
+          claudeCode: { warning: null },
+          codex: { warning: null },
           tools: [
             {
               name: 'claude',
@@ -360,7 +300,6 @@ export function baseHandlers(
       HttpResponse.json({ remindAfterHours: 4, returnAfterHours: 8 }),
     ),
     http.get(daemonUrl('/projects/:projectId/routing-rules', base), () => HttpResponse.json([])),
-    http.get(daemonUrl('/tasks/:taskId/question-routes', base), () => HttpResponse.json([])),
     // Sockets connect and stay quiet unless a test adds its own connection listener.
     eventStream.addEventListener('connection', () => undefined),
   ];
@@ -406,23 +345,17 @@ export function renderWithDaemon(
 ): { queryClient: QueryClient; rerender: (ui: ReactElement) => void } {
   const queryClient = testQueryClient();
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
-    <MantineProvider
-      theme={theme}
-      cssVariablesResolver={cssVariablesResolver}
-      defaultColorScheme="dark"
-    >
-      <CodeHighlightAdapterProvider adapter={shikiAdapter}>
-        <QueryClientProvider client={queryClient}>
-          <DaemonProvider
-            resolve={opts.resolve ?? resolveTest}
-            {...(opts.intervals ? { intervals: opts.intervals } : {})}
-            {...(opts.readShell ? { readShell: opts.readShell } : {})}
-          >
-            {children}
-          </DaemonProvider>
-        </QueryClientProvider>
-      </CodeHighlightAdapterProvider>
-    </MantineProvider>
+    <Themed>
+      <QueryClientProvider client={queryClient}>
+        <DaemonProvider
+          resolve={opts.resolve ?? resolveTest}
+          {...(opts.intervals ? { intervals: opts.intervals } : {})}
+          {...(opts.readShell ? { readShell: opts.readShell } : {})}
+        >
+          {children}
+        </DaemonProvider>
+      </QueryClientProvider>
+    </Themed>
   );
   const { rerender } = render(ui, { wrapper });
   return { queryClient, rerender };

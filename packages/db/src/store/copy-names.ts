@@ -38,7 +38,6 @@ function liveCopyNames(db: DbReader): Set<string> {
   return new Set(rows.flatMap((row) => (row.name === null ? [] : [row.name])));
 }
 
-/** Whether a live copy holds this name. */
 export function copyNameHeld(db: DbReader, name: CopyName): boolean {
   return liveCopyNames(db).has(name);
 }

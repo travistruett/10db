@@ -3,7 +3,7 @@ import { useCloseTask, useRetryWorkstream } from '../../daemon/queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { failureLine } from '../board/task-state';
 import { FailureActions } from './failure-actions';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 import { TaskLine, whyStopped } from './task-line';
 
 /**

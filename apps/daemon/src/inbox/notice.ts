@@ -11,11 +11,9 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import type { WriteContext } from '@10db/db';
-import type { CardTier } from './card-tier';
 
 /** A notice that asks nothing: stored as a `notice.posted` event, never as a card. */
 export interface NoticeInput {
-  readonly tier: typeof CardTier.Notice;
   readonly projectId: ProjectId | null;
   /** Set only with a `projectId`. */
   readonly taskId: TaskId | null;

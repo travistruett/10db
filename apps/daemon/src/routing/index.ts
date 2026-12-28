@@ -10,5 +10,6 @@ export { costOnAccount } from './cost-on-account';
 export { resolveSteps, rowProcess, type PlaybookScopes, type ResolvedStep } from './playbook';
 export { playbookView } from './playbook-view';
 export { DEFAULT_PROCESS } from './playbook-defaults';
+export { endedApprovals, type ApprovalSettings } from './ended-approvals';
 export { MOST_REVIEW_ROUNDS, SIZED_ROUNDS_SETTING_KEY, SizedRounds } from './sized-rounds';
 export { accountCanRun, resolveStep } from './resolve-step';

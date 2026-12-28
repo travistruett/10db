@@ -13,6 +13,7 @@ import { nextToPull } from './pull';
 type Row = PickInput['tasks'][number] & {
   passId?: PassId | null;
   workspaceMode: WorkspaceMode;
+  criteriaOwed?: true;
 };
 
 let order = 0;
@@ -73,12 +74,13 @@ describe('the lane pull', () => {
     const ran = row('ran before', { workstreamId: mintId('Workstream') });
     const inPass = row('in a pass', { passId: mintId('Pass') });
     const inFolder = row('in your folder', { workspaceMode: WorkspaceMode.Shared });
+    const unsaid = row('no criteria yet', { criteriaOwed: true });
     const clashes = row('clashes', { areas: ['db'] });
     const noPlan = row('no plan');
     const waiting = row('sizing owed or already tried');
     const next = row('next');
     expect(
-      pulls([icebox, backlog, ran, inPass, inFolder, clashes, noPlan, waiting, next], {
+      pulls([icebox, backlog, ran, inPass, inFolder, unsaid, clashes, noPlan, waiting, next], {
         held: new Map([['db', 'running work']]),
         ruledOut: new Map([[noPlan.id, 'No plan']]),
         passOver: new Set([waiting.id]),

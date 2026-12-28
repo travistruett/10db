@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-05
 - **Amends:** commit `2802a0f23` (#1379, measurement criteria are met only by the lane's recorded numbers)
+- **Amended by:** `decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`, the card for a measurement still open at landing
 
 ## Decision
 

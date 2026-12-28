@@ -51,4 +51,12 @@ describe('a Full access chat on each kind of account', () => {
       }),
     ).toMatchObject({ ownSetup: false });
   });
+
+  it("never loads the server 10db adds to the builder's Claude Code, which this chat reads itself", () => {
+    const own = fullAccessSettings({ ...base, kind: AccountKind.ClaudeSubscription });
+    expect(fullAccessOptions(profile, own)).toMatchObject({
+      settingSources: ['user', 'project', 'local'],
+      settings: { deniedMcpServers: [{ serverName: '10db-builder' }] },
+    });
+  });
 });

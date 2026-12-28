@@ -1,23 +1,22 @@
 import type { AccountId, ModelSetting } from '@10db/contracts';
 import { Select, type ComboboxProps } from '@mantine/core';
 import { useModels } from '../../daemon/model-queries';
+import { ModelOptionLine } from './model-option-line';
 import {
   CURRENT_SETTING_GROUP,
+  isOlderModel,
   NO_SETTING,
   settingChoices,
   settingValue,
 } from './model-setting-options';
 
 interface Common {
-  /** The accessible name; also the field's label unless `hideLabel` is set. */
+  /** The field's label and accessible name. */
   readonly label: string;
   readonly description?: string;
-  readonly hideLabel?: boolean;
   /** Whose models are offered: these accounts, or every account for null. */
   readonly accountIds: readonly AccountId[] | null;
   readonly value: ModelSetting | null;
-  /** Shown while nothing is chosen. */
-  readonly placeholder?: string;
   /** For a field inside a popover, whose list must stay inside it so choosing from the list does not close it. */
   readonly comboboxProps?: ComboboxProps;
   /** What to say when the saved value is a model these accounts do not offer, shown as the field's error. */
@@ -63,12 +62,19 @@ export function ModelSettingSelect(props: ModelSettingSelectProps) {
       {...(unoffered && props.unofferedWarning !== undefined
         ? { error: props.unofferedWarning }
         : {})}
-      {...(props.hideLabel ? { 'aria-label': props.label } : { label: props.label })}
+      label={props.label}
       {...(props.description === undefined ? {} : { description: props.description })}
-      {...(props.placeholder === undefined ? {} : { placeholder: props.placeholder })}
       data={groups}
       value={shown}
       allowDeselect={false}
+      renderOption={({ option, checked }) => {
+        const setting = settings.get(option.value);
+        const row =
+          setting?.kind === 'model'
+            ? models.data?.find((m) => m.model === setting.model)
+            : undefined;
+        return <ModelOptionLine label={option.label} older={isOlderModel(row)} checked={checked} />;
+      }}
       {...(props.comboboxProps === undefined ? {} : { comboboxProps: props.comboboxProps })}
       onChange={choose}
     />

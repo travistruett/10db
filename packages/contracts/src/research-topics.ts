@@ -273,10 +273,6 @@ export type ResearchTopicDetailDto = z.infer<typeof ResearchTopicDetailDto>;
 /** What a refused save names: the fields a topic still needs before it can run. */
 export const TOPIC_SAVE_NEEDS = ['objective', 'projects', 'rhythm'] as const;
 
-/** `research.topic_changed`. */
-export const ResearchTopicChangedData = z.strictObject({ topicId: ResearchTopicId });
-export type ResearchTopicChangedData = z.infer<typeof ResearchTopicChangedData>;
-
 /** The most tokens a run may use by default. */
 export const RADAR_DEFAULT_CAP_TOKENS = 300_000;
 

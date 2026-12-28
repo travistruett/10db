@@ -56,8 +56,6 @@ export function evalDaemonEnv(input: {
     pnpm_config_manage_package_manager_versions: 'false',
     TENDB_DATA_DIR: join(input.work, 'data'),
     TENDB_WORKTREE_ROOT: join(input.work, 'worktrees'),
-    // The builder's own principles would put a card in the run's Inbox.
-    TENDB_AGENT_OS_FOLDER: join(input.work, 'agent-os'),
     // The daemon picks a free port and writes it to daemon.json.
     TENDB_PORT: '0',
     TENDB_LOG_LEVEL: 'info',

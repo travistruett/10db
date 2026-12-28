@@ -64,7 +64,7 @@ const FLAG_TABLES: ReadonlyMap<string, FlagTable> = new Map([
   [
     'git',
     table(
-      '-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source',
+      '-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source --shallow-file',
       '--no-pager -p --paginate -P --bare --no-replace-objects --literal-pathspecs --glob-pathspecs --noglob-pathspecs --icase-pathspecs --no-optional-locks --no-lazy-fetch --help --version --exec-path --html-path --man-path --info-path',
     ),
   ],

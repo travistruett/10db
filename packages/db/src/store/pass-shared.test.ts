@@ -114,7 +114,6 @@ function grant(who: { taskId: TaskId; workstreamId: WorkstreamId }, area: string
       projectId: project.id,
       workstreamId: who.workstreamId,
       requests: [{ kind: 'area', name: area }],
-      leaseExpiresAt: '2026-11-09T13:00:00.000Z',
     });
     if (!acquired.ok) throw new Error('claim not granted');
     const claim = acquired.claims.find((c) => c.name === area);
@@ -150,7 +149,6 @@ describe("a pass's shared holds", () => {
         projectId: project.id,
         workstreamId: settings.workstreamId,
         requests: [{ kind: 'area', name: 'settings' }],
-        leaseExpiresAt: '2026-11-09T13:00:00.000Z',
       });
       if (!acquired.ok) throw new Error('claim not granted');
       return acquired.claims[0]?.id;

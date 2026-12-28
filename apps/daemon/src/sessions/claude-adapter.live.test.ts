@@ -487,7 +487,6 @@ describe.skipIf(!live)('Claude adapter, live', () => {
     const profile = buildLaneProfile({
       checkout,
       tmpDir: realpathSync(scratch.path),
-      home: realpathSync(home.path),
       protectedReads: [],
       secretFiles: [],
       toolchainSecrets: [],

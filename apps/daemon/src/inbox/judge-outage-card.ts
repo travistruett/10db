@@ -80,7 +80,6 @@ export function createJudgeOutageCard(deps: {
       if (projectId === undefined) return;
       if (!outage.hard) {
         deps.inbox.notice({
-          tier: CardTier.Notice,
           projectId,
           taskId: null,
           key: FOLD_KEY,

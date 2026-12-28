@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { BatchId, NotFoundError, WorkstreamId } from '@10db/contracts';
+import { BatchId, WorkstreamId, orNull } from '@10db/contracts';
 import { getBatch, getWorkstream, type DbReader } from '@10db/db';
 import type { Git } from '../git';
 import type { Logger } from '../log';
@@ -31,25 +31,18 @@ export const mergeRef = (worktreeRoot: string, id: BatchId): string =>
 function isLiveBatch(db: DbReader, prefix: string, ref: string): boolean {
   const id = BatchId.safeParse(ref.slice(prefix.length));
   if (!id.success) return false;
-  try {
-    return getBatch(db, id.data).worktreePath !== null;
-  } catch (error) {
-    if (error instanceof NotFoundError) return false;
-    throw error;
-  }
+  return (orNull(() => getBatch(db, id.data))?.worktreePath ?? null) !== null;
 }
 
 /** True when the workstream the ref names belongs to a batch that still has its worktree. */
 function isLive(db: DbReader, prefix: string, ref: string): boolean {
   const id = WorkstreamId.safeParse(ref.slice(prefix.length));
   if (!id.success) return false;
-  try {
+  const live = orNull(() => {
     const { batchId } = getWorkstream(db, id.data);
     return batchId !== null && getBatch(db, batchId).worktreePath !== null;
-  } catch (error) {
-    if (error instanceof NotFoundError) return false;
-    throw error;
-  }
+  });
+  return live === true;
 }
 
 /**

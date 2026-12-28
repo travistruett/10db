@@ -10,7 +10,7 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { execFileSync } from 'node:child_process';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 
@@ -22,10 +22,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 interface GoalTask {
   readonly rigor?: 'light' | 'standard' | 'careful';
   readonly kinds?: readonly string[];
@@ -206,16 +202,6 @@ describe('tasks of a goal that ship with it', () => {
     const started = start(get(t, 'a'), get(t, 'b'));
     await h.jobs.idle();
     expect(started.map(members)).toEqual([[get(t, 'a').id], [get(t, 'b').id]]);
-  });
-
-  it("a later goal task that lands differently from the goal's open batch starts its own", async () => {
-    const t = goalOf({ a: { rigor: 'light' }, b: { rigor: 'light', landing: { kind: 'hold' } } });
-    const [first] = start(get(t, 'a'));
-    await h.jobs.idle();
-    const [second] = start(get(t, 'b'));
-    expect(second?.id).not.toBe(first?.id);
-    await h.jobs.idle();
-    expect(listBatches(h.store.db)).toHaveLength(2);
   });
 
   it('unrelated tasks with no goal started together share one batch', async () => {

@@ -50,11 +50,11 @@ function RowState({ row }: { readonly row: TaskRow }) {
   const { line } = row;
   if (line === null)
     return row.next ? (
-      <Text size="xs" c="dimmed">
+      <Text size="xs" c="dimmed" className={classes['state']}>
         Up next
       </Text>
     ) : (
-      <span />
+      <span className={classes['state']} />
     );
   const Glyph = CARD_LINE_ICON[line.kind];
   // The group's head names the trouble; a row in it is never quieter than that.
@@ -62,7 +62,7 @@ function RowState({ row }: { readonly row: TaskRow }) {
   const quiet = color === 'gray';
   return (
     <Tooltip label={line.text} openDelay={500} multiline maw={360}>
-      <Group gap={6} wrap="nowrap" miw={0}>
+      <Group gap={6} wrap="nowrap" className={classes['state']}>
         <Glyph
           size={14}
           stroke={1.75}
@@ -70,7 +70,7 @@ function RowState({ row }: { readonly row: TaskRow }) {
           style={{ flex: 'none' }}
           color={quiet ? 'var(--mantine-color-dimmed)' : `var(--mantine-color-${color}-text)`}
         />
-        <Text size="xs" truncate c={quiet ? 'dimmed' : color}>
+        <Text size="xs" c={quiet ? 'dimmed' : color} className={classes['said']}>
           {line.text}
         </Text>
       </Group>
@@ -92,7 +92,7 @@ function Row({ row, now }: { readonly row: TaskRow; readonly now: number }) {
       }}
     >
       <Tooltip label={row.label} openDelay={500} multiline maw={360} position="top-start">
-        <Text size="sm" truncate component="div">
+        <Text size="sm" component="div" className={classes['name']}>
           <Link to="." search={drawerSearch(row.taskId)} className={classes['taskName']}>
             {row.name}
           </Link>
@@ -122,7 +122,7 @@ function Row({ row, now }: { readonly row: TaskRow; readonly now: number }) {
 export function GoalTasks({ rows, loading, error }: GoalTasksProps) {
   const now = useNow();
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" className={classes['tasks']}>
       <Text size="sm" fw={600}>
         Tasks
       </Text>

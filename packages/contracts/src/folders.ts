@@ -66,7 +66,6 @@ export const ProposedArea = AreaDef.extend({
 });
 export type ProposedArea = z.infer<typeof ProposedArea>;
 
-/** Who named and merged the areas. */
 export const AreaProposalSource = {
   /** A model named and merged the candidates. */
   Model: 'model',

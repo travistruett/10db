@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { clipText } from '@10db/contracts';
 import { LsofPid, lsofList, lsofOne, lsofRecords, PartialOutput, runLsof } from '../lsof';
 import { isLaneTempDirName } from '../sandbox';
 import type { Culprit, Owner } from './guard';
@@ -41,14 +42,8 @@ export interface KnownProcesses {
   readonly worktrees: readonly { path: string; workstreamId: string; label: string }[];
 }
 
-export interface FindOptions {
-  /** How many to list. */
-  readonly top?: number;
-  /** Processes using less than this percentage of one core are left out. */
-  readonly minCpu?: number;
-}
-
 const DEFAULT_TOP = 5;
+/** Processes using less than this percentage of one core are left out. */
 const DEFAULT_MIN_CPU = 20;
 const MAX_COMMAND = 120;
 
@@ -144,7 +139,7 @@ export function shortName(command: string): string {
 }
 
 function shortened(command: string): string {
-  return command.length <= MAX_COMMAND ? command : `${command.slice(0, MAX_COMMAND - 1)}…`;
+  return clipText(command, MAX_COMMAND);
 }
 
 /** The lane temp dir a path is in, whether or not a lane owns it now; null for any other path. */
@@ -200,13 +195,12 @@ function ownerOf(
 export async function findCulprits(
   source: ProcessSnapshot,
   known: () => KnownProcesses,
-  options: FindOptions = {},
 ): Promise<Culprit[]> {
   const rows = await source.rows();
   const top = [...rows]
-    .filter((r) => r.cpu >= (options.minCpu ?? DEFAULT_MIN_CPU))
+    .filter((r) => r.cpu >= DEFAULT_MIN_CPU)
     .sort((a, b) => b.cpu - a.cpu)
-    .slice(0, options.top ?? DEFAULT_TOP);
+    .slice(0, DEFAULT_TOP);
   if (top.length === 0) return [];
   const files = await source.files(top.map((r) => r.pid)).catch(() => new Map<number, string[]>());
   const byPid = new Map(rows.map((r) => [r.pid, r] as const));

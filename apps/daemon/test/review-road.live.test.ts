@@ -23,10 +23,10 @@ import { createDoorHost, gateDoorLaunch } from '../src/review-door';
 import { createRouterConnection, type RouterConnection } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import { claimSandboxTempRoot, ensurePrivateRoot, laneTempRoot } from '../src/sandbox';
+import { createMemoryKeychain } from './fixtures';
 import {
   appHost,
   doorLink,
-  memoryKeychain,
   newLink,
   openApp,
   roadFlow,
@@ -35,6 +35,7 @@ import {
   type RoadRequest,
   type RoadWorld,
 } from './review-road-flow';
+import { listen } from './listen';
 
 /**
  * The road test's flow against a deployed router: the pinned `cloudflared` under its own Seatbelt
@@ -53,15 +54,6 @@ const live =
   SETUP_KEY !== undefined &&
   process.platform === 'darwin' &&
   process.env['TENDB_SANDBOX'] !== '1';
-
-const listen = (server: Server): Promise<number> =>
-  new Promise((done, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      done(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 async function send(host: string, path: string, init: RoadRequest = {}): Promise<RoadAnswer> {
   const response = await fetch(`https://${host}${path}`, {
@@ -110,10 +102,10 @@ describe.skipIf(!live)('the review road, live', () => {
         response.end(`/* ${app} */`);
       }),
     );
-    appPorts = await Promise.all(apps.map(listen));
+    appPorts = await Promise.all(apps.map((app) => listen(app)));
     const made = createTestStore();
     closeStore = made.close;
-    const keychain = memoryKeychain();
+    const keychain = createMemoryKeychain();
     const door = createDoorHost({
       dir: join(root, '.10db', 'review-door'),
       launch: gateDoorLaunch({

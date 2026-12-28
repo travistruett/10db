@@ -7,7 +7,6 @@ import {
   type DbReader,
 } from '@10db/db';
 import { passCheckout } from '../delivery';
-import type { Git } from '../git';
 import { pageMatcher, passBranch, type PassWorkDeps } from './kept-work';
 
 // Workbench spec §5.4, W10, §18: what a close lists besides its pages. A file in Your folder that
@@ -33,8 +32,7 @@ export function unfinishedPages(db: DbReader, passId: PassDto['id']): TaskDto[] 
 /**
  * The files of Your folder that differ from the pass's branch tip and that no unfinished page owns,
  * nor a shared change still on the chain: a signed-off page's file edited since counts, as does a
- * file under no page at all. Each carries its lines added and removed, and whether it is the dirt
- * the pass opened on. Reads only.
+ * file under no page at all. Each carries its lines added and removed. Reads only.
  */
 export async function unownedFiles(
   deps: Pick<PassWorkDeps, 'state' | 'git'>,
@@ -52,22 +50,10 @@ export async function unownedFiles(
       .filter((c) => c.dropOf === null && c.droppedBy === null && c.landedSha === null)
       .flatMap((c) => c.paths),
   );
-  const changed = (await changedAgainst(deps.git, repo, tip)).filter(
-    (path) => !shared.has(path) && !owners.some((owns) => owns(path)),
+  const paths = await deps.git.changedPaths(repo);
+  return (await deps.git.pageChanges(repo, tip, paths)).filter(
+    ({ path }) => !shared.has(path) && !owners.some((owns) => owns(path)),
   );
-  if (changed.length === 0) return [];
-  const lines = new Map((await deps.git.pageChanges(repo, tip, changed)).map((l) => [l.path, l]));
-  return changed.map((path) => ({
-    path,
-    added: lines.get(path)?.added ?? 0,
-    removed: lines.get(path)?.removed ?? 0,
-  }));
-}
-
-/** The paths of the folder whose content differs from commit `tip`, sorted. */
-async function changedAgainst(git: Git, repo: string, tip: string): Promise<string[]> {
-  const paths = await git.changedPaths(repo);
-  return (await git.pageChanges(repo, tip, paths)).map((l) => l.path).sort();
 }
 
 /** A commit on the pass's branch since its start that 10db did not make (§18), oldest first. */

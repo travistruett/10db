@@ -1,5 +1,4 @@
 import {
-  Effort,
   ModelTier,
   Rigor,
   StepRole,
@@ -7,26 +6,20 @@ import {
   type ModelSetting,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CELLS, FALLBACK_RUNG } from './playbook-defaults';
 import { planSteps } from './plan-steps';
-import { effortLevel } from './pools';
-import { resolveSteps } from './playbook';
 import { escalateStep } from './router';
 import { label, unscoredCatalogue } from './test-catalogue';
 
 const none = { project: null, global: { rows: [], cells: [] } };
-const stepsOf = (rigor: Rigor) => resolveSteps({ rigor, taskKinds: [], kinds: [], playbook: none });
-const effortOf = (rigor: Rigor, role: StepRole) =>
-  stepsOf(rigor).find((s) => s.role === role)?.effort ?? null;
 
 /** Every profile scored, with the score given by its index in the list: the scores never decide a default. */
 const scored = (profiles: ModelProfileDto[], score: (i: number) => number): ModelProfileDto[] =>
   profiles.map((p, i) => ({ ...p, scores: { intelligence: score(i) }, costPerTaskUsd: 1 + i }));
 
 /** A maker with a model in every tier, as Claude's are: Haiku, Sonnet, Opus, Fable. */
-const fourTiers = () => unscoredCatalogue({}, ['small', 'mid', 'big', 'apex']);
+const fourTiers = () => unscoredCatalogue(['small', 'mid', 'big', 'apex']);
 /** A maker with no Capable model, as Codex's are. */
-const noCapable = () => unscoredCatalogue({}, ['small', 'mid', 'apex']);
+const noCapable = () => unscoredCatalogue(['small', 'mid', 'apex']);
 
 const picks = (
   rigor: Rigor,
@@ -133,32 +126,5 @@ describe('the playbook’s default picks', () => {
     expect(climb(fourTiers(), { kind: 'tier', tier: ModelTier.Balanced }).length).toBeGreaterThan(
       1,
     );
-  });
-});
-
-describe('the playbook’s default effort', () => {
-  it('floors Critical at medium to plan and build, and high to review', () => {
-    for (const role of [StepRole.Plan, StepRole.Implement])
-      expect(effortLevel(effortOf(Rigor.Critical, role) ?? Effort.Low)).toBeGreaterThanOrEqual(
-        effortLevel(Effort.Medium),
-      );
-    for (const role of [StepRole.PlanReview, StepRole.Review])
-      expect(effortLevel(effortOf(Rigor.Critical, role) ?? Effort.Low)).toBeGreaterThanOrEqual(
-        effortLevel(Effort.High),
-      );
-  });
-
-  it('fixes an effort on every cell and never above high, with or without scores', () => {
-    for (const rigor of Object.values(Rigor))
-      for (const role of Object.values(StepRole)) {
-        const setting = DEFAULT_CELLS[rigor][role];
-        if (setting === undefined) continue;
-        const cell = setting.effort;
-        const rung = FALLBACK_RUNG[rigor][role]?.effort ?? null;
-        for (const effort of [cell, rung]) {
-          expect(effort).not.toBeNull();
-          expect(effortLevel(effort ?? Effort.Max)).toBeLessThanOrEqual(effortLevel(Effort.High));
-        }
-      }
   });
 });

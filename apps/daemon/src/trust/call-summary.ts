@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { SKIP_SUMMARY_MAX } from '@10db/contracts';
+import { cutWhole, SKIP_SUMMARY_MAX } from '@10db/contracts';
 
 // How a skip names a call, and the key a follow-up matches an approved call by. The summary is
 // for a person and may be cut; the key is over the whole call but its labels, uncut, so two calls
@@ -57,12 +57,12 @@ export function callSummary(
   const whole =
     typeof value === 'string' && value !== '' && alone ? value : `${toolName} ${asJson(input)}`;
   return whole.length > SKIP_SUMMARY_MAX
-    ? { text: `${whole.slice(0, SKIP_SUMMARY_MAX)}…`, cut: true }
+    ? { text: `${cutWhole(whole, SKIP_SUMMARY_MAX)}…`, cut: true }
     : { text: whole, cut: false };
 }
 
-/** JSON with every object's keys sorted, so the same call always reads the same. */
-function canonical(value: unknown): unknown {
+/** JSON with every object's keys sorted, so the same call, or hook, always reads and hashes the same. */
+export function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (typeof value === 'object' && value !== null)
     return Object.fromEntries(

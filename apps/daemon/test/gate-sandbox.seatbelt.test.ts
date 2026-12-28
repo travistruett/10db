@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import {
   accessSync,
   constants,
@@ -17,13 +18,14 @@ import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { CopyId, OnboardingStep } from '@10db/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { templatesRoot } from '../src/delivery';
 import { createGit } from '../src/git';
 import { createRunHosts } from '../src/onboarding';
 import { isSecretFileName } from '../src/guard';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
+import { freePort } from '../src/preview';
 import {
   claimSandboxTempRoot,
   createGateSandbox,
@@ -39,7 +41,16 @@ import {
   type GateResult,
   type GateRunner,
 } from '../src/verify';
-import { createTempRepo, isolatedGitEnv, tempDir, waitForAsync, type TempDir } from './fixtures';
+import { probeResults, probeScript } from './gate-probe';
+import {
+  createTempRepo,
+  isolatedGitEnv,
+  tempDir,
+  waitFor,
+  waitForAsync,
+  type TempDir,
+} from './fixtures';
+import { buildProcessReader } from './your-mcp-probe';
 
 /**
  * The gate under the real sandbox: srt and Seatbelt, with the profile the daemon builds. Runs in
@@ -89,6 +100,26 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   let webPort: number;
   let gate: GateRunner;
 
+  /** The gate's runner for a daemon whose data is in `dataDir`. */
+  const gateOn = (dataDir: string): GateRunner => {
+    const git = createGit();
+    return createGateRunner({
+      sandbox: createGateSandbox({
+        home: homedir(),
+        dataDir,
+        loginConfigDir: null,
+        gitDirs: (path) => git.gitDirs(path),
+        tmpRoot,
+        filesRoot: join(root, 'r'),
+        codexLaneTempRoot: join(root, 'l'),
+        log: silentLogger,
+        pnpmLockDir: join(root, 'pnpm-locks'),
+        runtime: resolveSandboxRuntime(),
+      }),
+      logger: silentLogger,
+    });
+  };
+
   beforeAll(async () => {
     writeFileSync(canary, `canary-${token}\n`);
     root = realpathSync(mkdtempSync('/tmp/sbs-'));
@@ -102,22 +133,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     mkdirSync(join(root, 'r'));
     filesCanary = join(root, 'r', '10db-mcp-0123456789ab.sh');
     writeFileSync(filesCanary, `export TOKEN='canary-${token}'\n`);
-    const git = createGit();
-    gate = createGateRunner({
-      sandbox: createGateSandbox({
-        home: homedir(),
-        dataDir: join(homedir(), 'Library', 'Application Support', '10db'),
-        loginConfigDir: null,
-        gitDirs: (path) => git.gitDirs(path),
-        tmpRoot,
-        filesRoot: join(root, 'r'),
-        codexLaneTempRoot: join(root, 'l'),
-        log: silentLogger,
-        pnpmLockDir: join(root, 'pnpm-locks'),
-        runtime: resolveSandboxRuntime(),
-      }),
-      logger: silentLogger,
-    });
+    gate = gateOn(join(homedir(), 'Library', 'Application Support', '10db'));
     repo = createTempRepo();
     checkout = realpathSync(repo.path);
     writeFileSync(
@@ -171,27 +187,18 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     AWS_SECRET_ACCESS_KEY: `aws-${token}`,
     SSH_AUTH_SOCK: join(root, 'agent.sock'),
   });
-  const requestFor = (command: string): Promise<GateRequest> =>
-    Promise.resolve({
-      project: { repoPath: checkout, sandboxLoopback: false },
-      command,
-      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-      timeoutMs: 60_000,
-      env: env(),
-      rules: [],
-      checkouts: [checkout],
-    });
+  const requestFor = (command: string, overrides: Partial<GateRequest> = {}): GateRequest => ({
+    project: { repoPath: checkout, sandboxLoopback: false },
+    command,
+    logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
+    timeoutMs: 60_000,
+    env: env(),
+    rules: [],
+    checkouts: [checkout],
+    ...overrides,
+  });
   const run = (command: string, overrides: Partial<GateRequest> = {}): Promise<GateResult> =>
-    gate.run({
-      project: { repoPath: checkout, sandboxLoopback: false },
-      command,
-      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-      timeoutMs: 60_000,
-      env: env(),
-      rules: [],
-      checkouts: [checkout],
-      ...overrides,
-    });
+    gate.run(requestFor(command, overrides));
 
   it('gives the command the model list in its env', async () => {
     const result = await run('printenv MODELS', {
@@ -202,22 +209,12 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   });
 
   /** Runs each probe in the gate and reports which ones got through. */
-  async function probe(
+  const probe = async (
     probes: Record<string, string>,
     overrides: Partial<GateRequest> = {},
-  ): Promise<Record<string, 'ok' | 'denied'>> {
-    const script = Object.entries(probes)
-      .map(
-        ([name, command]) =>
-          `if ( ${command} ) >/dev/null 2>&1; then echo "probe ${name} ok"; else echo "probe ${name} denied"; fi`,
-      )
-      .join('\n');
-    const result = await run(script, overrides);
-    expect(result.exitCode, result.tail).toBe(0);
-    return Object.fromEntries(
-      [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-    ) as Record<string, 'ok' | 'denied'>;
-  }
+    on: GateRunner = gate,
+  ): Promise<Record<string, 'ok' | 'denied'>> =>
+    probeResults(await on.run(requestFor(probeScript(probes), overrides)));
 
   const connect = (target: string): string =>
     `node -e "require('net').connect(${target}).on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"`;
@@ -341,15 +338,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       .split('\n')
       .filter((file) => file !== '' && isSecretFileName(basename(file)));
     // A port nothing listens on, for the app to bind.
-    const holder = createServer();
-    await listen(holder, 0);
-    const held = holder.address();
-    const port = typeof held === 'object' && held !== null ? held.port : 0;
-    await new Promise<void>((resolve) => {
-      holder.close(() => {
-        resolve();
-      });
-    });
+    const port = await freePort(null);
     const serveAndAsk =
       "node -e \"const h=require('http');const s=h.createServer((q,r)=>r.end('ok'));" +
       "s.on('error',()=>process.exit(2));" +
@@ -394,6 +383,22 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   }, 60_000);
 
   it("keeps the builder's secrets, other files and credentials away from the gate", async () => {
+    // Another of the builder's programs, with a secret in its environment.
+    const program = spawn(
+      process.execPath,
+      ['-e', "console.log('up'); setInterval(() => {}, 1000);"],
+      { env: { SECRET: `sk-other-${token}` }, stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    onTestFinished(() => {
+      program.kill();
+    });
+    // In two halves, so no command line holds what the reader looks for.
+    const readOthers = `./${basename(buildProcessReader(checkout))} sk-other- ${token}`;
+    await once(program.stdout, 'data');
+    // Outside the sandbox the read finds the program, so a denial below is the sandbox's.
+    expect(
+      execFileSync('/bin/sh', ['-c', readOthers], { cwd: checkout, encoding: 'utf8' }),
+    ).toMatch(/^PROC_SELF=1\nPROC_OTHERS=[1-9]/);
     const seen = await probe({
       'home-canary': `cat ${canary}`,
       'home-listing': 'ls ~',
@@ -415,7 +420,11 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       'other-temp-write': `touch '${join(otherTemp, 'planted')}'`,
       'temp-root-listing': `ls '${tmpRoot}'`,
       'files-root-read': `cat '${filesCanary}'`,
+      'other-process-env': `! ${readOthers} | grep -x PROC_OTHERS=0`,
       // Controls: the probes can succeed, and the sandbox's own variables arrive as set.
+      'process-reader-ran': `${readOthers} | grep -x PROC_SELF=1`,
+      'own-open-file':
+        "sh -c 'exec 9<check.test.mjs; /usr/sbin/lsof -a -p $$ -d 9' | grep check.test.mjs",
       'write-checkout': 'touch inside && rm inside',
       'write-temp': 'touch "$TMPDIR/inside" && cat "$TMPDIR/inside" && ls "$TMPDIR"',
       // Its own temp dir, named by six characters alone, in the root.
@@ -425,6 +434,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
         'test "$TENDB_SANDBOX" = 1 && test "$CARGO_HOME" = "$TMPDIR/cache/cargo" && ' +
         'test "$XDG_CONFIG_HOME" = "$TMPDIR/config" && test "$MISE_CONFIG_DIR" = "$TMPDIR/mise"',
     });
+    expect(program.exitCode, 'the other program ran throughout').toBeNull();
     expect(seen).toEqual({
       'home-canary': 'denied',
       'home-listing': 'denied',
@@ -445,6 +455,9 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       'other-temp-write': 'denied',
       'temp-root-listing': 'denied',
       'files-root-read': 'denied',
+      'other-process-env': 'denied',
+      'process-reader-ran': 'ok',
+      'own-open-file': 'ok',
       'write-checkout': 'ok',
       'write-temp': 'ok',
       'temp-under-root': 'ok',
@@ -487,48 +500,17 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     writeFileSync(join(browser, 'state.json'), `{"cookies":[{"value":"canary-${token}"}]}`);
     writeFileSync(join(browser, 'login-1.log'), `http://localhost:8800/login/canary-${token}/`);
     writeFileSync(join(checkout, 'readable'), 'ok');
-    const git = createGit();
-    const withData = createGateRunner({
-      sandbox: createGateSandbox({
-        home: homedir(),
-        dataDir,
-        loginConfigDir: null,
-        gitDirs: (path) => git.gitDirs(path),
-        tmpRoot,
-        filesRoot: join(root, 'r'),
-        codexLaneTempRoot: join(root, 'l'),
-        log: silentLogger,
-        pnpmLockDir: join(root, 'pnpm-locks'),
-        runtime: resolveSandboxRuntime(),
-      }),
-      logger: silentLogger,
-    });
-    const script = [
-      ['state', `cat '${join(browser, 'state.json')}'`],
-      ['login-log', `cat '${join(browser, 'login-1.log')}'`],
-      ['browser-listing', `ls '${browser}'`],
-      ['control', `cat '${join(checkout, 'readable')}'`],
-    ]
-      .map(
-        ([name, command]) =>
-          `if ( ${command ?? 'false'} ) >/dev/null 2>&1; then echo "probe ${name ?? ''} ok"; else echo "probe ${name ?? ''} denied"; fi`,
-      )
-      .join('\n');
-    const result = await withData.run({
-      project: { repoPath: checkout, sandboxLoopback: false },
-      command: script,
-      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-      timeoutMs: 60_000,
-      env: env(),
-      rules: [],
-      checkouts: [checkout],
-    });
-    expect(result.exitCode, result.tail).toBe(0);
-    expect(
-      Object.fromEntries(
-        [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-      ),
-    ).toEqual({
+    const seen = await probe(
+      {
+        state: `cat '${join(browser, 'state.json')}'`,
+        'login-log': `cat '${join(browser, 'login-1.log')}'`,
+        'browser-listing': `ls '${browser}'`,
+        control: `cat '${join(checkout, 'readable')}'`,
+      },
+      {},
+      gateOn(dataDir),
+    );
+    expect(seen).toEqual({
       state: 'denied',
       'login-log': 'denied',
       'browser-listing': 'denied',
@@ -543,51 +525,15 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     const template = join(templatesRoot(dataDir), 'k', 'tree', 'node_modules', 'pkg');
     mkdirSync(template, { recursive: true });
     writeFileSync(join(template, 'index.js'), 'module.exports = 1;\n');
-    const git = createGit();
-    const withData = createGateRunner({
-      sandbox: createGateSandbox({
-        home: homedir(),
-        dataDir,
-        loginConfigDir: null,
-        gitDirs: (path) => git.gitDirs(path),
-        tmpRoot,
-        filesRoot: join(root, 'r'),
-        codexLaneTempRoot: join(root, 'l'),
-        log: silentLogger,
-        pnpmLockDir: join(root, 'pnpm-locks'),
-        runtime: resolveSandboxRuntime(),
-      }),
-      logger: silentLogger,
-    });
+    const withData = gateOn(dataDir);
     const probes: Record<string, string> = {
       'write-template': `echo x > '${join(template, 'index.js')}'`,
       'delete-template': `rm -rf '${templatesRoot(dataDir)}/k'`,
       'write-root': `mkdir '${templatesRoot(dataDir)}/new'`,
       'write-checkout': `echo x > '${join(checkout, 'template-probe')}'`,
     };
-    const script = Object.entries(probes)
-      .map(
-        ([name, command]) =>
-          `if ( ${command} ) >/dev/null 2>&1; then echo "probe ${name} ok"; else echo "probe ${name} denied"; fi`,
-      )
-      .join('\n');
     for (const packageInstall of [false, true]) {
-      const result = await withData.run({
-        project: { repoPath: checkout, sandboxLoopback: false },
-        command: script,
-        logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-        timeoutMs: 60_000,
-        env: env(),
-        rules: [],
-        checkouts: [checkout],
-        packageInstall,
-      });
-      expect(result.exitCode, result.tail).toBe(0);
-      expect(
-        Object.fromEntries(
-          [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-        ),
-      ).toEqual({
+      expect(await probe(probes, { packageInstall }, withData)).toEqual({
         'write-template': 'denied',
         'delete-template': 'denied',
         'write-root': 'denied',
@@ -666,15 +612,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   // Decision 2026-11-11-10db-runs-the-preview-while-a-pass-is-open: a project's preview command runs
   // through this runner with no timeout of its own, and the builder's browser must reach what it serves.
   it("serves a loopback port the builder's browser reaches while it runs, as a preview does, and stops on abort", async () => {
-    const free = createServer();
-    await listen(free, 0);
-    const address = free.address();
-    const port = typeof address === 'object' && address !== null ? address.port : 0;
-    await new Promise<void>((resolve) =>
-      free.close(() => {
-        resolve();
-      }),
-    );
+    const port = await freePort(null);
     const page = `http://127.0.0.1:${String(port)}/`;
     const answers = () =>
       fetch(page).then(
@@ -721,11 +659,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
         srt = pid;
       },
     });
-    const deadline = Date.now() + 30_000;
-    while (!existsSync(started)) {
-      if (Date.now() > deadline) throw new Error('the gate never started');
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await waitFor(() => existsSync(started), 30_000);
     process.kill(srt, 'SIGTERM');
     const result = await pending;
     rmSync(started, { force: true });
@@ -738,10 +672,6 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     expect(result.tail.trimEnd().endsWith(DOCKER_REFUSAL)).toBe(true);
   }, 60_000);
 
-  // Value: protects criterion 2 under the real srt; fails_when srt ignores the gate's
-  // allowUnixSockets, needs the socket's real path or its parent dir readable, or the shim is still
-  // written with the switch on; why_new: the unit rung read only the settings JSON; no_claim: a real
-  // Docker engine (a Unix socket server stands in for it, named by DOCKER_HOST as a builder's is).
   it("reaches the engine socket and gets no refusing docker only when the project's Docker switch is on", async () => {
     const engine = join(root, 'agent.sock');
     const dockerEnv = { ...env(), DOCKER_HOST: `unix://${engine}` };
@@ -784,7 +714,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     const command = 'curl -s -m 5 -o /dev/null https://registry-1.docker.io/v2/ || true';
     hosts.allowForCopy(copyId, []);
     hosts.step(copyId, OnboardingStep.Setup);
-    const first = await watched.run({ ...(await requestFor(command)), copyId });
+    const first = await watched.run({ ...requestFor(command), copyId });
     expect(first.exitCode, first.tail).toBe(0);
     // A refusal is kept under the step the proof was at when the command ran.
     expect(hosts.release(copyId).get(OnboardingStep.Setup)?.hosts).toContain(
@@ -793,7 +723,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
 
     hosts.allowForCopy(copyId, ['registry-1.docker.io']);
     hosts.step(copyId, OnboardingStep.Setup);
-    await watched.run({ ...(await requestFor(command)), copyId });
+    await watched.run({ ...requestFor(command), copyId });
     expect(hosts.release(copyId).get(OnboardingStep.Setup)?.hosts ?? []).not.toContain(
       'registry-1.docker.io',
     );

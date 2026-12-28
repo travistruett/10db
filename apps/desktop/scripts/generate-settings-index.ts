@@ -34,13 +34,16 @@ function resolveImport(from: string, specifier: string): string | null {
   return null;
 }
 
-function importsOf(file: ts.SourceFile): ReadonlyMap<string, string> {
+function importsOf(
+  file: ts.SourceFile,
+  resolveFrom: (from: string, specifier: string) => string | null = resolveImport,
+): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   for (const s of file.statements) {
     if (!ts.isImportDeclaration(s) || !ts.isStringLiteral(s.moduleSpecifier)) continue;
     const clause = s.importClause;
     if (!clause || clause.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
-    const target = resolveImport(file.fileName, s.moduleSpecifier.text);
+    const target = resolveFrom(file.fileName, s.moduleSpecifier.text);
     if (target === null) continue;
     if (clause.name) names.set(clause.name.text, target);
     if (clause.namedBindings && ts.isNamedImports(clause.namedBindings))
@@ -121,7 +124,11 @@ function importedSources(file: ts.SourceFile): ImportedSources {
 function filesBySection(): ReadonlyMap<string, ReadonlySet<string>> {
   const bodyPath = resolve(settingsDir, 'section-body.tsx');
   const body = parse(bodyPath);
-  const imports = importsOf(body);
+  // A section's page can live beside the thing it is about (This Device, in served/); what a page draws from outside
+  // Settings is shared parts, which name no setting of their own.
+  const imports = importsOf(body, (from, specifier) =>
+    specifier.startsWith('.') ? resolveAnyImport(from, specifier) : null,
+  );
   const roots = new Map<string, Set<string>>();
   const visit = (node: ts.Node): void => {
     if (ts.isCaseBlock(node)) {

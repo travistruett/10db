@@ -6,8 +6,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
 - `ShowAllFold` (`show-all-fold.tsx`) is every Show All: long text cut at `maxHeight`, folded only when it would
   hide about three lines or more, so text a little past the cut shows whole and Show All always reveals something.
 - `StatTile` (`stat-tile.tsx`) is one raised figure: a count (a dash when there is none to count), an optional note,
-  and a mark with its label. Given `onToggle` it is a toggle button (`aria-pressed`, hover, a border in its `color`
-  while `selected`): Evals' filter tiles. Factory's `GlanceTiles` use it without.
+  and a mark with its label. Factory's `GlanceTiles` are made of it.
 - `WhereWorkRuns` (`where-work-runs.tsx`) is the one line that says, before tasks are made, where they will run
   (separate copies or Your Folder) and how they land (pull requests, commits on the base branch, or in Your Folder
   the branch you have out), from the project's `workspaceMode`, `delivery` and `baseBranch`. Accept Plan and New
@@ -24,7 +23,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
   by the panel's hairline; a column's hairline crosses the bar as a short divider centred in it, 12 px clear above
   and below (`--shell-bar-divider-inset`), for the labelled rail and the panel. Sheets draw their own edges and
   stand over the box. The traffic lights sit at y 20, centred on the bar with the button in the installed app.
-  Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent download's status, the host
+  Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent downloads' status (one icon for all of them), the host
   switcher in the app (`hosts/host-switcher.tsx`, right above Settings, naming the shown Mac, This Mac included) and Settings; the theme and keep-awake are set in Settings › App. The window never scrolls; the content is exactly
   the window's height less the bar and the gutter and scrolls inside it, and it is its own stacking context so a
   sheet always stands over it.
@@ -87,6 +86,9 @@ is mounted:
   The row's box and the space between its parts carry `data-tauri-drag-region`; a control a view puts in never
   does. A view with no title passes `title={null}` (Sessions draws its tab strip as the switcher; Settings, the Inbox and the Workbench have a panel; the Workbench's only while a pass is open).
   `lines` (1 or 2) is how many lines a long title takes before it is cut; two reads whole at a narrow width.
+- `RecordTable` (`record-table.tsx`) is the one way to draw a `mantine-datatable`: where it is narrow each row is a card,
+  its first column on top and the others under their column's name (`columnHeader`'s label, else a string title). A
+  table written by hand goes in `StackingTable` and marks its cells `data-lead` or `data-label` itself.
 - `Panel` (`panel.tsx`): a section's list, with a 44 px head (its `title` and `controls`), its part of the bar. Its body sets the rows' tones, `--panel-row-hover`, `--panel-row-selected` and `--panel-row-hairline`, which every panel list reads (with a fallback outside a panel). A panel's search is `PanelSearch` (`panel-search.tsx`), and a list's create button is `CreateButton` (`create-button.tsx`). Mounting it is what tells the frame the section has a panel (`registerPanel`); unmounting withdraws it.
   A pick in a panel's list that changes no route (a row selected, a search change) calls `closeSheet()` from
   `useFrameSlots()`, since a sheet closes on its own only when the pathname changes.

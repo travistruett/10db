@@ -14,9 +14,6 @@ afterEach(() => {
 const START = 'echo http://127.0.0.1:9999';
 const PASS_APP = 'http://127.0.0.1:4555';
 
-// Value: protects=a pass QA step reaches the pass's own app; fails_when=the runner skips the hold, or the hold
-// starts a second app or carries no ledger; why_new=core: what a lane may reach (permissions); no_claim=a live
-// lsof reading, a browser session, or the daemon's wiring of the pass ledger.
 it("holds the pass's running app for its QA step, with that app's ledger, and starts no other", async () => {
   w = await openPassWorld({
     project: {

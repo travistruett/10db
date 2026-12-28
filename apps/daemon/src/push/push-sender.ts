@@ -64,7 +64,6 @@ export const sendWebPush: PushSend = async (subscription, payload, vapid) => {
   );
 };
 
-/** A push service answers 404 or 410 for a subscription that is gone for good. */
 /** The title of the task a card is about, as the Board shows it; null for a card that names no task. */
 function taskTitleOf(db: DbReader, item: InboxItemDto): string | null {
   const target = item.targets[0];
@@ -76,6 +75,7 @@ function taskTitleOf(db: DbReader, item: InboxItemDto): string | null {
   }
 }
 
+/** A push service answers 404 or 410 for a subscription that is gone for good. */
 const GONE = new Set([404, 410]);
 
 /**

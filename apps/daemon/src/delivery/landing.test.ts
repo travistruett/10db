@@ -1,14 +1,10 @@
 import { BatchDto, ConflictError, NOTICE_BODY_MAX, type TaskDto } from '@10db/contracts';
 import { getBatch, insertWorkstream, listBatches, listWorkstreams } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { GhError } from '../github';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** Starts the tasks as one batch and waits for its cut. */
 async function start(title: string, ...tasks: TaskDto[]): Promise<BatchDto> {
   const batch = h.only(
@@ -291,8 +287,6 @@ describe('when the base branch has no required checks', () => {
 
 describe('when only the pre-check ran and GitHub says the pull request has nothing to wait for', () => {
   const PR = (n: number) => `https://github.com/acme/widgets/pull/${String(n)}`;
-  const notMergedCard = () =>
-    h.cards().filter((c) => c.title.startsWith('not merged: main has no required checks'));
 
   it("does not merge a pull request whose base has no required checks, and tells the batch's tasks with a notice linking it, not a card; merges at once when the required checks already passed on this head", async () => {
     h = createDeliveryHarness({ precheckCommand: 'true' });
@@ -344,7 +338,6 @@ describe('when only the pre-check ran and GitHub says the pull request has nothi
       expect.soft(shipped.prUrl, row.name).toBe(PR(i + 1));
       expect.soft(shipped.state, row.name).toBe('SHIPPED');
       expect.soft(h.gh.merged, row.name).toEqual([]);
-      expect.soft(notMergedCard(), row.name).toEqual([]);
       expect.soft(h.cards(), row.name).toEqual([]);
     }
   });

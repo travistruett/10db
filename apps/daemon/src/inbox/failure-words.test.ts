@@ -40,7 +40,6 @@ describe('what a failed gate is', () => {
     const words = gateWords({
       exitCode: 1,
       checks: [check({ tests: [budget], log: '+   "apps/x/AGENTS.md: 5027 words",' })],
-      line: 'AssertionError: expected [ …(1) ] to deeply equal []',
       quote: '+   "apps/x/AGENTS.md: 5027 words",',
     });
     expect(words.happened).toBe('apps/x/AGENTS.md is over its word budget, at 5027 words');

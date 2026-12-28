@@ -11,7 +11,6 @@ import {
   ReviewGenerationState,
   ReviewLinkProgress,
   ReviewLinkState,
-  ReviewNoteStatus,
   type InboxItemId,
   type PassId,
   type ProjectId,
@@ -146,17 +145,12 @@ export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto
     route: row.route,
     name: row.name,
     label: row.label,
-    hostname: row.hostname,
     state: row.state,
     failure: row.failure,
-    // Old rows defaulted to true, though a link has always served its captured build.
-    following: false,
     hasLaterTurns: hasLaterTurns(db, row),
-    passwordSet: row.passwordSet,
     liveGeneration: row.liveGeneration,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
-    endedAt: row.endedAt,
     routerToldAt: row.routerToldAt,
     progress: progressOf(db, row),
     pageLabel: pageLabelOf(db, row),
@@ -227,7 +221,6 @@ export function insertReviewLink(
       ...input,
       id: mintId('ReviewLink'),
       state: ReviewLinkState.Creating,
-      following: false,
       quotaFrom: w.now,
       createdAt: w.now,
       updatedAt: w.now,
@@ -333,10 +326,7 @@ export function setReviewLinkState(
 }
 
 export type ReviewGenerationPatch = Partial<
-  Pick<
-    ReviewGenerationRow,
-    'state' | 'reviewSha' | 'keptSha' | 'throughTurn' | 'builtAt' | 'liveAt' | 'endedAt'
-  >
+  Pick<ReviewGenerationRow, 'state' | 'reviewSha' | 'throughTurn' | 'builtAt'>
 >;
 
 /** As `setReviewLinkState`, Ended is final for a generation; answers whether it wrote. */
@@ -480,7 +470,6 @@ export function insertReviewNote(w: WriteContext, note: NewReviewNote): boolean 
     .insert(schema.reviewNotes)
     .values({
       ...note,
-      state: ReviewNoteStatus.Received,
       createdAt: w.now,
       updatedAt: w.now,
     })

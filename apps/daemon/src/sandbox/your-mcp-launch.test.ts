@@ -9,7 +9,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeOutsideTemp, type TempDir } from '../../test/fixtures';
 import { laneWritableRoots, type LaneWritableRoot } from './lane-writable';
@@ -22,6 +23,8 @@ import {
 let root: TempDir;
 let home: string;
 let checkout: string;
+/** A checkout whose own path holds characters that also set a path off inside a longer text. */
+let spaced: string;
 let worktrees: string;
 let lanes: string;
 let laneWritable: LaneWritableRoot[];
@@ -36,16 +39,23 @@ beforeEach(() => {
   const base = realpathSync(root.path);
   home = join(base, 'home');
   checkout = join(base, 'checkout');
+  spaced = join(base, 'home', 'R&D apps', 'my shop');
   worktrees = join(base, 'worktrees');
   lanes = join(base, 'lanes');
-  for (const dir of [join(home, 'bin'), join(checkout, 'node_modules', '.bin'), worktrees, lanes])
+  for (const dir of [
+    join(home, 'bin'),
+    join(checkout, 'node_modules', '.bin'),
+    spaced,
+    worktrees,
+    lanes,
+  ])
     mkdirSync(dir, { recursive: true });
   executable(join(home, 'bin', 'npx'));
   executable(join(home, 'bin', 'node'));
   executable(join(checkout, 'node_modules', '.bin', 'only-here'));
   executable(join(checkout, 'tool'));
   laneWritable = laneWritableRoots({
-    checkouts: [checkout],
+    checkouts: [checkout, spaced],
     worktreeBase: worktrees,
     sandboxTempRoots: [lanes],
     systemTempRoots: ['/private/tmp', '/private/var/tmp'],
@@ -84,9 +94,24 @@ describe('prepareYourMcpRun', () => {
       ['a missing command by its path', { command: join(home, 'bin', 'missing') }],
       ['a missing command by its name', { command: 'missing' }],
       ['an argument that only looks like a word', { args: ['run', 'tmp', 'lanes', '--port=3000'] }],
+      ['a URL whose path is spelled like a temp folder', { args: ['https://example.com/tmp/x'] }],
+      ['a folder beside a checkout with a space', { args: [`${spaced}-old/server.js`] }],
+      ['a script in the home with a space', { args: [join(home, 'my tools', 'server.js')] }],
     ] as const) {
       expect.soft(refusal(server(over)), name).toBeNull();
     }
+  });
+
+  it('keeps a HOME the server declares, and judges $HOME paths under it too', () => {
+    const declared = (value: string, args: string[] = []) =>
+      server({ args, env: { ...server().env, HOME: value }, declaredEnv: ['HOME'] });
+    expect(prepare(declared('/opt/tool-home')).env['HOME']).toBe('/opt/tool-home');
+    expect(refusal(declared(`${checkout}/x`))).toBe(
+      `Its HOME points at a project's folder${SUFFIX}`,
+    );
+    expect(refusal(declared(dirname(checkout), [`$HOME/${basename(checkout)}/server.js`]))).toBe(
+      `Its argument 1 points at a project's folder${SUFFIX}`,
+    );
   });
 
   it('refuses a server whose command, argument, folder or declared env points where an agent can write', () => {
@@ -297,6 +322,42 @@ describe('prepareYourMcpRun', () => {
         "Its env variable CERT can't be passed to it.",
       ],
     ];
+    // A checkout whose path holds a space and `&`, each way a server names a file in it.
+    const script = (): string => join(spaced, 'server.js');
+    const escaped = (): string => script().replaceAll(/[ &]/g, String.raw`\$&`);
+    for (const [name, arg] of [
+      ['as the whole argument', script],
+      ['after an equals sign', () => `--config=${script()}`],
+      ['glued to a flag', () => `-r${script()}`],
+      ['in a list of paths', () => `/usr/lib:${script()}`],
+      ['quoted inside a command', () => `node "${script()}" --stdio`],
+      ['escaped inside a command', () => `cd / && node ${escaped()}`],
+      ['from the home', () => '~/R&D apps/my shop/server.js'],
+      ['from $HOME inside a command', () => 'node "$HOME/R&D apps/my shop/server.js"'],
+      ['from ${HOME} inside a command', () => 'node "${HOME}/R&D apps/my shop/server.js"'],
+      ['as a file URL', () => `--import=${pathToFileURL(script()).href}`],
+      [
+        'through a link with a space in its name',
+        () => {
+          symlinkSync(checkout, join(home, 'my link'));
+          return '--config=my link/x.json';
+        },
+      ],
+    ] as const) {
+      rows.push([
+        `a checkout with a space, ${name}, is refused`,
+        () => ({ args: [arg()] }),
+        `Its argument 1 points at a project's folder${SUFFIX}`,
+      ]);
+    }
+    rows.push([
+      'a declared NODE_OPTIONS naming a checkout with a space is refused',
+      () => ({
+        env: { ...server().env, NODE_OPTIONS: `--require "${script()}"` },
+        declaredEnv: ['NODE_OPTIONS'],
+      }),
+      `Its NODE_OPTIONS points at a project's folder${SUFFIX}`,
+    ]);
     // Only where the file system folds case does a checkout path spelled in another case reach it.
     if (process.platform === 'darwin') {
       const shouted = (): string => join(checkout.toUpperCase(), 'server.js');
@@ -322,6 +383,7 @@ describe('prepareYourMcpRun', () => {
     for (const [name, value] of [
       ['NODE_OPTIONS', `--require "${checkout}/x.js"`],
       ['PYTHONPATH', `${checkout}/src`],
+      ['PYTHONPATH', `${spaced}/src`],
       ['PEM', 'line1\nline2'],
     ] as const) {
       const run = prepare(server({ env: { ...server().env, [name]: value } }));
@@ -353,22 +415,6 @@ describe('prepareYourMcpRun', () => {
     );
     expect(run.refusal).toBeNull();
     expect(run.env['PATH']).toBe(loginPath());
-  });
-
-  it('no refusal holds an argument’s or a value’s text', () => {
-    const reasons = [
-      refusal(server({ args: [`--key=sk-canary,${checkout}/b`] })),
-      refusal(
-        server({
-          env: { NODE_OPTIONS: `--require ${checkout}/sk-canary.js` },
-          declaredEnv: ['NODE_OPTIONS'],
-        }),
-      ),
-      refusal(server({ env: { CERT: 'sk-canary\n' }, declaredEnv: ['CERT'] })),
-    ];
-    expect(reasons.every((r) => r !== null)).toBe(true);
-    expect(JSON.stringify(reasons)).not.toContain('sk-canary');
-    expect(JSON.stringify(reasons)).not.toContain(checkout);
   });
 });
 

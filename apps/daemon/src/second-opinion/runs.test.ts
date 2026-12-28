@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import {
+  Answerer,
   ConversationItemKind,
   ConversationOwnerKind,
   ConversationProfile,
@@ -101,6 +102,23 @@ const reviewerOf = (db: Parameters<typeof conversationOf>[0], id: SecondOpinionI
   return conv;
 };
 
+const sessionFor = (
+  t: ReturnType<typeof setup>,
+  conversationId: ReturnType<typeof reviewerOf>['id'],
+  mcpTokenHash = 'hash',
+) =>
+  t.state.write((ctx) =>
+    insertSession(ctx, {
+      conversationId,
+      accountId: t.other.id,
+      provider: Provider.Codex,
+      model: 'm1',
+      effort: Effort.High,
+      mode: SessionMode.Managed,
+      mcpTokenHash,
+    }),
+  ).id;
+
 /** Real store, runs and service; only the engine (a process we don't own), the clock and the git diff are stubs. */
 function setup(changesOf = changesFor) {
   handle = createTestStore();
@@ -156,7 +174,7 @@ function setup(changesOf = changesFor) {
         // A message is held to the limit a chat holds it to.
         carryOn: (_id, text) => {
           keepBuilderMessage(
-            { text, pictures: [] },
+            { text, pictures: [], by: Answerer.Builder },
             {
               limits: { maxChars: TASK_MESSAGE_MAX_CHARS, maxPictures: 0, maxPicturesBytes: 0 },
               filesDir: dataDir,
@@ -178,7 +196,7 @@ function setup(changesOf = changesFor) {
   const opinions = createSecondOpinions({
     state,
     chat: {
-      models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }], webSearch: false }),
+      models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }] }),
       carryOn: () => undefined,
     },
     runs,
@@ -255,17 +273,7 @@ describe('a second opinion run', () => {
     const t = setup();
     const running = await t.ask([]);
     const conv = reviewerOf(t.state.db, running.id);
-    const session = t.state.write((ctx) =>
-      insertSession(ctx, {
-        conversationId: conv.id,
-        accountId: t.other.id,
-        provider: Provider.Codex,
-        model: 'm1',
-        effort: Effort.High,
-        mode: SessionMode.Managed,
-        mcpTokenHash: 'hash',
-      }),
-    ).id;
+    const session = sessionFor(t, conv.id);
     t.runs.begin(conv.id, session);
     t.runs.finish(session, { verdict: 'v', findings: [], reply: 'r' });
     // The turn is still going: retiring now would interrupt it and drop what it used.
@@ -298,17 +306,7 @@ describe('a second opinion run', () => {
     expect(text).toContain('And the retry?');
     expect(readdirSync(dir)).toEqual(['brief.md']);
 
-    const second = t.state.write((ctx) =>
-      insertSession(ctx, {
-        conversationId: conv.id,
-        accountId: t.other.id,
-        provider: Provider.Codex,
-        model: 'm1',
-        effort: Effort.High,
-        mode: SessionMode.Managed,
-        mcpTokenHash: 'hash 2',
-      }),
-    ).id;
+    const second = sessionFor(t, conv.id, 'hash 2');
     t.runs.begin(conv.id, second);
     t.runs.finish(second, { verdict: 'v2', findings: [], reply: 'r2' });
     t.state.write((ctx) => {
@@ -398,7 +396,7 @@ describe('a second opinion run', () => {
     const idle = createSecondOpinions({
       state: t.state,
       chat: {
-        models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }], webSearch: false }),
+        models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }] }),
         carryOn: () => undefined,
       },
       runs: { start: () => undefined, stop: () => Promise.resolve() },
@@ -473,17 +471,7 @@ describe('a second opinion run', () => {
     const t = setup();
     const running = await t.ask([]);
     const conv = reviewerOf(t.state.db, running.id);
-    const session = t.state.write((ctx) =>
-      insertSession(ctx, {
-        conversationId: conv.id,
-        accountId: t.other.id,
-        provider: Provider.Codex,
-        model: 'm1',
-        effort: Effort.High,
-        mode: SessionMode.Managed,
-        mcpTokenHash: 'hash',
-      }),
-    ).id;
+    const session = sessionFor(t, conv.id);
     t.runs.begin(conv.id, session);
     t.state.write((ctx) => {
       archiveChat(ctx, t.chatId, ctx.now);

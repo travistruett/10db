@@ -1,6 +1,6 @@
 import {
+  Answerer,
   AuthoredTaskPatch,
-  BoardStatus,
   BUILDER_MCP_VIA,
   BuilderToolInputs,
   BuilderToolName,
@@ -8,7 +8,7 @@ import {
   DecisionId,
   DecisionWrite,
   DomainError,
-  endedOnBranch,
+  fromAgent,
   InboxState,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -25,7 +25,6 @@ import {
   TaskKindSource,
   TaskMove,
   TaskStatus,
-  WorkstreamState,
   type TaskDto,
 } from '@10db/contracts';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices } from '../api';
@@ -66,8 +65,8 @@ function taskSummary(task: TaskDto) {
 }
 
 /**
- * The builder source every knowledge write here carries. The server is stateless and sees no
- * client session, so the tool and the builder's own words are all it can say.
+ * The builder source every knowledge write here carries: the tool, and the words the caller says are the builder's.
+ * Who made the record is the caller, never this source.
  */
 function builderSource(quote: string | undefined): KnowledgeSource {
   return KnowledgeSource.parse({ via: BUILDER_MCP_VIA, ...(quote === undefined ? {} : { quote }) });
@@ -81,37 +80,13 @@ function defined(args: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
 }
 
-/** Every handler takes a tool's raw arguments, parses them and answers the JSON the client reads. */
+/** One tool: its raw arguments, and who the call acts as, which a record of knowledge names as its maker. */
+type BuilderTool = (args: unknown, by: Answerer) => unknown;
+
+/** Every handler parses a tool's raw arguments and answers the JSON the client reads. */
 export function createBuilderTools(
   services: BuilderServices,
-): Record<BuilderToolName, (args: unknown) => unknown> {
-  /** The state of an open task's latest run, read as that one row; null when it has no run. */
-  const latestRunState = (task: TaskDto): WorkstreamState | null =>
-    task.workstreamId !== null && task.status === TaskStatus.Open
-      ? services.getWorkstream(task.workstreamId).state
-      : null;
-  /**
-   * Whether the task is open, on the Board and not parked, and its latest run is set aside by the
-   * builder. A run held on its branch is not: it moves by its card, which a start refuses.
-   */
-  const isHeld = (task: TaskDto): boolean => {
-    if (
-      task.boardColumnId !== null ||
-      task.workstreamId === null ||
-      task.status !== TaskStatus.Open
-    )
-      return false;
-    const run = services.getWorkstream(task.workstreamId);
-    return run.state === WorkstreamState.Held && !endedOnBranch(run);
-  };
-  /** Whether the task is open and its latest run ended holding only its branch. */
-  const isHeldOnBranch = (task: TaskDto): boolean =>
-    task.workstreamId !== null &&
-    task.status === TaskStatus.Open &&
-    endedOnBranch(services.getWorkstream(task.workstreamId));
-  /** Whether the task is open and on the Board, and its latest run failed. */
-  const hasFailedRun = (task: TaskDto): boolean =>
-    task.boardColumnId === null && latestRunState(task) === WorkstreamState.Failed;
+): Record<BuilderToolName, BuilderTool> {
   return {
     [BuilderToolName.ListProjects]: (args) => {
       BuilderToolInputs.list_projects.parse(args);
@@ -200,7 +175,7 @@ export function createBuilderTools(
           boardStatus: task.boardStatus,
           boardColumnId: task.boardColumnId,
         })),
-    [BuilderToolName.CreateTask]: async (args) => {
+    [BuilderToolName.CreateTask]: async (args, by) => {
       const { projectId, kinds: named, ...loose } = BuilderToolInputs.create_task.parse(args);
       const trimmed = {
         ...loose,
@@ -213,18 +188,14 @@ export function createBuilderTools(
       };
       const refusal = newTaskRefusal(trimmed);
       if (refusal !== null) throw new DomainError('invalid', refusal);
-      return taskSummary(await services.createTask(projectId, NewTaskInput.parse(trimmed)));
+      return taskSummary(await services.createTask(projectId, NewTaskInput.parse(trimmed), by));
     },
-    [BuilderToolName.EditTask]: async (args) => {
+    [BuilderToolName.EditTask]: async (args, by) => {
       const { taskId, kinds: named, ...changes } = BuilderToolInputs.edit_task.parse(args);
       const patch: Record<string, unknown> = { ...changes };
       if (named !== undefined) {
-        // A kind the task already had keeps who set it, so an agent's edit never takes a pin from the builder.
-        const held = services.getTask(taskId).kinds;
-        patch['kinds'] = named.map(
-          ({ key }) =>
-            held.find((kind) => kind.key === key) ?? { key, source: TaskKindSource.Builder },
-        );
+        // As above; a kind the task already had keeps who set it.
+        patch['kinds'] = named.map(({ key }) => ({ key, source: TaskKindSource.Builder }));
       }
       if (changes.title !== undefined) patch['title'] = changes.title.trim();
       if (changes.why !== undefined) patch['why'] = changes.why.trim();
@@ -234,7 +205,7 @@ export function createBuilderTools(
         if (criteria.length === 0) throw new DomainError('invalid', NEW_TASK_NO_CRITERIA);
         patch['acceptanceCriteria'] = criteria;
       }
-      return taskSummary(await services.patchTask(taskId, AuthoredTaskPatch.parse(patch)));
+      return taskSummary(await services.patchTask(taskId, AuthoredTaskPatch.parse(patch), by));
     },
     [BuilderToolName.RemoveTask]: (args) =>
       taskSummary(services.removeTask(BuilderToolInputs.remove_task.parse(args).taskId)),
@@ -242,49 +213,9 @@ export function createBuilderTools(
       const { taskId, fresh } = BuilderToolInputs.start_task.parse(args);
       // Before any read, so two quick starts of one task run their checks one after the other.
       await services.settleSizing([taskId]);
-      // The API starts any open task; an agent filing tasks must not jump one past its dependencies.
-      const task = services.getTask(taskId);
-      // A held task already started once: the Board's Start queues its run again, so this does too.
-      const held = isHeld(task);
-      if (isHeldOnBranch(task))
-        throw new DomainError(
-          'conflict',
-          `Task ${task.title} is held on its branch: answer its card in the Inbox`,
-        );
-      // Starting over is the one start a failed task gets here. Its dependencies are checked below,
-      // before anything is abandoned: local delivery starts the task with no checks of its own.
-      const startingOver = fresh === true && hasFailedRun(task);
-      if (!held && !startingOver && task.boardStatus !== BoardStatus.Ready) {
-        // A parked task is Blocked too, whatever its run: say so rather than call it not ready.
-        if (task.boardColumnId !== null && latestRunState(task) === WorkstreamState.Held) {
-          throw new DomainError(
-            'conflict',
-            `Task ${task.title} is parked and its run is held, so it can't be started until it is moved back to the Board`,
-          );
-        }
-        throw new DomainError(
-          'conflict',
-          `Task ${task.title} is ${task.boardStatus.replace('_', ' ')}, not ready, so it can't be started`,
-        );
-      }
-      if (held || startingOver) {
-        // A held or failed task is Blocked whatever it waits on, so its dependencies are checked here.
-        const waitingOn = task.dependsOn
-          .map((id) => services.getTask(id))
-          .filter(
-            (dep) =>
-              dep.status !== TaskStatus.Done &&
-              (dep.status === TaskStatus.Cancelled || dep.boardStatus !== BoardStatus.Done),
-          );
-        if (waitingOn.length > 0) {
-          throw new DomainError(
-            'conflict',
-            `Task ${task.title} waits on ${waitingOn.map((dep) => dep.title).join(', ')}, so it can't be started`,
-          );
-        }
-      }
       const started = services.startTask(taskId, fresh === undefined ? {} : { fresh }, {
         refusalAnswered: true,
+        byAgent: true,
       });
       return started.kind === 'workstream'
         ? { taskId, workstreamId: started.workstream.id }
@@ -301,10 +232,14 @@ export function createBuilderTools(
       const { workstream, waitingOn } = services.runNext(taskId);
       return { taskId, workstreamId: workstream.id, state: workstream.state, waitingOn };
     },
-    // A brainstorm from a terminal session moves into Shape (spec §5.6): the summary is the builder's
-    // first message and the files are inline text. It starts no turn; the app lists the conversation.
-    [BuilderToolName.StartShape]: (args) => {
-      const shape = services.startShape(BuilderToolInputs.start_shape.parse(args));
+    // A brainstorm from a terminal session moves into Shape (spec §5.6): the summary is the conversation's
+    // first message, marked when an agent wrote it, and the files are inline text. It starts no turn; the app
+    // lists the conversation.
+    [BuilderToolName.StartShape]: (args, by) => {
+      const input = BuilderToolInputs.start_shape.parse(args);
+      const shape = services.startShape(
+        by === Answerer.Agent ? { ...input, summary: fromAgent(input.summary) } : input,
+      );
       return { id: shape.id, title: shape.title };
     },
     // A planning effort hands over through the same service as POST /projects/:id/plans/import,
@@ -334,7 +269,7 @@ export function createBuilderTools(
       }));
     },
     // Knowledge: the same services as the knowledge routes, parsed by the same schemas, so a
-    // refusal is the API's. The builder's MCP server and the quote are the source of every write.
+    // refusal is the API's. `via` and the quote are the source of every write.
     [BuilderToolName.SearchKnowledge]: (args) => {
       const { projectId, ...query } = BuilderToolInputs.search_knowledge.parse(args);
       return services.listKnowledge(
@@ -343,28 +278,30 @@ export function createBuilderTools(
         KnowledgeListQuery.parse({ ...defined(query), match: SearchMatch.AnyWord }),
       );
     },
-    [BuilderToolName.SaveDecision]: (args) => {
+    [BuilderToolName.SaveDecision]: (args, by) => {
       const { projectId, quote, ...fields } = BuilderToolInputs.save_decision.parse(args);
       return services.recordDecision(
         projectId,
         DecisionWrite.parse({ ...fields, source: builderSource(quote) }),
+        by,
       );
     },
-    [BuilderToolName.SavePrinciple]: (args) => {
+    [BuilderToolName.SavePrinciple]: (args, by) => {
       const { projectId, quote, ...fields } = BuilderToolInputs.save_principle.parse(args);
       return services.createPrinciple(
         projectId,
         PrincipleWrite.parse({ ...fields, source: builderSource(quote) }),
+        by,
       );
     },
-    [BuilderToolName.SupersedeKnowledge]: (args) => {
+    [BuilderToolName.SupersedeKnowledge]: (args, by) => {
       const { id, quote, ...fields } = BuilderToolInputs.supersede_knowledge.parse(args);
       const edit = { ...defined(fields), source: builderSource(quote) };
       return isDecision(id)
-        ? services.supersedeDecision(DecisionId.parse(id), DecisionEdit.parse(edit))
-        : services.supersedePrinciple(PrincipleId.parse(id), PrincipleEdit.parse(edit));
+        ? services.supersedeDecision(DecisionId.parse(id), DecisionEdit.parse(edit), by)
+        : services.supersedePrinciple(PrincipleId.parse(id), PrincipleEdit.parse(edit), by);
     },
-    [BuilderToolName.RetireKnowledge]: (args) => {
+    [BuilderToolName.RetireKnowledge]: (args, by) => {
       const { id, reason, quote } = BuilderToolInputs.retire_knowledge.parse(args);
       if (isDecision(id)) {
         throw new DomainError(
@@ -375,14 +312,15 @@ export function createBuilderTools(
       return services.retirePrinciple(
         PrincipleId.parse(id),
         KnowledgeReason.parse({ reason, source: builderSource(quote) }),
+        by,
       );
     },
-    [BuilderToolName.WithdrawKnowledge]: (args) => {
+    [BuilderToolName.WithdrawKnowledge]: (args, by) => {
       const { id, reason, quote } = BuilderToolInputs.withdraw_knowledge.parse(args);
       const body = KnowledgeReason.parse({ reason, source: builderSource(quote) });
       return isDecision(id)
-        ? services.withdrawDecision(DecisionId.parse(id), body)
-        : services.withdrawPrinciple(PrincipleId.parse(id), body);
+        ? services.withdrawDecision(DecisionId.parse(id), body, by)
+        : services.withdrawPrinciple(PrincipleId.parse(id), body, by);
     },
     // A proposal's text is written by a managed session, so the builder's clients get the proposed
     // rule and its title, not the card body.

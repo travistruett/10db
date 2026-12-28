@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   PAGE_PICKS_MAX,
   TASK_MESSAGE_MAX_CHARS,
   TASK_MESSAGE_PICTURES_MAX,
@@ -25,7 +26,7 @@ export function pickTitle(pick: PagePick): string {
   if (pick.elements.length > 1) return `${String(pick.elements.length)} elements`;
   const first = pick.elements[0];
   if (first === undefined) return 'Element';
-  const text = first.text.length > 28 ? `${first.text.slice(0, 28)}…` : first.text;
+  const text = first.text.length > 28 ? `${cutWhole(first.text, 28)}…` : first.text;
   return text === '' ? first.tag : `${first.tag} “${text}”`;
 }
 
@@ -72,7 +73,6 @@ export function withArrivedPick(
   return { draft: { ...draft, picks: updated }, refused: null };
 }
 
-/** The draft without one pick. */
 export function withoutPick(draft: Draft, pickId: string): Draft {
   const picks = (draft.picks ?? []).filter((p) => p.pick.id !== pickId);
   return { ...draft, picks };
@@ -99,6 +99,9 @@ function elementLines(element: PickElement): string[] {
  */
 /** What a Send of picks with no typed words said to the agent before it carried the guidance; the thread shows none. */
 export const PICKS_ONLY_WORDS = 'Change these.';
+
+/** The words of a Send that holds only a reviewer's notes: the agent's, never shown as the builder's. */
+export const NOTES_ONLY_WORDS = 'Look at these notes.';
 
 /**
  * What every Send of picks tells the agent before the picks: how many, where, and how to read them. The thread
@@ -200,7 +203,6 @@ function holding(draft: Draft, reviewNotes: readonly DraftReviewNote[]): Draft {
   };
 }
 
-/** The draft without one review note. */
 export function withoutReviewNote(draft: Draft, noteId: ReviewNoteDto['id']): Draft {
   return holding(
     draft,
@@ -226,8 +228,7 @@ export function reviewNotesMessage(draft: Draft): Draft {
   const base = picksMessage(draft);
   if (notes.length === 0) return base;
   const words = draft.text.trim();
-  const head =
-    (draft.picks ?? []).length > 0 ? base.text : words === '' ? 'Look at these notes.' : words;
+  const head = (draft.picks ?? []).length > 0 ? base.text : words === '' ? NOTES_ONLY_WORDS : words;
   const byLink = new Map<string, DraftReviewNote[]>();
   for (const entry of notes) {
     const group = byLink.get(entry.note.linkId) ?? [];

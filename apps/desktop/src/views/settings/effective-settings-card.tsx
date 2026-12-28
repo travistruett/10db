@@ -51,10 +51,10 @@ function RowShell({
   readonly control?: ReactNode;
 }) {
   return (
-    <Group justify="space-between" wrap="nowrap" align="flex-start" px="md" py={8}>
-      <Stack gap={2} flex={1}>
+    <Group justify="space-between" align="flex-start" px="md" py={8}>
+      <Stack gap={2} flex="1 1 200px" miw={0}>
         <Group gap="xs">
-          <Text size="sm" ff="monospace">
+          <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
             {name}
           </Text>
           {badge}

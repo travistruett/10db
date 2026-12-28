@@ -56,8 +56,8 @@ const COPY_ON_ITS_WAY: readonly PassCopyState[] = [
 ];
 
 /**
- * The open passes whose copy is being made, set up or started. A restart drops a running setup session and
- * restores the copy, so an update waits for such a copy to reach ready or fail before it drains.
+ * The open passes whose copy is being made, put back to its start or started. A restart begins that step
+ * again, so an update waits for such a copy to reach ready or fail before it drains.
  */
 export function passCopiesOnTheirWay(db: DbReader): number {
   return listLivePasses(db).filter(

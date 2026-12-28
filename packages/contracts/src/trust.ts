@@ -98,7 +98,6 @@ export function effectiveTrust(app: TrustSwitches, overrides: TrustOverrides): T
     const value = overrides[key];
     if (value !== undefined) merged[key] = value;
   }
-  if (overrides.yourMcpServers !== undefined) merged.yourMcpServers = overrides.yourMcpServers;
   Object.assign(merged.plugins, overrides.plugins ?? {});
   Object.assign(merged.mcpServers, overrides.mcpServers ?? {});
   Object.assign(merged.skills, overrides.skills ?? {});

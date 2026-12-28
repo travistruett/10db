@@ -6,35 +6,21 @@ import {
   type ResearchRunDto,
   type ResearchRunId,
   type TaskId,
+  counted,
 } from '@10db/contracts';
-import {
-  ActionIcon,
-  Alert,
-  Box,
-  Button,
-  Container,
-  Group,
-  Menu,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconDots, IconRadar2 } from '@tabler/icons-react';
+import { IconDots } from '@tabler/icons-react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
-import { DaemonRequestError } from '../../daemon/client';
 import type { RecordRef, TracedRecord } from '../../daemon/knowledge-queries';
 import { useArchiveRun, useResearchRun } from '../../daemon/radar-queries';
 import { useTopicNames } from '../../daemon/radar-topic-queries';
 import { ARCHIVE_HINT } from './radar-row-menu';
 import { runLabel } from './run-label';
-import { ContentWidth } from '../../shell/content-width';
 import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
-import { EmptyState } from '../../shell/empty-state';
 import { PageIntro } from '../../shell/page-intro';
-import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { ProvenanceDrawer } from '../knowledge/provenance-drawer';
 import { useDiscussionHidden } from './discussion-hidden';
@@ -42,6 +28,7 @@ import { DiscussionAsk, DiscussionThread, useDiscussionChat } from './discussion
 import { useDiscussReport } from '../../daemon/radar-queries';
 import { PinnedBarPage } from './pinned-bar-page';
 import { RenameRunModal } from './rename-run-modal';
+import { RadarPageState } from './radar-page-state';
 import { ReportBody } from './report-body';
 import { ReportFailed } from './report-failed';
 import { ReportRunning } from './report-running';
@@ -51,15 +38,14 @@ import { markReportSeen } from './seen-reports';
 import { useRunAgain } from './use-run-again';
 import { accountWords, runWhen, took, tokenWords } from './run-words';
 
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** "10db", "3 projects" or "all projects": what the run checked against. */
 function scopeWords(run: ResearchRunDto, projects: readonly ProjectViewDto[]): string {
   if (run.allProjects) return 'all projects';
   const one = onlyProject(run, projects);
   if (one !== null) return one.name;
-  return count(run.projectIds.length, 'project', 'projects');
+  // An empty list may still be loading, so it does not say the project is gone.
+  if (run.projectIds.length === 1 && projects.length > 0) return 'a removed project';
+  return counted(run.projectIds.length, 'project', 'projects');
 }
 
 /** What the byline says: what the run checks (or checked) against, and on which account. */
@@ -82,8 +68,8 @@ function bylineOf(
 function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]): string {
   const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
   const cited = [
-    run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
-    files > 0 ? count(files, 'file', 'files') : null,
+    run.sourcesRead > 0 ? counted(run.sourcesRead, 'source', 'sources') : null,
+    files > 0 ? counted(files, 'file', 'files') : null,
   ].filter((part): part is string => part !== null);
   return [
     runWhen(run.endedAt ?? run.startedAt),
@@ -95,25 +81,6 @@ function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]):
     .join(' · ');
 }
 
-function Gone() {
-  const navigate = useNavigate();
-  return (
-    <Container size={ContentWidth.Reading} w="100%">
-      <TitleRow title="Report" />
-      <EmptyState
-        icon={IconRadar2}
-        title="This report is gone."
-        action={{
-          label: 'All Reports',
-          onClick: () => {
-            void navigate({ to: '/radar' });
-          },
-        }}
-      />
-    </Container>
-  );
-}
-
 /** The ask box under a filed report: its first question makes the report's discussion. */
 function ReportAsk({ run, chat }: { readonly run: ResearchRunDto; readonly chat: ChatDto | null }) {
   const discuss = useDiscussReport(run.id);
@@ -123,8 +90,8 @@ function ReportAsk({ run, chat }: { readonly run: ResearchRunDto; readonly chat:
       <DiscussionAsk
         about={{ kind: 'report', id: run.id }}
         chat={chat}
-        scope={{ projectId: run.projectIds[0] ?? null, accountId: null }}
-        start={async (project) => (await discuss.mutateAsync(project)).chatId}
+        scope={{ projectId: run.projectIds[0] ?? null }}
+        start={async () => (await discuss.mutateAsync()).chatId}
       />
     </Box>
   );
@@ -138,24 +105,8 @@ export function ReportPage({
   readonly projects: readonly ProjectViewDto[];
 }): ReactNode {
   const detail = useResearchRun(runId);
-  if (detail.isError)
-    return detail.error instanceof DaemonRequestError && detail.error.status === 404 ? (
-      <Gone />
-    ) : (
-      <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Report" />
-        <Alert color="red" title="Couldn't load the report">
-          {detail.error.message}
-        </Alert>
-      </Container>
-    );
-  if (detail.data === undefined || detail.data === null)
-    return (
-      <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Report" />
-        <PageLoading shape={PageLoadingShape.Cards} rows={3} label="Loading the report" />
-      </Container>
-    );
+  if (detail.isError || detail.data === undefined || detail.data === null)
+    return <RadarPageState noun="Report" error={detail.error} />;
   return <LoadedReport run={detail.data.run} findings={detail.data.findings} projects={projects} />;
 }
 
@@ -353,7 +304,6 @@ function LoadedReport({
         {working ? (
           <ReportRunning
             run={run}
-            queuedReason={null}
             onWatch={() => {
               setSessionOpen(true);
             }}

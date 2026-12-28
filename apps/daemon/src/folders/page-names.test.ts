@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { titleCase } from '@10db/contracts';
 import { pageLabels } from './page-names';
 
 describe('page names', () => {
-  it('title-cases the words of a slug', () => {
-    expect(titleCase('my-settings')).toBe('My Settings');
-    expect(titleCase('role-clarity')).toBe('Role Clarity');
-    expect(titleCase('select-firm')).toBe('Select Firm');
-  });
-
   it('tells a clashing name apart by where its page lives', () => {
     const labels = pageLabels(
       [

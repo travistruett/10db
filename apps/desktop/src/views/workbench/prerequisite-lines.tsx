@@ -1,29 +1,12 @@
 import { copyStartCommand, ReviewRouterState, type ProjectDto } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAppStatuses } from '../../daemon/onboarding-queries';
 import { useReviewRouter } from '../../daemon/review-link-queries';
 import { GridLine } from '../../shell/line-grid';
 import { ReviewLinksSetup } from '../settings/review-links-setup';
 import { SettingsSectionKey } from '../settings/sections';
-
-function SettingsLink({
-  section,
-  children,
-}: {
-  readonly section: SettingsSectionKey;
-  readonly children: string;
-}) {
-  return (
-    <Anchor
-      size="sm"
-      renderRoot={(props) => <Link {...props} to="/settings/$section" params={{ section }} />}
-    >
-      {children}
-    </Anchor>
-  );
-}
+import { SettingsLink } from '../settings/settings-link';
 
 /** Said only when the project's app servers can't be reached in a copy; nothing when they can. */
 function LoopbackLine({ project }: { readonly project: ProjectDto }) {

@@ -11,10 +11,12 @@ import {
 } from '@playwright/test';
 import { AccountKind } from '@10db/contracts';
 import { z } from 'zod';
+import { toolsAreInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { openNewPlan } from './new-plan-session';
 import { runSeed } from './run-seed';
+import { Tasks } from './session-fixtures';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { fakeTauriShell, type TauriCall } from './tauri-window';
@@ -25,7 +27,7 @@ import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standi
 // Chromium and the daemon. The flow ends with a second window, another Mac's app, that adds this Mac as its
 // host. It is one flow in stages: each stage is a test in this serial file, and what a later stage needs (the
 // share port, the phone, the window, the devices before it paired) is kept in the variables below. The
-// questions are written into a project of this spec's own and answered again when the spec ends.
+// questions are written into a project of this spec's own.
 
 const PROJECT_NAME = 'e2e-inbox-phone';
 
@@ -79,25 +81,7 @@ function made<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-/** Answers every card this spec left open, so later specs read no stray cards. */
-async function resolveOwnCards(request: APIRequestContext): Promise<void> {
-  const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  const own = OpenCards.parse(await response.json()).filter((card) => card.projectId === projectId);
-  for (const card of own) {
-    const choice = card.options[0];
-    const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
-      headers: auth,
-      // A flag closes on any word; a question needs one of its options, and records nothing.
-      data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
-    });
-    expect(answered.ok()).toBe(true);
-  }
-}
-
-/** The accounts the laptop's window signs in and adds on its host, by label; no other spec uses these. */
+/** The accounts the laptop's window signs in and adds on its host, by label. */
 const REMOTE_ACCOUNTS = {
   claude: 'Laptop Claude',
   codex: 'Laptop ChatGPT',
@@ -116,47 +100,6 @@ async function createAccount(
   });
   expect(added.ok()).toBe(true);
   return z.object({ account: z.object({ id: z.string() }) }).parse(await added.json()).account.id;
-}
-
-/** Ends any sign-in the laptop's accounts hold and archives them, since later specs count accounts. */
-async function archiveRemoteAccounts(request: APIRequestContext): Promise<void> {
-  const labels: readonly string[] = Object.values(REMOTE_ACCOUNTS);
-  const listed = z
-    .array(z.looseObject({ id: z.string(), label: z.string(), archived: z.boolean() }))
-    .parse(
-      await (await request.get(`${daemonUrl}/accounts`, { headers: auth, maxRetries: 2 })).json(),
-    );
-  for (const account of listed.filter((a) => labels.includes(a.label) && !a.archived)) {
-    // Does nothing when no sign-in waits, the usual case here.
-    await request.delete(`${daemonUrl}/accounts/${account.id}/connect`, { headers: auth });
-    await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: auth });
-  }
-}
-
-const SystemAnswer = z.looseObject({
-  tools: z.array(
-    z.looseObject({
-      name: z.string(),
-      path: z.string().nullable(),
-      version: z.string().nullable(),
-    }),
-  ),
-});
-
-/**
- * The rail's badge counts 10db's own cards, one for each tool the system check does not find, and the check's
- * answer changes as it settles. With every tool found, the badge is the daemon's count.
- */
-async function toolsAreInstalled(page: Page): Promise<void> {
-  await page.route(`${daemonUrl}/system*`, async (route) => {
-    const response = await route.fetch({ maxRetries: 2 });
-    const body = SystemAnswer.parse(await response.json());
-    for (const tool of body.tools) {
-      tool.path ??= `/usr/local/bin/${tool.name}`;
-      tool.version ??= '1.0.0';
-    }
-    await route.fulfill({ response, json: body });
-  });
 }
 
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
@@ -189,20 +132,6 @@ async function deviceIds(request: APIRequestContext): Promise<string[]> {
   ).map((device) => device.id);
 }
 
-/**
- * Turns sharing off and revokes every device. It runs in afterAll whatever a stage did, so a failure
- * halfway never leaves the share listener on for the specs after it; it tolerates a reply that isn't what it
- * expects, so the cleanup never hides the failure that came first.
- */
-async function stopSharing(request: APIRequestContext): Promise<void> {
-  const list = await request.get(`${daemonUrl}/devices`, { headers: auth, maxRetries: 2 });
-  const devices = DeviceIds.safeParse(list.ok() ? await list.json().catch(() => null) : null);
-  for (const device of devices.success ? devices.data : []) {
-    await request.delete(`${daemonUrl}/devices/${device.id}`, { headers: auth });
-  }
-  await request.put(`${daemonUrl}/sharing`, { headers: auth, data: { enabled: false } });
-}
-
 /** Shown to the builder with the pull request, not asserted on. */
 async function shot(testInfo: TestInfo, name: string): Promise<void> {
   const { page: laptop } = made(laptopWindow, "the laptop's window");
@@ -220,21 +149,11 @@ test.beforeEach(async ({ page }) => {
   await toolsAreInstalled(page);
 });
 
-test.afterAll(async ({ request }) => {
-  try {
-    await resolveOwnCards(request);
-  } finally {
-    try {
-      await stopSharing(request);
-    } finally {
-      // A failure here must not hide a stage's own, nor keep the browsers open.
-      await archiveRemoteAccounts(request).catch(() => undefined);
-      await laptopBrowser?.close();
-      await laptopStandIn?.close();
-      await browser?.close();
-      await standIn?.close();
-    }
-  }
+test.afterAll(async () => {
+  await laptopBrowser?.close();
+  await laptopStandIn?.close();
+  await browser?.close();
+  await standIn?.close();
 });
 
 test("a phone pairs from the bar's Remote access card", async ({ page, request }) => {
@@ -379,6 +298,108 @@ test("a card is answered from the phone's Inbox, and the Mac's list drops it", a
   await page.goto(inboxUrl('&kind=question'));
   await expect(page.getByText(stays).first()).toBeVisible();
   await expect(page.getByText(title)).toHaveCount(0);
+});
+
+test('the phone chats in a project it picks, plans there and files a task', async ({ request }) => {
+  const mobilePage = made(mobile, "the phone's page");
+  // The app opens on the sessions, and the places under them are out of the way once one is open.
+  await mobilePage.goto(new URL('/app/', mobilePage.url()).href);
+  await expect(mobilePage).toHaveURL(/\/app\/sessions$/);
+  const places = mobilePage.getByRole('navigation', { name: 'Places' });
+  const newSession = mobilePage.getByRole('button', { name: 'New Session', exact: true });
+  const send = mobilePage.getByRole('button', { name: 'Send', exact: true });
+  const message = mobilePage.getByRole('textbox', { name: 'Message' });
+  const pickProject = async () => {
+    await mobilePage.getByRole('combobox', { name: 'Project', exact: true }).click();
+    await mobilePage.getByRole('option', { name: PROJECT_NAME }).click();
+  };
+  await newSession.click();
+  await expect(places).toBeHidden();
+  await pickProject();
+  await message.fill('Name three fonts');
+  await send.click();
+  await expect(mobilePage.getByText('Inter, Söhne and Geist.')).toBeVisible();
+
+  // The phone's own Back goes to the list, where the session now is.
+  await mobilePage.goBack();
+  await expect(mobilePage).toHaveURL(/\/app\/sessions$/);
+  await expect(places).toBeVisible();
+
+  // A plan is talked through in Chat, read on a page of its own and accepted onto the Board.
+  await newSession.click();
+  await pickProject();
+  await mobilePage.getByRole('button', { name: 'Plan Tasks' }).click();
+  await message.fill('Make the cards denser. Thin out the scrollbars');
+  await send.click();
+  await expect(mobilePage.getByText(/^Noted \d+ things?\./)).toBeVisible();
+  await message.fill('propose it');
+  await send.click();
+  await mobilePage
+    .getByRole('radiogroup', { name: 'Session page' })
+    .getByText('Plan Tasks')
+    .click();
+  await expect(mobilePage.getByText('Board polish')).toBeVisible();
+  await mobilePage.getByRole('button', { name: 'Accept', exact: true }).click();
+  const accept = mobilePage.getByRole('dialog', { name: 'Accept Plan' });
+  await accept.getByRole('button', { name: 'Accept', exact: true }).click();
+  await accept.getByRole('button', { name: 'Done' }).click();
+  await expect(accept).toBeHidden();
+  const taskTitles = async () =>
+    Tasks.parse(
+      await (
+        await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
+          headers: auth,
+          maxRetries: 2,
+        })
+      ).json(),
+    ).map((task) => task.title);
+  await expect.poll(taskTitles).toContain('Compact card density');
+
+  // A task is filed on the Board of the project the bar names.
+  await mobilePage.getByRole('button', { name: 'Back', exact: true }).click();
+  await places.getByText('Board').click();
+  await mobilePage.getByRole('button', { name: 'New Task', exact: true }).click();
+  const newTask = mobilePage.getByRole('dialog', { name: 'New Task' });
+  await newTask.getByRole('textbox', { name: 'Title' }).fill('Say which fonts we use');
+  await newTask.getByRole('button', { name: 'Create Task' }).click();
+  await expect(newTask).toBeHidden();
+  await expect.poll(taskTitles).toContain('Say which fonts we use');
+});
+
+test("the phone changes the Mac's own settings, and is told where to sign in to Cloudflare", async ({
+  request,
+}) => {
+  const mobilePage = made(mobile, "the phone's page");
+  await mobilePage.goto(new URL('/app/settings/remote-access', mobilePage.url()).href);
+  await expect(
+    mobilePage.getByText(/Stop Sharing and the port are set in 10db there/),
+  ).toBeVisible();
+  const staysReachable = async () =>
+    z
+      .looseObject({ stayReachable: z.boolean() })
+      .parse(
+        await (await request.get(`${daemonUrl}/sharing`, { headers: auth, maxRetries: 2 })).json(),
+      ).stayReachable;
+  const stay = mobilePage.getByRole('switch', { name: 'Stay Reachable' });
+  await expect(stay).not.toBeChecked();
+  await stay.locator('xpath=..').click();
+  await expect(stay).toBeChecked();
+  await expect.poll(staysReachable).toBe(true);
+  await stay.locator('xpath=..').click();
+  await expect.poll(staysReachable).toBe(false);
+
+  // The sign-in can't finish here, so the setup offers the address and key alone, and the daemon takes them: nothing
+  // answers at this address, and the words are the Mac's.
+  await mobilePage.getByRole('button', { name: 'Set Up Review Links' }).click();
+  const setup = mobilePage.getByRole('dialog', { name: 'Set Up Review Links' });
+  await expect(setup.getByText(/^Sign in to Cloudflare in 10db on /)).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Connect Cloudflare' })).toHaveCount(0);
+  await setup.getByRole('textbox', { name: 'Address' }).fill('ftp://router.example');
+  await setup.getByLabel('Setup Key').fill('setup-key');
+  await setup.getByRole('button', { name: 'Connect mac' }).click();
+  await expect(setup.getByText(/router's https address/)).toBeVisible();
+  await setup.getByRole('button', { name: 'Close' }).click();
+  await expect(setup).toBeHidden();
 });
 
 test("another Mac's window adds this one as its host by name and code, and every request then goes to the host", async ({
@@ -662,9 +683,21 @@ test('what works only on the host says so and offers the host’s way: New Proje
   expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(
     true,
   );
-  // Remote Access is the host's own: one line, and no switch that would cut this window off.
+  // Remote Access has the host's settings, and neither Stop Sharing, which would cut this window off, nor this
+  // laptop's own login item.
   await laptop.goto('/settings/remote-access');
-  await expect(laptop.getByText(/^Remote Access is set on mac itself/)).toBeVisible();
+  await expect(
+    laptop.getByText(/^These are mac's settings\. Stop Sharing and the port are set in 10db there/),
+  ).toBeVisible();
+  await expect(laptop.getByRole('switch', { name: 'Stay Reachable' })).toBeVisible();
+  await expect(laptop.getByRole('switch', { name: 'Open at Login' })).toHaveCount(0);
+  const loginItemCalls = await laptop.evaluate(() =>
+    (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls.filter((call) =>
+      call.cmd.startsWith('plugin:autostart'),
+    ),
+  );
+  expect(loginItemCalls).toEqual([]);
+  await expect(laptop.getByRole('button', { name: 'Stop Sharing' })).toHaveCount(0);
   await shot(testInfo, 'remote-access-on-host');
   await laptop.goto('/settings/capacity');
   await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();
@@ -755,7 +788,6 @@ test('a sign-in started from the window runs on the host, opens nothing here, an
 
 test('a Plan chat on the host sees a screen the window draws, and the hidden window refuses in its own words', async ({
   page,
-  request,
 }, testInfo) => {
   const { page: laptop } = made(laptopWindow, "the laptop's window");
 
@@ -799,16 +831,6 @@ test('a Plan chat on the host sees a screen the window draws, and the hidden win
     Reflect.deleteProperty(document, 'visibilityState');
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  // Later specs open Sessions on its first session, so the chat this one made is archived.
-  const chats = z
-    .array(z.looseObject({ id: z.string(), projectId: z.string() }))
-    .parse(
-      await (
-        await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-  for (const chat of chats.filter((c) => c.projectId === projectId))
-    await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
 });
 
 test('revoking the window’s Mac brings up Pair Again there, Remove goes back to This Mac, and the phone says when the Mac is out of reach', async ({

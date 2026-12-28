@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import type { ProjectDto } from '@10db/contracts';
 import type { Git } from '../git';
 import {
+  MAKEFILE_NAMES,
   parseRules,
   within,
   withoutComments,
@@ -16,7 +17,6 @@ export const MAX_DOCKER_SCAN_BYTES = 256 * 1024;
 // `docker`, `docker-compose` and `docker compose` as a command; not `dockerfile`, `.dockerignore`
 // or a directory named `docker/`.
 const DOCKER = /(?<![\w.-])docker(?:-compose)?(?![\w./-])/;
-const MAKEFILES = ['Makefile', 'makefile', 'GNUmakefile'];
 const MAKE_CALL = /(?:^|[\s;&|(])(?:\$\(MAKE\)|make)(?=\s|$)([^\n;&|)]*)/g;
 const SCRIPT_TOKEN = /(?:^|[\s;&|(])(\.\/[\w@./-]+|[\w@./-]+\.(?:sh|bash))(?=$|[\s;&|)])/g;
 const CD_DIR = /(?:^|[\s;&|(])cd\s+([\w@./-]+)/g;
@@ -84,7 +84,7 @@ export async function callsDocker(command: string, read: ReadRepoFile): Promise<
   async function scanTarget(dir: string, target: string, depth: number): Promise<boolean> {
     if (depth > MAX_DEPTH) return false;
     let rules: Map<string, MakeRule[]> | null = null;
-    for (const name of MAKEFILES) {
+    for (const name of MAKEFILE_NAMES) {
       const path = within(dir, name);
       const text = path === null ? null : await readOnce(path);
       if (text !== null) {
@@ -126,6 +126,26 @@ export async function originBaseCommit(
 }
 
 /**
+ * A reader of the files in `commit`, at most `maxBytes` of each: null for one that is absent, no plain file or
+ * unreadable.
+ */
+export function commitReader(
+  git: Git,
+  repoPath: string,
+  commit: string,
+  maxBytes: number,
+): ReadRepoFile {
+  return async (path) => {
+    try {
+      const file = await git.fileAt(repoPath, commit, path, maxBytes);
+      return file.kind === 'file' ? file.text : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
  * Whether the project's gate is seen to call Docker in `origin/<base>`, as the auto switch reads it
  * before a gate runs (`callsDocker`), its files read from the remote-tracking branch's commit only;
  * with no such branch only the command's own text, the builder's, counts. False with no gate and
@@ -150,16 +170,11 @@ export async function commandCallsDocker(
 ): Promise<boolean> {
   if (command === null) return false;
   const commit = await originBaseCommit(git, project.repoPath, project.baseBranch);
-  const read: ReadRepoFile = async (path) => {
-    // With no remote-tracking commit no file is read: only the command's own text counts.
-    if (commit === null) return null;
-    try {
-      const file = await git.fileAt(project.repoPath, commit, path, MAX_DOCKER_SCAN_BYTES);
-      return file.kind === 'file' ? file.text : null;
-    } catch {
-      return null;
-    }
-  };
+  // With no remote-tracking commit no file is read: only the command's own text counts.
+  const read: ReadRepoFile =
+    commit === null
+      ? () => Promise.resolve(null)
+      : commitReader(git, project.repoPath, commit, MAX_DOCKER_SCAN_BYTES);
   try {
     return await callsDocker(command, read);
   } catch {

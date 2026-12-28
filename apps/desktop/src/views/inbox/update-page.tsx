@@ -26,7 +26,6 @@ export function UpdatePage({
   sentence = null,
   projectId,
   start,
-  secondary = [],
   children,
 }: {
   readonly update: UpdateDto;
@@ -36,7 +35,6 @@ export function UpdatePage({
   readonly projectId: ProjectId | null;
   /** The ways out, at the bar's left. */
   readonly start: readonly ReactNode[];
-  readonly secondary?: readonly { readonly label: string; readonly onClick: () => void }[];
   readonly children: ReactNode;
 }) {
   const mark = useMarkUpdates();
@@ -57,7 +55,6 @@ export function UpdatePage({
         framed={false}
         start={start}
         secondary={[
-          ...secondary,
           {
             label: update.unread ? 'Mark Read' : 'Mark Unread',
             onClick: () => {

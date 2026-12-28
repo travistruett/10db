@@ -19,7 +19,7 @@ const FENCE = /^\s*(`{3,}|~{3,})/;
 const CODE_SPAN = /(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
 const IMPORT_TOKEN = /(^|\s)@(\S+)/g;
 
-function realOrSelf(path: string): string {
+export function realOrSelf(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
@@ -27,7 +27,7 @@ function realOrSelf(path: string): string {
   }
 }
 
-function isAtOrUnder(path: string, root: string): boolean {
+export function isAtOrUnder(path: string, root: string): boolean {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }

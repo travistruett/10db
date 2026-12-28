@@ -3,6 +3,7 @@ import { Button, Group, Menu, Text, Tooltip } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useModels } from '../daemon/model-queries';
+import { isOlderModel } from '../views/settings/model-setting-options';
 import {
   chipLabel,
   effortLabel,
@@ -25,14 +26,8 @@ export interface ModelMenuProps {
   readonly picked: string | null;
   /** The effort picked; null runs the model's own. */
   readonly effort: Effort | null;
-  /**
-   * Words for naming no model, where what runs is chosen later and per piece of work: a first item, picked
-   * until a model is. The caller passes a null `default`, and Effort lists what any offered model has.
-   */
-  readonly automatic?: string;
   /** A turn runs or waits: a change takes effect between turns, so the chip is off and says so. */
   readonly busy: boolean;
-  /** A pick is on its way. */
   readonly pending?: boolean;
   /** The daemon's refusal, shown beside the chip. */
   readonly error?: string | null;
@@ -57,7 +52,13 @@ export function ModelMenuItems({
   effort,
   automatic,
   onPick,
-}: Pick<ModelMenuProps, 'offered' | 'default' | 'picked' | 'effort' | 'automatic' | 'onPick'>) {
+}: Pick<ModelMenuProps, 'offered' | 'default' | 'picked' | 'effort' | 'onPick'> & {
+  /**
+   * Words for naming no model, where what runs is chosen later and per piece of work: a first item, picked
+   * until a model is. The caller passes a null `default`, and Effort lists what any offered model has.
+   */
+  readonly automatic?: string;
+}) {
   const models = useModels(null);
   const [query, setQuery] = useState('');
   const rows = new Map((models.data ?? []).map((row) => [row.model, row]));
@@ -89,7 +90,12 @@ export function ModelMenuItems({
     if (next !== effort) onPick(picked, next);
   };
   const item = (model: string) => (
-    <Menu.RadioItem closeMenuOnClick key={model} value={model}>
+    <Menu.RadioItem
+      closeMenuOnClick
+      key={model}
+      value={model}
+      {...(isOlderModel(rows.get(model)) ? { c: 'dimmed' } : {})}
+    >
       {model === defaultModel ? `${nameOf(model, rows)} (default)` : nameOf(model, rows)}
     </Menu.RadioItem>
   );
@@ -171,7 +177,6 @@ export function ModelMenu({
   default: defaultModel,
   picked,
   effort,
-  automatic,
   busy,
   pending = false,
   error = null,
@@ -208,7 +213,7 @@ export function ModelMenu({
                 disabled={off}
                 rightSection={<IconChevronDown size={12} stroke={1.5} />}
               >
-                {chipLabel(inUse, effort, rows, automatic)}
+                {chipLabel(inUse, effort, rows)}
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
@@ -217,7 +222,6 @@ export function ModelMenu({
                 default={defaultModel}
                 picked={picked}
                 effort={effort}
-                {...(automatic === undefined ? {} : { automatic })}
                 onPick={onPick}
               />
             </Menu.Dropdown>

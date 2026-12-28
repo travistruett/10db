@@ -39,6 +39,7 @@ import {
   createWorktreeDependencies,
   installCommand,
   raiseInstallHostCards,
+  type WorktreeDependenciesDeps,
 } from './worktree-dependencies';
 
 const STANDALONE_PNPM = await resolvePnpm(
@@ -46,6 +47,13 @@ const STANDALONE_PNPM = await resolvePnpm(
     Object.entries(process.env).flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])),
   ),
   [],
+);
+
+/** This process's env without the pnpm settings that would decide where a real install writes. */
+const UNCONFIGURED_ENV = Object.fromEntries(
+  Object.entries(process.env).flatMap(([k, v]) =>
+    v === undefined || k.startsWith('pnpm_config_') ? [] : [[k, v]],
+  ),
 );
 
 let tmp: TempDir;
@@ -85,7 +93,7 @@ function dependencies(
   env: Record<string, string> = {},
   timeoutMs = 20_000,
   onRequest: () => void = () => undefined,
-  pnpmVersion?: () => Promise<string | null>,
+  over: Partial<WorktreeDependenciesDeps> = {},
 ) {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
   const gate: GateRunner = {
@@ -105,13 +113,22 @@ function dependencies(
       ...env,
     }),
     resolvePnpm: () => Promise.resolve(join(bin, 'pnpm')),
-    ...(pnpmVersion === undefined ? {} : { pnpmVersion }),
     rules: () => [{ toolName: 'SandboxNetworkAccess', pattern: 'registry.npmjs.org' }],
     checkouts: () => [join(tmp.path, 'main')],
     timeoutMs,
     copyIdOf: () => null,
+    ...over,
   });
 }
+
+/** An install that sees no rule, no checkout and a `PATH` with only the fake pnpm ahead of the system's. */
+const bare = (over: Partial<WorktreeDependenciesDeps> = {}) =>
+  dependencies({}, 20_000, undefined, {
+    sessionEnv: () => ({ PATH: `${bin}:/usr/bin:/bin` }),
+    rules: () => [],
+    checkouts: () => [],
+    ...over,
+  });
 
 const LEFT_PAD_LOCKFILE =
   'importers:\n  .:\n    dependencies:\n      left-pad:\n        specifier: 1.3.0\n        version: 1.3.0\n';
@@ -198,7 +215,9 @@ describe('refreshing a worktree’s dependencies', () => {
     const lockfile = () => existsSync(join(worktree, 'pnpm-lock.yaml'));
     const callCount = () => readFileSync(calls, 'utf8').trim().split('\n').length;
     const daemonPnpm = (version: string | null) =>
-      dependencies({}, 20_000, undefined, () => Promise.resolve(version));
+      dependencies({}, 20_000, undefined, {
+        pnpmVersion: () => Promise.resolve(version),
+      });
 
     interface Case {
       name: string;
@@ -445,27 +464,11 @@ describe('refreshing a worktree’s dependencies', () => {
     const pin = { spec: '26.13.0', source: 'mise.toml' } as const;
     const nodeDir = (): string => join(tmp.path, 'mise/installs/node/26.13.0/bin');
 
-    function withNode(resolveNode: NodeResolution) {
-      const real = createGateRunner({ sandbox: null, logger: silentLogger });
-      return createWorktreeDependencies({
-        gate: {
-          run: (request) => {
-            requests.push(request);
-            return real.run(request);
-          },
-        },
-        clock: new ManualClock(),
-        dataDir: join(tmp.path, 'data'),
-        sessionEnv: () => ({ PATH: `${bin}:/usr/bin:/bin` }),
-        resolvePnpm: () => Promise.resolve(join(bin, 'pnpm')),
+    const withNode = (resolveNode: NodeResolution) =>
+      bare({
         nodePin: () => Promise.resolve(pin),
         resolveNode: () => Promise.resolve(resolveNode),
-        rules: () => [],
-        checkouts: () => [],
-        timeoutMs: 20_000,
-        copyIdOf: () => null,
       });
-    }
 
     it('runs the install with the pinned node first on its PATH', async () => {
       writeFileSync(join(bin, 'pnpm'), `#!/bin/sh\nprintf '%s\\n' "$PATH" >> '${calls}'\n`);
@@ -525,17 +528,7 @@ describe('refreshing a worktree’s dependencies', () => {
           blockedHosts: ['registry.npmjs.org'],
         }),
     };
-    const deps = createWorktreeDependencies({
-      gate: blocked,
-      clock: new ManualClock(),
-      dataDir: join(tmp.path, 'data'),
-      sessionEnv: () => ({ PATH: `${bin}:/usr/bin:/bin` }),
-      resolvePnpm: () => Promise.resolve(join(bin, 'pnpm')),
-      rules: () => [],
-      checkouts: () => [],
-      timeoutMs: 20_000,
-      copyIdOf: () => null,
-    });
+    const deps = bare({ gate: blocked });
     expect(await refresh(deps)).toMatchObject({
       kind: 'failed',
       exitCode: 1,
@@ -563,15 +556,8 @@ describe('refreshing a worktree’s dependencies', () => {
   it('fails, saying why, when no pnpm outside the checkouts can be found', async () => {
     fakePnpm();
     withLockfileAndModules();
-    const deps = createWorktreeDependencies({
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      clock: new ManualClock(),
-      dataDir: join(tmp.path, 'data'),
+    const deps = bare({
       sessionEnv: () => ({ PATH: bin }),
-      rules: () => [],
-      checkouts: () => [],
-      timeoutMs: 20_000,
-      copyIdOf: () => null,
       // The only pnpm on PATH lies in a checkout.
       resolvePnpm: (env, checkouts) => resolvePnpm(env, [...checkouts, bin]),
     });
@@ -607,20 +593,10 @@ describe('refreshing a worktree’s dependencies', () => {
         `store-dir=${evil}/store\nmodules-dir=evil_modules\nvirtual-store-dir=evil_virtual\n`,
       );
       const store = join(tmp.path, 'store');
-      const env = Object.fromEntries(
-        Object.entries(process.env).flatMap(([k, v]) =>
-          v === undefined || k.startsWith('pnpm_config_') ? [] : [[k, v]],
-        ),
-      );
-      const deps = createWorktreeDependencies({
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        clock: new ManualClock(),
-        dataDir: join(tmp.path, 'data'),
-        sessionEnv: () => ({ ...env, pnpm_config_store_dir: store }),
-        rules: () => [],
+      const deps = bare({
+        sessionEnv: () => ({ ...UNCONFIGURED_ENV, pnpm_config_store_dir: store }),
         checkouts: () => [worktree],
         timeoutMs: 60_000,
-        copyIdOf: () => null,
         resolvePnpm,
       });
       const result = await refresh(deps);
@@ -669,20 +645,13 @@ describe('refreshing a worktree’s dependencies', () => {
           mkdirSync(dirname(join(at, relative)), { recursive: true });
           writeFileSync(join(at, relative), content);
         }
-      const env = Object.fromEntries(
-        Object.entries(process.env).flatMap(([k, v]) =>
-          v === undefined || k.startsWith('pnpm_config_') ? [] : [[k, v]],
-        ),
-      );
-      const deps = createWorktreeDependencies({
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        clock: new ManualClock(),
-        dataDir: join(tmp.path, 'data'),
-        sessionEnv: () => ({ ...env, pnpm_config_store_dir: join(tmp.path, 'store') }),
-        rules: () => [],
+      const deps = bare({
+        sessionEnv: () => ({
+          ...UNCONFIGURED_ENV,
+          pnpm_config_store_dir: join(tmp.path, 'store'),
+        }),
         checkouts: () => [worktree, other],
         timeoutMs: 60_000,
-        copyIdOf: () => null,
         resolvePnpm,
         pnpmVersion: readPnpmVersion,
         templates: createNodeModulesTemplates({
@@ -714,31 +683,17 @@ describe('a copy’s node_modules from a template', () => {
   const root = (): string => templatesRoot(join(tmp.path, 'data'));
   let nodeResolved = 0;
 
-  function withTemplates() {
-    const real = createGateRunner({ sandbox: null, logger: silentLogger });
-    return createWorktreeDependencies({
-      gate: {
-        run: (request) => {
-          requests.push(request);
-          return real.run(request);
-        },
-      },
-      clock: new ManualClock(),
-      dataDir: join(tmp.path, 'data'),
+  const withTemplates = () =>
+    bare({
       sessionEnv: () => ({ PATH: `${bin}:/usr/bin:/bin`, pnpm_config_store_dir: 'store' }),
-      resolvePnpm: () => Promise.resolve(join(bin, 'pnpm')),
       pnpmVersion: () => Promise.resolve(VERSION),
       resolveNode: () => {
         nodeResolved += 1;
         return Promise.resolve({ kind: 'default' });
       },
-      rules: () => [],
       checkouts: () => [worktree],
-      timeoutMs: 20_000,
-      copyIdOf: () => null,
       templates: createNodeModulesTemplates({ root: root(), logger: silentLogger }),
     });
-  }
 
   /** A template made from another copy with the same lockfile, its `left-pad` installed. */
   async function templateOfLeftPad(): Promise<string> {

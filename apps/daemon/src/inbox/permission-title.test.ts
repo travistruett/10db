@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { CARD_TITLE_LIMIT } from './card-words';
 import { permissionTitle, type PermissionSubject } from './permission-brief';
 
-// Value: protects=every permission title is one visible line of at most 70 characters, whoever chose its words;
-// fails_when=a tool, path or host an agent names makes a title long, adds a line, or reorders the text around it;
-// why_new=these titles hold agent-chosen text on the cards a builder allows or denies (core: permissions);
-// no_claim=that each title reads well.
 describe('the titles of permission cards', () => {
   it('cut at a word, keep to one visible line, and name an MCP tool without its plugin', () => {
     const dir = 'some-really-long-directory-name-for-a-package/';

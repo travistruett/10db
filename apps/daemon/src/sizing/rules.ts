@@ -1,18 +1,5 @@
-import { TaskKindSource, type KindDto, type Rigor, type TaskKind } from '@10db/contracts';
-
-/** What the judge answered for a task, already folded: the kinds it gives and the rigor it chose. */
-export interface JudgedSizing {
-  readonly kinds: readonly TaskKind[];
-  readonly rigor?: { readonly value: Rigor; readonly reason: string };
-}
-
-export interface RulesSizing {
-  readonly kinds: readonly TaskKind[];
-  /** Only ever the judge's: the rules store no rigor, and `effectiveRigor` raises the rigor by the kinds. */
-  readonly rigor?: { readonly value: Rigor; readonly source: 'judge'; readonly reason: string };
-}
-
-const PINNED: readonly TaskKind['source'][] = [TaskKindSource.Builder, TaskKindSource.Agent];
+import { TaskKindSource, type KindDto, type TaskKind } from '@10db/contracts';
+import { PINNED_KIND_SOURCES } from '@10db/db';
 
 /**
  * What the rules settle for a task. In order:
@@ -30,10 +17,10 @@ export function sizeByRules(input: {
     readonly kindsOff: readonly string[];
   };
   readonly kinds: readonly Pick<KindDto, 'key' | 'impliedBy'>[];
-  readonly judged?: JudgedSizing;
-}): RulesSizing {
+  readonly judged?: readonly TaskKind[];
+}): readonly TaskKind[] {
   const { task } = input;
-  const result: TaskKind[] = task.kinds.filter((k) => PINNED.includes(k.source));
+  const result: TaskKind[] = task.kinds.filter((k) => PINNED_KIND_SOURCES.includes(k.source));
   const off = new Set(task.kindsOff);
   const holds = (key: string): boolean => result.some((k) => k.key === key);
 
@@ -42,14 +29,10 @@ export function sizeByRules(input: {
     if (kind.impliedBy.some((name) => task.areas.includes(name)))
       result.push({ key: kind.key, source: TaskKindSource.Rules });
   }
-  for (const judged of input.judged?.kinds ?? []) {
+  for (const judged of input.judged ?? []) {
     if (off.has(judged.key) || holds(judged.key)) continue;
     if (!input.kinds.some((k) => k.key === judged.key)) continue;
     result.push({ key: judged.key, source: TaskKindSource.Judge });
   }
-  const rigor = input.judged?.rigor;
-  return {
-    kinds: result,
-    ...(rigor === undefined ? {} : { rigor: { ...rigor, source: 'judge' as const } }),
-  };
+  return result;
 }

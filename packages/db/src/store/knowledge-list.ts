@@ -18,6 +18,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { currentDecisionSql, decisionStateSql, listDecisions } from './decisions';
 import { KnowledgeIndex, rankedMatchesSql } from './knowledge-search';
+import { inList, withinSql, type KnowledgeWithin } from './knowledge-tags';
 import { currentPrincipleSql, listPrinciples, principleStateSql } from './principles';
 import type { DbReader } from './store';
 
@@ -30,7 +31,16 @@ export interface KnowledgePageQuery {
   readonly scopes?: readonly KnowledgeScope[] | undefined;
   /** Records scoped to any of these areas. With no scopes and no areas, any scope. */
   readonly areas?: readonly string[] | undefined;
-  /** Whether decisions are listed. */
+  /**
+   * Only the records of any of these parts: tagged at, under or above one, or scoped to one of the areas
+   * whose files relate to them (`areas`, which the caller works out). Null is any part.
+   */
+  readonly within?: KnowledgeWithin | null;
+  /**
+   * Only the records of no part. An area's records count when the area is the whole project: `whole` are
+   * the project's areas that are, so one whose area is gone does not count. Null is any record.
+   */
+  readonly everywhere?: { readonly whole: readonly string[] } | null;
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
   readonly principleKinds: readonly PrincipleKind[];
@@ -71,12 +81,6 @@ function positionIn(column: SQL, order: readonly string[]): SQL {
   )} END`;
 }
 
-const inList = (values: readonly string[]): SQL =>
-  sql.join(
-    values.map((v) => sql`${v}`),
-    sql`, `,
-  );
-
 /**
  * The scopes and areas asked for, any of them matching: each of `you` and `project` names its own
  * records, the areas name the records scoped to them, and `area` among the scopes with no area named
@@ -110,6 +114,15 @@ function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   ];
   const scopeMatch = scopeMatchSql(column, q.scopes ?? [], q.areas ?? []);
   if (scopeMatch) where.push(scopeMatch);
+  if (q.within && q.within.parts.length > 0) where.push(withinSql(column, q.within));
+  if (q.everywhere) {
+    const notArea = sql`${column('scope')} <> ${KnowledgeScope.Area}`;
+    const unplaced =
+      q.everywhere.whole.length === 0
+        ? notArea
+        : sql`(${notArea} OR ${column('area')} IN (${inList(q.everywhere.whole)}))`;
+    where.push(sql`(json_array_length(${column('tags')}, '$.parts') = 0 AND ${unplaced})`);
+  }
   if (!decision && !PRINCIPLE_KIND_ORDER.every((k) => q.principleKinds.includes(k)))
     where.push(sql`p.kind IN (${inList(q.principleKinds)})`);
   switch (q.shelf) {

@@ -8,6 +8,7 @@ import {
   realPathOf,
   stringField,
   type FileAccessJudge,
+  resolvedOrNull,
 } from '../guard';
 import { globPatternBases } from './glob-bases';
 import { isOpenBaseSecretName, type OpenReads } from './open-reads';
@@ -107,11 +108,6 @@ export type WriteAccess =
   | 'sandbox-temp'
   | 'unresolvable';
 
-/** A file-tool judgment that could not be made; the judge refuses the call. */
-export class FileAccessError extends Error {
-  override readonly name = 'FileAccessError';
-}
-
 const CLAUDE_PROTECTED_IN_CHECKOUT = [
   '.claude/settings.json',
   '.claude/settings.local.json',
@@ -140,15 +136,6 @@ export function claudeProtectedPaths(checkout: string): { files: string[]; direc
     files: CLAUDE_PROTECTED_IN_CHECKOUT.map((path) => join(checkout, path)),
     directories: CLAUDE_PROTECTED_DIRECTORIES.map((path) => join(checkout, path)),
   };
-}
-
-/** The real path of `p`, or null when a component cannot be examined. */
-function tryRealPath(p: string): string | null {
-  try {
-    return realPathOf(p);
-  } catch {
-    return null;
-  }
 }
 
 /** `path` with a leading `~` made `home`, as Claude Code's file tools read it. */
@@ -202,7 +189,7 @@ function candidates(path: string, ctx: FileAccessContext): string[] {
 
 /** Both spellings of a root: as given and with its links resolved. */
 function spellings(root: string): string[] {
-  const real = tryRealPath(root);
+  const real = resolvedOrNull(root);
   return real === null || real === root ? [root] : [root, real];
 }
 
@@ -478,7 +465,7 @@ export function readPathsOf(toolName: string, input: unknown): string[] {
 
 /** Where a plain path would land if no link redirected it, with the checkout's own links resolved. */
 function withoutLinks(plain: string, ctx: FileAccessContext): string {
-  const realCheckout = tryRealPath(ctx.checkout);
+  const realCheckout = resolvedOrNull(ctx.checkout);
   const rel = relative(ctx.checkout, plain);
   const inside = rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
   return realCheckout !== null && inside ? join(realCheckout, rel) : plain;
@@ -573,8 +560,8 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
           if (access === 'outside-copy') return { refuse: outsideCopyRefusal(path, ctx) };
         }
         return 'ok';
-      } catch (error) {
-        return { refuse: refusalFor(path, error) };
+      } catch {
+        return { refuse: refusalFor(path) };
       }
     },
     readAsk(toolName, input, cwd) {
@@ -625,14 +612,14 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
           return { refuse: `Edit ${result.realPath} by its own path, not through a link.` };
         }
         return 'ok';
-      } catch (error) {
-        return { refuse: refusalFor(path, error) };
+      } catch {
+        return { refuse: refusalFor(path) };
       }
     },
   };
 }
 
 /** An unexpected failure while judging is a refusal, never an error thrown into the hook. */
-function refusalFor(path: string, cause: unknown): string {
-  return new FileAccessError(`${path} could not be judged; 10db refuses it.`, { cause }).message;
+function refusalFor(path: string): string {
+  return `${path} could not be judged; 10db refuses it.`;
 }

@@ -1,9 +1,8 @@
 import { mintId, PICTURE_SUMMARY_LIMITATIONS } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { PRIVATE, runAgainst } from './fake-app';
 
 const TASK = mintId('Task');
-const PRIVATE = 'PRIVATE-xyz';
 
 const summary = {
   format: 1,
@@ -20,32 +19,11 @@ const UNREADABLE = 'The 10db app answered pictures in a form this skill does not
 
 /** Runs `pictures` against an app that answers `status` and `body`; what it printed, or the error's words. */
 async function picturesWith(status: number, body: string) {
-  const lines: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, () =>
-      Promise.resolve(new Response(body, { status })),
-    ),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  try {
-    await runCommand(['pictures', TASK], deps);
-    return { out: lines.join('\n') };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e), out: lines.join('\n') };
-  }
+  const { out, error } = await runAgainst(['pictures', TASK], () => new Response(body, { status }));
+  return { error, out };
 }
 
 describe('pictures', () => {
-  // Value: protects=the CLI prints only a summary its strict contract reads, for the task asked about, and turns
-  // every refusal into fixed words; fails_when=an extra field, another format or another task's summary is
-  // printed, or a server body or message reaches the agent; why_new=parser at the skill's boundary (core);
-  // no_claim=a summary that parses is printed whole; agent-skill-pictures.test.ts covers that against the daemon.
   const rows: { name: string; status: number; body: string; error: string }[] = [
     {
       name: 'an extra field',

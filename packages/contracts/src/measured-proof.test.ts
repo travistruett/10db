@@ -4,7 +4,6 @@ import type { LandingDetail } from './landing-record';
 import {
   checklistTextOf,
   gateBoundOf,
-  landingCredited,
   MeasurementKind,
   measurementOf,
   ownedMeasureMet,
@@ -40,10 +39,6 @@ const check = (seconds: number, phases: { name: string; seconds: number }[] | nu
 const SCOPE: OwnedScope = { phases: ['e2e', 'lint'], whole: true };
 
 describe('a measurement 10db owns', () => {
-  // Value: protects=a measurement criterion is credited only by 10db's numbers at landing, and only
-  // where 10db can time it; fails_when=a product criterion about a step or job reads as the gate's
-  // own timing, an owned criterion over its bound reads met, or a missing timing raises a card;
-  // why_new=pure rule table; no_claim=lane-measured numbers are true
   it.each([
     ['The full gate finishes in under 15 minutes', null, 900],
     ['The gate completes in under 15 minutes', null, 900],
@@ -127,13 +122,6 @@ describe('a measurement 10db owns', () => {
     expect(whole.note).toContain('a required check reports no start and finish time');
     expect(ownedMeasureMet(e2e, merged(untimed)).note).toContain('no required check of that name');
     expect(ownedMeasureMet(gate, merged(null)).note).toContain('did not pass on the merged head');
-  });
-
-  it('credits a landing only when it and the run are verified', () => {
-    expect(landingCredited({ landing: landing(null), runVerified: true })).toBe(true);
-    expect(landingCredited({ landing: landing(null, false), runVerified: true })).toBe(false);
-    expect(landingCredited({ landing: landing(null), runVerified: false })).toBe(false);
-    expect(landingCredited({ landing: null, runVerified: true })).toBe(false);
   });
 });
 

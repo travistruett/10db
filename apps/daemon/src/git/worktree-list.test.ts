@@ -10,7 +10,7 @@ const rows = [
   {
     name: 'the main checkout',
     fields: ['worktree /r', `HEAD ${SHA}`, 'branch refs/heads/main'],
-    expected: { path: '/r', head: SHA, branch: 'main', locked: null, prunable: false, bare: false },
+    expected: { path: '/r', head: SHA, branch: 'main', locked: null, bare: false },
     owner: null,
   },
   {
@@ -21,7 +21,6 @@ const rows = [
       head: SHA,
       branch: '10db/a-1',
       locked: '10db bat_x',
-      prunable: false,
       bare: false,
     },
     owner: null,
@@ -34,7 +33,6 @@ const rows = [
       head: SHA,
       branch: 'b',
       locked: '10db bat_0a1b-2c',
-      prunable: false,
       bare: false,
     },
     owner: { kind: 'batch', id: 'bat_0a1b-2c' },
@@ -47,7 +45,6 @@ const rows = [
       head: SHA,
       branch: 'c',
       locked: '10db cht_0a1b-2c',
-      prunable: false,
       bare: false,
     },
     owner: { kind: 'chat', id: 'cht_0a1b-2c' },
@@ -55,7 +52,7 @@ const rows = [
   {
     name: 'locked with no reason',
     fields: ['worktree /w/a', `HEAD ${SHA}`, 'branch refs/heads/b', 'locked'],
-    expected: { path: '/w/a', head: SHA, branch: 'b', locked: '', prunable: false, bare: false },
+    expected: { path: '/w/a', head: SHA, branch: 'b', locked: '', bare: false },
     owner: null,
   },
   {
@@ -66,7 +63,6 @@ const rows = [
       head: SHA,
       branch: 'b',
       locked: '10db bat_0a\nmore',
-      prunable: false,
       bare: false,
     },
     owner: null,
@@ -74,7 +70,7 @@ const rows = [
   {
     name: 'detached',
     fields: ['worktree /w/a', `HEAD ${SHA}`, 'detached'],
-    expected: { path: '/w/a', head: SHA, branch: null, locked: null, prunable: false, bare: false },
+    expected: { path: '/w/a', head: SHA, branch: null, locked: null, bare: false },
     owner: null,
   },
   {
@@ -85,26 +81,7 @@ const rows = [
       head: null,
       branch: null,
       locked: null,
-      prunable: false,
       bare: true,
-    },
-    owner: null,
-  },
-  {
-    name: 'prunable',
-    fields: [
-      'worktree /w/gone',
-      `HEAD ${SHA}`,
-      'branch refs/heads/b',
-      'prunable gitdir file points to non-existent location',
-    ],
-    expected: {
-      path: '/w/gone',
-      head: SHA,
-      branch: 'b',
-      locked: null,
-      prunable: true,
-      bare: false,
     },
     owner: null,
   },
@@ -116,7 +93,6 @@ const rows = [
       head: SHA,
       branch: 'b',
       locked: 'by me',
-      prunable: false,
       bare: false,
     },
     owner: null,

@@ -1,4 +1,5 @@
 import {
+  clipText,
   BatchId,
   CardDecider,
   DecisionRule,
@@ -10,14 +11,17 @@ import {
   type BatchDto,
   type FailingCheckDto,
   type Notice,
+  andList,
+  firstFew,
+  firstLines,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { worktreeMergeCommand, worktreeRestoreCommand } from '../git';
-import { CardTier } from '../inbox';
 import { revertCommitLine } from '../team';
 import { detailOf, inSteps, listPaths, RERAN, testLines, type DeliveryNotice } from './cards';
 import { flakeNote, type FlakyTest } from './flaky-tests';
 import type { GateStepFailure } from './gate-failures';
+import type { ResolvedConflict } from '../git';
 import type { TakenNumber } from './migration-numbers';
 
 /**
@@ -28,7 +32,6 @@ import type { TakenNumber } from './migration-numbers';
  * one (`decisions/2026-10-31-notices-not-cards.md`).
  */
 export const NOTICE_KEY = {
-  /** The branch conflicts with its base. */
   baseConflict: 'base-conflict',
   /** Files git doesn't track keep the base out. */
   baseKept: 'base-kept',
@@ -120,6 +123,12 @@ export const NOTICE_KEY = {
   migrationsUncarried: MIGRATIONS_UNCARRIED_NOTICE_KEY,
 } as const;
 
+/** Reads the head out of a notice key `<prefix>:<head>`; null for any other key. */
+function headIn(prefix: string): (key: string) => string | null {
+  const lead = `${prefix}:`;
+  return (key) => (key.startsWith(lead) ? key.slice(lead.length) : null);
+}
+
 /** A migration of the batch's that moved: its tag before the base came in, and now. */
 const RenumberedMigration = z.object({ from: z.string().min(1), to: z.string().min(1) });
 export type RenumberedMigration = z.infer<typeof RenumberedMigration>;
@@ -142,11 +151,14 @@ export type UncarriedMigration = z.infer<typeof UncarriedMigration>;
  * "nothing listed" from "a list that could not be read".
  */
 function recordIn<T>(notice: Notice | undefined, schema: z.ZodType<T>): T[] | null {
-  if (notice === undefined) return [];
-  if (notice.record === undefined) return null;
+  return notice === undefined ? [] : readRecord(notice, z.array(schema));
+}
+
+/** `notice`'s record read as `schema`; null when there is no notice or record, or it cannot be read. */
+function readRecord<T>(notice: Notice | undefined, schema: z.ZodType<T>): T | null {
+  if (notice?.record === undefined) return null;
   try {
-    const parsed = z.array(schema).safeParse(JSON.parse(notice.record));
-    return parsed.success ? parsed.data : null;
+    return schema.safeParse(JSON.parse(notice.record)).data ?? null;
   } catch {
     return null;
   }
@@ -286,10 +298,8 @@ export const keptRunNotices = {
     const branch = batch.branch ?? 'the batch branch';
     const parts: string[] = [];
     if (kept.paths.length > 0) {
-      const shown = kept.paths.slice(0, CANCELLED_PATHS_SHOWN);
-      const more = kept.paths.length - shown.length;
       parts.push(
-        `${String(kept.paths.length)} uncommitted file${kept.paths.length === 1 ? '' : 's'} in ${kept.where}:\n${shown.map((p) => `- ${p}`).join('\n')}${more > 0 ? `\n- and ${String(more)} more` : ''}`,
+        `${String(kept.paths.length)} uncommitted file${kept.paths.length === 1 ? '' : 's'} in ${kept.where}:\n${firstLines(kept.paths, CANCELLED_PATHS_SHOWN).join('\n')}`,
       );
     }
     if (kept.commits > 0)
@@ -385,12 +395,10 @@ export const seedNotices = {
    * them, which are what fails; none known says a build or a test run will.
    */
   scriptsSkipped: (names: readonly string[], scripts: readonly string[] = []): Notice => {
-    const shown = names.slice(0, UNBUILT_SHOWN);
-    const rest = names.length - shown.length;
-    const named = rest > 0 ? `${shown.join(', ')} and ${String(rest)} more` : shown.join(', ');
+    const named = firstFew(names, UNBUILT_SHOWN);
     const one = names.length === 1;
     // pnpm rebuild with no names rebuilds every package, so a long list needn't be typed out.
-    const rebuild = rest > 0 ? 'pnpm rebuild' : `pnpm rebuild ${named}`;
+    const rebuild = names.length > UNBUILT_SHOWN ? 'pnpm rebuild' : `pnpm rebuild ${named}`;
     const failing = scripts.slice(0, SCRIPTS_SHOWN).map((s) => `pnpm run ${s}`);
     const it = one ? 'it' : 'them';
     const anyRun = `build or test run that uses ${it}`;
@@ -470,9 +478,9 @@ function regenerateSteps(batch: BatchDto, worktree: string, taken: readonly Take
 /** A few paths for a card's one line. */
 const LINE_PATHS = 3;
 
-function shortPaths(paths: readonly string[]): string {
-  const more = paths.length - LINE_PATHS;
-  return `${paths.slice(0, LINE_PATHS).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
+/** The first `limit` of `paths`, and how many more there are. */
+export function shortPaths(paths: readonly string[], limit: number = LINE_PATHS): string {
+  return firstFew(paths, limit);
 }
 
 /** What delivery shows on a worktree batch's tasks when its branch can't take its base before a gate. */
@@ -584,7 +592,6 @@ export const worktreeNotices = {
    * is whether it is the pull request's own batch's, which a later catch-up puts back on the branch.
    */
   detached: (path: string, branch: string, head: string, takenBack: boolean): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `worktree-detached:${path}:${head}`,
     tone: 'info',
@@ -597,7 +604,6 @@ export const worktreeNotices = {
   }),
   /** `saved` are the worktree's files now under `dir`; the worktree is removed. */
   savedAndRemoved: (path: string, dir: string, saved: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `worktree-saved:${path}`,
     tone: 'info',
@@ -657,14 +663,18 @@ export const gateNotices = {
   }),
 };
 
+/** "pull request #12" for a pull request's URL, "the pull request" for none or one with no number. */
+function namedPr(prUrl: string | null): string {
+  const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
+  return number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+}
+
 /** What delivery shows on a shipped batch's tasks about its pull request's required checks. */
 export const ciNotices = {
   /** The head has no check at all while GitHub waits for a required one, and starting CI again did not help or is not 10db's to do. */
   neverStarted: (batch: BatchDto): Notice => {
     const prUrl = batch.prUrl;
-    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
-    const named =
-      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const named = namedPr(prUrl);
     return {
       key: NOTICE_KEY.checksNeverStarted,
       tone: 'warning',
@@ -683,9 +693,7 @@ export const ciNotices = {
     head: string,
   ): Notice => {
     const prUrl = batch.prUrl;
-    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
-    const named =
-      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const named = namedPr(prUrl);
     const list = missing.map((name) => `"${name}"`).join(', ');
     const one = missing.length === 1;
     return {
@@ -731,9 +739,7 @@ export const cancelledNotices = {
     head: string | null = null,
   ): Notice => {
     const prUrl = batch.prUrl;
-    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
-    const named =
-      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const named = namedPr(prUrl);
     const names = checks.map((c) => `"${c.name}"`).join(', ');
     const one = checks.length === 1;
     const list = checks.map((c) => `- ${c.name}${c.link === null ? '' : `: ${c.link}`}`).join('\n');
@@ -771,14 +777,7 @@ export const cancelledNotices = {
  * one that did not record it.
  */
 export function cancelledNoticeHead(notice: Notice): string | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    const head = (parsed as { head?: unknown } | null)?.head;
-    return typeof head === 'string' ? head : null;
-  } catch {
-    return null;
-  }
+  return readRecord(notice, z.object({ head: z.string() }))?.head ?? null;
 }
 
 /**
@@ -787,49 +786,30 @@ export function cancelledNoticeHead(notice: Notice): string | null {
  * when the notice is an older one with no record of its kind.
  */
 export function cancelledNoticeKind(notice: Notice): 'again' | 'stopped' | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    const kind = (parsed as { kind?: unknown } | null)?.kind;
-    return kind === 'again' || kind === 'stopped' ? kind : null;
-  } catch {
-    return null;
-  }
+  return readRecord(notice, z.object({ kind: z.enum(['again', 'stopped']) }))?.kind ?? null;
 }
 
 /** The key of the rerun notice for one pull request head. */
 export const rerunNoticeKey = (head: string): string => `${NOTICE_KEY.checksRerun}:${head}`;
 
 /** The head a stored notice key says 10db ran a cancelled check for; null for any other key. */
-export function rerunNoticeHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksRerun}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const rerunNoticeHead = headIn(NOTICE_KEY.checksRerun);
 
 /** The Actions runs GitHub took a rerun of for one head, each with the checks it reran. */
 export type RerunRuns = ReadonlyMap<string, readonly { readonly name: string }[]>;
 
-/** Where an older daemon put the record: at the end of the notice's displayed body. */
-const LEGACY_RUNS_MARK = 'Runs 10db started (run id: its checks, then whether it is done): ';
-
 /**
  * What a stored rerun notice records of the head: the runs GitHub took, and whether 10db is done
  * asking (a run GitHub refused as still running is asked again, also by a daemon that restarted).
- * The record is `Notice.record`, never part of the displayed body; a notice an older daemon stored
- * carries it at the end of the body instead. Null when the notice carries no record (the head
- * counts as fully asked).
+ * The record is `Notice.record`, never part of the displayed body. Null when the notice carries no
+ * record (the head counts as fully asked).
  */
 export function rerunRecord(
   notice: Notice,
 ): { runs: Map<string, { name: string }[]>; done: boolean } | null {
-  let json = notice.record;
-  if (json === undefined) {
-    const at = notice.body.lastIndexOf(LEGACY_RUNS_MARK);
-    if (at < 0) return null;
-    json = notice.body.slice(at + LEGACY_RUNS_MARK.length);
-  }
+  if (notice.record === undefined) return null;
   try {
-    const parsed: unknown = JSON.parse(json);
+    const parsed: unknown = JSON.parse(notice.record);
     if (typeof parsed !== 'object' || parsed === null) return null;
     const { runs, done } = parsed as { runs?: unknown; done?: unknown };
     if (typeof runs !== 'object' || runs === null || typeof done !== 'boolean') return null;
@@ -897,19 +877,13 @@ export const rerunNotices = {
 export const noRunnerNoticeKey = (head: string): string => `${NOTICE_KEY.checksNoRunner}:${head}`;
 
 /** The head a stored notice key counts runner-shortage reruns for; null for any other key. */
-export function noRunnerNoticeHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksNoRunner}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const noRunnerNoticeHead = headIn(NOTICE_KEY.checksNoRunner);
 
 export const waitingOnBaseKey = (head: string): string =>
   `${NOTICE_KEY.checksWaitingOnBase}:${head}`;
 
 /** The head a stored waiting-on-base notice is about; null for any other notice. */
-export function waitingOnBaseHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksWaitingOnBase}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const waitingOnBaseHead = headIn(NOTICE_KEY.checksWaitingOnBase);
 
 /** A job the base fails as the pull request does, and what its log there says is wrong, if it says. */
 const BaseMatchedJob = z.object({ job: z.string(), cause: z.string().nullable() });
@@ -920,8 +894,7 @@ const namedJobs = (matched: readonly BaseMatchedJob[]): string => {
   const names = matched.map((m) => m.job);
   const shown =
     names.length > 3 ? [...names.slice(0, 2), `${String(names.length - 2)} more jobs`] : names;
-  const last = shown.at(-1) ?? '';
-  return shown.length < 2 ? last : `${shown.slice(0, -1).join(', ')} and ${last}`;
+  return andList(shown);
 };
 
 /** What is stored of a pull request head that waits on a base that is not green. */
@@ -937,21 +910,18 @@ export interface WaitingOnBaseRecord {
   readonly matched: readonly BaseMatchedJob[];
 }
 
+// A record without the matched jobs still says what the head waits on.
+const StoredWaitingOnBase = z.object({
+  since: z.number(),
+  checks: z.array(z.string()),
+  asked: z.boolean().catch(false),
+  fixing: z.boolean().catch(false),
+  matched: z.array(BaseMatchedJob).catch([]),
+});
+
 /** Reads a stored waiting-on-base notice's record; null when it has none or cannot be read. */
 export function waitingOnBaseRecord(notice: Notice): WaitingOnBaseRecord | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    if (typeof parsed !== 'object' || parsed === null) return null;
-    const { since, checks, asked, fixing, matched } = parsed as Record<string, unknown>;
-    if (typeof since !== 'number' || !Array.isArray(checks)) return null;
-    if (!checks.every((c): c is string => typeof c === 'string')) return null;
-    // A record without the matched jobs still says what the head waits on.
-    const jobs = z.array(BaseMatchedJob).catch([]).parse(matched);
-    return { since, checks, asked: asked === true, fixing: fixing === true, matched: jobs };
-  } catch {
-    return null;
-  }
+  return readRecord(notice, StoredWaitingOnBase);
 }
 
 export const waitingOnBaseNotice = (
@@ -996,15 +966,8 @@ export type WaitingOnFixRecord = z.infer<typeof WaitingOnFixRecord>;
 /** What the batch's notices say it waits on; nothing when there is no notice or it can't be read. */
 export function waitingOnFixRecord(notices: readonly Notice[]): WaitingOnFixRecord {
   const stored = notices.find((n) => n.key === NOTICE_KEY.checksWaitingOnFix);
-  if (stored?.record !== undefined) {
-    try {
-      const parsed = WaitingOnFixRecord.safeParse(JSON.parse(stored.record));
-      if (parsed.success) return parsed.data;
-    } catch {
-      // Unreadable: as if it waited on nothing.
-    }
-  }
-  return { waits: [], gaveUp: [] };
+  // Unreadable: as if it waited on nothing.
+  return readRecord(stored, WaitingOnFixRecord) ?? { waits: [], gaveUp: [] };
 }
 
 export const waitingOnFixNotice = (
@@ -1042,20 +1005,16 @@ export interface NoRunnerRecord {
 
 export const EMPTY_NO_RUNNER: NoRunnerRecord = { attempts: 0, jobs: [], names: [], carded: false };
 
+const StoredNoRunner = z.object({
+  attempts: z.number(),
+  jobs: z.array(z.string()),
+  names: z.array(z.string()),
+  carded: z.boolean().catch(false),
+});
+
 /** Reads a stored runner-shortage notice's record; null when it has none or cannot be read. */
 export function noRunnerRecord(notice: Notice): NoRunnerRecord | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(notice.record);
-    if (typeof parsed !== 'object' || parsed === null) return null;
-    const { attempts, jobs, names, carded } = parsed as Record<string, unknown>;
-    const strings = (v: unknown): v is string[] =>
-      Array.isArray(v) && v.every((x) => typeof x === 'string');
-    if (typeof attempts !== 'number' || !strings(jobs) || !strings(names)) return null;
-    return { attempts, jobs, names, carded: carded === true };
-  } catch {
-    return null;
-  }
+  return readRecord(notice, StoredNoRunner);
 }
 
 /** What delivery shows on a shipped batch's tasks when GitHub cancelled a required job for want of a runner. */
@@ -1096,14 +1055,10 @@ export const noRunnerNotices = {
   },
 };
 
-/** The key of the failed-check rerun notice for one pull request head. */
 export const failedRerunKey = (head: string): string => `${NOTICE_KEY.checksFailedRerun}:${head}`;
 
 /** The head a stored notice key records a failed-check rerun for; null for any other key. */
-export function failedRerunHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksFailedRerun}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const failedRerunHead = headIn(NOTICE_KEY.checksFailedRerun);
 
 /**
  * How a failed-check rerun on one head came out. `rerun`: GitHub took it and it is still to settle.
@@ -1119,40 +1074,22 @@ export const FailedRerunOutcome = {
 export type FailedRerunOutcome = (typeof FailedRerunOutcome)[keyof typeof FailedRerunOutcome];
 
 /** What 10db ran again of a head's failing required checks, and how it came out. */
-export interface FailedRerunRecord {
-  /** The Actions runs GitHub took a rerun of. */
-  readonly runs: readonly string[];
-  /** The failing jobs (by job id) at the rerun: GitHub lists them for a while after it, and a new id is the rerun's. */
-  readonly jobs: readonly string[];
-  /** The names of the checks that were run again. */
-  readonly names: readonly string[];
-  /** Epoch milliseconds of the rerun. */
-  readonly at: number;
-  readonly outcome: FailedRerunOutcome;
-}
-
 const FailedRerunRecordSchema = z.object({
+  /** The Actions runs GitHub took a rerun of. */
   runs: z.array(z.string()),
+  /** The failing jobs (by job id) at the rerun: GitHub lists them for a while after it, and a new id is the rerun's. */
   jobs: z.array(z.string()),
+  /** The names of the checks that were run again. */
   names: z.array(z.string()),
+  /** Epoch milliseconds of the rerun. */
   at: z.number(),
-  outcome: z.enum([
-    FailedRerunOutcome.Rerun,
-    FailedRerunOutcome.Failed,
-    FailedRerunOutcome.Flaked,
-    FailedRerunOutcome.Refused,
-  ]),
+  outcome: z.enum(FailedRerunOutcome),
 });
+export type FailedRerunRecord = z.infer<typeof FailedRerunRecordSchema>;
 
 /** Reads a stored failed-check rerun notice's record; null when it has none or cannot be read. */
 export function failedRerunRecord(notice: Notice): FailedRerunRecord | null {
-  if (notice.record === undefined) return null;
-  try {
-    const parsed = FailedRerunRecordSchema.safeParse(JSON.parse(notice.record));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return readRecord(notice, FailedRerunRecordSchema);
 }
 
 /** What delivery shows on a shipped batch's tasks when 10db ran a failed required check again once. */
@@ -1283,6 +1220,12 @@ export function repairNotice(
   };
 }
 
+/** The conflicts a merge of the base settled by itself, as a closing paragraph; empty for none. */
+const settledNote = (resolved: readonly ResolvedConflict[]): string =>
+  resolved.length === 0
+    ? ''
+    : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+
 /** What delivery shows on a shipped batch's tasks once 10db brought its base into the pull request. */
 export const updateNotices = {
   /** The pull request conflicts, and a CI fix still running holds its branch, so the merge waits for it. */
@@ -1307,15 +1250,9 @@ export const updateNotices = {
     body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} conflicted with ${batch.baseBranch} in files git could not merge. A session resolved them, and 10db pushed the merge onto the pull request:\n${listPaths(paths)}\n\nThe pull request merges once GitHub has checked the new head.`,
   }),
   /** 10db merged the base into the pull request because its head got none of the checks GitHub requires. */
-  restarted: (
-    batch: BatchDto,
-    resolved: readonly { readonly path: string; readonly how: 'kept_both' | 'regenerated' }[],
-  ): Notice => {
+  restarted: (batch: BatchDto, resolved: readonly ResolvedConflict[]): Notice => {
     const base = batch.baseBranch;
-    const settled =
-      resolved.length === 0
-        ? ''
-        : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+    const settled = settledNote(resolved);
     return {
       key: NOTICE_KEY.update,
       tone: 'info',
@@ -1324,15 +1261,9 @@ export const updateNotices = {
     };
   },
   /** 10db merged the base into a pull request whose failing checks were the base's, once the base passed them. */
-  baseRecovered: (
-    batch: BatchDto,
-    resolved: readonly { readonly path: string; readonly how: 'kept_both' | 'regenerated' }[],
-  ): Notice => {
+  baseRecovered: (batch: BatchDto, resolved: readonly ResolvedConflict[]): Notice => {
     const base = batch.baseBranch;
-    const settled =
-      resolved.length === 0
-        ? ''
-        : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+    const settled = settledNote(resolved);
     // The wait this merge ends is still on the batch, with the jobs it matched on the base.
     const matched = batch.notices.flatMap((notice) =>
       waitingOnBaseHead(notice.key) === null ? [] : (waitingOnBaseRecord(notice)?.matched ?? []),
@@ -1347,10 +1278,7 @@ export const updateNotices = {
     };
   },
   /** `resolved` are the conflicts 10db settled in the merge, by path and how. */
-  merged: (
-    batch: BatchDto,
-    resolved: readonly { readonly path: string; readonly how: 'kept_both' | 'regenerated' }[],
-  ): Notice => {
+  merged: (batch: BatchDto, resolved: readonly ResolvedConflict[]): Notice => {
     const base = batch.baseBranch;
     const files =
       resolved.length === 0
@@ -1372,8 +1300,7 @@ export const updateNotices = {
 const GH_WORDS_MAX = 4000;
 
 function ghWords(error: unknown): string {
-  const words = detailOf(error);
-  return words.length <= GH_WORDS_MAX ? words : `${words.slice(0, GH_WORDS_MAX - 1)}…`;
+  return clipText(detailOf(error), GH_WORDS_MAX);
 }
 
 /**

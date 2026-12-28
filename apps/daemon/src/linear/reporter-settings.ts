@@ -1,7 +1,6 @@
 import { LinearConventionRead, LinearReporterSettings, type ProjectId } from '@10db/contracts';
 import { getAppSetting, type DbReader } from '@10db/db';
 
-/** Where a project's Linear reporter settings are stored. */
 export const reporterSettingsKey = (projectId: ProjectId): string => `linear-reporter.${projectId}`;
 
 /** Where the last read of a project's docs for its Linear convention is stored, apart from the confirmed one. */

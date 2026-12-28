@@ -75,6 +75,22 @@ export const ConversationStatus = z.discriminatedUnion('kind', [
 ]);
 export type ConversationStatus = z.infer<typeof ConversationStatus>;
 
+/** What a session's context window holds, each a share of the window, 0 to 100. */
+export const ContextParts = z.object({
+  tools: z.number().nonnegative(),
+  instructions: z.number().nonnegative(),
+  conversation: z.number().nonnegative(),
+});
+export type ContextParts = z.infer<typeof ContextParts>;
+
+export const ContextMakeup = z.object({
+  /** Null where the agent reports no breakdown. */
+  parts: ContextParts.nullable(),
+  /** The session's agent loads every connected tool at the start, not as each is needed. */
+  toolsUpFront: z.boolean(),
+});
+export type ContextMakeup = z.infer<typeof ContextMakeup>;
+
 export const ConversationDto = z.object({
   id: ConversationId,
   owner: z.object({ kind: z.enum(ConversationOwnerKind), id: z.string() }),
@@ -84,6 +100,8 @@ export const ConversationDto = z.object({
   /** A chat's effort; null runs the model's own default, and for a Plan the effort is on the Plan. */
   effort: z.enum(Effort).nullable(),
   contextPct: z.number().nullable(),
+  /** From the agent's last reading; null before one since 10db started. Kept in memory. */
+  contextMakeup: ContextMakeup.nullable().default(null),
   /** The turn starters waiting in the queue. */
   queued: z.int().nonnegative(),
   /** The sum of the conversation's sessions' dollars; null unless `capabilities.costUsd`. */
@@ -164,6 +182,8 @@ export const ConversationItemDto = z.discriminatedUnion('kind', [
       .optional(),
     /** What a task's notice offers the builder to send; absent when it offers nothing. */
     offer: NoticeOffer.optional(),
+    /** Set on the notice of a picture the session's browser took: the conversation file that holds it. */
+    picture: z.object({ fileId: ConversationFileId, width: z.int(), height: z.int() }).optional(),
   }),
   z.object({ ...ItemCommon, kind: z.literal('tool_call'), call: ToolCallView }),
   z.object({ ...ItemCommon, kind: z.literal('card'), inboxItemId: InboxItemId }),
@@ -198,7 +218,6 @@ export const ConversationItemsPage = z.object({
 });
 export type ConversationItemsPage = z.infer<typeof ConversationItemsPage>;
 
-/** The most items one page holds. */
 export const CONVERSATION_PAGE_ITEMS = 200;
 
 export const LiveItemDto = z.discriminatedUnion('kind', [

@@ -1,50 +1,22 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { testPolicy } from '../../test/fixtures';
 import { CopyVerdict } from '../environment';
 import { claudeCapabilities } from './capabilities';
 import { createChannel } from './channel';
+import { keyedSpec } from './claude-test-support';
 import { createPinnedAdapter } from './pinned-adapter';
-import {
-  SessionEndReason,
-  type AgentAdapter,
-  type LaneSessionSpec,
-  type SessionEvent,
-  type TurnResult,
-} from './types';
+import { SessionEndReason, type AgentAdapter, type SessionEvent, type TurnResult } from './types';
 import { createUnavailableAdapter } from './unavailable-adapter';
 
-const spec: LaneSessionSpec = {
-  sessionId: mintId('Session'),
-  conversationId: null,
-  policy: testPolicy(),
-  cwd: '/repo',
-  prompt: 'Task: Alpha\nDo it.',
-  model: 'claude-sonnet-5-5',
-  effort: 'medium',
-  resumeProviderSessionId: null,
+const spec = keyedSpec({
   env: { PATH: '/usr/bin:/bin' },
-  account: {
-    accountId: mintId('Account'),
-    label: 'API key',
-    kind: 'anthropic_api_key',
-    harness: 'claude',
-    identity: null,
-  },
-  projectMcpServers: {},
-  yourMcpServers: {},
-  claudeConnectors: false,
-  sandbox: null,
-  mcp: { url: 'http://127.0.0.1:4317/mcp', token: 'session-token', toolTimeoutMs: 900_000 },
-  preToolUse: () => ({ decision: 'allow' }),
-  canUseTool: () => Promise.resolve({ behavior: 'allow' }),
   profile: {
     kind: 'lane',
     workstreamId: mintId('Workstream'),
     sequence: 1,
     allowedTools: ['Read'],
   },
-};
+});
 
 const capabilities: AgentAdapter['capabilities'] = (account, model) =>
   claudeCapabilities(account.kind, model);

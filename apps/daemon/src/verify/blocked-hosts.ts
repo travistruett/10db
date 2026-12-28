@@ -1,3 +1,4 @@
+import { andList } from '@10db/contracts';
 import { checkConcreteHost } from '../permissions';
 
 /**
@@ -146,12 +147,6 @@ export function createBlockedHostFilter(options: BlockedHostFilterOptions = {}):
   };
 }
 
-function joined(names: readonly string[]): string {
-  return names.length === 1
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-}
-
 function askable(host: string): boolean {
   try {
     checkConcreteHost(host);
@@ -181,7 +176,7 @@ export function blockedHostsNote(hosts: readonly string[], run: BlockedRun): str
   if (allowable.length > 0) {
     const one = allowable.length === 1;
     lines.push(
-      `10db: The ${name} was blocked from reaching ${joined(allowable)}: ` +
+      `10db: The ${name} was blocked from reaching ${andList(allowable)}: ` +
         `${one ? 'it is' : 'they are'} not among the project's allowed network hosts. ` +
         `Allow ${one ? 'it' : 'them'} for the project, from the Inbox or in Settings › Sandbox, ` +
         `then ${then}.`,
@@ -190,7 +185,7 @@ export function blockedHostsNote(hosts: readonly string[], run: BlockedRun): str
   if (refused.length > 0) {
     const one = refused.length === 1;
     lines.push(
-      `10db: The ${name} was blocked from reaching ${joined(refused)}: ` +
+      `10db: The ${name} was blocked from reaching ${andList(refused)}: ` +
         `${one ? "it can't be allowed as a network host" : "they can't be allowed as network hosts"} ` +
         '(a project is given whole host names such as index.crates.io, never this machine or a pattern), ' +
         `so the ${name} can't reach ${one ? 'it' : 'them'} from the sandbox.`,

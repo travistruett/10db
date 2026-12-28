@@ -3,11 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { ReviewLabel } from '@10db/contracts';
 import type { Logger } from '../log';
 import { resolveReviewDoor } from '../paths';
-import { systemProcessTable } from '../sandbox';
+import { sameStart, systemProcessTable } from '../sandbox';
 import { readCappedLines } from './capped-lines';
 import { DoorOutLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { rateLimitedWarn } from './rate-limited-warn';
@@ -58,10 +59,17 @@ const LedgerRecord = z.strictObject({
 });
 type LedgerRecord = z.infer<typeof LedgerRecord>;
 
-const delay = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+/** Puts `content` at `path` through the new file `next` beside it, which a failure removes. */
+async function replaceWith(next: string, path: string, content: string): Promise<void> {
+  try {
+    await writeFile(next, content, { mode: 0o600 });
+    await rename(next, path);
+  } catch (error) {
+    // The first error is the one to report.
+    await rm(next, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
 
 /** True while any process is in the group. */
 function groupAlive(pgid: number): boolean {
@@ -188,8 +196,7 @@ export function createDoorHost(deps: {
   async function writeLedger(record: LedgerRecord): Promise<void> {
     await mkdir(deps.ledgerDir, { recursive: true, mode: 0o700 });
     const next = `${ledger}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(next, JSON.stringify(record), { mode: 0o600 });
-    await rename(next, ledger);
+    await replaceWith(next, ledger, JSON.stringify(record));
   }
 
   /** The door reads only its folder: the picker's file goes in by rename, or a stale one is removed. */
@@ -226,7 +233,7 @@ export function createDoorHost(deps: {
       const ours =
         leader === undefined
           ? rows.some((row) => row.pgid === record.pgid)
-          : leader.pgid === record.pgid && leader.startedAt === record.startedAt;
+          : leader.pgid === record.pgid && sameStart(record.startedAt, leader.startedAt);
       if (ours) {
         deps.logger.warn({ pgid: record.pgid }, 'ending a review door left by an earlier start');
         await endGroup(record.pgid, () => !groupAlive(record.pgid));
@@ -399,8 +406,7 @@ export function createDoorHost(deps: {
         );
       run.requested = version;
       const next = join(deps.dir, `${TABLE_FILE}.${randomBytes(6).toString('hex')}.tmp`);
-      await writeFile(next, JSON.stringify(table), { mode: 0o600 });
-      await rename(next, join(deps.dir, TABLE_FILE));
+      await replaceWith(next, join(deps.dir, TABLE_FILE), JSON.stringify(table));
       const reportedNow = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
           run.waiters = run.waiters.filter((w) => w !== waiter);

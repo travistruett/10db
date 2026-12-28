@@ -24,17 +24,6 @@ export const PersonaInput = z
   .refine(roleMatchesTools, ROLE_TOOLS);
 export type PersonaInput = z.input<typeof PersonaInput>;
 
-export const PersonaPatch = z
-  .object({
-    name: z.string().min(1).max(80),
-    instructions: z.string().min(1).max(8000),
-    skills: z.array(HyphenatedKey).max(10),
-    archived: z.boolean(),
-  })
-  .partial()
-  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
-export type PersonaPatch = z.infer<typeof PersonaPatch>;
-
 export const PersonaDto = z.object({
   id: PersonaId,
   key: HyphenatedKey,

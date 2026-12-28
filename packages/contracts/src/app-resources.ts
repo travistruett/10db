@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { TaskId } from './ids';
 import { CopyId } from './local-copy';
-import { AppTarget, AppOpenHow, NotesTo } from './app-target';
+import { AppTarget, AppOpenHow } from './app-target';
 
 // What running copy apps cost and what the builder is asked when one more does not fit. The shapes are fixed
 // here so a reader of the running apps and of an ask is written once; the runtime fills them in as it measures.
@@ -101,7 +100,6 @@ export const AppResourcesDto = z.object({
   apps: z.array(RunningApp),
   inUseBytes: z.int(),
   budgetBytes: z.int(),
-  totalBytes: z.int(),
 });
 export type AppResourcesDto = z.infer<typeof AppResourcesDto>;
 
@@ -113,8 +111,13 @@ export const AppOpenDto = z.discriminatedUnion('ok', [
     signedIn: z.boolean(),
     copyId: CopyId,
     signedOutBecause: z.string().nullable(),
-    notesTo: z.object({ kind: z.enum(NotesTo), taskId: TaskId }).nullable(),
   }),
-  z.strictObject({ ok: z.literal(false), problem: z.string(), ask: AppBudgetAsk.nullable() }),
+  z.strictObject({
+    ok: z.literal(false),
+    problem: z.string(),
+    ask: AppBudgetAsk.nullable(),
+    /** The end of what the start printed, masked; empty when it printed nothing. */
+    output: z.string(),
+  }),
 ]);
 export type AppOpenDto = z.infer<typeof AppOpenDto>;

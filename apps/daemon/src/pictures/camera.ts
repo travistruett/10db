@@ -203,25 +203,37 @@ export interface PageCamera {
   close(): Promise<void>;
 }
 
+/** A shot that took no picture, saying why. */
+export function failedShot(
+  viewport: ScreenViewport,
+  reason: string,
+  {
+    landedUrl = null,
+    cameraFailed = false,
+  }: { readonly landedUrl?: string | null; readonly cameraFailed?: boolean } = {},
+): Shot {
+  return {
+    outcome: ShotOutcome.Failed,
+    png: null,
+    width: viewport.width,
+    height: viewport.height,
+    landedUrl,
+    overlayText: null,
+    reason,
+    cameraFailed,
+    settled: false,
+    settleReason: null,
+    motionCells: [],
+    fullPng: null,
+    ariaText: null,
+    liveBoxes: [],
+  };
+}
+
 /** A camera with no browser behind it: refused, saying why; it takes no picture and signs nothing in. */
 export function refusedCamera(problem: string): PageCamera {
   const refused = (input: { readonly viewport: ScreenViewport }): Promise<Shot> =>
-    Promise.resolve({
-      outcome: ShotOutcome.Failed,
-      png: null,
-      width: input.viewport.width,
-      height: input.viewport.height,
-      landedUrl: null,
-      overlayText: null,
-      reason: problem,
-      cameraFailed: true,
-      settled: false,
-      settleReason: null,
-      motionCells: [],
-      fullPng: null,
-      ariaText: null,
-      liveBoxes: [],
-    });
+    Promise.resolve(failedShot(input.viewport, problem, { cameraFailed: true }));
   return {
     playStory: () =>
       Promise.resolve({

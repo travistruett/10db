@@ -21,6 +21,7 @@ describe('classifySql', () => {
       Additive,
     ],
     ['a nullable column', 'ALTER TABLE `tasks` ADD `due` text;', Additive],
+    ['a column named like a keyword', 'ALTER TABLE `tasks` ADD `checked_at` text;', Additive],
     [
       'a NOT NULL column with a default',
       "ALTER TABLE `tasks` ADD `kind` text DEFAULT 'task' NOT NULL;",

@@ -1,4 +1,6 @@
 import {
+  AcceptanceDetail,
+  type AcceptanceCriterionResult,
   ASSUMED_OPTION_DETAIL,
   CARD_TYPE,
   CARD_WAITS_UNTIL,
@@ -16,6 +18,7 @@ import {
 } from '@10db/contracts';
 import { and, eq, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
+import { chunks } from './id-chunks';
 import { projectFollowUpSources } from './follow-up-chain';
 import type { DbReader } from './store';
 
@@ -25,7 +28,6 @@ import type { DbReader } from './store';
 
 const DAY_MS = 86_400_000;
 const LOOKBACK_DAYS = 30;
-const CHUNK = 500;
 
 export interface NightReportProject {
   readonly id: ProjectId;
@@ -52,7 +54,6 @@ export interface NightReportRunRows {
   readonly shippedAtLimit: boolean;
   readonly transitions: readonly {
     at: string;
-    from: string | null;
     to: string;
     reason: string | null;
   }[];
@@ -66,7 +67,11 @@ export interface NightReportRunRows {
   readonly handoffCauses: readonly (string | null)[];
   readonly gates: readonly { at: string; durationMs: number; exitCode: number | null }[];
   readonly commitTimes: readonly string[];
-  readonly rejects: number;
+  /** Its acceptance rows, oldest first: what was read of each criterion, and whether it was the landing's read. */
+  readonly acceptance: readonly {
+    atLanding: boolean;
+    criteria: readonly AcceptanceCriterionResult[];
+  }[];
 }
 
 export interface NightReportBatch {
@@ -107,7 +112,6 @@ export interface NightReportInputs {
     /** The card's `detail.cardType` marker, null for a card raised before markers. */
     cardType: string | null;
     ask: boolean;
-    createdAt: string;
   }[];
   /** What the lanes assumed in the window when they asked a question. */
   readonly assumptions: readonly {
@@ -125,7 +129,6 @@ export interface NightReportInputs {
     id: InboxItemId;
     projectId: ProjectId;
     title: string;
-    urgency: string;
     /** The one of the seven things only the builder owns, as the card stored it; null when it named none. */
     owns: string | null;
   }[];
@@ -142,15 +145,17 @@ export interface NightReportInputs {
   }[];
 }
 
-function chunks<T>(items: readonly T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
-  return out;
-}
-
 /** A row stored before the tier and decider were kept is the builder's ask, as the Inbox reads it. */
 const isAsk = (tier: string | null, decider: string | null): boolean =>
   (tier ?? 'ask') === 'ask' && (decider ?? 'builder') === 'builder';
+
+/** Whether a card asks the builder for something now: not one still waiting, or one its run went ahead on. */
+const stillAsks = (row: {
+  readonly tier: string | null;
+  readonly decider: string | null;
+  readonly waits: string | null;
+  readonly assumed: string | null;
+}): boolean => row.waits === null && row.assumed === null && isAsk(row.tier, row.decider);
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
@@ -165,7 +170,6 @@ function asksWhere(db: DbReader, where: SQL) {
       id: schema.inboxItems.id,
       projectId: schema.inboxItems.projectId,
       title: schema.inboxItems.title,
-      urgency: schema.inboxItems.urgency,
       tier: schema.inboxItems.tier,
       decider: sql<
         string | null
@@ -182,7 +186,7 @@ function asksWhere(db: DbReader, where: SQL) {
     .where(where)
     .orderBy(schema.inboxItems.createdAt)
     .all()
-    .filter((row) => row.waits === null && row.assumed === null && isAsk(row.tier, row.decider));
+    .filter(stillAsks);
 }
 
 /** The cards raised since then that were the builder's to decide, open or closed. */
@@ -215,11 +219,7 @@ export type MorningInputs = Pick<
   'projects' | 'cards' | 'assumptions' | 'openAsks' | 'accountUse'
 >;
 
-/** Reads only what `morningSections` needs, so the Report never replays the runs' history. */
-export function readMorningInputs(
-  db: DbReader,
-  window: { since: string; until: string },
-): MorningInputs {
+function readMorningInputs(db: DbReader, window: { since: string; until: string }): MorningInputs {
   const projects = db
     .select({
       id: schema.projects.id,
@@ -242,10 +242,12 @@ export function readMorningInputs(
       decider: sql<
         string | null
       >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
-      createdAt: schema.inboxItems.createdAt,
       waits: sql<
         string | null
       >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
+      assumed: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(ASSUMED_OPTION_DETAIL)}')`,
     })
     .from(schema.inboxItems)
     .where(
@@ -256,10 +258,9 @@ export function readMorningInputs(
       ),
     )
     .all();
-  const cards = cardRows.map(({ tier, decider, waits, ...card }) => ({
+  const cards = cardRows.map(({ tier, decider, waits, assumed, ...card }) => ({
     ...card,
-    // A failure still waiting for 10db is not yet a decision the builder needs to make.
-    ask: waits === null && isAsk(tier, decider),
+    ask: stillAsks({ tier, decider, waits, assumed }),
   }));
 
   const assumptions = db
@@ -283,7 +284,7 @@ export function readMorningInputs(
     .all();
 
   const openAsks = asksWhere(db, eq(schema.inboxItems.state, InboxState.Open)).map(
-    ({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }),
+    ({ id, projectId, title, owns }) => ({ id, projectId, title, owns }),
   );
 
   const accountUse = db
@@ -308,6 +309,35 @@ export function readMorningInputs(
     .all();
 
   return { projects, cards, assumptions, openAsks, accountUse };
+}
+
+/** The acceptance rows of each run, oldest first. */
+function readAcceptanceRows(
+  db: DbReader,
+  ids: readonly WorkstreamId[],
+): Map<string, NightReportRunRows['acceptance'][number][]> {
+  const rows = new Map<string, NightReportRunRows['acceptance'][number][]>();
+  for (const part of chunks(ids)) {
+    for (const row of db
+      .select({ id: schema.evidence.workstreamId, detail: schema.evidence.detail })
+      .from(schema.evidence)
+      .where(
+        and(
+          eq(schema.evidence.kind, EvidenceKind.Acceptance),
+          inArray(schema.evidence.workstreamId, part),
+        ),
+      )
+      .orderBy(schema.evidence.id)
+      .all()) {
+      // A stored detail that does not parse says nothing, as every read of a run's evidence treats it.
+      const read = AcceptanceDetail.safeParse(row.detail).data;
+      if (!read) continue;
+      const list = rows.get(row.id) ?? [];
+      list.push({ atLanding: read.atLanding === true, criteria: read.criteria });
+      rows.set(row.id, list);
+    }
+  }
+  return rows;
 }
 
 export function readNightReportInputs(
@@ -353,7 +383,6 @@ export function readNightReportInputs(
   const waits = new Map<string, NightReportRunRows['waits'][number][]>();
   const gates = new Map<string, NightReportRunRows['gates'][number][]>();
   const commits = new Map<string, string[]>();
-  const rejects = new Map<string, number>();
   const sessions = new Map<string, NightReportRunRows['sessions'][number][]>();
   const causes = new Map<string, (string | null)[]>();
   const batchOfRun = new Map<string, BatchId | null>(workstreams.map((w) => [w.id, w.batchId]));
@@ -370,13 +399,11 @@ export function readNightReportInputs(
         type: schema.events.type,
         id: schema.events.entityId,
         at: schema.events.at,
-        from: sql<string | null>`json_extract(${schema.events.data}, '$.from')`,
         to: sql<string | null>`json_extract(${schema.events.data}, '$.to')`,
         reason: sql<string | null>`json_extract(${schema.events.data}, '$.reason')`,
         waitKind: sql<string | null>`json_extract(${schema.events.data}, '$.wait.kind')`,
         durationMs: sql<number | null>`json_extract(${schema.events.data}, '$.durationMs')`,
         exitCode: sql<number | null>`json_extract(${schema.events.data}, '$.exitCode')`,
-        verdict: sql<string | null>`json_extract(${schema.events.data}, '$.verdict')`,
       })
       .from(schema.events)
       .where(
@@ -387,7 +414,6 @@ export function readNightReportInputs(
             EventType.WorkstreamChanged,
             EventType.WorkstreamWaitChanged,
             EventType.GateFinished,
-            EventType.StepChanged,
             EventType.CommitRecorded,
           ]),
         ),
@@ -395,7 +421,7 @@ export function readNightReportInputs(
       .orderBy(schema.events.seq)
       .all()) {
       if (e.type === EventType.WorkstreamChanged && e.to !== null)
-        push(transitions, e.id, { at: e.at, from: text(e.from), to: e.to, reason: text(e.reason) });
+        push(transitions, e.id, { at: e.at, to: e.to, reason: text(e.reason) });
       else if (e.type === EventType.WorkstreamWaitChanged)
         push(waits, e.id, { at: e.at, kind: text(e.waitKind) });
       else if (e.type === EventType.GateFinished)
@@ -405,7 +431,6 @@ export function readNightReportInputs(
           exitCode: num(e.exitCode),
         });
       else if (e.type === EventType.CommitRecorded) push(commits, e.id, e.at);
-      else if (e.verdict === 'reject') rejects.set(e.id, (rejects.get(e.id) ?? 0) + 1);
     }
     for (const s of db
       .select({
@@ -465,7 +490,7 @@ export function readNightReportInputs(
     handoffCauses: causes.get(w.id) ?? [],
     gates: gates.get(w.id) ?? [],
     commitTimes: commits.get(w.id) ?? [],
-    rejects: rejects.get(w.id) ?? 0,
+    acceptance: [],
   }));
 
   const shippedAt = new Map<string, string>();
@@ -529,12 +554,28 @@ export function readNightReportInputs(
     }));
 
   const { cards, assumptions, openAsks, accountUse } = morning;
+  // Only a run that may be judged needs its acceptance rows: done, in a batch that landed since the window opened.
+  const landedSince = new Set(
+    batches
+      .filter(
+        (b) =>
+          b.state === 'SHIPPED' &&
+          [b.prMergedAt, b.shippedAt].some((at) => at !== null && at >= window.since),
+      )
+      .map((b) => b.id),
+  );
+  const acceptance = readAcceptanceRows(
+    db,
+    runs.flatMap((r) =>
+      r.state === 'DONE' && r.batchId !== null && landedSince.has(r.batchId) ? [r.id] : [],
+    ),
+  );
 
   return {
     projects,
     tasks,
     followUpSources,
-    runs,
+    runs: runs.map((run) => ({ ...run, acceptance: acceptance.get(run.id) ?? [] })),
     batches,
     cards,
     assumptions,

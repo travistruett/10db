@@ -4,13 +4,14 @@ import {
   ChatDto,
   ChatModelsDto,
   ChatSearchPage,
+  DiscussionDto,
   FullAccessPreviewDto,
   ProjectFileMatchDto,
-  TaskDiscussionDto,
   type AccountId,
   type ChatId,
   type ChatPatchInput,
   type ConversationId,
+  type InboxItemId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -36,6 +37,7 @@ export const chatKeys = {
   one: (id: ChatId) => ['chats', 'one', id] as const,
   nested: (id: ChatId) => ['chats', 'nested', id] as const,
   aboutTask: (id: TaskId) => ['chats', 'about-task', id] as const,
+  aboutCard: (id: InboxItemId) => ['chats', 'about-card', id] as const,
   recent: (projectId: ProjectId) => ['chats', 'recent', projectId] as const,
   models: (projectId: ProjectId, accountId: AccountId | null = null) =>
     ['chat-models', projectId, accountId] as const,
@@ -48,7 +50,6 @@ export const chatKeys = {
 const ChatList = z.array(ChatDto);
 const FileMatches = z.array(ProjectFileMatchDto);
 
-/** How many sessions Recent lists. */
 export const RECENT_SESSIONS = 6;
 
 const NO_CHATS: readonly ChatDto[] = [];
@@ -91,10 +92,7 @@ export function useTaskDiscussion(taskId: TaskId): ChatDto | null {
   const query = useQuery({
     queryKey: chatKeys.aboutTask(taskId),
     queryFn: async () =>
-      readJson(
-        await client.tasks[':taskId'].discussion.$get({ param: { taskId } }),
-        TaskDiscussionDto,
-      ),
+      readJson(await client.tasks[':taskId'].discussion.$get({ param: { taskId } }), DiscussionDto),
   });
   return query.data?.chat ?? null;
 }
@@ -107,7 +105,32 @@ export function useDiscussTask(taskId: TaskId) {
     mutationFn: async () =>
       readJson(await client.tasks[':taskId'].discuss.$post({ param: { taskId } }), ChatDto),
     onSuccess: (chat) => {
-      queryClient.setQueryData<TaskDiscussionDto>(chatKeys.aboutTask(taskId), { chat });
+      queryClient.setQueryData<DiscussionDto>(chatKeys.aboutTask(taskId), { chat });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+  });
+}
+
+/** The chat the builder asks about the Inbox card in; null before the first question, and while it is read. */
+export function useCardDiscussion(cardId: InboxItemId): ChatDto | null {
+  const { client } = useDaemon();
+  const query = useQuery({
+    queryKey: chatKeys.aboutCard(cardId),
+    queryFn: async () =>
+      readJson(await client.inbox[':id'].discussion.$get({ param: { id: cardId } }), DiscussionDto),
+  });
+  return query.data?.chat ?? null;
+}
+
+/** Makes the card's chat, or answers the one it has. It asks nothing yet. */
+export function useDiscussCard(cardId: InboxItemId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      readJson(await client.inbox[':id'].discuss.$post({ param: { id: cardId } }), ChatDto),
+    onSuccess: (chat) => {
+      queryClient.setQueryData<DiscussionDto>(chatKeys.aboutCard(cardId), { chat });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
@@ -165,10 +188,12 @@ export function useRecentChats(projectId: ProjectId | null) {
   return query.data ?? NO_CHATS;
 }
 
-/** What a chat in the project may run on, or the words saying why it runs none yet. */
-export function useChatModels(projectId: ProjectId | null, accountId: AccountId | null = null) {
-  const { client } = useDaemon();
-  return useQuery({
+function chatModelsQuery(
+  client: DaemonClient,
+  projectId: ProjectId | null,
+  accountId: AccountId | null,
+) {
+  return {
     queryKey: projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId, accountId),
     queryFn: async () =>
       projectId === null
@@ -181,7 +206,13 @@ export function useChatModels(projectId: ProjectId | null, accountId: AccountId 
             ChatModelsDto,
           ),
     enabled: projectId !== null,
-  });
+  };
+}
+
+/** What a chat in the project may run on, or the words saying why it runs none yet. */
+export function useChatModels(projectId: ProjectId | null, accountId: AccountId | null = null) {
+  const { client } = useDaemon();
+  return useQuery(chatModelsQuery(client, projectId, accountId));
 }
 
 /** What a chat in the project may run on under each account, in the order given; one entry per account. */
@@ -191,21 +222,7 @@ export function useAccountsChatModels(
 ) {
   const { client } = useDaemon();
   return useQueries({
-    queries: accountIds.map((accountId) => ({
-      queryKey:
-        projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId, accountId),
-      queryFn: async () =>
-        projectId === null
-          ? Promise.reject(new Error('No project'))
-          : readJson(
-              await client.projects[':projectId']['chat-models'].$get({
-                param: { projectId },
-                query: { account: accountId },
-              }),
-              ChatModelsDto,
-            ),
-      enabled: projectId !== null,
-    })),
+    queries: accountIds.map((accountId) => chatModelsQuery(client, projectId, accountId)),
   });
 }
 
@@ -323,7 +340,6 @@ export function useShowPlan() {
   });
 }
 
-/** Brings an archived chat back. */
 export function useUnarchiveChat() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();

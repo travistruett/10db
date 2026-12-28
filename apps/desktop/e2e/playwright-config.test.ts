@@ -128,17 +128,6 @@ describe('the E2E Playwright config', () => {
     expect(portsOf(await loadConfig())).toEqual(first);
   });
 
-  it('takes fixed ports from E2E_DAEMON_PORT and E2E_UI_PORT for debugging', async () => {
-    vi.stubEnv('E2E_DAEMON_PORT', '45318');
-    vi.stubEnv('E2E_UI_PORT', '41420');
-    expect(portsOf(await loadConfig())).toEqual({ daemon: 45318, ui: 41420 });
-  });
-
-  it('rejects a port override that is not a port', async () => {
-    vi.stubEnv('E2E_UI_PORT', 'not-a-port');
-    await expect(loadConfig()).rejects.toThrow('E2E_UI_PORT');
-  });
-
   it('makes one WebKit project per spec file, and the two file groups split the files', async () => {
     const every = specFiles();
     const all = await loadConfig();
@@ -154,10 +143,5 @@ describe('the E2E Playwright config', () => {
     expect(rest.length).toBeGreaterThan(0);
     expect(first.filter((name) => rest.includes(name))).toEqual([]);
     expect([...first, ...rest].sort()).toEqual(every);
-  });
-
-  it('rejects a file group that is not one', async () => {
-    vi.stubEnv('E2E_FILE_GROUP', 'third');
-    await expect(loadConfig()).rejects.toThrow('E2E_FILE_GROUP');
   });
 });

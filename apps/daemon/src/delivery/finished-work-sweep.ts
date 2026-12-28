@@ -8,6 +8,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type BatchId,
+  errorText,
 } from '@10db/contracts';
 import {
   activeClaims,
@@ -27,7 +28,7 @@ import { queueLaneBranchSweep } from './branch-sweep';
 import { parkCancelledBatches } from './cancelled-park';
 import { batchesWithOpenCards } from './carded-batches';
 import { keptWorktreeKey, WorktreeChoice } from './cards';
-import type { DeliveryContext } from './context';
+import { stopped, type DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
 import { jobKey, JobQueue } from './jobs';
 import { countWorktreeRemoval, inFirstSweep, recordCleanup } from './cleanup-report';
@@ -37,12 +38,6 @@ import { FINISHED, retireWorktree } from './worktree-cleanup';
 const SWEEP_EVERY_MS = 6 * 60 * 60_000;
 
 const CLOSED_REASON = 'its tasks were closed';
-
-/** Read through a call so a stop that came during a run isn't narrowed away. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Whether nothing can run this attempt again: it holds no claim, and its task is closed, or it failed
@@ -109,7 +104,7 @@ function abandonDropped(
         ctx.inbox.resolve(card.id, `"${batch.title}" was given up: ${CLOSED_REASON}`);
       ctx.logger.info({ batchId: batch.id }, 'dropped batch abandoned');
     } catch (error) {
-      ctx.logger.warn({ batchId: batch.id, err: messageOf(error) }, 'dropped batch not abandoned');
+      ctx.logger.warn({ batchId: batch.id, err: errorText(error) }, 'dropped batch not abandoned');
     }
   }
   return abandoned;
@@ -141,14 +136,14 @@ function retryRemovals(
             else await retireWorktree(ctx, batch.id);
           } catch (error) {
             ctx.logger.warn(
-              { batchId: batch.id, path: batch.worktreePath, err: messageOf(error) },
+              { batchId: batch.id, path: batch.worktreePath, err: errorText(error) },
               'batch worktree not removed',
             );
           }
         });
       });
     } catch (error) {
-      ctx.logger.warn({ batchId: batch.id, err: messageOf(error) }, 'batch worktree not removed');
+      ctx.logger.warn({ batchId: batch.id, err: errorText(error) }, 'batch worktree not removed');
     }
   }
   return queued;

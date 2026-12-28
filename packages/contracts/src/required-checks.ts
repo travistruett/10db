@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { RequiredChecksState } from './states';
 
-/**
- * One required check that is failing or pending. `jobId` and `runId` come from an Actions job link
- * and are null for a check with no Actions job.
- */
+/** One required check of a pull request, with the Actions ids its link carries (null when it has none). */
 export const RequiredCheckJobDto = z.object({
   name: z.string(),
+  /** An https link to the check's page, or null. */
   link: z.string().nullable(),
+  /** The Actions job id, from a link `…/actions/runs/R/job/J`; null for a check that is no Actions job. */
   jobId: z.string().nullable(),
+  /** The Actions run id, from the same link; null for a check that is no Actions run. */
   runId: z.string().nullable(),
   description: z.string().nullable(),
 });

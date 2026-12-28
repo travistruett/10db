@@ -1,10 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
+  Answerer,
   AccountKind,
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
   Effort,
   isPickableModel,
   mintId,
@@ -16,7 +14,6 @@ import {
   OnboardingWhy,
   PassCopyState,
   ProjectFileActions,
-  WHOLE_PROJECT_PAGE,
   WorkstreamState,
   type PassId,
   type ProjectInput,
@@ -26,13 +23,7 @@ import {
   activeClaims,
   getBatch,
   getPass,
-  getChat,
-  insertChat,
-  insertConversation,
-  listItems,
-  listPassTasks,
   listTaskThread,
-  madeByPass,
   patchPassCopy,
   passCopyFacts,
   patchProject,
@@ -49,10 +40,14 @@ import {
   transitionWorkstream,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
-import { waitFor } from '../../test/fixtures';
+import { describe, expect, it } from 'vitest';
+import { waitFor, writeIn } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { passAppProject, readPassApp } from '../project-file';
 import { worktreeLockReason } from './worktree-cut';
@@ -63,13 +58,11 @@ import {
   type SignOffDeps,
   type TakeOutDeps,
 } from '../pass';
-import { systemProcesses } from '../recovery';
 import { resolveStepPlan, routingInputs } from '../team';
 import {
   createPassCopyRuns,
   openPass,
   passBranchName,
-  recoverBatches,
   resumeReadyPasses,
   retryPassCopy,
   type PassCopyDeps,
@@ -89,13 +82,9 @@ const PAGES: Partial<ProjectInput> = {
 };
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** A put-back that puts nothing back: the tasks these tests open have no kept work. */
 const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
-const LEASE = { leaseMs: 60_000, putBack: nothingKept };
+const LEASE = { putBack: nothingKept };
 
 function harness(project: Partial<ProjectInput> = {}, trigger = true): DeliveryHarness {
   h = createDeliveryHarness({ ...PAGES, ...project }, { trigger });
@@ -118,26 +107,10 @@ function runOf(task: TaskDto) {
   return id === null ? undefined : getWorkstream(h.store.db, id);
 }
 
-function write(path: string, content: string): void {
-  const file = join(h.repo, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
-}
+const write = (rel: string, text: string) => writeIn(h.repo, rel, text);
 
 /** Start-up's batch recovery, as the daemon runs it after a restart. */
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h);
 
 describe('opening a pass', () => {
   it("runs every page on the pass's picked model and effort, one added later too, on a Claude and a ChatGPT plan, and refuses a model the account lacks", async () => {
@@ -177,6 +150,7 @@ describe('opening a pass', () => {
         h.ctx,
         opened.pass.id,
         { pages: [], taskIds: [people.id], firstMessage: null },
+        Answerer.Builder,
         LEASE,
       );
 
@@ -235,8 +209,6 @@ describe('opening a pass', () => {
           workstreamId: ws.id,
           kind: 'area',
           name: 'people',
-          exclusive: true,
-          leaseExpiresAt: w.now,
           releasedAt: null,
           createdAt: w.now,
           updatedAt: w.now,
@@ -316,79 +288,6 @@ describe('a pass task', () => {
   });
 });
 
-/** A chat of the project with a conversation, as Do It reads it. */
-function chat() {
-  return h.store.write((ctx) => {
-    const id = mintId('Chat');
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.IdleCold,
-    });
-    return insertChat(ctx, {
-      id,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'A chat',
-      tabPosition: 0,
-    });
-  }).value;
-}
-
-describe('a pass of one', () => {
-  const wholeOf = (chatId: ReturnType<typeof chat>['id']) => ({
-    projectId: h.project.id,
-    name: 'Knock it out',
-    taskIds: [],
-    wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-  });
-
-  it('opens on a project with no page area, in a copy on its own branch, linking the chat, its task and the brief', async () => {
-    harness({ areas: [{ name: 'src', globs: ['src/**'] }] });
-    const startSha = h.commit('src/a.ts', 'a\n');
-    h.git$('push', '-q', 'origin', 'main');
-    const mine = chat();
-
-    const opened = await openPassInCopy(h.ctx, wholeOf(mine.id), LEASE);
-
-    const branch = passBranchName('Knock it out', opened.pass.id);
-    expect(h.git$('rev-parse', branch)).toBe(startSha);
-    expect(h.git$('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
-    expect(opened.pass).toMatchObject({ returnBranch: 'main', startSha, state: 'OPEN' });
-    expect(h.store.db.select().from(schema.tasks).all()).toHaveLength(1);
-    const [task] = listPassTasks(h.store.db, opened.pass.id);
-    if (!task) throw new Error('the pass made no task');
-    expect(task).toMatchObject({
-      title: 'Knock it out',
-      description: 'Do the thing.',
-      areas: [WHOLE_PROJECT_PAGE.name],
-      passId: opened.pass.id,
-    });
-    expect(madeByPass(h.store.db, opened.pass.id, task.id)).toBe(true);
-    expect(getChat(h.store.db, mine.id)).toMatchObject({
-      mode: 'hands_on',
-      taskId: task.id,
-      passId: opened.pass.id,
-      tabPosition: 0,
-    });
-    expect(
-      h.store.db
-        .select()
-        .from(schema.chatTasks)
-        .all()
-        .map((r) => [r.chatId, r.taskId]),
-    ).toEqual([[mine.id, task.id]]);
-    expect(listItems(h.store.db, mine.conversationId).map((i) => i.body)).toEqual([
-      { kind: 'handed_to', taskId: task.id, title: 'Knock it out', place: 'here' },
-    ]);
-    // The one page is claimed whole.
-    expect(
-      activeClaims(h.store.db, runOf(task)?.id ?? mintId('Workstream')).map((c) => c.name),
-    ).toEqual([WHOLE_PROJECT_PAGE.name]);
-  });
-});
-
 describe('a pass opens in its own copy', () => {
   const copyDeps: PassCopyDeps = {
     apps: {
@@ -404,9 +303,6 @@ describe('a pass opens in its own copy', () => {
     onboarding: {
       get: () => null,
       start: () => {
-        throw new Error('not worked out here');
-      },
-      retry: () => {
         throw new Error('not worked out here');
       },
       isWorkedOut: () => true,
@@ -522,7 +418,7 @@ describe('a pass opens in its own copy', () => {
         projectId: h.project.id,
         name: 'Polish pages',
         taskIds: [people.id],
-        send: { firstMessage: 'Start with the header' },
+        send: { firstMessage: 'Start with the header', by: Answerer.Builder },
       },
       { ...LEASE, copies: { start: () => undefined } },
     );

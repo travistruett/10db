@@ -46,7 +46,7 @@ The picker that runs inside a project's Preview window (Pick on Page spec
   path starts with one `/`, so it stays on the page's origin; the limit is at most `PAGE_PICK_BATCH_MAX`) and
   starts nothing when one is off. It runs the same `startPicker` as the Preview window's, with `config.tab` set:
   - Picks stay on the page until Send, which saves an open note, waits for picks in flight and posts them all in
-    one same-origin `fetch` (`tab-channel.ts`): a `PagePickBatch`, or `GuestFeedback` in guest mode. A refused
+    one same-origin `fetch` (`tab-channel.ts`): a `PagePickBatch`, or the same picks in guest mode. A refused
     post keeps the picks and says so.
   - Text only: no crop and no dictation (`createOverlay('tab')`), and the shortcut is ⌥⇧M, read from the key's
     position since ⌥ changes what M types on a Mac.

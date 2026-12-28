@@ -128,7 +128,6 @@ export function refusedTrustCheckouts(db: DbReader): string[] {
  */
 export function createGitCardAnswers(git: Pick<Git, 'retrust'>) {
   return async (item: InboxItemDto, answer: InboxAnswer): Promise<void> => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const card = GitTrustDetail.safeParse(item.detail?.[GIT_TRUST_DETAIL]);
     if (!card.success || answer.choice !== TRUST) return;
     await git.retrust(card.data.repo, card.data.candidate).catch((error: unknown) => {

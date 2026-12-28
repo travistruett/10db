@@ -57,8 +57,6 @@ export type SelfUpdateNotInstalling = z.infer<typeof SelfUpdateNotInstalling>;
 export const SelfUpdateStatusDto = z.object({
   /** The effective setting: the builder's choice, else off. */
   enabled: z.boolean(),
-  /** True while the builder has made no choice, so `enabled` is the default. */
-  isDefault: z.boolean(),
   /** The commit this app was built from; null for a source run, which never updates itself. */
   runningCommit: CommitSha.nullable(),
   /** The commit at the head of main when 10db last saw it ahead of the running one; null otherwise. */
@@ -70,8 +68,6 @@ export const SelfUpdateStatusDto = z.object({
    * `enabled` off, nothing installs while this is false.
    */
   installRequested: z.boolean(),
-  /** The running build, when an install put it there and the builder has not dismissed that. */
-  updatedTo: CommitSha.nullable(),
   /**
    * Why `availableCommit` is not going to install: null while it waits, drains or installs, and with
    * none available. Install Now tries a `failed` one again and does nothing for `rolled-back`; for

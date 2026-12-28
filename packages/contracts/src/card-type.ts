@@ -32,8 +32,8 @@ const EARLIER_TITLES: Readonly<Record<CardType, RegExp>> = {
   [CardType.AppProof]: /(?:'s app is set up|^10db\.json's pull request was closed)$/,
 };
 
-/** Whether a title is one a card of `type` carried before its writer set the marker; for rows that read no detail. */
-export const isEarlierCardTitle = (title: string, type: CardType): boolean =>
+/** Whether a title is one a card of `type` carried before its writer set the marker. */
+const isEarlierCardTitle = (title: string, type: CardType): boolean =>
   EARLIER_TITLES[type].test(title);
 
 /** The `detail` of a card of `type`, to spread into the card's own. */

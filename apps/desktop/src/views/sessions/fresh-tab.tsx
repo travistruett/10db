@@ -14,9 +14,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Composer } from '../../conversation/composer';
 import { addFiles } from '../../conversation/dropped-files';
 import { ContentWidth } from '../../shell/content-width';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { composerPhase } from '../../conversation/composer-phase';
 import {
+  afterFailedSend,
+  afterSend,
   applyDraftChange,
+  type Draft,
   EMPTY_DRAFT,
   hasContent,
   type DraftChange,
@@ -35,6 +39,7 @@ import { attachedFiles, heldFiles, useWaitingFiles } from './attached-files';
 import { PlanChip } from './session-strip';
 import { PickUpPlan, PlanFromLinear, Starter, StarterRow } from './fresh-starters';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
+import classes from './fresh-tab.module.css';
 
 // Sessions UI spec §6.2: a tab that is not yet a chat. The chat is made at the first `@` or
 // the first send, whichever comes first, and the tab is then replaced by it. A send that fails after the
@@ -44,7 +49,6 @@ import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './se
 const OPEN_MENTION = /(^|\s)@\S*$/u;
 
 /** Under 640 px the composer's hint goes (sessions UI spec §7.11). */
-/** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
 
 /** What a session that does not exist yet can promise to take as a picture: the daemon checks the bytes. */
@@ -97,6 +101,7 @@ export function FreshTab({
   const create = useCreateChat();
   const upload = useUploadChatFile();
   const showPlan = useShowPlan();
+  const { listFirst } = useFrameSlots();
   const picker = useRef<HTMLInputElement>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   // Files dropped before the session exists: kept until it does, after a failed create and across a tab switch.
@@ -106,7 +111,8 @@ export function FreshTab({
   useEffect(() => {
     if (tab.plan && planChoice.get(tab.id) === null) planChoice.set(tab.id, true);
   }, [tab.id, tab.plan]);
-  const retry = useRef<{ send: SendRequest | null; plan: boolean } | null>(null);
+  // `typed` is the sent draft as the input held it, before its mentions were read.
+  const retry = useRef<{ send: SendRequest | null; typed?: Draft; plan: boolean } | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   // The chat being made, shared by an `@` and a send that come together, so there is only ever one.
   const making = useRef<{
@@ -114,9 +120,10 @@ export function FreshTab({
     want: { send: SendRequest | null; plan: boolean };
   } | null>(null);
 
+  // On the phone that would open the keyboard over the project and the ways in.
   useEffect(() => {
-    input.current?.focus();
-  }, [tab.id]);
+    if (!listFirst) input.current?.focus();
+  }, [tab.id, listFirst]);
 
   // A second send, pick or `@` while the session is being made joins it, so there is only ever one session.
   // Files not yet in a session stay held, so a create that failed still has them when the next send or `@`
@@ -129,10 +136,12 @@ export function FreshTab({
     send: SendRequest | null,
     files: readonly File[] = [],
     plan = false,
+    typed: Draft | undefined = send?.draft,
   ): Promise<ChatDto> => {
     hold(files);
     // What a failed create asks for again: Try Again repeats the send and the explicit plan.
-    if (send !== null || plan) retry.current = { send, plan };
+    if (send !== null || plan)
+      retry.current = { send, plan, ...(typed === undefined ? {} : { typed }) };
     if (making.current !== null) {
       making.current.want.send ??= send;
       making.current.want.plan ||= plan;
@@ -170,7 +179,6 @@ export function FreshTab({
           for (const file of next) sent.add(file);
           reasons.push(
             ...(await addFiles(next, sent.size - next.length, {
-              ensureConversation: () => Promise.resolve(),
               upload: async (file) => {
                 const stored = await upload.mutateAsync({ chatId: chat.id, file });
                 kept.push(stored);
@@ -213,7 +221,14 @@ export function FreshTab({
     setCreateError(null);
     const again = retry.current;
     // A send that was asked for goes again as it was; a plain make leaves the draft for the builder to send.
-    ensureChat(again?.send ?? null, [], again?.plan ?? false).catch(failed);
+    const sent = again?.typed;
+    // The failed send put its words back in the input, so they leave it again, as they do on Send.
+    const key = draftKey.fresh(tab.id);
+    if (sent !== undefined) sessionDrafts.set(key, afterSend(sessionDrafts.get(key), sent));
+    ensureChat(again?.send ?? null, [], again?.plan ?? false, sent).catch((error: unknown) => {
+      if (sent !== undefined) sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), sent));
+      failed(error);
+    });
   };
 
   const bring = (files: File[]): void => {
@@ -236,6 +251,146 @@ export function FreshTab({
   });
   const phase = tab.parent === null ? own : { ...own, placeholder: 'What should this session do?' };
   const chosen = create.isPending;
+
+  const composer = (
+    <Composer
+      draft={draft}
+      onDraft={changeDraft}
+      capabilities={{ images: PICTURE_FORMATS }}
+      phase={tab.plan ? { ...phase, placeholder: PLANNING_PLACEHOLDER } : phase}
+      disabledReason={null}
+      error={null}
+      // The alert under the composer says why, once, and offers Try Again.
+      onFailure={setCreateError}
+      inputRef={input}
+      {...(tab.parent === null ? { onShiftTab: switchPlan } : {})}
+      uploads={{
+        onFiles: bring,
+        refused: [],
+        onDismiss: () => undefined,
+        pictures: tab.plan ? 'plan' : 'message',
+        area: DROP_AREA,
+      }}
+      modelControl={
+        models.data === undefined ? null : (
+          <ModelMenu
+            offered={models.data.offered}
+            default={models.data.default}
+            picked={picked}
+            effort={tab.effort}
+            busy={false}
+            pending={chosen}
+            onPick={onModel}
+          />
+        )
+      }
+      onSend={async (sent) => {
+        await ensureChat({ draft: sent }, [], false, draft);
+      }}
+      onStop={() => undefined}
+      onRedo={() => undefined}
+    />
+  );
+  const starters = (
+    <StarterRow>
+      <Starter
+        title="Plan from a Document"
+        line="Feedback, a spec or mock-ups. Ends as a goal and tasks."
+        disabled={chosen}
+        onClick={() => picker.current?.click()}
+      />
+      {project === undefined ? null : <PlanFromLinear project={project} />}
+      <PickUpPlan chats={chats} projects={projects} onPick={onPickUp} />
+    </StarterRow>
+  );
+  const documentPicker = (
+    <input
+      ref={picker}
+      type="file"
+      multiple
+      hidden
+      aria-label="Choose documents"
+      onChange={(event) => {
+        const files = [...(event.currentTarget.files ?? [])];
+        event.currentTarget.value = '';
+        if (files.length === 0) return;
+        setCreateError(null);
+        planChoice.set(tab.id, true);
+        onPlan(true);
+        ensureChat({ draft: { ...EMPTY_DRAFT, text: READ_THESE } }, files, true).catch(failed);
+      }}
+    />
+  );
+  const chips = (
+    <AttachedChips
+      files={held.map((file, index) => ({
+        id: `${String(index)}-${file.name}`,
+        name: file.name,
+      }))}
+      onDetach={(chip) => {
+        const at = held.findIndex((file, index) => `${String(index)}-${file.name}` === chip.id);
+        if (at < 0) return;
+        heldFiles.change(tab.id, (now) => now.filter((_, index) => index !== at));
+      }}
+    />
+  );
+  const failure =
+    createError === null ? null : (
+      <Alert color="red" mt="sm" py={6} role="alert">
+        <Group justify="space-between" wrap="nowrap">
+          <Text size="sm">{createError}</Text>
+          <Button size="compact-xs" variant="default" loading={chosen} onClick={tryAgain}>
+            Try Again
+          </Button>
+        </Group>
+      </Alert>
+    );
+  const nestedStart =
+    tab.parent === null ? null : (
+      <NestedStart parent={parent} knows={tab.parent.knows} disabled={chosen} onKnows={onKnows} />
+    );
+
+  // The phone keeps the composer at the thumb and the keyboard, with the project and the ways in above it.
+  if (listFirst)
+    return (
+      <div ref={sizeRef} className={classes['phone']}>
+        <div className={classes['start']}>
+          {tab.parent === null ? (
+            <>
+              <Title order={2} size={22} fw={600}>
+                What are we working on?
+              </Title>
+              <Select
+                label="Project"
+                size="md"
+                allowDeselect={false}
+                disabled={chosen}
+                data={projects.map((p) => ({ value: p.id, label: p.name }))}
+                value={tab.projectId}
+                onChange={(value) => {
+                  const next = projects.find((p) => p.id === value);
+                  if (next !== undefined) onProject(next.id);
+                }}
+              />
+              {starters}
+            </>
+          ) : (
+            nestedStart
+          )}
+        </div>
+        <div className={classes['foot']}>
+          {failure}
+          {chips}
+          {composer}
+          {tab.parent !== null ? null : (
+            <div className={classes['plan']}>
+              <PlanChip open={tab.plan} onToggle={switchPlan} pending={chosen} />
+            </div>
+          )}
+        </div>
+        {documentPicker}
+      </div>
+    );
 
   const conversation = (
     <Box style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto' }}>
@@ -268,106 +423,19 @@ export function FreshTab({
             </Text>
           </>
         ) : (
-          <NestedStart
-            parent={parent}
-            knows={tab.parent.knows}
-            disabled={chosen}
-            onKnows={onKnows}
-          />
+          nestedStart
         )}
-        <Box mx="calc(var(--mantine-spacing-md) * -1)">
-          <Composer
-            draft={draft}
-            onDraft={changeDraft}
-            capabilities={{ images: PICTURE_FORMATS }}
-            phase={tab.plan ? { ...phase, placeholder: PLANNING_PLACEHOLDER } : phase}
-            disabledReason={null}
-            error={null}
-            // The alert under the composer says why, once, and offers Try Again.
-            onFailure={setCreateError}
-            inputRef={input}
-            {...(tab.parent === null ? { onShiftTab: switchPlan } : {})}
-            uploads={{
-              onFiles: bring,
-              refused: [],
-              onDismiss: () => undefined,
-              pictures: tab.plan ? 'plan' : 'message',
-              area: DROP_AREA,
-            }}
-            modelControl={
-              models.data === undefined ? null : (
-                <ModelMenu
-                  offered={models.data.offered}
-                  default={models.data.default}
-                  picked={picked}
-                  effort={tab.effort}
-                  busy={false}
-                  pending={chosen}
-                  onPick={onModel}
-                />
-              )
-            }
-            onSend={async (sent) => {
-              await ensureChat({ draft: sent });
-            }}
-            onStop={() => undefined}
-            onRedo={() => undefined}
-          />
-        </Box>
+        <Box mx="calc(var(--mantine-spacing-md) * -1)">{composer}</Box>
+        {tab.parent !== null ? null : starters}
+        {documentPicker}
+        {chips}
         {tab.parent !== null ? null : (
-          <StarterRow>
-            <Starter
-              title="Plan from a Document"
-              line="Feedback, a spec or mock-ups. Ends as a goal and tasks."
-              disabled={chosen}
-              onClick={() => picker.current?.click()}
-            />
-            {project === undefined ? null : <PlanFromLinear project={project} />}
-            <PickUpPlan chats={chats} projects={projects} onPick={onPickUp} />
-          </StarterRow>
-        )}
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          aria-label="Choose documents"
-          onChange={(event) => {
-            const files = [...(event.currentTarget.files ?? [])];
-            event.currentTarget.value = '';
-            if (files.length === 0) return;
-            setCreateError(null);
-            planChoice.set(tab.id, true);
-            onPlan(true);
-            ensureChat({ draft: { ...EMPTY_DRAFT, text: READ_THESE } }, files, true).catch(failed);
-          }}
-        />
-        <AttachedChips
-          files={held.map((file, index) => ({
-            id: `${String(index)}-${file.name}`,
-            name: file.name,
-          }))}
-          onDetach={(chip) => {
-            const at = held.findIndex((file, index) => `${String(index)}-${file.name}` === chip.id);
-            if (at < 0) return;
-            heldFiles.change(tab.id, (now) => now.filter((_, index) => index !== at));
-          }}
-        />
-        {tab.parent !== null ? null : (
-          <Group justify="flex-end" mt={4}>
+          // The chip's overhang (`.toggle`) is given back, so its fill ends at the starters' edge while it is on.
+          <Group justify="flex-end" mt="md" pr={6}>
             <PlanChip open={tab.plan} onToggle={switchPlan} pending={chosen} />
           </Group>
         )}
-        {createError === null ? null : (
-          <Alert color="red" mt="sm" py={6} role="alert">
-            <Group justify="space-between" wrap="nowrap">
-              <Text size="sm">{createError}</Text>
-              <Button size="compact-xs" variant="default" loading={chosen} onClick={tryAgain}>
-                Try Again
-              </Button>
-            </Group>
-          </Alert>
-        )}
+        {failure}
       </Container>
     </Box>
   );

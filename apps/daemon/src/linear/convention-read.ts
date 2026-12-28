@@ -53,8 +53,6 @@ export interface ConventionReaderDeps {
   readonly asker: AreaNamer | null;
   readonly clock: Clock;
   readonly logger: Logger;
-  /** Overrides `CONVENTION_ASK_MS`. */
-  readonly askMs?: number;
 }
 
 /** The model's reply, or null when it is not back within `ms`; a `CompletionError` says why none can be asked. */
@@ -112,16 +110,20 @@ export function createConventionReader(deps: ConventionReaderDeps): ConventionRe
     if (deps.asker === null) return none('There is no model to read the docs with.', commit);
     let reply: string | null;
     try {
-      reply = await ask(
-        deps.asker,
-        conventionPrompt(sections),
-        deps.askMs ?? CONVENTION_ASK_MS,
-        project,
-      );
+      reply = await ask(deps.asker, conventionPrompt(sections), CONVENTION_ASK_MS, project);
     } catch (error) {
       // Why no question can be asked (no account, or one that refused) is a lasting answer, said as it is.
-      if (error instanceof CompletionError) return none(error.message, commit);
-      throw new ConflictError("10db couldn't read the docs just now. Try again.");
+      // A call that fails can also pass, so it never replaces a convention already found.
+      if (
+        error instanceof CompletionError &&
+        conventionReadOf(deps.state.db, projectId)?.kind !== LinearConventionReadKind.Found
+      )
+        return none(error.message, commit);
+      throw new ConflictError(
+        error instanceof CompletionError
+          ? `10db couldn't read the docs. ${error.message}`
+          : "10db couldn't read the docs just now. Try again.",
+      );
     }
     if (reply === null)
       throw new ConflictError('The model was not available in time, so nothing changed.');

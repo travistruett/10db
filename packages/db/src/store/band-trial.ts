@@ -10,15 +10,14 @@ import {
 } from '@10db/contracts';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
-import { getAppSetting, setAppSetting } from './settings';
+import { readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 const BAND_TRIAL_KEY = 'handoff-band-trial';
 
 /** Where the trial stands; the start of one when nothing was stored or what is stored does not parse. */
 export function getBandTrial(db: DbReader): BandTrialState {
-  const stored = BandTrialState.safeParse(getAppSetting(db, BAND_TRIAL_KEY));
-  return stored.success ? stored.data : INITIAL_BAND_TRIAL;
+  return readAppSetting(db, BAND_TRIAL_KEY, BandTrialState, INITIAL_BAND_TRIAL);
 }
 
 export function setBandTrial(ctx: WriteContext, state: BandTrialState): void {

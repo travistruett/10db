@@ -8,14 +8,13 @@ import {
   mintId,
 } from '@10db/contracts';
 import { defineWebSocketHelper } from 'hono/ws';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { apiClient } from '../../test/api-client';
-import { startDaemonWithProfiles } from '../../test/daemon-with-profiles';
-import { createTempRepo, tempDir } from '../../test/fixtures';
-import type { RunningDaemon } from '../daemon';
+import { alwaysSupplied, anything } from '../../test/api-stub';
 import { Listener } from '../listeners';
-import { FakeAdapter } from '../sessions';
+import { ACTIONS } from './actions';
 import { createApp, type ApiDeps } from './app';
+import { useApiDaemon } from '../../test/api-daemon';
 
 /**
  * Every route that changes something and reads no body, with why. A route whose handler reads a body,
@@ -63,7 +62,6 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /conversations/:conversationId/hand-back': 'the path names the conversation',
   'POST /conversations/:conversationId/send-now': 'sends the message already waiting',
   'POST /conversations/:conversationId/stop': 'the path names the conversation',
-  'POST /chats/:chatId/stop-waiting': 'the path names the chat',
   'POST /chats/:chatId/pull-request': 'opens one from the commits the chat has',
   'POST /chats/:chatId/merge': "merges the chat's own pull request",
   'POST /chats/:chatId/unarchive': 'the path names the chat',
@@ -79,6 +77,7 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /shapes/:shapeId/proposals/:proposalId/drop': 'the path names the proposal',
   'POST /goals/:goalId/discuss': 'the path names the goal',
   'POST /tasks/:taskId/discuss': 'the path names the task',
+  'POST /inbox/:id/discuss': 'the path names the card',
   'POST /goals/:goalId/remove-draft': 'the path names the goal',
   'POST /sharing/certificate': "asks for this Mac's own certificate",
   'POST /sharing/connect': 'connects this Mac',
@@ -108,6 +107,8 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /tasks/:taskId/hold': 'the path names the task',
   'POST /tasks/:taskId/reopen': 'the path names the task',
   'POST /tasks/:taskId/run-next': 'the path names the task',
+  'DELETE /tasks/:taskId/preview': 'the path names the task',
+  'POST /tasks/:taskId/open-in-editor': 'the path names the task',
   'DELETE /tasks/:taskId/kept-work': 'the path names the task',
   'DELETE /tasks/:taskId/attachments/:attachmentId': 'the path names the file',
   'DELETE /tasks/:taskId/links/:linkId': 'the path names the link',
@@ -125,7 +126,6 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /slack/workspaces/:teamId': 'the path names the workspace',
   'POST /inbox/:id/take-back': 'the path names the card',
   'POST /inbox/:id/keep-waiting': 'the path names the card',
-  'DELETE /playbook/move-report': 'dismisses the one report',
   'DELETE /kinds/:kindId': 'the path names the kind',
   'DELETE /benchmarks/key': 'removes the one key',
   'POST /benchmarks/sync': 'syncs everything',
@@ -138,19 +138,12 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /activity/:seq/ask-next-time': 'the path names the row',
   'POST /system/agents/:tool/fetch-again': 'the path names the agent',
   'POST /settings/self-update/install-now': 'installs the update already fetched',
-  'POST /settings/self-update/dismiss-updated': 'dismisses the one notice',
   'POST /events/ticket': 'mints a ticket',
 };
 
 const UI = 'ui-token-for-tests';
 const MAIN_PORT = 4317;
 const SHARE_HOST = 'mac.tail1234.ts.net:4319';
-
-/** A dependency that is always there: every call on it answers itself, so a handler runs on past it. */
-const anything: unknown = new Proxy(() => undefined, {
-  get: (_target, key) => (key === 'then' ? undefined : anything),
-  apply: () => anything,
-});
 
 /** The app alone, with every optional service present, so no route answers 501 before its body. */
 const app = createApp({
@@ -171,18 +164,9 @@ const app = createApp({
   },
   // The stand-in answers every call there is, which no type can say.
   services: anything as ApiDeps['services'],
+  ...alwaysSupplied,
   ...(Object.fromEntries(
-    [
-      'remote',
-      'reviewRouter',
-      'routerSetup',
-      'reviewLinks',
-      'radar',
-      'taskRemoval',
-      'push',
-      'selfUpdate',
-      'screens',
-    ].map((name) => [name, anything]),
+    ['reviewRouter', 'routerSetup', 'reviewLinks'].map((name) => [name, anything]),
   ) as Partial<ApiDeps>),
   upgradeWebSocket: defineWebSocketHelper(() => new Response(null, { status: 426 })) as never,
   mcp: () => Promise.resolve(new Response()),
@@ -294,39 +278,17 @@ const MALFORMED = ['[null]', '{not json'];
 /** Routes the test daemon can't serve: pairing is the share listener's, and it has no review road. */
 const ON_APP_ALONE: Readonly<Record<string, Listener>> = {
   'POST /devices/pair': Listener.Share,
-  'POST /review-links/:id/notes/sent': Listener.Main,
 };
 
 describe('the body of every route that changes something', () => {
-  let data: { path: string; cleanup(): void };
-  let repo: { path: string; cleanup(): void };
-  let daemon: RunningDaemon;
-  beforeEach(async () => {
-    data = tempDir('request bodies');
-    repo = createTempRepo();
-    daemon = await startDaemonWithProfiles({
-      sandbox: null,
-      dataDir: data.path,
-      port: 0,
-      adapter: new FakeAdapter({}),
-      logLevel: 'error',
-      caffeinate: () => null,
-      watch: false,
-      tickMs: 3_600_000,
-    });
-  });
-  afterEach(async () => {
-    await daemon.stop();
-    repo.cleanup();
-    data.cleanup();
-  });
+  const app = useApiDaemon('request bodies', () => ({ logLevel: 'error' }));
 
   // A file upload takes any bytes: its 400 here is for the missing `?name=`, not for its body.
   it('is refused with a 400 when malformed, and writes nothing', async () => {
-    const api = apiClient(daemon.url, daemon.token);
+    const api = apiClient(app.daemon.url, app.daemon.token);
     const project = await api.post('/projects', ProjectDto, {
       name: 'demo',
-      repoPath: repo.path,
+      repoPath: app.repo.path,
       gateCommand: 'true',
       workspaceMode: 'shared',
       areas: [{ name: 'src', globs: ['src/**'] }],
@@ -339,7 +301,7 @@ describe('the body of every route that changes something', () => {
     });
     const rowCounts = () =>
       ['projects', 'tasks', 'conversation_items'].map((table) =>
-        daemon.state.db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get(),
+        app.daemon.state.db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get(),
       );
     const before = rowCounts();
 
@@ -349,10 +311,10 @@ describe('the body of every route that changes something', () => {
       const listener = ON_APP_ALONE[route];
       for (const body of MALFORMED) {
         const res = await (listener === undefined
-          ? fetch(`${daemon.url}${path}`, {
+          ? fetch(`${app.daemon.url}${path}`, {
               method,
               headers: {
-                Authorization: `Bearer ${daemon.token}`,
+                Authorization: `Bearer ${app.daemon.token}`,
                 [ANSWERER_HEADER]: Answerer.Builder,
                 'Content-Type': 'application/json',
               },
@@ -366,6 +328,15 @@ describe('the body of every route that changes something', () => {
 
     expect(notRefused).toEqual([]);
     expect(rowCounts()).toEqual(before);
+  });
+});
+
+describe('the table of actions', () => {
+  it('has a body for every route that reads one, and for no other', () => {
+    const described = Object.entries(ACTIONS).flatMap(([route, { body }]) =>
+      body === undefined ? [] : [route],
+    );
+    expect(described.sort()).toEqual(routes.filter((route) => !(route in NO_BODY)));
   });
 });
 

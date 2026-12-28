@@ -1,18 +1,19 @@
 import { AgentSkillNotInstallable, EventType, type AgentSkillStatus } from '@10db/contracts';
-import { getAppSetting, setAppSetting } from '@10db/db';
+import { readAppSetting, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import {
   inspectAgentSkill,
   installAgentSkill,
-  installedSkillDir,
   readSkillVersion,
   uninstallAgentSkill,
 } from './install';
+import type { McpRegistration } from './mcp-registration';
 
 export { installedSkillDir } from './install';
 export { openSkillMailbox, type SkillMailbox } from './mailbox';
+export { appBridge, createMcpRegistration, type BridgeCommand } from './mcp-registration';
 
 export const AGENT_SKILL_SETTING = 'agent_skill_enabled';
 
@@ -47,6 +48,10 @@ export interface AgentSkill {
   setEnabled(enabled: boolean): AgentSkillStatus;
   /** Installs when enabled and installable. A failure is logged and kept for `status`, never thrown. */
   atStart(): void;
+  /** Settles 10db's MCP server in each agent tool, in the background; called once the daemon serves. */
+  onceServing(): void;
+  /** Waits a short while for a change to an agent tool's settings that is under way. */
+  stop(): Promise<void>;
   /** The version the app ships; null when it ships none. */
   shippedVersion(): string | null;
 }
@@ -57,14 +62,17 @@ export function createAgentSkill(deps: {
   readonly state: StateStore;
   readonly placement: AgentSkillPlacement;
   readonly home: string;
+  /** Null where the app's bridge or its agent CLIs are missing: from source, in a test, on fake sessions. */
+  readonly servers: McpRegistration | null;
   readonly logger: Logger;
 }): AgentSkill {
   const { placement, home } = deps;
+  // Under the skill's own placement rule: a throwaway daemon must not write into the builder's tools either.
+  const servers = placement.kind === 'installable' ? deps.servers : null;
   let lastError: string | null = null;
 
   const enabled = (): boolean => {
-    const parsed = StoredEnabled.safeParse(getAppSetting(deps.state.db, AGENT_SKILL_SETTING));
-    return parsed.success ? parsed.data : true;
+    return readAppSetting(deps.state.db, AGENT_SKILL_SETTING, StoredEnabled, true);
   };
   // Read once: the daemon enforces this version, so Settings and GET /agent-skill report it too.
   const version = placement.shippedDir === null ? null : readSkillVersion(placement.shippedDir);
@@ -79,10 +87,9 @@ export function createAgentSkill(deps: {
             'The shipped skill changed on disk since 10db started; restart 10db to install it.';
           return;
         }
-        const result = installAgentSkill(home, placement.shippedDir);
-        lastError = result.error?.message ?? null;
-        if (result.error)
-          deps.logger.warn({ error: result.error.message }, 'agent skill link failed');
+        const failed = installAgentSkill(home, placement.shippedDir);
+        lastError = failed?.message ?? null;
+        if (failed) deps.logger.warn({ error: failed.message }, 'agent skill link failed');
       } else {
         uninstallAgentSkill(home);
         lastError = null;
@@ -100,8 +107,8 @@ export function createAgentSkill(deps: {
       installable: placement.kind === 'installable' ? true : { reason: placement.reason },
       version: shippedVersion(),
       installedVersion: found.installedVersion,
-      installedPath: installedSkillDir(home),
       links: found.links,
+      servers: servers?.servers() ?? [],
       error: lastError,
     };
   };
@@ -119,9 +126,16 @@ export function createAgentSkill(deps: {
         });
       });
       apply();
+      servers?.apply(next);
       return status();
     },
     atStart: apply,
+    onceServing() {
+      servers?.apply(enabled());
+    },
+    async stop() {
+      await servers?.stop();
+    },
     shippedVersion,
   };
 }

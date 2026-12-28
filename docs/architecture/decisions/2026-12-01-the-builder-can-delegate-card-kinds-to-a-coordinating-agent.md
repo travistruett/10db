@@ -1,6 +1,8 @@
 # The builder can delegate card kinds to a coordinating agent
 
 - **Date:** 2026-12-01
+- **Amended by:** `decisions/2026-12-25-an-agent-answers-a-card-only-by-the-table.md`, the kinds that can be handed over
+  and the answers that stay the builder's
 
 ## Decision
 

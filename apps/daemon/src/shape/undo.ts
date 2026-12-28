@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   InvalidError,
   KnowledgeState,
@@ -17,6 +18,9 @@ import {
   type ShapeId,
   type ShapeQuestionId,
   type TaskId,
+  type ShapeAcceptDto,
+  type ShapeUndoAcceptResult,
+  counted,
 } from '@10db/contracts';
 import {
   cancelNeverStartedTask,
@@ -118,7 +122,7 @@ export function withdrawConvertedPrinciple(
 ): void {
   if (!listShapeLinks(ctx.tx, shapeId).some((l) => l.principleId === principleId))
     throw new InvalidError(`${principleId} is not a principle this conversation wrote`);
-  withdrawPrincipleRecord(ctx, principleId, reason, undefined);
+  withdrawPrincipleRecord(ctx, principleId, reason, undefined, Answerer.Builder);
 }
 
 /** What Undo does with a record the Accept wrote: take it back, find it taken back, or leave it. */
@@ -279,13 +283,7 @@ export function acceptPreview(
   db: DbReader,
   shapeId: ShapeId,
   acceptId: ShapeAcceptId,
-): {
-  readonly goals: number;
-  readonly tasks: number;
-  readonly records: number;
-  readonly kept: number;
-  readonly taskIds: TaskId[];
-} {
+): Omit<ShapeAcceptDto, 'id' | 'at'> {
   const reach = acceptReach(db, shapeId, acceptId);
   const records = [...reach.decisions, ...reach.principles].filter((r) => r.fate === 'withdraw');
   return {
@@ -295,17 +293,6 @@ export function acceptPreview(
     kept: reach.kept.size,
     taskIds: [...reach.taskIds],
   };
-}
-
-export interface UndoneAccept {
-  readonly goals: number;
-  readonly tasks: number;
-  readonly decisions: number;
-  readonly principles: number;
-  readonly questions: number;
-  /** What this Accept wrote that Undo leaves: changes and removals of Board tasks, a decision superseded or a
-   *  principle replaced since, a landing group holding a task with a run or one it didn't make. */
-  readonly kept: number;
 }
 
 const STARTED = 'has started; cancel its run and remove it from the Board first';
@@ -332,7 +319,7 @@ export function undoAccept(
   ctx: WriteContext,
   shapeId: ShapeId,
   acceptId: ShapeAcceptId,
-): UndoneAccept {
+): ShapeUndoAcceptResult {
   const accept = getShapeAccept(ctx.tx, shapeId, acceptId);
   if (accept === undefined) throw new InvalidError(`${acceptId} is not an Accept of this plan`);
   if (accept.undoneAt !== null) throw new InvalidError('This Accept was undone');
@@ -410,7 +397,8 @@ export function undoAccept(
       withdrawDecision(ctx, id, { by: 'builder', reason: 'Undo Accept' });
   }
   for (const { id, fate } of reach.principles) {
-    if (fate === 'withdraw') withdrawPrincipleRecord(ctx, id, 'Undo Accept', undefined);
+    if (fate === 'withdraw')
+      withdrawPrincipleRecord(ctx, id, 'Undo Accept', undefined, Answerer.Builder);
   }
   for (const { proposal, fate } of [...reach.decisions, ...reach.principles])
     if (fate !== 'kept') deleteShapeLinksOf(ctx, proposal.id);
@@ -421,9 +409,7 @@ export function undoAccept(
     else for (const id of landing.members) if (made.has(id)) leaveLandingGroup(ctx, id);
   }
 
-  const taken = (n: number, one: string, many: string): string =>
-    `${String(n)} ${n === 1 ? one : many}`;
-  const result: UndoneAccept = {
+  const result: ShapeUndoAcceptResult = {
     goals: reach.goals.length,
     tasks: reach.liveTaskIds.length,
     decisions: reach.decisions.filter((d) => d.fate === 'withdraw' && d.id !== null).length,
@@ -437,12 +423,12 @@ export function undoAccept(
   patchShape(ctx, shapeId, { state: ShapeState.Proposed });
   markShapeAcceptUndone(ctx, acceptId);
   const parts = [
-    ...(result.goals > 0 ? [taken(result.goals, 'goal', 'goals')] : []),
-    ...(result.tasks > 0 ? [taken(result.tasks, 'task', 'tasks')] : []),
+    ...(result.goals > 0 ? [counted(result.goals, 'goal', 'goals')] : []),
+    ...(result.tasks > 0 ? [counted(result.tasks, 'task', 'tasks')] : []),
   ];
   const withdrew = [
-    ...(result.decisions > 0 ? [taken(result.decisions, 'decision', 'decisions')] : []),
-    ...(result.principles > 0 ? [taken(result.principles, 'principle', 'principles')] : []),
+    ...(result.decisions > 0 ? [counted(result.decisions, 'decision', 'decisions')] : []),
+    ...(result.principles > 0 ? [counted(result.principles, 'principle', 'principles')] : []),
   ];
   const body = [
     `Undid Accept${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,

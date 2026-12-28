@@ -18,10 +18,17 @@ import classes from './rail.module.css';
  * tile when the rail is icons only. The dropdown lists the projects, the current one tinted, each with a gear that
  * opens its settings (switching to it first), and "New Project"; it opens below the row, or to the tile's right.
  */
-export function ProjectSwitcher() {
+export function ProjectSwitcher({
+  place = 'rail',
+}: {
+  /** In the rail, or in the phone's bar, where the list opens below the tile. */
+  readonly place?: 'rail' | 'bar';
+}) {
   const { projects, project, select } = useSelectedProject();
   const guard = useUnsavedGuard();
-  const { labels } = useRailMode();
+  const rail = useRailMode();
+  // The phone's bar always says the name: it is where the page says which project it shows.
+  const labels = place === 'bar' || rail.labels;
   const [creating, creator] = useDisclosure(false);
   const navigate = useNavigate();
   const combobox = useCombobox({
@@ -38,7 +45,7 @@ export function ProjectSwitcher() {
       <Combobox
         store={combobox}
         width={300}
-        position={labels ? 'bottom-start' : 'right-start'}
+        position={place === 'bar' ? 'bottom-end' : labels ? 'bottom-start' : 'right-start'}
         onOptionSubmit={(value) => {
           const chosen = ProjectId.parse(value);
           if (chosen !== project?.id) {
@@ -49,7 +56,7 @@ export function ProjectSwitcher() {
           combobox.closeDropdown();
         }}
       >
-        <div className={classes['tileHost']}>
+        <div className={classes['tileHost']} data-place={place}>
           <Tooltip
             label={project?.name ?? 'Choose a Project'}
             position="right"

@@ -107,7 +107,6 @@ export type BatchStartResult = z.infer<typeof BatchStartResult>;
  * still in it; null otherwise.
  */
 export const ShipTogetherDto = z.object({
-  partnerId: TaskId,
   partnerTitle: z.string(),
   /** Whether `POST /tasks/:taskId/split-pull-request` can still give this task its own pull request. */
   canSplit: z.boolean(),

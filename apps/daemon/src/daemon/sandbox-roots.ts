@@ -19,7 +19,7 @@ export interface SandboxRoots {
   readonly codexLanes: string;
   /** Sealed files, env files and process ledgers. */
   readonly files: string;
-  /** Lane-writable, never written by 10db, and swept of its names once the daemon listens. */
+  /** Lane-writable, and never written by 10db. */
   readonly systemTemps: readonly string[];
   /** Why a root was refused, which refuses every lane session and gate; null when none was. */
   readonly refusal: SandboxTempDirError | null;

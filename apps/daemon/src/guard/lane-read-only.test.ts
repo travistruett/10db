@@ -184,7 +184,6 @@ function pre(
     hazards: DEFAULT_HAZARDS,
     claims: AREA,
     readOnly: false,
-    delivery: 'pull_request',
     protectedPaths: protectedPaths({
       dataDir: '/tmp/10db-data',
       home: homedir(),

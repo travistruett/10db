@@ -8,6 +8,7 @@ import {
   type DraftChange,
 } from '../../conversation/drafts';
 import { heldFiles } from './attached-files';
+import { createListeners } from '../../shell/listeners';
 
 // What the builder has typed in each tab and not sent: kept for the window, so a tab switch, a closed tab
 // that comes back, and a visit to another screen all find the words where they were left. A fresh tab's
@@ -42,12 +43,9 @@ function readStored(): Map<string, Draft> {
 class SessionDrafts {
   private readonly drafts = readStored();
   private readonly sends = new Map<string, SendRequest>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   get(key: string): Draft {
     return this.drafts.get(key) ?? EMPTY_DRAFT;
@@ -101,13 +99,12 @@ class SessionDrafts {
 
   private notify(): void {
     this.persist();
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 
-const store = new SessionDrafts();
+export const sessionDrafts = new SessionDrafts();
 
-/** A tab's key for its draft. */
 export const draftKey = {
   chat: (id: string): string => `chat:${id}`,
   fresh: (id: string): string => `fresh:${id}`,
@@ -116,30 +113,16 @@ export const draftKey = {
 
 /** The draft of the tab `key`, and a way to change it. */
 export function useSessionDraft(key: string): [Draft, (change: DraftChange) => void] {
-  const draft = useSyncExternalStore(store.subscribe, () => store.get(key));
+  const draft = useSyncExternalStore(sessionDrafts.subscribe, () => sessionDrafts.get(key));
   return [
     draft,
     (change) => {
-      store.set(key, applyDraftChange(store.get(key), change));
+      sessionDrafts.set(key, applyDraftChange(sessionDrafts.get(key), change));
     },
   ];
 }
 
 /** Whether the fresh tab `id` holds anything the builder typed, pasted or dropped. */
 export function freshHolds(id: string): boolean {
-  return hasContent(store.get(draftKey.fresh(id))) || heldFiles.get(id).length > 0;
+  return hasContent(sessionDrafts.get(draftKey.fresh(id))) || heldFiles.get(id).length > 0;
 }
-
-export const sessionDrafts = {
-  get: (key: string): Draft => store.get(key),
-  set: (key: string, draft: Draft): void => {
-    store.set(key, draft);
-  },
-  move: (from: string, to: string): void => {
-    store.move(from, to);
-  },
-  requestSend: (key: string, request: SendRequest): void => {
-    store.requestSend(key, request);
-  },
-  takeSendRequest: (key: string): SendRequest | null => store.takeSendRequest(key),
-};

@@ -101,12 +101,6 @@ const TASK_SETTING = "the task's own setting";
 /** A choice before the task's own setting is known to have decided it. */
 type Picked = Omit<ModelChoice, 'fromTask'>;
 
-interface Made {
-  readonly profile: ModelProfileDto;
-  readonly reason: string;
-  readonly overBudget: boolean;
-}
-
 const describeSetting = (setting: ModelSetting): string => {
   switch (setting.kind) {
     case 'automatic':
@@ -188,15 +182,13 @@ export function chooseModel(input: ChooseInput): ModelChoice {
     return models.flatMap((m) => atEffort(m, fixed, profiles) ?? []);
   };
 
-  const scored = (considered: readonly ModelProfileDto[]): Made => {
-    const choice: RouteChoice = route({
-      role: def.role,
+  const scored = (considered: readonly ModelProfileDto[]): RouteChoice => {
+    return route({
       need: def.need,
       budgetCeiling: input.project.budgetCeiling,
       profiles: considered,
       ...(input.accountModels === undefined ? {} : { accountModels: input.accountModels }),
     });
-    return { profile: choice.profile, reason: choice.reason, overBudget: choice.overBudget };
   };
 
   const byRung = (
@@ -205,14 +197,14 @@ export function chooseModel(input: ChooseInput): ModelChoice {
     top: boolean,
     note: string,
   ) => {
-    const picked = pickByDefault({ tier: pool.tier, profiles: considered }, effort, top, '');
+    const picked = pickByDefault({ tier: pool.tier, profiles: considered }, effort, top);
     return (
       picked && { profile: picked.profile, reason: `${picked.reason}${note}`, overBudget: false }
     );
   };
 
   /** The profile of a pool for the step: by score when asked to and the pool carries one, else by the rung. */
-  const pickIn = (pool: TierPool, top: boolean): Made | undefined => {
+  const pickIn = (pool: TierPool, top: boolean): RouteChoice | undefined => {
     const profiles = top ? topModel(pool.profiles) : pool.profiles;
     if (!byScore) return byRung(pool, profiles, top, '');
     try {
@@ -231,7 +223,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
   /** The choice for one setting; `asDefault` marks a tier setting that is the playbook's default pick. */
   const choose = (setting: ModelSetting, asDefault = false): Picked => {
     const source = asked.source === null ? '' : `${asked.source}: `;
-    const finish = (made: Made | undefined, tier: ModelTier, note: string): Picked => {
+    const finish = (made: RouteChoice | undefined, tier: ModelTier, note: string): Picked => {
       if (!made)
         return {
           profile: null,

@@ -1,14 +1,13 @@
 import {
   LinearVia,
   McpSignInState,
-  harnessesOf,
   type Provider,
   type AccountId,
   type SupportedAccountKind,
   type ProjectId,
 } from '@10db/contracts';
-import { getProject, listAccounts } from '@10db/db';
-import { harnessReadsServer, type McpSignIns } from '../accounts';
+import { getProject } from '@10db/db';
+import type { McpSignIns } from '../accounts';
 import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
@@ -18,6 +17,7 @@ import {
   isLinearServer,
   type LinearSignInRow,
 } from '../linear';
+import { signInReads } from './sign-in-reads';
 
 /** A row the Connect Linear button settles has no note; only a row 10db can't read says why. */
 const NOT_CHECKED = 'Your Linear sign-in is checked when the agent first uses it.';
@@ -55,23 +55,7 @@ export function createLinearSignIns(deps: {
   return {
     async list(projectId, options) {
       const off = new Set(projectId === undefined ? [] : deps.connectorsOff(projectId));
-      const linear = Object.entries(deps.plan().remote).filter(([, remote]) =>
-        isLinearServer(remote.url),
-      );
-      /** The Linear servers an account's agent reads: Claude Code's file and plugins, or Codex's file. */
-      const serversOf = (harness: Provider): string[] =>
-        linear
-          .filter(([, remote]) => harnessReadsServer(harness, remote.key))
-          .map(([name]) => name);
-      const accounts = listAccounts(deps.state.db).flatMap((account) => {
-        const harness = harnessesOf(account.kind)[0];
-        return harness === undefined ? [] : [{ ...account, harness }];
-      });
-      const drivenRows = accounts.some(
-        (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,
-      )
-        ? (await deps.mcpSignIns.list()).rows
-        : [];
+      const { accounts, serversOf, drivenRows } = await signInReads(deps, isLinearServer);
       const keyedAccount =
         projectId !== undefined && options?.withoutKey !== true && deps.keyed(projectId)
           ? getProject(deps.state.db, projectId).accountId

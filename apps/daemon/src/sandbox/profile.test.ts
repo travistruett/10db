@@ -21,7 +21,6 @@ function input(overrides: Partial<LaneProfileInput> = {}): LaneProfileInput {
   return {
     checkout,
     tmpDir: join(root, 'tmp'),
-    home,
     protectedReads: protectedReads({
       home,
       dataDir: join(home, 'Library', 'Application Support', '10db'),

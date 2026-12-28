@@ -1,12 +1,10 @@
 import { ScatterChart } from '@mantine/charts';
-import { Paper, Text } from '@mantine/core';
-import { z } from 'zod';
+import { Text } from '@mantine/core';
+import { ChartTooltip, PICK_RING, TooltipPoint } from './chart-parts';
 import { formatCost, formatScore } from './model-format';
 import { modelSourceText } from './number-source';
-import { PICK_COLOR } from './pick-color';
 import { costTickLabel, type RightsizingSeries } from './rightsizing-series';
-
-const TooltipPoint = z.object({ id: z.number() });
+import { EFFORT_LABELS } from './rigor-labels';
 
 /**
  * Intelligence against cost per task: every point gray, the frontier blue, each role's need a dashed line and
@@ -82,10 +80,7 @@ export function RightsizingChart({
       referenceDots={result.rings.map((ring) => ({
         x: ring.cost,
         y: ring.intelligence,
-        r: 9,
-        fill: 'none',
-        stroke: `var(--mantine-color-${PICK_COLOR}-6)`,
-        strokeWidth: 2.5,
+        ...PICK_RING,
       }))}
       tooltipProps={{
         wrapperStyle: { zIndex: 10 },
@@ -95,18 +90,9 @@ export function RightsizingChart({
           const point = parsed.success ? result.points[parsed.data.id] : undefined;
           if (point === undefined) return null;
           return (
-            <Paper
-              px="sm"
-              py="xs"
-              withBorder
-              shadow="float"
-              style={{
-                background: 'var(--mantine-color-default)',
-                borderColor: 'var(--mantine-color-default-border)',
-              }}
-            >
+            <ChartTooltip>
               <Text size="sm" fw={500}>
-                {point.name} · {point.effort}
+                {point.name} · {EFFORT_LABELS[point.effort]}
               </Text>
               <Text size="xs">Intelligence {formatScore(point.intelligence)}</Text>
               {point.intelligenceSource === null ? null : (
@@ -120,7 +106,7 @@ export function RightsizingChart({
                   {modelSourceText(point.costSource, 'costPerTask', null)}
                 </Text>
               )}
-            </Paper>
+            </ChartTooltip>
           );
         },
       }}

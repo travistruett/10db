@@ -44,12 +44,13 @@ export interface TaskAction {
   readonly refusal?: string | null;
   /** It throws work away or stops it. */
   readonly danger?: boolean;
+  /** The task moves on without it, so it is never the filled button. */
+  readonly quiet?: boolean;
 }
 
 export interface TaskActions {
   /** What moves the task on from where it stands, the likeliest first. */
   readonly now: readonly TaskAction[];
-  /** Everything else it offers. */
   readonly more: readonly TaskAction[];
   /** The retry takes a note for its next session. */
   readonly retryNote: { readonly value: string; readonly onChange: (note: string) => void } | null;
@@ -83,7 +84,7 @@ export function useTaskActions({
   /** An unfinished dependency that is parked, so a start would wait for ever. */
   readonly parkedDependency: string | null;
   readonly onStart: (() => void) | undefined;
-  readonly onCancelRun: ((run: WorkstreamSummaryDto) => void) | undefined;
+  readonly onCancelRun: (run: WorkstreamSummaryDto) => void;
   readonly onClosed: () => void;
 }): TaskActions {
   const taskId = task.id;
@@ -132,7 +133,12 @@ export function useTaskActions({
       pending: retry.isPending,
       run: doing(() => {
         const text = note.trim();
-        retry.mutate(text === '' ? { id: run.id } : { id: run.id, note: text });
+        retry.mutate(text === '' ? { id: run.id } : { id: run.id, note: text }, {
+          // The note was that attempt's: a later failure starts with none.
+          onSuccess: () => {
+            setNote('');
+          },
+        });
       }),
     });
   if (held)
@@ -165,6 +171,7 @@ export function useTaskActions({
     now.push({
       key: 'run-next',
       label: 'Run Next',
+      quiet: true,
       pending: runNext.isPending,
       run: doing(() => {
         runNext.mutate(taskId);
@@ -209,7 +216,7 @@ export function useTaskActions({
     // Where nothing else moves the task on, closing it is the thing to do now.
     (now.length === 0 || closeFinishes || closedUnmerged ? now : more).push(action);
   }
-  if (onCancelRun !== undefined && !inPass && run !== undefined && canCancelRun(task, run))
+  if (!inPass && run !== undefined && canCancelRun(task, run))
     more.push({
       key: 'cancel',
       label: 'Cancel Run',

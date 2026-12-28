@@ -31,14 +31,15 @@ import {
   insertJudgeCall,
   listAccountModels,
 } from '@10db/db';
-import type { Clock } from '../clock';
+import { untilAborted } from '../abort-race';
+import { pause, type Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { askModel, askModelNouls, type ModelQuestion } from './ask';
 import { createBackoff, RETRY_BACKOFF_MS } from './backoff';
+import { optionsText } from './choice-question';
 import type { NoulQuestion } from './noul-questions';
-import type { BedrockClientFactory } from './bedrock';
-import { isTypeSafeModel, ModelApi, modelApi, optionsText } from './openrouter';
+import { isTypeSafeModel, ModelApi, modelApi } from './openrouter';
 import { NO_DECISION_CREDENTIAL, secretsOf, type JudgeCredential } from './credential';
 import { JudgeTransientError, retryAfterMs } from './transient';
 import type { JudgeCallHealth } from './outage';
@@ -48,7 +49,6 @@ import {
   sessionChoicePrompt,
   sessionNoulsPrompt,
 } from './session-answer';
-import { untilAborted } from './until-aborted';
 
 /** Logged calls are kept this long; older rows are deleted at start-up and once a day after. */
 export const JUDGE_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -271,15 +271,12 @@ export interface JudgeDeps {
    * The credential of the account `accountId`, read fresh for every call; null when there is none: no account,
    * an archived or unable account, or a secret that is missing or changed.
    */
-  /** Builds Bedrock's runtime client; the SDK's own when absent. */
-  readonly bedrockClient?: BedrockClientFactory;
   readonly readCredential: (accountId: AccountId | null) => Promise<JudgeCredential | null>;
   /** The ids of OpenRouter's decision models, which say which endpoint a model answers on; null when unknown. Never waits. */
   readonly decisionModelIds: () => ReadonlySet<string> | null;
   /** The daemon was started with `TENDB_JUDGE=off`: no key is read and nothing is sent. */
   readonly off: boolean;
   readonly logger: Logger;
-  readonly timeoutMs?: number;
   /** Told how each decision's call went, so an outage the builder must fix is raised once. */
   readonly onCallHealth?: (health: JudgeCallHealth) => void;
   /**
@@ -466,7 +463,6 @@ export function createJudge(deps: JudgeDeps): JudgeService {
                 : ModelApi.Chat,
             ...(price === undefined ? {} : { price }),
             credential,
-            ...(deps.bedrockClient === undefined ? {} : { bedrockClient: deps.bedrockClient }),
             // A call with its own tries counts every request, so its client makes one a try.
             ...(q.retry === undefined ? {} : { maxAttempts: 1 }),
             fetch: deps.fetch,
@@ -512,25 +508,6 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     const asked = failed.transient.retryAfterMs;
     if (asked === null) return RETRY_BACKOFF_MS * 2 ** (tries - 1);
     return asked > RETRY_AFTER_MAX_MS ? null : asked;
-  }
-
-  /** Waits `ms` on the injected clock; false when the caller's signal stopped the wait. */
-  function pause(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
-    return new Promise((resolve) => {
-      if (signal?.aborted === true) {
-        resolve(false);
-        return;
-      }
-      const onAbort = (): void => {
-        timer.cancel();
-        resolve(false);
-      };
-      const timer = deps.clock.setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve(true);
-      }, ms);
-      signal?.addEventListener('abort', onAbort, { once: true });
-    });
   }
 
   /**
@@ -805,9 +782,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       }
 
       const unattended = req.budget === JudgeBudget.Unattended;
-      const tryMs =
-        req.timeoutMs ??
-        (unattended ? JUDGE_UNATTENDED_TIMEOUT_MS : (deps.timeoutMs ?? JUDGE_TIMEOUT_MS));
+      const tryMs = req.timeoutMs ?? (unattended ? JUDGE_UNATTENDED_TIMEOUT_MS : JUDGE_TIMEOUT_MS);
       // A call with its own `retry` shares one backoff per account and model with every session's calls.
       const gate = req.retry === undefined ? null : `${config.accountId ?? ''}|${model}`;
       const turn = gate === null ? null : backoff.enter(gate);
@@ -831,7 +806,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         if (waitMs === null) break;
         if (deadline !== null && deadline - deps.clock.now().getTime() - waitMs < RETRY_MIN_TRY_MS)
           break;
-        if (waitMs > 0 && !(await pause(waitMs, req.signal))) break;
+        if (waitMs > 0 && !(await pause(deps.clock, waitMs, req.signal))) break;
         if (gate !== null && backoff.isOpen(gate)) {
           yielded = true;
           break;
@@ -1008,7 +983,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     const controller = new AbortController();
     const timer = deps.clock.setTimeout(() => {
       controller.abort();
-    }, deps.timeoutMs ?? JUDGE_TIMEOUT_MS);
+    }, JUDGE_TIMEOUT_MS);
     try {
       const config = getJudgeConfig(deps.state.db);
       if (!config.enabled || !config.decisions[decision].enabled) return false;

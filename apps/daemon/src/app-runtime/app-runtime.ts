@@ -7,6 +7,7 @@ import {
   HoldFor,
   copyStartCommand,
   hasCopySignIn,
+  PullRequestState,
   ScreenTheme,
   VerifyThrough,
   AppOpenHow,
@@ -14,7 +15,8 @@ import {
   type AppOpenDto,
   type AppResourcesDto,
   type AppTarget,
-  type AppUrl,
+  type TaskPreviewLeft,
+  AppUrl,
   type AppVerdict,
   type CopyId,
   type CopyName,
@@ -28,8 +30,11 @@ import {
   type AppBudgetAsk,
   AppStartChoice,
   type RunningApp,
+  appPortOf,
+  errorText,
 } from '@10db/contracts';
 import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
+import type { Listener } from '../folders';
 import type { Timer } from '../clock';
 import type { MemoryReading, ProcessSnapshot } from '../load';
 import { postNotice } from '../inbox';
@@ -86,6 +91,7 @@ import {
   type TaskCopy,
 } from '../pictures';
 import { idleDue, idleStopNotice, BEAT_GRACE_MS } from './app-idle';
+import { leftServers } from './left-server';
 import {
   measureApps,
   observePeak,
@@ -102,9 +108,11 @@ import {
   copyBudgetBytes,
   expectedBytes,
   PRESSURE_CRITICAL,
+  type StoppableApp,
 } from './budget-rule';
 import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
+import { copyDocker, standingContainers, stillStanding } from './copy-docker';
 import { isKeptShare } from './share-copy';
 import { retireJournalled, shareJournals, sweepJournals } from './sweep';
 import { capturePublisher, publisherStillHeld, type PublisherProof } from './publisher-proof';
@@ -194,6 +202,7 @@ export interface AppRuntime {
     how: AppOpenHow,
     signal: AbortSignal,
     answer?: AppAnswer,
+    watch?: Pick<HoldOptions, 'onPhase' | 'onLog'>,
   ): Promise<AppOpenDto>;
   /** A Preview window or the builder shows the copy's app now. */
   seen(copyId: CopyId): void;
@@ -210,16 +219,32 @@ export interface AppRuntime {
   /** A pass's app stopped: its reserved bytes are free. */
   releasePass(passId: PassId): void;
   resources(): AppResourcesDto;
-  /** What starting the target's app is expected to take, and whether it fits the budget now; starts nothing. */
+  /** What starting the target's app is expected to take; starts nothing. */
   expect(target: AppTarget): AppExpect;
   /** Where the copy's app answers while it runs; null otherwise. */
   appUrlOf(copyId: CopyId): AppUrl | null;
+  /** Where the target's app answers while it runs, in whichever copy the runtime has for it; null otherwise. */
+  runningAt(target: AppTarget): AppUrl | null;
+  /**
+   * What answers where the target's app last ran, now that it is stopped; null when nothing does. It is asked afresh
+   * each time, since a server can come up or restart itself after the stop. 10db could not prove it the app's, so it
+   * signalled nothing. A container's app is not named: a standing copy's containers keep running.
+   */
+  left(target: AppTarget): Promise<TaskPreviewLeft | null>;
+  /** Whether the builder may stop the target's app now, their own Preview of it aside: `stop` with `unshown`. */
+  mayStop(target: AppTarget): boolean;
   /** Stops the copy's app, waits out its holds, refuses new ones until `resume`. */
   quiesce(copyId: CopyId): Promise<void>;
   resume(copyId: CopyId): void;
-  stop(target: AppTarget): Promise<void>;
+  /**
+   * Stops the target's app and answers why not when it may not be; null when it stopped or none runs. `unshown`
+   * says the builder put its Preview away with the same press, so a window's last beat does not hold it.
+   */
+  stop(target: AppTarget, options?: { readonly unshown: boolean }): Promise<StopRefusal | null>;
   /** Tears a made copy down and removes it; null when none was registered or its removal was cut short. */
-  retire(target: AppTarget, options?: { readonly teardown: boolean }): Promise<RetiredCopy | null>;
+  retire(target: AppTarget): Promise<RetiredCopy | null>;
+  /** The compose stack that stood before the target's copy and runs from it now; null for none, or when unknown. */
+  takenStack(target: AppTarget): Promise<string | null>;
   /** Retires every copy a daemon that stopped part way left journalled. */
   sweep(): Promise<void>;
   stopAll(): void;
@@ -237,6 +262,8 @@ export interface AppRuntimeDeps {
   readonly passLedger: (passId: PassId) => string | null;
   /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
   readonly memory: () => MemoryReading | null;
+  /** Every TCP listener of this Mac with its working directory; rejects when that can't be read. */
+  readonly listeners: () => Promise<readonly Listener[]>;
   /** The machine's processes, for measuring what each app uses. */
   readonly processes: ProcessSnapshot;
   /** What the given containers use together; absent, containers are not measured. */
@@ -270,7 +297,7 @@ interface Entry {
   readonly owner: CopyOwner;
   readonly copy: TaskCopy;
   /** The journal of a copy the runtime made; null for a standing lane copy or a pass's. */
-  readonly journal: CopyJournal | null;
+  journal: CopyJournal | null;
   /** A pass copy's own app, which the runtime holds but never starts or stops. */
   readonly external: AppUrl | null;
   /** The pass that runs the external app: the entry is shared by its tasks, so no one target names it. */
@@ -278,6 +305,8 @@ interface Entry {
   readonly port: number;
   state: EntryState;
   appUrl: AppUrl | null;
+  /** Where the app last ran, or was told to, from the end of a run to the next that comes up; null before one. */
+  lastUrl: AppUrl | null;
   starting: Promise<AppStart> | null;
   abort: AbortController;
   waiting: number;
@@ -301,6 +330,8 @@ interface Entry {
   onLog: ((path: string) => void) | undefined;
   /** Whether the setup action has run in this cut copy; it runs once per cut. */
   setupDone: boolean;
+  /** Whether what the setup left standing is still to be noted, before the app starts. */
+  noteDue: boolean;
   /** The leaders of the process groups its start left. */
   groups: number[];
   /** What it uses, as last measured; null before the first sample. */
@@ -328,16 +359,22 @@ interface Unplaced {
   readonly copyProblem: boolean;
 }
 
+/** A copy being made, and how many holders wait for it. */
+interface Placing {
+  readonly run: Promise<Placed | Unplaced>;
+  readonly abort: AbortController;
+  waiting: number;
+}
+
 const unplaced = (problem: string, output = '', copyProblem = false): Unplaced => ({
   problem,
   output,
   copyProblem,
 });
 
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 const NO_APP = "The project's copies serve no app";
 const REMOVING = 'The copy is being removed, so it has no app to run';
+const LEFT_BEFORE_UP = 'Stopped before the app was up';
 const STOPPED_RUNTIME = '10db stopped before the app was ready';
 
 /** Which of two checks reaches further. */
@@ -362,7 +399,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     else quiet.delete(copyId);
   };
   /** Placements under way, so two holds of one target cut one copy. */
-  const placing = new Map<string, Promise<Placed | Unplaced>>();
+  const placing = new Map<string, Placing>();
   const cutDeps: CutDeps = {
     state: delivery.state,
     git: delivery.git,
@@ -372,6 +409,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     copyTeardown: delivery.copyTeardown,
     copyStacks: delivery.copyStacks,
     composeEngine: delivery.composeEngine,
+    copyContainers: delivery.copyContainers,
     inbox: delivery.inbox,
     dataDir: deps.dataDir,
   };
@@ -493,6 +531,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       port: parts.port,
       state: parts.external === null ? EntryState.Idle : EntryState.Running,
       appUrl: parts.external,
+      lastUrl: null,
       starting: null,
       abort: new AbortController(),
       waiting: 0,
@@ -511,6 +550,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       onPhase: undefined,
       onLog: undefined,
       setupDone: false,
+      noteDue: false,
       groups: [],
       bytes: null,
       containerBytes: 0,
@@ -551,9 +591,37 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entries.delete(entry.copyId);
   }
 
+  /** Puts the server the start command left in a session of its own in the app's ledger, when it is provably the copy's. */
+  async function adoptServer(
+    entry: Entry,
+    ledger: PreviewLedger | null,
+    appUrl: AppUrl | null,
+  ): Promise<void> {
+    // Lanes and the builder work in a standing copy too, so nothing proves whose a server there is.
+    if (entry.journal === null) return;
+    await ledger?.adopt(async (rows, since) =>
+      leftServers({
+        rows,
+        since,
+        listeners: await deps.listeners(),
+        port: appUrl === null ? entry.port : appPortOf(appUrl),
+        folder: realOrSelf(entry.copy.folder),
+      }),
+    );
+  }
+
+  /** Whether a container serves the port, which a stop leaves to its copy's own stack. */
+  async function inContainer(port: number): Promise<boolean> {
+    try {
+      return (await deps.signIn.stacks.stackOnPort(port)).length > 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** Ends what the start left running and drops the record of its address. */
   async function endApp(entry: Entry): Promise<void> {
-    const { ledger, release } = entry;
+    const { ledger, release, appUrl } = entry;
     entry.ledger = null;
     entry.publisher = null;
     entry.publisherRefused = false;
@@ -565,12 +633,21 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entry.reserved = 0;
     entry.peak = null;
     if (entry.external !== null) return;
+    // A start that was ended part way may have left a server at the address it was told.
+    if (entry.everStarted)
+      entry.lastUrl =
+        appUrl ?? entry.lastUrl ?? AppUrl.parse(`http://127.0.0.1:${String(entry.port)}`);
     try {
+      // A server can start to listen after the start last looked. A daemon on its way out has no time to ask.
+      if (!stopping.signal.aborted) await adoptServer(entry, ledger, appUrl);
       await ledger?.end();
       // The run's temp dir goes only once nothing it started is left running.
       if (ledger?.pending() !== true) await release?.();
     } catch (error) {
-      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'a copy app was not ended');
+      delivery.logger.warn(
+        { copyId: entry.copyId, err: errorText(error) },
+        'a copy app was not ended',
+      );
     }
   }
 
@@ -611,6 +688,39 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return false;
   }
 
+  /**
+   * Waits for work several holders share. It is ended once the last of them has gone; one that goes earlier is
+   * answered at once with `gone`, since the others keep the work going.
+   */
+  async function waitShared<T>(
+    shared: { waiting: number },
+    work: Promise<T>,
+    signal: AbortSignal,
+    { end, gone }: { readonly end: () => void; readonly gone: T },
+  ): Promise<T> {
+    shared.waiting += 1;
+    let left = false;
+    const leave = (): void => {
+      if (left) return;
+      left = true;
+      shared.waiting -= 1;
+      if (shared.waiting === 0) end();
+    };
+    const { promise: early, resolve } = Promise.withResolvers<T>();
+    const onAbort = (): void => {
+      leave();
+      if (shared.waiting > 0) resolve(gone);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    try {
+      return await Promise.race([work, early]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      leave();
+    }
+  }
+
   /** Starts the entry's app once, or answers with the address it already has. */
   async function ensureStarted(
     entry: Entry,
@@ -629,23 +739,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       // A start that every holder left was aborted: the next one gets a signal of its own.
       if (entry.abort.signal.aborted) entry.abort = new AbortController();
     });
-    const starting = entry.starting;
-    // The start is aborted only once every hold waiting for it has gone.
-    entry.waiting += 1;
-    let left = false;
-    const leave = (): void => {
-      if (left) return;
-      left = true;
-      entry.waiting -= 1;
-      if (entry.waiting === 0 && entry.starting === starting) entry.abort.abort();
-    };
-    signal.addEventListener('abort', leave, { once: true });
-    try {
-      return await starting;
-    } finally {
-      signal.removeEventListener('abort', leave);
-      leave();
-    }
+    const { starting } = entry;
+    return await waitShared(entry, starting, signal, {
+      end: () => {
+        if (entry.starting === starting) entry.abort.abort();
+      },
+      gone: { up: false, why: AppStartWhy.Error, problem: LEFT_BEFORE_UP, tail: '' },
+    });
   }
 
   /**
@@ -658,6 +758,26 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     delivery.state.write((w) => {
       setAppSetting(w, copyJournalKey(journal.copyId), noted);
     });
+  }
+
+  /**
+   * Notes on a proof's journal what stands, before the copy's first command and again before its app starts, so
+   * its teardown leaves that alone. The first note is written before anything runs, so a daemon that dies never
+   * leaves a copy that ran something with nothing noted.
+   */
+  async function noteStanding(entry: Entry, signal: AbortSignal): Promise<void> {
+    const { journal } = entry;
+    if (journal === null || journal.standing === null) return;
+    const standing = entry.everStarted
+      ? await stillStanding(delivery.copyContainers, journal.standing, journal.path)
+      : await standingContainers(delivery.copyContainers);
+    // A start that was stopped meanwhile may have had its copy removed, journal and all: nothing is written back.
+    if (signal.aborted) return;
+    const noted: CopyJournal = { ...journal, standing };
+    delivery.state.write((w) => {
+      setAppSetting(w, copyJournalKey(journal.copyId), noted);
+    });
+    entry.journal = noted;
   }
 
   async function begin(entry: Entry, project: ProjectDto): Promise<AppStart> {
@@ -687,6 +807,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.journal?.sha ?? 'HEAD',
         entry.copy.folder,
       );
+      const stopped = (): AppStart => {
+        entry.state = EntryState.Stopped;
+        return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+      };
+      // A stop that crosses a note leaves it unwritten: nothing more runs in the copy, so the next hold notes again.
+      if (!entry.everStarted) {
+        await noteStanding(entry, signal);
+        if (signal.aborted) return stopped();
+      }
       const setup = project.repoFile?.actions.setup;
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
@@ -715,7 +844,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             ...(ran.dockerRefused ? { dockerRefused: ran.dockerRefused } : {}),
           };
         }
+        // Done before the note: a stop that crosses the note must not have the next hold set the copy up again.
         entry.setupDone = true;
+        entry.noteDue = true;
+      }
+      if (entry.noteDue) {
+        await noteStanding(entry, signal);
+        if (signal.aborted) return stopped();
+        entry.noteDue = false;
       }
       entry.onPhase?.(AppPhase.Start);
       const ledger = deps.openLedger();
@@ -746,6 +882,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (result.ok) {
         // What the command left running is asked for at once, by `holdsPort` and a lane's browser.
         await ledger?.look();
+        await adoptServer(entry, ledger, result.appUrl);
         const capture: Awaited<ReturnType<typeof capturePublisher>> =
           (entry.target.kind === AppTargetKind.Task || entry.target.kind === AppTargetKind.Share) &&
           project.sandboxDocker
@@ -761,13 +898,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         // A stop may cross the engine reads. It owns the result: a late capture cannot reopen the entry.
         if (signal.aborted || stopping.signal.aborted) {
           await endApp(entry);
-          entry.state = EntryState.Stopped;
-          return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+          return stopped();
         }
         entry.publisher = capture.kind === 'held' ? capture.proof : null;
         entry.publisherRefused = capture.kind === 'refused';
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
+        entry.lastUrl = null;
         keepShare(entry.journal, true);
         entry.peak = openWindow(now(), warm, now() - began);
         ensureMeter();
@@ -785,7 +922,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     } catch (error) {
       await endApp(entry);
       entry.state = EntryState.Stopped;
-      return { up: false, why: AppStartWhy.Error, problem: words(error), tail: '' };
+      return { up: false, why: AppStartWhy.Error, problem: errorText(error), tail: '' };
     }
   }
 
@@ -803,7 +940,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     project: ProjectDto,
     sha: string,
     title: string,
-    teardownCommand: string | null,
     signal: AbortSignal,
     onPhase: ((phase: AppPhase) => void) | undefined,
   ): Promise<Placed | Unplaced> {
@@ -812,17 +948,17 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       project,
       title,
       sha,
-      teardownCommand,
       signal,
       ...(target.kind === AppTargetKind.Share
         ? { share: { linkId: target.linkId, generation: target.generation } }
         : {}),
+      proof: target.kind === AppTargetKind.Onboarding,
     });
     if (!made.ok) {
       await retireCut(cutDeps, made.journal, { tearDown: false, signal: stopping.signal }).catch(
         (error: unknown) => {
           delivery.logger.warn(
-            { copyId: made.journal.copyId, err: words(error) },
+            { copyId: made.journal.copyId, err: errorText(error) },
             'a copy that could not be cut was not removed',
           );
         },
@@ -893,7 +1029,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           journal: null,
           external: standing.appUrl,
           passId: inPass,
-          port: copyPort(standing.copyId),
+          port: copyAppPort(standing.copyId),
         }),
       };
     }
@@ -903,17 +1039,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       else if (tip === null || tip === existing.journal.sha || !(await replaceIfFree(existing)))
         return { entry: existing };
     }
-    if (tip === null) return unplaced('The task has no work of its own to run yet');
-    return cut(
-      target,
-      key,
-      project,
-      tip,
-      getTask(db, target.taskId).title,
-      project.copyTeardownCommand,
-      signal,
-      onPhase,
-    );
+    if (tip === null) return unplaced('The task has no branch of its own to run now');
+    return cut(target, key, project, tip, getTask(db, target.taskId).title, signal, onPhase);
   }
 
   /** The commit a ref names, or null when it names none. */
@@ -943,7 +1070,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     if (pushed !== null) return pushed;
     // A landed task's branch goes with its copy: it is cut at the commit it landed as, else at its base's tip.
     const landed = getLocalCopy(db, batchId)?.candidate ?? null;
-    return landed ?? delivery.git.branchTip(project.repoPath, batch.baseBranch);
+    if (landed !== null) return landed;
+    // Before its pull request merges the base has none of its work: running that would pass for the task's own.
+    const waits = batch.pr !== null && batch.pr.state !== PullRequestState.Merged;
+    return waits ? null : delivery.git.branchTip(project.repoPath, batch.baseBranch);
   }
 
   async function placeMade(
@@ -977,7 +1107,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       project,
       sha,
       target.kind === AppTargetKind.Onboarding ? 'command test' : 'scratch app',
-      project.copyTeardownCommand,
       signal,
       onPhase,
     );
@@ -1011,16 +1140,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       entry.parked = true;
       return { entry };
     }
-    return cut(
-      target,
-      key,
-      project,
-      target.sha,
-      'shared app',
-      project.copyTeardownCommand,
-      signal,
-      onPhase,
-    );
+    return cut(target, key, project, target.sha, 'shared app', signal, onPhase);
   }
 
   function place(
@@ -1029,8 +1149,19 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     onPhase: HoldOptions['onPhase'],
   ): Promise<Placed | Unplaced> {
     const key = keyOf(target);
-    const under = placing.get(key);
-    if (under !== undefined) return under;
+    const cutting = placing.get(key) ?? placeOnce(target, key, onPhase);
+    return waitShared(cutting, cutting.run, signal, {
+      end: () => {
+        if (placing.get(key) === cutting) cutting.abort.abort();
+      },
+      gone: unplaced(LEFT_BEFORE_UP),
+    });
+  }
+
+  /** Makes the target's copy for every holder that asks while it is being made. */
+  function placeOnce(target: AppTarget, key: string, onPhase: HoldOptions['onPhase']): Placing {
+    const abort = new AbortController();
+    const signal = AbortSignal.any([abort.signal, stopping.signal]);
     const run = (async (): Promise<Placed | Unplaced> => {
       switch (target.kind) {
         case AppTargetKind.Pass:
@@ -1046,26 +1177,39 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     })().finally(() => {
       placing.delete(key);
     });
-    placing.set(key, run);
-    return run;
+    const cutting: Placing = { run, abort, waiting: 0 };
+    placing.set(key, cutting);
+    return cutting;
   }
 
   // ---- memory: what the apps use, the budget, and stopping the idle ----
 
-  const failed = (
+  type Acquired =
+    | {
+        readonly ok: true;
+        readonly entry: Entry;
+        readonly held: Verified | null;
+        readonly appUrl: AppUrl;
+      }
+    | Extract<AppHeld, { ok: false }>;
+
+  const fail = (
     problem: string,
-    ask: AppBudgetAsk | null = null,
+    verdict: AppVerdict | null = null,
+    output = '',
+    copyProblem = false,
   ): Extract<Acquired, { ok: false }> => ({
     ok: false,
-    verdict: null,
+    verdict,
     problem,
-    output: '',
-    copyProblem: false,
-    ask,
+    output,
+    copyProblem,
+    ask: null,
   });
+
   /** A refusal for memory alone, told apart from every other so a caller may wait for room. */
   const noRoom = (sentence: string | null): Extract<Acquired, { ok: false }> => ({
-    ...failed(sentence ?? 'No room'),
+    ...fail(sentence ?? 'No room'),
     noRoom: true,
   });
 
@@ -1082,7 +1226,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         writeAppCost(w, entry.projectId, cost);
       });
     } catch (error) {
-      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'an app cost was not kept');
+      delivery.logger.warn(
+        { copyId: entry.copyId, err: errorText(error) },
+        'an app cost was not kept',
+      );
     }
   }
 
@@ -1101,10 +1248,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       ? (entry.bytes ?? entry.reserved)
       : Math.max(entry.bytes ?? 0, entry.reserved));
 
-  function refusalOf(entry: Entry): StopRefusal | null {
+  function refusalOf(entry: Entry, unshown = false): StopRefusal | null {
     if (entry.leases > 0)
       return entry.target.kind === AppTargetKind.Share ? StopRefusal.Share : StopRefusal.Leased;
-    if (entry.shownAt !== null && now() - entry.shownAt < BEAT_GRACE_MS) return StopRefusal.Preview;
+    if (!unshown && entry.shownAt !== null && now() - entry.shownAt < BEAT_GRACE_MS)
+      return StopRefusal.Preview;
     if (entry.owner.kind === 'batch' && batchBusy(db, entry.owner.batchId))
       return StopRefusal.LiveRun;
     return null;
@@ -1165,15 +1313,25 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     refusesStop: refusalOf(entry),
   });
 
-  /** The running apps; for admission each counts only what stopping it frees: a lane copy's containers stay up. */
-  const runningApps = (forAdmission = false): RunningApp[] =>
+  const runningApps = (): RunningApp[] =>
+    [...entries.values()]
+      .filter((entry) => runsApp(entry) && entry.state === EntryState.Running)
+      .map(runningApp);
+
+  /** The running apps as admission reads them, each counting only what stopping it frees: a lane copy's containers stay up. */
+  const stoppableApps = (): StoppableApp[] =>
     [...entries.values()]
       .filter((entry) => runsApp(entry) && entry.state === EntryState.Running)
       .map((entry) => {
         const app = runningApp(entry);
-        return forAdmission && entry.bytes !== null && entry.owner.kind === 'batch'
-          ? { ...app, bytes: entry.bytes - entry.containerBytes }
-          : app;
+        return {
+          ...app,
+          bytes:
+            entry.bytes !== null && entry.owner.kind === 'batch'
+              ? entry.bytes - entry.containerBytes
+              : app.bytes,
+          engineBytes: entry.owner.kind === 'copy' ? entry.containerBytes : 0,
+        };
       });
 
   const inUseBytes = (): number =>
@@ -1231,7 +1389,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         );
       });
     } catch (error) {
-      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'a stop was not noted');
+      delivery.logger.warn({ copyId: entry.copyId, err: errorText(error) }, 'a stop was not noted');
     }
   }
 
@@ -1242,7 +1400,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       meterTimer = null;
       sample()
         .catch((error: unknown) => {
-          delivery.logger.warn({ err: words(error) }, 'the copy apps were not measured');
+          delivery.logger.warn({ err: errorText(error) }, 'the copy apps were not measured');
         })
         .finally(() => {
           if (
@@ -1290,7 +1448,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           lastRead = memory?.engineFreeBytes;
           freed = 0;
         }
-        const mine = runningApps(true).filter((app) => app.copyId !== entry.copyId);
+        const mine = stoppableApps().filter((app) => app.copyId !== entry.copyId);
         const decision = admitStart({
           needBytes: need.bytes,
           needContainerBytes: need.containerBytes,
@@ -1309,7 +1467,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         });
         // Cancel is the builder's alone and ends the hold whatever else is true.
         if (choice === AppStartChoice.Cancel)
-          return failed(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
+          return fail(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
         if (
           decision.kind === AdmissionKind.Start ||
           (choice === AppStartChoice.StartAnyway && memory?.pressure !== PRESSURE_CRITICAL)
@@ -1331,7 +1489,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           stops = null;
           continue;
         }
-        if (choice !== AppStartChoice.Wait) return failed(decision.sentence ?? '', decision.ask);
+        if (choice !== AppStartChoice.Wait)
+          return { ...fail(decision.sentence ?? ''), ask: decision.ask };
         if (!waited) {
           waited = true;
           entry.admitWaits += 1;
@@ -1339,20 +1498,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         options.onPhase?.(AppPhase.Wait);
         // The meter looks again for the wait, even with no app running to measure.
         ensureMeter();
-        await new Promise<void>((resolve) => {
-          const wake = (): void => {
-            changes.delete(wake);
-            for (const one of [signal, lifetime, stopping.signal])
-              one.removeEventListener('abort', wake);
-            resolve();
-          };
-          changes.add(wake);
-          for (const one of [signal, lifetime, stopping.signal])
-            one.addEventListener('abort', wake, { once: true });
-        });
-        if (stopping.signal.aborted) return failed(STOPPED_RUNTIME);
-        if (lifetime.aborted || quiet.has(entry.copyId)) return failed(REMOVING);
-        if (signal.aborted) return failed(STOPPED_RUNTIME);
+        await untilChange([signal, lifetime, stopping.signal]);
+        if (stopping.signal.aborted) return fail(STOPPED_RUNTIME);
+        if (lifetime.aborted || quiet.has(entry.copyId)) return fail(REMOVING);
+        if (signal.aborted) return fail(STOPPED_RUNTIME);
       }
     } finally {
       if (waited) entry.admitWaits -= 1;
@@ -1404,7 +1553,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         engineFreeBytes: memory?.engineFreeBytes == null ? null : memory.engineFreeBytes + freed,
         engineTotalBytes: memory?.engineTotalBytes ?? null,
         floorBytes: memory?.floorBytes ?? 0,
-        running: runningApps(true),
+        running: stoppableApps(),
         holdFor: HoldFor.Builder,
       });
       if (choice === AppStartChoice.Cancel)
@@ -1419,15 +1568,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       ) {
         passReserved.set(start.passId, need.bytes);
         return { ok: true };
-      }
-      if (decision.kind === AdmissionKind.Skip)
-        return { ok: false, problem: decision.sentence ?? 'No room', ask: null };
-      if (decision.kind === AdmissionKind.StopThenStart) {
-        const before = inUseBytes();
-        for (const target of decision.stops) freed += await stopForRoom(target);
-        if (inUseBytes() >= before)
-          return { ok: false, problem: decision.sentence ?? 'No room', ask: null };
-        continue;
       }
       if (choice === AppStartChoice.StopIdlest || choice === AppStartChoice.StopApp) {
         if (stops !== null) freed += await stopForRoom(stops);
@@ -1463,38 +1603,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   // ---- holds ----
 
-  type Acquired =
-    | {
-        readonly ok: true;
-        readonly entry: Entry;
-        readonly held: Verified | null;
-        readonly appUrl: AppUrl;
-      }
-    | {
-        readonly ok: false;
-        readonly verdict: AppVerdict | null;
-        readonly problem: string;
-        readonly output: string;
-        readonly copyProblem: boolean;
-        readonly ask: AppBudgetAsk | null;
-        readonly dockerRefused?: true;
-        readonly noRoom?: true;
-      };
-
-  const fail = (
-    problem: string,
-    verdict: AppVerdict | null = null,
-    output = '',
-    copyProblem = false,
-  ): Extract<Acquired, { ok: false }> => ({
-    ok: false,
-    verdict,
-    problem,
-    output,
-    copyProblem,
-    ask: null,
-  });
-
   async function acquire(
     target: AppTarget,
     options: HoldOptions,
@@ -1506,14 +1614,17 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     try {
       placed = await place(target, signal, options.onPhase);
     } catch (error) {
-      return fail(words(error), null, '', true);
+      return fail(errorText(error), null, '', true);
     }
     if ('problem' in placed) return fail(placed.problem, null, placed.output, placed.copyProblem);
     const { entry } = placed;
     if (quiet.has(entry.copyId)) return fail(REMOVING);
     entry.leases += 1;
-    entry.onPhase = options.onPhase;
-    entry.onLog = options.onLog;
+    // A holder that watches nothing leaves whoever watches the start under way to it.
+    if (options.onPhase !== undefined || entry.starting === null) {
+      entry.onPhase = options.onPhase;
+      entry.onLog = options.onLog;
+    }
     if (entry.journal !== null)
       options.onPlaced?.({
         folder: entry.copy.folder,
@@ -1758,28 +1869,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     signal: AbortSignal,
   ): Promise<AppHeld> {
     const acquired = await acquire(target, options, signal, true);
-    if (!acquired.ok)
-      return {
-        ok: false,
-        verdict: acquired.verdict,
-        problem: acquired.problem,
-        ask: acquired.ask,
-        copyProblem: acquired.copyProblem,
-        output: acquired.output,
-        ...(acquired.dockerRefused ? { dockerRefused: acquired.dockerRefused } : {}),
-        ...(acquired.noRoom ? { noRoom: acquired.noRoom } : {}),
-      };
+    if (!acquired.ok) return acquired;
     const verdict = acquired.held?.verdict;
     if (verdict === undefined) {
       releaseLease(acquired.entry);
-      return {
-        ok: false,
-        verdict: null,
-        problem: STOPPED_RUNTIME,
-        ask: null,
-        copyProblem: false,
-        output: '',
-      };
+      return fail(STOPPED_RUNTIME);
     }
     return { ok: true, lease: leaseOf(acquired, verdict) };
   }
@@ -1822,7 +1916,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       engineFreeBytes: memory?.engineFreeBytes ?? null,
       engineTotalBytes: memory?.engineTotalBytes ?? null,
       floorBytes: memory?.floorBytes ?? 0,
-      running: runningApps(true).filter((app) => app.copyId !== entry?.copyId),
+      running: stoppableApps().filter((app) => app.copyId !== entry?.copyId),
       holdFor,
     });
     return { cost, warm, need, decision };
@@ -1851,18 +1945,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return false;
   }
 
-  /** What starting the target's app is expected to take, and whether it fits now. */
+  /** What starting the target's app is expected to take. */
   function expectOf(target: AppTarget): AppExpect {
     const projectId = projectIdOf(target);
-    if (projectId === null)
-      return { bytes: 0, ms: null, measured: false, fits: true, sentence: '' };
-    const { cost, warm, need, decision } = dryAdmission(target, projectId, HoldFor.Builder, null);
+    if (projectId === null) return { bytes: 0, ms: null, sentence: '' };
+    const { cost, warm, need } = dryAdmission(target, projectId, HoldFor.Builder, null);
     const ms = warm ? (cost?.warmMs ?? cost?.coldMs ?? null) : (cost?.coldMs ?? null);
-    const fits = decision.kind === AdmissionKind.Start;
     const parts = [`About ${(need.bytes / 1e9).toFixed(1)} GB`];
     if (ms !== null) parts.push(`about ${String(Math.max(1, Math.round(ms / 1000)))} s`);
     if (!need.measured) parts.push('estimate');
-    return { bytes: need.bytes, ms, measured: need.measured, fits, sentence: parts.join(' · ') };
+    return { bytes: need.bytes, ms, sentence: parts.join(' · ') };
   }
 
   /** The standing copy a task runs in, if it has one. */
@@ -1874,6 +1966,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     how: AppOpenHow,
     signal: AbortSignal,
     answer?: AppAnswer,
+    watch?: Pick<HoldOptions, 'onPhase' | 'onLog'>,
   ): Promise<AppOpenDto> {
     const acquired = await acquire(
       target,
@@ -1882,11 +1975,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         holdFor: HoldFor.Builder,
         forRun: null,
         ...(answer === undefined ? {} : { answer }),
+        ...watch,
       },
       signal,
       false,
     );
-    if (!acquired.ok) return { ok: false, problem: acquired.problem, ask: acquired.ask };
+    if (!acquired.ok)
+      return {
+        ok: false,
+        problem: acquired.problem,
+        ask: acquired.ask,
+        output: acquired.output,
+      };
     const { entry, appUrl } = acquired;
     try {
       entry.openedIn = how;
@@ -1895,7 +1995,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (how === AppOpenHow.Preview) entry.shownAt = entry.lastSeen;
       const project = runProject(entry);
       const plain = new URL('/', appUrl).href;
-      const base = { copyId: entry.copyId, notesTo: null } as const;
+      const base = { copyId: entry.copyId } as const;
       const held = operationPublisherCheck(entry, appUrl);
       // The desktop Preview loads the copy's cookie file even for a signed-out result.
       if (how === AppOpenHow.Preview && held !== undefined)
@@ -1910,6 +2010,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           signedOutBecause: APP_NOT_HELD_PROBLEM,
           ...base,
         };
+      watch?.onPhase?.(AppPhase.SignIn);
       const guardedSite = {
         appUrl,
         copy: entry.copy,
@@ -1962,7 +2063,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   /** The entry a target is served by now, if one is registered. */
   const entryOf = (target: AppTarget): Entry | undefined => byKey.get(keyOf(target));
 
-  async function retireEntry(entry: Entry, teardown = true): Promise<RetiredCopy | null> {
+  async function retireEntry(entry: Entry): Promise<RetiredCopy | null> {
     hush(entry.copyId);
     try {
       entry.abort.abort();
@@ -1975,7 +2076,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const { journal } = entry;
       keepShare(journal, false);
       const result = await retireCut(cutDeps, journal, {
-        tearDown: entry.everStarted && teardown,
+        tearDown: entry.everStarted,
         signal: stopping.signal,
         ...(entry.parked
           ? {
@@ -2025,10 +2126,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return run;
   }
 
-  function copyPort(copyId: CopyId): number {
-    return copyAppPort(copyId);
-  }
-
   return {
     hold,
     untilRoom,
@@ -2056,13 +2153,32 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           totalBytes: total,
           otherBusyLanes: busyLaneCount(db, null),
         }),
-        totalBytes: total,
       };
     },
     expect: expectOf,
     appUrlOf(copyId) {
       const entry = entries.get(copyId);
       return entry?.state === EntryState.Running ? entry.appUrl : null;
+    },
+    runningAt(target) {
+      const entry = entryOf(target);
+      return entry?.state === EntryState.Running ? entry.appUrl : null;
+    },
+    async left(target) {
+      const entry = entryOf(target);
+      // While a start is under way, what answers there may be the app itself.
+      if (entry === undefined || entry.state === EntryState.Running) return null;
+      if (entry.state === EntryState.Starting) return null;
+      const url = entry.lastUrl;
+      if (url === null || !(await stillAnswers(url))) return null;
+      const port = appPortOf(url);
+      if (await inContainer(port)) return null;
+      const by = (await deps.listeners().catch(() => [])).find((one) => one.port === port);
+      return { url, by: by === undefined ? null : `${by.command} (pid ${String(by.pid)})` };
+    },
+    mayStop(target) {
+      const entry = entryOf(target);
+      return entry !== undefined && refusalOf(entry, true) === null;
     },
     async quiesce(copyId) {
       hush(copyId);
@@ -2077,14 +2193,24 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     resume(copyId) {
       unhush(copyId);
     },
-    async stop(target) {
+    async stop(target, options) {
       const entry = entryOf(target);
-      if (entry === undefined || refusalOf(entry) !== null) return;
+      if (entry === undefined) return null;
+      const refusal = refusalOf(entry, options?.unshown);
+      if (refusal !== null) return refusal;
+      if (options?.unshown === true) entry.shownAt = null;
       await stopApp(entry, true);
+      return null;
     },
-    async retire(target, options) {
+    async takenStack(target) {
+      const journal = entryOf(target)?.journal;
+      if (journal == null) return null;
+      const docker = await copyDocker(delivery.copyContainers, journal);
+      return docker.kind === 'taken' ? docker.project : null;
+    },
+    async retire(target) {
       const entry = entryOf(target);
-      if (entry !== undefined) return await retireEntry(entry, options?.teardown ?? true);
+      if (entry !== undefined) return await retireEntry(entry);
       // A share's copy may be an earlier daemon's that nothing has held since.
       if (target.kind === AppTargetKind.Share)
         for (const journal of shareJournals(delivery, target)) await retireLeft(journal);

@@ -2,11 +2,7 @@ import type { KeptOffHookDto, ProjectId } from '@10db/contracts';
 import { Button, Code, Stack, Text } from '@mantine/core';
 import { useAskAgainHook } from '../../../daemon/trust-queries';
 import { SettingRow, SettingsCard } from '../setting-row';
-
-/** A hook as its card named it: its event, then its matcher when it has one. */
-function hookLabel(hook: KeptOffHookDto): string {
-  return hook.matcher === '' ? hook.event : `${hook.event} · ${hook.matcher}`;
-}
+import { hookLabel } from './approved-hooks';
 
 /**
  * The hooks of the project's `.claude/settings.json` the builder kept off until they change, each whole as its

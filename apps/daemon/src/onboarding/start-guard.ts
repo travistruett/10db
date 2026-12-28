@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { isDirectiveLine, parseRules } from '../trust';
 import { makeRecipe, makeTargetOf, withoutMakeComments } from './make-facts';
+import { Origin, originsIn } from './script-variables';
 
 // Whether a start command gives a copy its own compose project. A compose stack a copy starts under the
 // builder's own project name takes the builder's running stack over, so this fails closed: a start is copy-aware
@@ -31,6 +32,12 @@ export interface StartGuard {
    * stack whatever else the recipe branches on.
    */
   readonly names: readonly string[];
+  /** A compose command read names its project from a copy's variable, and none from one Notice can't follow. */
+  readonly copyNamed: boolean;
+  /** `COMPOSE_PROJECT_NAME` is set from a copy's variable, so a command with no project flag is the copy's too. */
+  readonly copyProject: boolean;
+  /** All that was read: the command as expanded, then each script. */
+  readonly read: string;
 }
 
 /** The most a recipe line may grow when its variables are expanded. */
@@ -43,6 +50,10 @@ const INTERPRETER_ARGUMENT =
   /(?:\b(?:bash|sh|zsh|source|exec|python3?|node|ruby)\s+|(?<![\w.])\.\/)([\w./-]+)/g;
 /** A project flag, glued (`-pshop`) or not, after any delimiter; `--pull` and `mkdir`'s own `-p` look the same, so any pins. */
 const PROJECT_FLAGS = /(?<![\w-])(?:-p|--project-name)["']?(?:\s*[=,]\s*|\s+|(?=[^\s=,"'-]))(\S+)/g;
+/** The variables a value takes its text from: `$NAME`, `${NAME`, and `{name}` in a template. */
+const VALUE_VARIABLES = /\$\{?([A-Za-z_]\w*)|\{([A-Za-z_]\w*)/g;
+/** A project flag in an argument list whose value is an expression (`"--project-name", project`), not a text. */
+const LISTED_EXPRESSION = /^(?:-p|--project-name)["']\s*,\s*(?!\s|[fFrRbB]{0,2}["'`])/;
 const PROJECT_ASSIGNMENTS = /\bCOMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*(\S+)/g;
 /** A runner Notice does not read the tasks of: whatever it runs is unseen. An install is not one. */
 const OTHER_RUNNER =
@@ -183,7 +194,7 @@ export function startGuard(input: StartGuardInput): StartGuard {
     name.startsWith('TENDB_') || derived.includes(name);
   // A value that is exactly a copy's variable names the copy's own project; anything else, written or not, is a pin.
   const copyValue = (value: string): boolean => {
-    const bare = value.replace(/^['"]+|['"]+$/g, '');
+    const bare = value.replace(/^['"]+|['";]+$/g, '');
     const m = /^\$[({]?(\w+)[)}]?$/.exec(bare);
     return m !== null && copyVariable(m[1] ?? '');
   };
@@ -221,21 +232,36 @@ export function startGuard(input: StartGuardInput): StartGuard {
     TENDB.test(line) || derived.some((name) => word(name).test(line));
 
   const names: string[] = [];
-  const copyNamed = { value: false };
+  const named = { copy: false, unseen: false, project: false };
   let branches = false;
   // `fromCopyScript`: a script that reads a TENDB_ variable builds its project name from it when the value is
-  // interpolated (`f"amps-e2e-{id}"`); a literal value there still pins.
+  // interpolated (`f"amps-e2e-{id}"`) or an argument list takes it from a variable, unless what it takes it from is
+  // only ever written out. A literal value there still pins.
   const pinsIn = (text: string, fromCopyScript = false): void => {
-    const templated = (value: string): boolean => fromCopyScript && /[{$]/.test(value);
+    const originOf = originsIn(text);
+    const judged = (value: string, listed = false): Origin => {
+      if (copyValue(value)) return Origin.Copy;
+      if (!fromCopyScript) return Origin.Written;
+      if (listed) return originOf(value);
+      if (!/[{$]/.test(value)) return Origin.Written;
+      const origins = [...value.matchAll(VALUE_VARIABLES)].map((m) => originOf(m[1] ?? m[2] ?? ''));
+      if (origins.includes(Origin.Copy)) return Origin.Copy;
+      return origins.includes(Origin.Written) ? Origin.Written : Origin.Unseen;
+    };
+    const note = (origin: Origin, pin: string): void => {
+      if (origin === Origin.Written) names.push(pin);
+      else if (origin === Origin.Copy) named.copy = true;
+      else named.unseen = true;
+    };
     for (const m of text.matchAll(PROJECT_FLAGS)) {
       const value = m[1] ?? '';
-      if (copyValue(value) || templated(value)) copyNamed.value = true;
-      else names.push(value);
+      note(judged(value, LISTED_EXPRESSION.test(m[0])), value);
     }
     for (const m of text.matchAll(PROJECT_ASSIGNMENTS)) {
       const value = m[1] ?? '';
-      if (copyValue(value) || templated(value)) copyNamed.value = true;
-      else names.push(value.replace(/^['"]|['"]$/g, ''));
+      const origin = judged(value);
+      if (origin === Origin.Copy) named.project = true;
+      note(origin, value.replace(/^['"]|['"]$/g, ''));
     }
   };
   const runsUnseen = (text: string): boolean =>
@@ -272,9 +298,12 @@ export function startGuard(input: StartGuardInput): StartGuard {
   }
   const pinned = names.length > 0;
   return {
-    copyAware: (branches || copyNamed.value) && !unread && !pinned,
+    copyAware: (branches || named.copy || named.unseen) && !unread && !pinned,
     unread,
     mentionsCompose: readText.some((text) => /\bcompose\b/.test(text)),
     names: [...new Set(names)],
+    copyNamed: named.copy && !named.unseen,
+    copyProject: named.project,
+    read: readText.join('\n'),
   };
 }

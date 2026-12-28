@@ -23,7 +23,6 @@ function useSettle() {
   };
 }
 
-/** Commits the chosen files with a message. */
 export function useCommitChat() {
   const { client } = useDaemon();
   const { took, refresh } = useSettle();

@@ -1,12 +1,5 @@
-import { ClaimKind, isTerminal, NotFoundError, WorkstreamId } from '@10db/contracts';
-import {
-  deleteAppSetting,
-  getAppSetting,
-  getWorkstreamRow,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-} from '@10db/db';
+import { ClaimKind, WorkstreamId } from '@10db/contracts';
+import { type DbReader, type WriteContext, runHasEnded, listSetting } from '@10db/db';
 import { z } from 'zod';
 
 /** The app setting that holds each claim a run was parked on: it holds no session while it waits. */
@@ -35,23 +28,7 @@ interface ClaimRef {
   readonly name: string;
 }
 
-/** Unset or unreadable reads as no parks. */
-function readParks(db: DbReader): ClaimPark[] {
-  const parsed = z.array(ClaimPark).safeParse(getAppSetting(db, CLAIM_PARKS_KEY));
-  return parsed.success ? parsed.data : [];
-}
-
-function writeParks(w: WriteContext, parks: readonly ClaimPark[]): void {
-  if (parks.length === 0) {
-    deleteAppSetting(w, CLAIM_PARKS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    CLAIM_PARKS_KEY,
-    parks.map((park) => ({ ...park })),
-  );
-}
+const { read: readParks, write: writeParks } = listSetting(CLAIM_PARKS_KEY, ClaimPark);
 
 const isPark = (park: ClaimPark, id: WorkstreamId, claim: ClaimRef): boolean =>
   park.workstreamId === id && park.kind === claim.kind && park.name === claim.name;
@@ -75,7 +52,6 @@ export function parkOnClaim(
   ]);
 }
 
-/** The claims the run is parked on. */
 export function parkedClaims(db: DbReader, id: WorkstreamId): readonly ClaimPark[] {
   return readParks(db).filter((park) => park.workstreamId === id);
 }
@@ -102,19 +78,9 @@ export function markParkReported(w: WriteContext, id: WorkstreamId, claim: Claim
   );
 }
 
-/** A run whose row is gone, with its deleted project, has ended too. */
-function ended(db: DbReader, id: WorkstreamId): boolean {
-  try {
-    return isTerminal(getWorkstreamRow(db, id).state);
-  } catch (error) {
-    if (error instanceof NotFoundError) return true;
-    throw error;
-  }
-}
-
 /** Drops the parks of runs that have ended. */
 export function forgetEndedParks(w: WriteContext): void {
   const parks = readParks(w.tx);
-  const live = parks.filter((park) => !ended(w.tx, park.workstreamId));
+  const live = parks.filter((park) => !runHasEnded(w.tx, park.workstreamId));
   if (live.length !== parks.length) writeParks(w, live);
 }

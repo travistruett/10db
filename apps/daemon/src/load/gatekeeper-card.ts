@@ -1,4 +1,4 @@
-import { type NoticeInput, CardTier } from '../inbox';
+import type { NoticeInput } from '../inbox';
 
 export const GATEKEEPER_FOLD_KEY = 'machine-gatekeeper-scan';
 
@@ -9,7 +9,6 @@ export const GATEKEEPER_FOLD_KEY = 'machine-gatekeeper-scan';
  */
 export function gatekeeperNotice(scanCpu: number): NoticeInput {
   return {
-    tier: CardTier.Notice,
     projectId: null,
     taskId: null,
     key: GATEKEEPER_FOLD_KEY,

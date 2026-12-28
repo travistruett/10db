@@ -1,27 +1,19 @@
 import { Code } from '@mantine/core';
 import { Fragment } from 'react';
 import { fencedBlocks } from './fenced-blocks';
+import { codeSpans } from './inline-code';
 
-/** Each backtick pair as code; an unpaired or empty pair stays as typed. */
+/** Each backtick span as code, as markdown reads it; a run with no closer stays as typed. */
 function InlineSpans({ text }: { readonly text: string }) {
-  const parts = text.split('`');
-  return (
-    <>
-      {parts.map((part, index) => {
-        const key = `${String(index)}:${part}`;
-        if (index % 2 === 0) return <Fragment key={key}>{part}</Fragment>;
-        // A backtick with no partner after it, or a pair around nothing, is the text itself.
-        if (index === parts.length - 1) return <Fragment key={key}>{`\`${part}`}</Fragment>;
-        if (part === '') return <Fragment key={key}>``</Fragment>;
-        return <Code key={key}>{part}</Code>;
-      })}
-    </>
+  return codeSpans(text).map((part, index) =>
+    // A part is its place in the text, which never reorders.
+    part.code ? <Code key={index}>{part.text}</Code> : <Fragment key={index}>{part.text}</Fragment>,
   );
 }
 
 /**
  * Text that names paths and commands in backticks, as the daemon writes notices and cards: a fenced
- * block is drawn as a code block and each backtick pair as code, the backticks dropped. Only text and
+ * block is drawn as a code block and each backtick span as code, the backticks dropped. Only text and
  * `Code` are drawn, never markup, so text from agents and tools stays text.
  */
 export function CodeSpans({ text }: { readonly text: string }) {

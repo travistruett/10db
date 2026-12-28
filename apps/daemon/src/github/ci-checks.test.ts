@@ -215,10 +215,10 @@ const SUPERSEDED: [string, object[], object | undefined][] = [
   ['an entry is unreadable', [failed, passed, { __typename: 'SomethingNew' }], undefined],
 ];
 
-const watchedHead = async (nodes: object[], state = 'OPEN') => {
+const watchedHead = async (nodes: object[], over: Record<string, unknown> = {}) => {
   const pull = {
     url: PR.url,
-    state,
+    state: 'OPEN',
     mergeable: 'MERGEABLE',
     isInMergeQueue: false,
     autoMergeRequest: null,
@@ -229,6 +229,7 @@ const watchedHead = async (nodes: object[], state = 'OPEN') => {
         },
       ],
     },
+    ...over,
   };
   const calls: (readonly string[])[] = [];
   const read = await createGh((args) => {
@@ -308,38 +309,16 @@ const LATER_RUN = {
 
 /** The head of a pull request GitHub reports, one query's answer, as blocked with nothing left to run. */
 const blockedHead = async (nodes: object[], over: Record<string, unknown> = {}) => {
-  const pull = {
-    url: PR.url,
-    state: 'OPEN',
+  const read = await watchedHead(nodes, {
     headRefOid: 'abc123',
-    mergeable: 'MERGEABLE',
     mergeStateStatus: 'BLOCKED',
     reviewDecision: null,
     isDraft: false,
     autoMergeRequest: { enabledAt: '2026-03-04T07:50:00Z' },
-    isInMergeQueue: false,
-    commits: {
-      nodes: [
-        {
-          commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } } },
-        },
-      ],
-    },
     ...over,
-  };
-  const calls: (readonly string[])[] = [];
-  const read = await createGh((args) => {
-    calls.push(args);
-    return Promise.resolve({
-      exitCode: 0,
-      stdout: JSON.stringify({ data: { repository: { p1: pull } } }),
-      stderr: '',
-    });
-  }).watchPullRequests({ repo: PR.repo, urls: [PR.url] }, CALL);
-  const one = read.get(PR.url);
-  if (one === undefined || 'error' in one || one.status === null || one.required === null)
-    throw new Error('not read');
-  return { required: one.required, status: one.status, calls };
+  });
+  if (read.required === null) throw new Error('not read');
+  return { ...read, required: read.required };
 };
 
 /** What a passing head hiding a canceled run is told as: the canceled run, kept beside the pass. */
@@ -534,7 +513,7 @@ describe('a failed check that a later run of it passed', () => {
         name: 'test-budget',
         url: linkOf(OLD.job),
       });
-      expect((await watchedHead(ordered, 'MERGED')).status.report).toBeUndefined();
+      expect((await watchedHead(ordered, { state: 'MERGED' })).status.report).toBeUndefined();
     }
   });
 });

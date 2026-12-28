@@ -23,7 +23,6 @@ import type { DbReader, WriteContext } from './store';
 
 export type AttachmentRevisionRow = typeof schema.shapeAttachmentRevisions.$inferSelect;
 type EntryRow = typeof schema.shapeEntries.$inferSelect;
-export type ShapeEntryVersionRow = typeof schema.shapeEntryVersions.$inferSelect;
 
 /** The kinds of attachment that are record documents; an eval is one too, listed with them. */
 export const DOCUMENT_KINDS = ['research', 'spec', 'plan', 'guide'] as const;
@@ -50,16 +49,12 @@ const revisionOf = (row: AttachmentRevisionRow): AttachmentRevisionRow => ({
   sections: Sections.parse(row.sections),
 });
 
-function attachmentById(db: DbReader, id: ShapeAttachmentId): ShapeAttachmentRow | undefined {
-  return db.select().from(schema.shapeAttachments).where(eq(schema.shapeAttachments.id, id)).get();
-}
-
 /** An attachment by its id: a document, an app spec or an eval. */
 export function getDocumentAttachment(
   db: DbReader,
   id: ShapeAttachmentId,
 ): ShapeAttachmentRow | undefined {
-  return attachmentById(db, id);
+  return db.select().from(schema.shapeAttachments).where(eq(schema.shapeAttachments.id, id)).get();
 }
 
 function latestRevision(
@@ -77,7 +72,7 @@ function latestRevision(
 
 /**
  * Appends a revision: the latest number plus one, and the attachment's body follows it. With no
- * bundle number, a body whose hash is the latest's writes nothing and answers the latest.
+ * bundle number, a body whose hash is the latest's writes nothing.
  */
 export function insertAttachmentRevision(
   ctx: WriteContext,
@@ -91,12 +86,11 @@ export function insertAttachmentRevision(
     readonly bundleNumber: number | null;
     readonly authoredAt: string | null;
   },
-): { row: AttachmentRevisionRow; created: boolean } {
-  const attachment = attachmentById(ctx.tx, input.attachmentId);
+): void {
+  const attachment = getDocumentAttachment(ctx.tx, input.attachmentId);
   if (!attachment) throw new Error(`No attachment ${input.attachmentId}`);
   const latest = latestRevision(ctx.tx, input.attachmentId);
-  if (latest && input.bundleNumber === null && latest.sha256 === input.sha256)
-    return { row: latest, created: false };
+  if (latest && input.bundleNumber === null && latest.sha256 === input.sha256) return;
   const row: AttachmentRevisionRow = {
     id: mintId('ShapeAttachmentRevision'),
     attachmentId: input.attachmentId,
@@ -118,7 +112,6 @@ export function insertAttachmentRevision(
     .where(eq(schema.shapeAttachments.id, input.attachmentId))
     .run();
   tell(ctx, attachment.shapeId, 'documents');
-  return { row, created: true };
 }
 
 /** A document's revisions, oldest first. */
@@ -292,6 +285,11 @@ function canonical(value: unknown): unknown {
   );
 }
 
+/** JSON with every object's keys sorted and undefined fields dropped. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonical(value));
+}
+
 /** The content a version snapshots: everything but the ids and timestamps. */
 const contentOf = (e: {
   readonly kind: PlanEntryKind;
@@ -349,10 +347,7 @@ function versionsOf(db: DbReader, entryIds: readonly ShapeEntryId[]): Map<ShapeE
  * Saves an entry by its key within its Plan. A new key is version 1; content that differs from the
  * stored content updates the row and appends the next version; equal content writes nothing.
  */
-export function upsertShapeEntry(
-  ctx: WriteContext,
-  input: NewShapeEntry,
-): { row: ShapeEntryRow; version: number; changed: boolean } {
+export function upsertShapeEntry(ctx: WriteContext, input: NewShapeEntry): void {
   const held = ctx.tx
     .select()
     .from(schema.shapeEntries)
@@ -374,8 +369,7 @@ export function upsertShapeEntry(
   };
   if (held) {
     const version = versionsOf(ctx.tx, [held.id]).get(held.id) ?? 1;
-    if (shapeEntryContent(held) === JSON.stringify(content))
-      return { row: entryOf(held, version), version, changed: false };
+    if (shapeEntryContent(held) === JSON.stringify(content)) return;
     ctx.tx
       .update(schema.shapeEntries)
       .set({ ...columns, updatedAt: ctx.now })
@@ -392,8 +386,7 @@ export function upsertShapeEntry(
       })
       .run();
     tell(ctx, input.shapeId, 'entries');
-    const row = entryOf({ ...held, ...columns, updatedAt: ctx.now }, version + 1);
-    return { row, version: version + 1, changed: true };
+    return;
   }
   const row: EntryRow = {
     id: mintId('ShapeEntry'),
@@ -415,7 +408,6 @@ export function upsertShapeEntry(
     })
     .run();
   tell(ctx, input.shapeId, 'entries');
-  return { row: entryOf(row, 1), version: 1, changed: true };
 }
 
 /** A Plan's entries, oldest first, superseded ones included. */
@@ -444,21 +436,4 @@ export function getShapeEntry(
     .where(and(eq(schema.shapeEntries.shapeId, shapeId), eq(schema.shapeEntries.key, key)))
     .get();
   return row ? entryOf(row, versionsOf(db, [row.id]).get(row.id) ?? 1) : undefined;
-}
-
-export function getShapeEntryVersion(
-  db: DbReader,
-  entryId: ShapeEntryId,
-  number: number,
-): ShapeEntryVersionRow | undefined {
-  return db
-    .select()
-    .from(schema.shapeEntryVersions)
-    .where(
-      and(
-        eq(schema.shapeEntryVersions.entryId, entryId),
-        eq(schema.shapeEntryVersions.number, number),
-      ),
-    )
-    .get();
 }

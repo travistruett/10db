@@ -1,7 +1,6 @@
 import {
   EventType,
   mintId,
-  type AnchorResult,
   type ShapeAttachmentRevisionId,
   type ShapeId,
   type TaskId,
@@ -101,16 +100,7 @@ export function markTaskContextPacked(
     .run();
 }
 
-export interface NewAnchorCheck {
-  readonly workstreamId: WorkstreamId;
-  readonly entryKey: string;
-  readonly entryVersion: number;
-  readonly anchorIndex: number;
-  readonly result: AnchorResult;
-  readonly line: number | null;
-  readonly checkedCommit: string;
-  readonly note: string | null;
-}
+export type NewAnchorCheck = Omit<AnchorCheckRow, 'id' | 'taskId' | 'createdAt'>;
 
 /** Appends one check run's rows and one `plan.anchor_checked`; no rows write nothing. */
 export function insertAnchorChecks(

@@ -1,6 +1,7 @@
 # A session asks to read a folder outside its copy through `request_read`
 
 - **Date:** 2026-11-30
+- **Amended by:** `decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`, how long the card stays
 
 ## Decision
 

@@ -1,5 +1,6 @@
 import {
   QUESTION_CATEGORY_HINTS,
+  QUESTION_TOPIC_MAX,
   QuestionCategory,
   type ProjectDto,
   type RoutingRuleDto,
@@ -22,11 +23,12 @@ import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useGoals } from '../../daemon/goal-queries';
 import { usePeople, useSetRoutingRules } from '../../daemon/people';
-import { useTasks } from '../../daemon/queries';
+import { useNamedReach, useTasks } from '../../daemon/queries';
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { categoryWord, reachLabel } from '../inbox/route-line';
 import { PersonModal } from './people/person-modal';
 import { RouteScope, ruleInputs, type RouteRow } from './route-rows';
+import { ModalActions } from '../../shell/modal-actions';
 
 const Scope = {
   Project: 'The Whole Project',
@@ -100,7 +102,11 @@ function RouteForm({
   const people = usePeople();
   const slack = useProjectIntegrations(project.id).data?.slack;
   const goals = useGoals(project.id);
-  const tasks = useTasks(project.id);
+  // A task finished long ago is in no default list, so the edited one is asked for by name.
+  const editedTasks = rules.flatMap((r) =>
+    r.taskId !== null && route?.ruleIds.includes(r.id) === true ? [r.taskId] : [],
+  );
+  const tasks = useTasks(project.id, useNamedReach(project.id, editedTasks));
   const save = useSetRoutingRules(project.id);
   const [scope, setScope] = useState<Scope>(
     route === null ? Scope.Project : FORM_SCOPE[route.scope],
@@ -121,12 +127,22 @@ function RouteForm({
     setPersonIds((ids) => [...ids, added.id]);
   }
 
+  // The chosen goal or task as the rules name it: from its list, or from the edited route before the list has it.
+  const chosenGoal =
+    goals.data?.goals.find((g) => g.goal.id === goalId)?.goal.id ??
+    rules.find((r) => r.goalId === goalId)?.goalId ??
+    null;
+  const chosenTask =
+    tasks.data?.find((t) => t.id === taskId)?.id ??
+    rules.find((r) => r.taskId === taskId)?.taskId ??
+    null;
+
   const isTopic = scope === Scope.Topic;
   const scoped =
     scope === Scope.Goal
-      ? goalId !== null
+      ? chosenGoal !== null
       : scope === Scope.Task
-        ? taskId !== null
+        ? chosenTask !== null
         : scope === Scope.Area
           ? area !== null
           : true;
@@ -137,11 +153,8 @@ function RouteForm({
     const chosen = (people.data ?? []).filter((p) => personIds.includes(p.id));
     if (chosen.length === 0) return;
     const scopeFields = {
-      goalId:
-        scope === Scope.Goal
-          ? (goals.data?.goals.find((g) => g.goal.id === goalId)?.goal.id ?? null)
-          : null,
-      taskId: scope === Scope.Task ? (tasks.data?.find((t) => t.id === taskId)?.id ?? null) : null,
+      goalId: scope === Scope.Goal ? chosenGoal : null,
+      taskId: scope === Scope.Task ? chosenTask : null,
       area: scope === Scope.Area ? area : null,
     };
     const added: RoutingRuleInput[] = chosen.flatMap((person): RoutingRuleInput[] =>
@@ -203,6 +216,8 @@ function RouteForm({
         <TextInput
           label="What It's About, in a Few Words"
           description="A topic route is project-wide."
+          // A question's topic is no longer than this, so a longer route would never match one.
+          maxLength={QUESTION_TOPIC_MAX}
           value={topic}
           onChange={(event) => {
             setTopic(event.currentTarget.value);
@@ -268,14 +283,14 @@ function RouteForm({
           {save.error.message}
         </Alert>
       ) : null}
-      <Group justify="flex-end">
+      <ModalActions>
         <Button variant="default" onClick={onClose}>
           Cancel
         </Button>
         <Button disabled={!valid} loading={save.isPending} onClick={submit}>
           Save Route
         </Button>
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }

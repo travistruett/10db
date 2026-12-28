@@ -17,7 +17,6 @@ export const Rigor = {
 } as const;
 export type Rigor = ValueOf<typeof Rigor>;
 
-/** A rigor as the builder reads it. */
 /** A rigor as a name in a sentence: "careful" reads "Careful". */
 export const rigorTitle = (rigor: Rigor): string => rigor.charAt(0).toUpperCase() + rigor.slice(1);
 
@@ -269,17 +268,6 @@ export type KindInput = z.input<typeof KindInput>;
 export const KindPatch = z.strictObject({ ...KindFields }).partial();
 export type KindPatch = z.infer<typeof KindPatch>;
 
-/**
- * One setting the move to the playbook could not carry over: what it was, its value, and why it has no
- * place in the playbook. The entries of the global scope are kept as an app setting; a project's go on a card.
- */
-export const PlaybookMoveEntry = z.object({
-  setting: z.string().min(1),
-  value: z.string(),
-  why: z.string().min(1),
-});
-export type PlaybookMoveEntry = z.infer<typeof PlaybookMoveEntry>;
-
 /** Where a kind goes in the builder's order: 0 is first, and past the end is last. */
 export const KindOrderInput = z.strictObject({ kindId: KindId, position: z.int().min(0) });
 export type KindOrderInput = z.infer<typeof KindOrderInput>;
@@ -354,22 +342,15 @@ export function kindsOfTask<K extends { readonly key: string }>(
 }
 
 /**
- * The task's kinds with each of `keys` added that some known kind has and the task lacks, given by `source`.
- * Keys no kind has are dropped, so what comes back is always storable.
+ * Each of `keys` that some known kind has, once, as a kind an agent gave. Keys no kind has are dropped, so
+ * what comes back is always storable.
  */
 export function withKindsNamed(
-  taskKinds: readonly TaskKind[],
   keys: readonly string[],
   known: readonly { readonly key: string }[],
-  source: TaskKindSource,
 ): TaskKind[] {
-  const have = new Set(taskKinds.map((k) => k.key));
   const exists = new Set(known.map((k) => k.key));
-  const added: TaskKind[] = [];
-  for (const key of keys) {
-    if (have.has(key) || !exists.has(key)) continue;
-    have.add(key);
-    added.push({ key, source });
-  }
-  return [...taskKinds, ...added];
+  return [...new Set(keys)]
+    .filter((key) => exists.has(key))
+    .map((key) => ({ key, source: TaskKindSource.Agent }));
 }

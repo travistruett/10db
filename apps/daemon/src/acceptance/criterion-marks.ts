@@ -12,6 +12,7 @@ import {
   type OwnedScope,
   UNREAD_DURING_RUN_WHY,
   type CriterionMark,
+  clipText,
 } from '@10db/contracts';
 import { proofNeedsHands } from './hands';
 
@@ -23,11 +24,9 @@ export interface VerifierCapabilities {
   readonly ownedScope: OwnedScope | null;
 }
 
-/** The most characters a mark's `why` may carry. */
 const WHY_CAP = 200;
 
-const clip = (text: string): string =>
-  text.length <= WHY_CAP ? text : `${text.slice(0, WHY_CAP - 1)}…`;
+const clip = (text: string): string => clipText(text, WHY_CAP);
 
 function mark(
   criterion: string,

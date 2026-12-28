@@ -8,6 +8,8 @@
   `decisions/2026-11-14-the-builders-mcp-servers-run-outside-the-sandbox-from-home.md` (a Full access chat lets
   Claude Code load the builder's servers itself), and `decisions/2026-11-12-codex-is-judged-by-10dbs-judge.md`
   (a Full access Codex chat runs Codex's full-access sandbox mode, still judged by 10db's judge)
+- **Amended by:** `decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`, for the one server of the
+  builder's settings it leaves out, 10db's own
 
 ## Decision
 

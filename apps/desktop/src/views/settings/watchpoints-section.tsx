@@ -1,7 +1,6 @@
-import { hasChangeClassifier, WatchpointLoudness } from '@10db/contracts';
-import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
-import { Alert, Button, Stack, Text } from '@mantine/core';
-import { IconEye } from '@tabler/icons-react';
+import { hasChangeClassifier, WatchpointLoudness, withWatchpointEntry } from '@10db/contracts';
+import type { ProjectDto, Watchpoint } from '@10db/contracts';
+import { Alert, Stack, Text } from '@mantine/core';
 import { useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
@@ -12,7 +11,6 @@ import {
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { LibraryItems } from './all-watchpoints-section';
@@ -22,7 +20,7 @@ import { SplitButton, SplitButtonLoading } from './split-button';
 import { Pill } from './table-cells';
 import { settingsSearch, watchpointFocus } from './focus-target';
 import { WatchpointDrawer } from './watchpoint-drawer';
-import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
+import { NothingWatched, useJustAdded, useRowEditing } from './watchpoint-editing';
 import {
   pickedChoice,
   coverageLookup,
@@ -31,7 +29,6 @@ import {
   keysInUse,
   projectRows,
   withChoice,
-  withItem,
   withoutKey,
   type ProjectRow,
 } from './watchpoint-lists';
@@ -63,7 +60,11 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const countFor = coverageLookup(useWatchpointCoverage(project.id));
   const added = useJustAdded();
   const set = useSetProjectWatchpoints(project.id);
-  const edit = useWatchpointEditing<ProjectRow>((row) => row.shown.label);
+  const edit = useRowEditing<ProjectRow>({
+    keyOf: (row) => row.key,
+    name: (row) => row.shown.label,
+    noun: 'watchpoint',
+  });
   const [removing, setRemoving] = useState<ProjectRow | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
   const [sorted, setSorted] = useSortByLoudness();
@@ -78,13 +79,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   if (yours.data === undefined || here.data === undefined)
     return (
       <Stack gap="sm" component="section" aria-label="Watchpoints">
-        <SettingsPageHeader
-          {...header}
-          guide={guide.opener}
-          actions={
-            <SplitButtonLoading label="Add Watchpoint" menuLabel="More ways to add a watchpoint" />
-          }
-        />
+        <SettingsPageHeader {...header} guide={guide.opener} actions={<SplitButtonLoading />} />
         {yours.isError || here.isError ? (
           <Alert color="red" title="Couldn't read the watchpoints">
             {(yours.error ?? here.error)?.message}
@@ -110,15 +105,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
     const named = rows.find((row) => watchpointFocus(row.key) === focus);
     if (named !== undefined) edit.request(named);
   }
-  const save = async (next: ProjectWatchpointEntry[], done: () => void) => {
-    edit.setProblem(null);
-    try {
-      await set.mutateAsync(next);
-      done();
-    } catch (error) {
-      edit.setProblem(refusal(error));
-    }
-  };
+  const save = edit.saver(set.mutateAsync);
   const tableRows = rows.map((row): WatchpointTableRow => ({
     key: row.key,
     label: row.shown.label,
@@ -149,14 +136,14 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
     if (row === undefined) return;
     if (row.yours === null) {
       if (level !== FaderLevel.Off)
-        void save(withItem(entries, { ...row.shown, loudness: level }), () => undefined);
+        void save(withWatchpointEntry(entries, { ...row.shown, loudness: level }), () => undefined);
       return;
     }
     void save(withChoice(entries, row, pickedChoice(row, level)), () => undefined);
   };
   const opened = edit.editing;
   const saveFromDrawer = (next: Watchpoint) => {
-    void save(withItem(entries, next), edit.close);
+    void save(withWatchpointEntry(entries, next), edit.close);
   };
   const add = () => {
     edit.request(null);
@@ -169,7 +156,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
         coverage={countFor}
         where="This Project"
         onAdd={(starter) => {
-          void save(withItem(entries, starter), () => {
+          void save(withWatchpointEntry(entries, starter), () => {
             added.mark(starter);
           });
         }}
@@ -184,20 +171,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
         {...(rows.length === 0 ? {} : { guide: guide.opener, actions: addButton })}
       />
       {rows.length === 0 ? (
-        <EmptyState
-          icon={IconEye}
-          title="Nothing watched yet"
-          extra={
-            <>
-              {addButton}
-              <Button variant="default" onClick={guide.opener.onOpen}>
-                {WATCHPOINTS_GUIDE}
-              </Button>
-            </>
-          }
-        >
-          Name the files you want to judge yourself, and 10db shows you every change to them.
-        </EmptyState>
+        <NothingWatched addButton={addButton} onGuide={guide.opener.onOpen} />
       ) : (
         <>
           {added.note}
@@ -209,7 +183,6 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
             addedKey={added.key}
             pending={set.isPending}
             offWhere={project.name}
-            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = rows.find((r) => r.key === key);
               if (row !== undefined) edit.request(row);
@@ -233,6 +206,14 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           problem={removing === null ? edit.problem : null}
           onDirty={edit.setDirty}
           onSave={saveFromDrawer}
+          {...(opened !== null && isOffHere(opened)
+            ? {
+                // Dropping the `off` entry follows All Projects again, which is on.
+                onUnchangedSave: () => {
+                  void save(withoutKey(entries, opened.key), edit.close);
+                },
+              }
+            : {})}
           offUnavailable={
             opened?.yours === null ? OFF_OWN_ROW : 'Turn it off from its row in the table.'
           }

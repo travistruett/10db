@@ -1,21 +1,6 @@
 import { QueueWaitKind } from '@10db/contracts';
-import type { LaneFigures } from './lanes';
+import { BLOCKED_NAMES, type LaneFigures } from './lanes';
 
-const BLOCKED_NAMES: Record<string, string> = {
-  [QueueWaitKind.Claim]: 'area and hazard claims held by other runs',
-  [QueueWaitKind.Dependency]: 'prerequisites (tasks waiting on unfinished tasks)',
-  [QueueWaitKind.Copy]: "a batch's copy that was not ready",
-  [QueueWaitKind.Folder]: "the builder's folder, held by a chat or 10db's own git work",
-  [QueueWaitKind.KeptWork]: "a task's saved work being put back first",
-  [QueueWaitKind.Account]: 'the account (signing in, paused or at its limit)',
-  [QueueWaitKind.Pass]: 'a UI Workbench pass',
-  [QueueWaitKind.Ceiling]: "the project's daily ceiling, which the builder sets",
-  [QueueWaitKind.Update]: 'a waiting app update',
-  [QueueWaitKind.Checkout]: "a task's checkout or worktree",
-  [QueueWaitKind.Parked]: 'tasks the builder parked',
-  [QueueWaitKind.Turn]: 'another task going first',
-  [QueueWaitKind.Before]: 'a before picture being taken before a first session',
-};
 const ELIGIBLE_NAMES: Record<string, string> = {
   [QueueWaitKind.Machine]: 'memory and load (the Mac was too loaded to start work)',
   [QueueWaitKind.Gate]: 'the check slot (one check runs at a time)',

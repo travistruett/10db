@@ -48,9 +48,7 @@ const unread = (): Uint8Array => {
   throw new Error('no file');
 };
 
-// Value: protects=a before that was never readiness-checked, or that predates the run, never judges a
-// change; fails_when=a spinner before against an after reads as Changed; why_new=escaped bug (the 2026-11-30
-// loading-spinner Before behind a Changed verdict); no_claim=the pixel compare itself.
+// A loading-spinner Before once stood behind a Changed verdict.
 describe('which before may judge a change', () => {
   const after = row(ScreenKind.After, '2026-12-02T10:00:00.000Z');
 
@@ -90,9 +88,6 @@ describe('which before may judge a change', () => {
   });
 });
 
-// Value: protects=a current replay and current after look survive evidence selection;
-// fails_when=a saved GIF or a route disappears after an unsettled shot or matrix change;
-// why_new=escaped bug #1796; no_claim=the browser captured the right private app.
 describe('which look judges the current capture', () => {
   it('uses a current after look when the route’s original look was not captured again', () => {
     const original = row(ScreenKind.Before, '2026-12-02T09:00:00.000Z');

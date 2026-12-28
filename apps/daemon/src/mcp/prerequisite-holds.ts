@@ -2,20 +2,12 @@ import { isAbsolute } from 'node:path';
 import {
   InboxItemId,
   InboxState,
-  NotFoundError,
   TaskId,
   TaskStatus,
   type ProjectId,
+  orNull,
 } from '@10db/contracts';
-import {
-  deleteAppSetting,
-  getAppSetting,
-  getInboxItem,
-  getTask,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-} from '@10db/db';
+import { getInboxItem, getTask, type DbReader, type WriteContext, listSetting } from '@10db/db';
 import { z } from 'zod';
 import { openReadCardNaming } from '../inbox';
 import { expandHome } from '../sandbox';
@@ -31,23 +23,10 @@ export const PREREQUISITE_HOLDS_KEY = 'prerequisite_holds';
 const PrerequisiteHold = z.object({ taskId: TaskId, inboxId: InboxItemId });
 type PrerequisiteHold = z.infer<typeof PrerequisiteHold>;
 
-/** Unset or unreadable reads as no holds. */
-function readHolds(db: DbReader): PrerequisiteHold[] {
-  const parsed = z.array(PrerequisiteHold).safeParse(getAppSetting(db, PREREQUISITE_HOLDS_KEY));
-  return parsed.success ? parsed.data : [];
-}
-
-function writeHolds(w: WriteContext, holds: readonly PrerequisiteHold[]): void {
-  if (holds.length === 0) {
-    deleteAppSetting(w, PREREQUISITE_HOLDS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    PREREQUISITE_HOLDS_KEY,
-    holds.map((hold) => ({ ...hold })),
-  );
-}
+const { read: readHolds, write: writeHolds } = listSetting(
+  PREREQUISITE_HOLDS_KEY,
+  PrerequisiteHold,
+);
 
 /** The open Read card the text of a task depends on, by the absolute or home-relative folders it names. */
 export function readCardTextDependsOn(
@@ -72,13 +51,13 @@ export function hasHolds(db: DbReader): boolean {
   return readHolds(db).length > 0;
 }
 
+/** Whether a prerequisite waits for this card's answer, so closing the card would start it without one. */
+export function isHeldOn(db: DbReader, inboxId: InboxItemId): boolean {
+  return readHolds(db).some((hold) => hold.inboxId === inboxId);
+}
+
 function isOpen(db: DbReader, id: InboxItemId): boolean {
-  try {
-    return getInboxItem(db, id).state === InboxState.Open;
-  } catch (error) {
-    if (error instanceof NotFoundError) return false;
-    throw error;
-  }
+  return orNull(() => getInboxItem(db, id))?.state === InboxState.Open;
 }
 
 /**
@@ -93,12 +72,7 @@ export function releaseAnsweredHolds(w: WriteContext): TaskId[] {
   const stillHeld = new Set(kept.map((hold) => hold.taskId));
   const released = holds.map((hold) => hold.taskId).filter((id) => !stillHeld.has(id));
   return [...new Set(released)].filter((id) => {
-    try {
-      const task = getTask(w.tx, id);
-      return task.status === TaskStatus.Open && task.workstreamId === null;
-    } catch (error) {
-      if (error instanceof NotFoundError) return false;
-      throw error;
-    }
+    const task = orNull(() => getTask(w.tx, id));
+    return task?.status === TaskStatus.Open && task.workstreamId === null;
   });
 }

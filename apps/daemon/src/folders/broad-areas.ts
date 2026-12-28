@@ -2,24 +2,13 @@ import { posix } from 'node:path';
 import type { AreaDef } from '@10db/contracts';
 import { globReaches, treeGlobs } from './area-candidates';
 import { literalGlob } from './literal-glob';
+import { MANIFESTS } from './manifests';
 
 /**
- * A file directly in a folder that makes it a package of its own. Not `__init__.py`: every Python
- * subpackage (`migrations/`, `tests/`, `services/`) has one.
+ * A file directly in a folder that makes it a package of its own: a manifest, or a Django app's
+ * `apps.py`. Not `__init__.py`: every Python subpackage (`migrations/`, `tests/`, `services/`) has one.
  */
-const PACKAGE_MARKERS: ReadonlySet<string> = new Set([
-  'apps.py',
-  'pyproject.toml',
-  'setup.py',
-  'package.json',
-  'Cargo.toml',
-  'go.mod',
-  'build.gradle',
-  'pom.xml',
-  'mix.exs',
-  'Gemfile',
-  'composer.json',
-]);
+const PACKAGE_MARKERS: ReadonlySet<string> = new Set([...MANIFESTS, 'apps.py']);
 
 /** Packages every other package leans on: they stay in the area's core, with its config and tests. */
 const CORE_PACKAGES: ReadonlySet<string> = new Set([
@@ -50,7 +39,8 @@ const GLOB_SYNTAX = /[*?[\]{}()!]/u;
 
 const under = (path: string, folder: string): boolean => path.startsWith(`${folder}/`);
 
-const parentOf = (path: string): string => {
+/** The folder that holds `path`, '' at the root. */
+export const parentOf = (path: string): string => {
   const dir = posix.dirname(path);
   return dir === '.' ? '' : dir;
 };

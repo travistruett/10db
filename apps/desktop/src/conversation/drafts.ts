@@ -37,7 +37,6 @@ export const EMPTY_DRAFT: Draft = { text: '', mentions: [], pictures: [] };
  */
 export type DraftChange = Draft | ((now: Draft) => Draft);
 
-/** The draft `change` makes of `now`. */
 export function applyDraftChange(now: Draft, change: DraftChange): Draft {
   return typeof change === 'function' ? change(now) : change;
 }

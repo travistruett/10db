@@ -1,6 +1,5 @@
 import {
   ConflictError,
-  EventType,
   InvalidError,
   JudgeCallId,
   JudgeDecision,
@@ -23,13 +22,14 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   getGoal,
   getProject,
   getShape,
   getShapeProposal,
   getTask,
+  getTaskByExternal,
   insertGoalTask,
   insertShapeMessage,
   latestWorkstreamOf,
@@ -50,7 +50,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { oneLine } from '../folders';
-import type { Judge, NoulQuestion } from '../judge';
+import { yesNoReading, type Judge, type NoulQuestion } from '../judge';
 import { proposePlacement } from '../placement';
 import { PIN_IMPORTED, PIN_WHOLE_ROW } from './rounds';
 import { proposedSizes } from './sizing';
@@ -93,13 +93,11 @@ const mergeSetting = (taskId: TaskId): string => `task-merge:${taskId}`;
 const splitSetting = (proposalId: ShapeProposalId): string => `task-merge-split:${proposalId}`;
 
 function mergeRecordOf(db: DbReader, taskId: TaskId): z.infer<typeof MergeRecord> | null {
-  const parsed = MergeRecord.safeParse(getAppSetting(db, mergeSetting(taskId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, mergeSetting(taskId), MergeRecord, null);
 }
 
 function splitKeysOf(db: DbReader, proposalId: ShapeProposalId): readonly string[] {
-  const parsed = z.array(z.string()).safeParse(getAppSetting(db, splitSetting(proposalId)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, splitSetting(proposalId), z.array(z.string()), []);
 }
 
 /** Whether the goal's own dependencies stay free of cycles with each group as one task. */
@@ -225,17 +223,7 @@ export async function askTaskMerges(
           })),
         },
         questions: { [TaskMergeAnswer.OneTask]: ONE_TASK },
-        read: (probabilities, floor) => {
-          // An unanswered question is no evidence either way.
-          const p = probabilities[TaskMergeAnswer.OneTask] ?? 0.5;
-          if (p >= floor)
-            return { answer: TaskMergeAnswer.OneTask, confidence: p, outcome: JudgeOutcome.Acted };
-          return {
-            answer: TaskMergeAnswer.Separate,
-            confidence: 1 - p,
-            outcome: 1 - p >= floor ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
-          };
-        },
+        read: yesNoReading(TaskMergeAnswer.OneTask, TaskMergeAnswer.Separate),
         projectId,
       });
       if (answer.kind !== 'answered') return null;
@@ -411,6 +399,20 @@ export function splitBack(
   const keyed = new Map<string, TaskId>();
   for (const link of links) if (link.taskId !== null) keyed.set(link.key, link.taskId);
   for (const [key, id] of parts) keyed.set(key, id);
+  // A plan task whose issue was already on the Board got no link: Accept let its key stand for that card.
+  for (const proposal of listShapeProposals(ctx.tx, shapeId)) {
+    const planned =
+      proposal.kind === ShapeProposalKind.Goal
+        ? ShapeProposalBody.goal.parse(proposal.body).tasks
+        : proposal.kind === ShapeProposalKind.Task
+          ? [{ key: proposal.key, external: ShapeProposalBody.task.parse(proposal.body).external }]
+          : [];
+    for (const { key, external } of planned) {
+      if (keyed.has(key) || external === undefined) continue;
+      const card = getTaskByExternal(ctx.tx, project.id, external);
+      if (card !== null) keyed.set(key, card.id);
+    }
+  }
   const wanted = (member: PlanGoalTask): TaskId[] =>
     [...member.depends_on, ...member.dependsOnOutside].flatMap((key) => keyed.get(key) ?? []);
   const named = new Set(members.flatMap(wanted));
@@ -463,11 +465,5 @@ export function splitBack(
     author: ShapeMessageAuthor.Note,
     kind: ShapeMessageKind.Event,
     body: `Split “${merged.title}” back into ${String(members.length)} tasks`,
-  });
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: shapeId,
-    data: { projectId: project.id },
   });
 }

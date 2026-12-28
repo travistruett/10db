@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -29,19 +28,29 @@ import {
   listWorkstreams,
   patchBatch,
   patchTask,
+  patchProject,
   seedProject,
   setAppSetting,
   setRuleAsking,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
+import {
+  commitIn,
+  onOrigin,
+  opened,
+  pathOf,
+  starterWatchingSiblings,
+} from '../../test/delivery-worlds';
+import { tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, parseWorktreeList, type Git } from '../git';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { batchBranchName, createBatchStarter, recoverBatches, type DeliveryJobs } from './index';
+import { batchBranchName, createBatchStarter, type DeliveryJobs } from './index';
 import { sweepWorktrees } from './worktree-sweep';
 
 let h: DeliveryHarness;
@@ -58,32 +67,13 @@ afterEach(() => {
 });
 
 /** Startup batch recovery as the daemon runs it, with `git` as the restarted daemon's. */
-const recover = (git: Git = h.git) =>
-  recoverBatches({
-    jobs: h.jobs,
-    folderHold: h.ctx.folderHold,
-    state: h.state,
-    git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: { ...h.ctx, git }, root: h.worktreeRoot },
-  });
+const recover = (git: Git = h.git) => recoverOn(h, { git });
 
 /** A Careful task ships alone, so one start of two of them makes two batches. */
 function addAlone(title: string, opts: { readonly landing?: TaskLanding } = {}): TaskId {
   const { id } = h.addTask(title, opts);
   h.state.write((w) => patchTask(w, id, { rigor: 'careful' }));
   return id;
-}
-
-/** git in a directory, as a builder's terminal would run it. */
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 }
 
 /** A path as the file system names it, or as text when nothing is there. */
@@ -107,14 +97,16 @@ function branchExists(branch: string): boolean {
   return h.git$('branch', '--list', branch) !== '';
 }
 
+/** Jobs that never run, so a cut stays as its batch's first write left it. */
+const noJobs: DeliveryJobs = {
+  run: () => undefined,
+  idle: () => Promise.resolve(),
+  pending: () => 0,
+  stop: () => Promise.resolve(),
+};
+
 /** A start whose cut never ran: the CUTTING row and its QUEUED workstreams, nothing in git. */
 function cuttingRow(): { batch: BatchDto; path: string; branch: string } {
-  const noJobs: DeliveryJobs = {
-    run: () => undefined,
-    idle: () => Promise.resolve(),
-    pending: () => 0,
-    stop: () => Promise.resolve(),
-  };
   const started = createBatchStarter({ ...h.ctx, jobs: noJobs }).startTask(h.addTask('Alpha').id);
   const batch = getBatch(h.store.db, started.id);
   expect(batch.state).toBe('CUTTING');
@@ -204,12 +196,6 @@ async function expectCutAgain(batch: BatchDto, path: string, branch: string): Pr
 describe('recoverBatches with worktrees', () => {
   it('says the branch is unused on every copy of one start whose cuts a restart repeats', async () => {
     h.teammatePush('feature/x', 'src/api/feature.txt');
-    const noJobs: DeliveryJobs = {
-      run: () => undefined,
-      idle: () => Promise.resolve(),
-      pending: () => 0,
-      stop: () => Promise.resolve(),
-    };
     const landing = { landing: { kind: 'branch', branch: 'feature/x' } } as const;
     const started = createBatchStarter({ ...h.ctx, jobs: noJobs }).startBatch(h.project.id, {
       title: 'Together',
@@ -231,39 +217,8 @@ describe('recoverBatches with worktrees', () => {
       expect(getAppSetting(h.store.db, `start_siblings.${id}`)).toBeUndefined();
   });
 
-  /**
-   * A starter whose state notes, after every write, each of the ids that has left CUTTING while its
-   * start_siblings record is still set. A crash right after that write would leave the record for good.
-   */
-  function startersWatchingSiblings(): {
-    starter: ReturnType<typeof createBatchStarter>;
-    watch: (batches: readonly BatchDto[]) => void;
-    leaked: BatchId[];
-  } {
-    const leaked: BatchId[] = [];
-    const watched: BatchId[] = [];
-    const state: typeof h.state = {
-      db: h.state.db,
-      now: () => h.state.now(),
-      write: (fn) => {
-        const value = h.state.write(fn);
-        for (const id of watched) {
-          const row = listBatches(h.store.db).find((b) => b.id === id);
-          if (row?.state !== 'CUTTING' && getAppSetting(h.store.db, `start_siblings.${id}`))
-            leaked.push(id);
-        }
-        return value;
-      },
-    };
-    return {
-      starter: createBatchStarter({ ...h.ctx, state }),
-      watch: (batches) => watched.push(...batches.map((b) => b.id)),
-      leaked,
-    };
-  }
-
   it('drops the record of a start in the write that opens its batch', async () => {
-    const { starter, watch, leaked } = startersWatchingSiblings();
+    const { starter, watch, leaked } = starterWatchingSiblings(h);
     const started = starter.startBatch(h.project.id, {
       title: 'Together',
       taskIds: [addAlone('Alpha'), addAlone('Beta')],
@@ -277,7 +232,7 @@ describe('recoverBatches with worktrees', () => {
   });
 
   it('drops the record of a start in the write that deletes a refused batch', async () => {
-    const { starter, watch, leaked } = startersWatchingSiblings();
+    const { starter, watch, leaked } = starterWatchingSiblings(h);
     // The landing branch is nowhere on origin, so each cut is refused.
     const landing = { landing: { kind: 'branch', branch: 'feature/missing' } } as const;
     const started = starter.startBatch(h.project.id, {
@@ -294,12 +249,6 @@ describe('recoverBatches with worktrees', () => {
 
   it('still counts a batch of another start as use of the branch when a restart repeats a cut', async () => {
     h.teammatePush('feature/x', 'src/api/feature.txt');
-    const noJobs: DeliveryJobs = {
-      run: () => undefined,
-      idle: () => Promise.resolve(),
-      pending: () => 0,
-      stop: () => Promise.resolve(),
-    };
     const landing = { landing: { kind: 'branch', branch: 'feature/x' } } as const;
     const starter = createBatchStarter({ ...h.ctx, jobs: noJobs });
     const first = starter.startBatch(h.project.id, {
@@ -957,6 +906,16 @@ describe('sweepWorktrees', () => {
     expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/10db/').split('\n').sort()).toEqual(
       [theirs, mine(member(live.id))].sort(),
     );
+  });
+
+  it('removes an orphan of a local project whose separate copies are off', async () => {
+    h.state.write((c) => {
+      patchProject(c, h.project.id, { delivery: 'local' });
+      patchProject(c, h.project.id, { localCopies: false });
+    });
+    mkdirSync(h.worktreeRoot, { recursive: true });
+    const orphan = worktreeAt(under('orphan'), ours(mintId('Batch')));
+    expect((await sweep()).map(comparable)).toEqual([comparable(orphan)]);
   });
 
   it('prunes after removing', async () => {

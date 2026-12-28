@@ -43,7 +43,6 @@ const StoredEscalation = z.object({
   detail: z.record(z.string(), z.json()).optional(),
 });
 
-/** An escalation as the card stores it. */
 export function escalationDetail(escalation: StatusEscalation): Json {
   return {
     afterMs: escalation.afterMs,
@@ -75,7 +74,6 @@ export function escalateDueStatusCards(ctx: WriteContext): number {
   for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
     const stored = item.detail?.[STATUS_ESCALATION];
     if (stored === undefined) continue;
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const parsed = StoredEscalation.safeParse(stored);
     if (!parsed.success) continue;
     const escalation = parsed.data;

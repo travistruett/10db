@@ -76,7 +76,6 @@ export function insertItem(
     pushedAt: null,
     pushUuids: [],
     deliveredAt: input.deliveredAt ?? null,
-    handedBackAt: null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
@@ -167,7 +166,6 @@ export function lastItems(
     .reverse();
 }
 
-/** Whether the conversation holds any item of `kind`. */
 export function hasItemOfKind(
   db: DbReader,
   conversationId: ConversationId,
@@ -499,7 +497,7 @@ export function markItemsHandedBack(
       isNotNull(schema.conversationItems.pushedAt),
       isNull(schema.conversationItems.deliveredAt),
     ),
-    { pushedAt: null, handedBackAt: ctx.now },
+    { pushedAt: null },
   );
 }
 

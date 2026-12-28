@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isGitHousekeeping } from './git-housekeeping';
 
-// Value: protects=git gc and fetch raise no stray-write card while hooks, config and info rules still do;
-// fails_when=a housekeeping entry matches a hooks, config or info/exclude path, or matches by prefix;
-// why_new=core area: the watcher's guardrail rule table (what is sensitive in .git);
-// no_claim=green does not prove the watcher drops a real gc's writes end to end, or that git writes only these.
 describe('isGitHousekeeping', () => {
   it.each([
     ['.git/info/refs', true],

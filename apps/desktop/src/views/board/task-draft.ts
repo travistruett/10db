@@ -93,7 +93,8 @@ export function taskPatchOf(task: TaskDto, draft: TaskDraft, scope: TaskEditScop
   });
   const lines = criteriaLines(draft.criteria);
   if (draft.title.trim() === '') return refuse('Give the task a title');
-  if (lines.length === 0) return refuse(NEW_TASK_NO_CRITERIA);
+  // A task still waiting for its criteria is saved without them; one that has some never loses them all.
+  if (lines.length === 0 && task.acceptanceCriteria.length > 0) return refuse(NEW_TASK_NO_CRITERIA);
   if (scope.areas && draft.areas.length === 0) return refuse(NEW_TASK_NO_AREAS);
   const movesLanding = scope.landing && landingChanged(task.landing, draft.landing);
   const landing = landingFromDraft(draft.landing);
@@ -104,7 +105,7 @@ export function taskPatchOf(task: TaskDto, draft: TaskDraft, scope: TaskEditScop
     patch: {
       title: draft.title.trim(),
       description: draft.description.trim(),
-      acceptanceCriteria: lines,
+      ...(lines.length > 0 ? { acceptanceCriteria: lines } : {}),
       ...(rigor !== undefined && rigor !== task.rigor ? { rigor } : {}),
       ...(kinds !== undefined && kindsChanged(task, kinds) ? { kinds: [...kinds] } : {}),
       ...(draft.effortPin !== task.effortPin ? { effortPin: draft.effortPin } : {}),

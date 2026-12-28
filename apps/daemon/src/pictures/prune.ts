@@ -1,12 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ScreenKind,
-  type DesignCheckId,
-  type ShapeId,
-  type TaskId,
-  type TaskScreenId,
-} from '@10db/contracts';
+import type { DesignCheckId, ShapeId } from '@10db/contracts';
 import {
   deleteDesignChecks,
   designCheckNames,
@@ -35,28 +29,11 @@ const NEW_FILE_KEPT_MS = 10 * 60_000;
 /** How often the sweep runs after the one at start-up. */
 const PRUNE_EVERY_MS = 24 * 60 * 60_000;
 
-/** The turn and lane pictures among `rows` whose task was done (by `doneAt`) at least 14 days before `now`. */
-export function prunableTurnScreens(
-  rows: readonly {
-    readonly id: TaskScreenId;
-    readonly taskId: TaskId;
-    readonly kind: ScreenKind;
-  }[],
-  doneAt: ReadonlyMap<TaskId, string>,
-  now: number,
-): TaskScreenId[] {
-  return rows.flatMap((row) => {
-    if (row.kind !== ScreenKind.Turn && row.kind !== ScreenKind.Lane) return [];
-    const done = doneAt.get(row.taskId);
-    return done !== undefined && now - Date.parse(done) >= TURN_PICTURES_KEPT_MS ? [row.id] : [];
-  });
-}
-
 /**
  * The design checks to delete: a task's 14 days after the task was done or cancelled, one with no task
  * (a plan's Design review) 14 days after it was made.
  */
-export function prunableDesignChecks(
+function prunableDesignChecks(
   rows: readonly {
     readonly id: DesignCheckId;
     readonly createdAt: string;
@@ -86,9 +63,10 @@ export interface PruningDeps {
  */
 function sweep(deps: PruningDeps): void {
   const now = deps.clock.now().getTime();
-  const rows = listFinishedTurnScreens(deps.state.db);
-  const doneAt = new Map(rows.map((r) => [r.taskId, r.doneAt]));
-  const pruned = prunableTurnScreens(rows, doneAt, deps.clock.now().getTime());
+  // The turn and lane pictures whose task was done at least 14 days ago.
+  const pruned = listFinishedTurnScreens(deps.state.db)
+    .filter((r) => now - Date.parse(r.doneAt) >= TURN_PICTURES_KEPT_MS)
+    .map((r) => r.id);
   if (pruned.length > 0)
     deps.state.write((ctx) => {
       markScreensPruned(ctx, pruned);

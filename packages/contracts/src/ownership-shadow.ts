@@ -16,7 +16,6 @@ export const OwnershipShadowData = z.strictObject({
   projectId: ProjectId,
   /** The root batch whose pull request was asked about; the event's entity. */
   batchId: BatchId,
-  /** The call's row in `judge_calls`. */
   callId: JudgeCallId,
   /** By question id (`one_way_door`, `product_and_taste`, `promise`). */
   answers: z.record(z.string(), OwnershipShadowReading),

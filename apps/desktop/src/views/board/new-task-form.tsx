@@ -1,14 +1,24 @@
 import {
   Delivery,
-  newTaskRefusal,
   TaskStatus,
   type Effort,
   type ModelSetting,
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
-import { Box, Button, Code, Group, List, MultiSelect, Stack, Text, Textarea } from '@mantine/core';
-import { IconPaperclip } from '@tabler/icons-react';
+import {
+  Box,
+  Button,
+  Code,
+  Collapse,
+  Group,
+  List,
+  MultiSelect,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
+import { IconChevronDown } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { AttachTarget, FileChip } from '../../attach';
 import { useCreateTask } from '../../daemon/queries';
@@ -16,19 +26,22 @@ import { TasksMade, WhereWorkRuns } from '../../shell/where-work-runs';
 import { useAttachWithNotice } from './task-attach';
 import { boardAreaLabel } from './area-label';
 import { criteriaLines } from './areas-text';
+import { criteriaToSuggest } from './criteria-to-suggest';
 import { LabelWithHelp } from './field-help';
 import { draftFor, landingFromDraft, type LandingDraft } from './landing-draft';
 import { LandingField } from './landing-field';
 import { ModelSettingSelect } from '../settings/model-setting-select';
 import { EffortPinSelect } from './task-fields';
 import { TitleField, WhyField } from './task-words-fields';
+import { useFrameSlots } from '../../shell/frame-slots';
 
 const CRITERIA_PLACEHOLDER =
   'One per line, for example:\nSearch shows results in under a second with 10,000 tasks';
 
+/** The form's `id`: a submit button outside it (the modal footer) points at it with `form`. */
+export const NEW_TASK_FORM_ID = 'new-task-form';
+
 export interface NewTaskFormProps {
-  /** The form's `id`: a submit button outside it (the modal footer) points at it with `form`. */
-  readonly formId: string;
   readonly project: ProjectDto;
   readonly tasks: readonly TaskDto[];
   /** Reports whether a create is in flight and why the last one failed, for the footer to show. */
@@ -38,24 +51,20 @@ export interface NewTaskFormProps {
   readonly initial?: { readonly title: string };
 }
 
-export function NewTaskForm({
-  formId,
-  project,
-  tasks,
-  onStatus,
-  onCreated,
-  initial,
-}: NewTaskFormProps) {
+export function NewTaskForm({ project, tasks, onStatus, onCreated, initial }: NewTaskFormProps) {
+  const { listFirst } = useFrameSlots();
   const create = useCreateTask(project.id);
   const criteriaId = useId();
   const areasId = useId();
+  const moreId = useId();
+  // What most tasks leave to 10db: folded until asked for, or until something in it is refused.
+  const [more, setMore] = useState(false);
   const [title, setTitle] = useState(initial?.title ?? '');
   const [why, setWhy] = useState('');
   const [description, setDescription] = useState('');
   const [criteriaText, setCriteriaText] = useState('');
   // Left empty, 10db's judge picks the areas from what the task says.
   const [areas, setAreas] = useState<string[]>([]);
-  const [choosingAreas, setChoosingAreas] = useState(false);
   const [dependsOn, setDependsOn] = useState<string[]>([]);
   const [modelSetting, setModelSetting] = useState<ModelSetting | null>(null);
   const [effortPin, setEffortPin] = useState<Effort | null>(null);
@@ -85,15 +94,11 @@ export function NewTaskForm({
       setFormError('Give the task a title');
       return;
     }
-    const refusal = newTaskRefusal({ acceptanceCriteria });
-    if (refusal !== null) {
-      setFormError(refusal);
-      return;
-    }
     const where = landingFromDraft(landing);
     if (pullRequests && !where.ok) {
       setFormError(null);
       setLandingError(where.error);
+      setMore(true);
       return;
     }
     setFormError(null);
@@ -115,6 +120,7 @@ export function NewTaskForm({
         onSuccess: (task) => {
           // The files go once the task exists; the form closes at once and a notification says how far they are.
           void attachWithNotice(task, files);
+          if (acceptanceCriteria.length === 0) criteriaToSuggest.add(task.id);
           onCreated(task);
         },
       },
@@ -128,15 +134,13 @@ export function NewTaskForm({
   }, [onStatus, pending, error]);
 
   return (
-    <form id={formId} onSubmit={submit} noValidate>
+    <form id={NEW_TASK_FORM_ID} onSubmit={submit} noValidate>
       <Stack>
-        <WhereWorkRuns project={project} tasks={TasksMade.One} />
         <TitleField value={title} onChange={setTitle} focusOnOpen />
-        <WhyField value={why} onChange={setWhy} />
         <Textarea
           label="Description"
           autosize
-          minRows={1}
+          minRows={2}
           maxRows={10}
           value={description}
           onChange={(e) => {
@@ -189,75 +193,10 @@ export function NewTaskForm({
               setCriteriaText(e.currentTarget.value);
             }}
           />
+          <Text size="xs" c="dimmed" mt={6}>
+            Not sure yet? Leave it empty, and 10db reads your code and suggests some.
+          </Text>
         </Box>
-        {areaOptions.length > 1 ? (
-          choosingAreas ? (
-            <Box>
-              <LabelWithHelp label="Areas" htmlFor={areasId}>
-                <Text size="sm">
-                  The parts of the project this task may change. 10db keeps the agent's edits inside
-                  them, and runs tasks in different areas at the same time. Left empty, 10db picks
-                  the area from what you write.
-                </Text>
-              </LabelWithHelp>
-              <MultiSelect
-                id={areasId}
-                data={areaOptions}
-                value={areas}
-                onChange={setAreas}
-                searchable
-              />
-            </Box>
-          ) : (
-            <Group gap="xs">
-              <Text size="xs" c="dimmed">
-                10db picks the area from what you write.
-              </Text>
-              <Button
-                variant="subtle"
-                size="compact-xs"
-                onClick={() => {
-                  setChoosingAreas(true);
-                }}
-              >
-                Choose Areas Yourself
-              </Button>
-            </Group>
-          )
-        ) : null}
-        <MultiSelect
-          label="Depends On"
-          data={dependencyOptions}
-          value={dependsOn}
-          onChange={setDependsOn}
-          searchable
-          clearable
-        />
-        <ModelSettingSelect
-          label="Model"
-          description="Applies to every step of the task. A model the account does not offer stops the task from starting; it is never swapped for another."
-          accountIds={[project.accountId]}
-          value={modelSetting}
-          noneLabel="Let 10db choose"
-          onChange={setModelSetting}
-        />
-        <EffortPinSelect
-          label="Effort"
-          description="For every step. Automatic follows the playbook."
-          value={effortPin}
-          onChange={setEffortPin}
-        />
-        {pullRequests ? (
-          <LandingField
-            baseBranch={project.baseBranch}
-            value={landing}
-            error={landingError}
-            onChange={(draft) => {
-              setLanding(draft);
-              setLandingError(null);
-            }}
-          />
-        ) : null}
         <AttachTarget
           area={{
             title: 'Drop Files to Attach',
@@ -271,13 +210,8 @@ export function NewTaskForm({
           }}
         >
           <Box>
-            <Text size="sm" fw={500}>
-              Attachments
-            </Text>
-            <Text size="xs" c="dimmed" mb="xs">
-              Reference files for the task: a spec, an export, screenshots. Drop them anywhere,
-              paste a screenshot, or choose them. Every session reads them read-only; they are never
-              committed.
+            <Text size="sm" fw={500} mb={4}>
+              Files
             </Text>
             <Stack gap="xs" align="flex-start">
               {files.length > 0 ? (
@@ -286,7 +220,6 @@ export function NewTaskForm({
                     <FileChip
                       // The same file can be picked twice; its place tells the two apart.
                       key={`${String(index)}:${file.name}`}
-                      listItem
                       file={file}
                       onRemove={() => {
                         setFiles((held) => held.filter((_, at) => at !== index));
@@ -295,19 +228,105 @@ export function NewTaskForm({
                   ))}
                 </Group>
               ) : null}
-              <Button
-                variant="default"
-                size="compact-sm"
-                leftSection={<IconPaperclip size={14} stroke={1.5} />}
-                onClick={() => {
-                  openPicker.current?.();
-                }}
-              >
-                Attach Files
-              </Button>
+              <Group gap="sm">
+                <Button
+                  variant="default"
+                  size="compact-sm"
+                  onClick={() => {
+                    openPicker.current?.();
+                  }}
+                >
+                  Add Files
+                </Button>
+                {listFirst ? null : (
+                  <Text size="xs" c="dimmed">
+                    or drop or paste them anywhere
+                  </Text>
+                )}
+              </Group>
             </Stack>
           </Box>
         </AttachTarget>
+        <Box>
+          <Button
+            variant="subtle"
+            color="gray"
+            size="compact-sm"
+            ml={-8}
+            aria-expanded={more}
+            aria-controls={moreId}
+            rightSection={
+              <IconChevronDown
+                size={14}
+                stroke={1.5}
+                aria-hidden
+                style={{ rotate: more ? '180deg' : '0deg' }}
+              />
+            }
+            onClick={() => {
+              setMore((was) => !was);
+            }}
+          >
+            {more ? 'Fewer Options' : 'More Options'}
+          </Button>
+          <Collapse expanded={more} id={moreId}>
+            <Stack pt="sm">
+              <WhyField value={why} onChange={setWhy} />
+              {areaOptions.length > 1 ? (
+                <Box>
+                  <LabelWithHelp label="Areas" htmlFor={areasId}>
+                    <Text size="sm">
+                      The parts of the project this task may change. 10db keeps the agent's edits
+                      inside them, and runs tasks in different areas at the same time. Left empty,
+                      10db picks the area from what you write.
+                    </Text>
+                  </LabelWithHelp>
+                  <MultiSelect
+                    id={areasId}
+                    data={areaOptions}
+                    value={areas}
+                    onChange={setAreas}
+                    searchable
+                  />
+                </Box>
+              ) : null}
+              <MultiSelect
+                label="Depends On"
+                data={dependencyOptions}
+                value={dependsOn}
+                onChange={setDependsOn}
+                searchable
+                clearable
+              />
+              <ModelSettingSelect
+                label="Model"
+                description="Applies to every step of the task. A model the account does not offer stops the task from starting; it is never swapped for another."
+                accountIds={[project.accountId]}
+                value={modelSetting}
+                noneLabel="Let 10db choose"
+                onChange={setModelSetting}
+              />
+              <EffortPinSelect
+                label="Effort"
+                description="For every step. Automatic follows the playbook."
+                value={effortPin}
+                onChange={setEffortPin}
+              />
+              {pullRequests ? (
+                <LandingField
+                  baseBranch={project.baseBranch}
+                  value={landing}
+                  error={landingError}
+                  onChange={(draft) => {
+                    setLanding(draft);
+                    setLandingError(null);
+                  }}
+                />
+              ) : null}
+            </Stack>
+          </Collapse>
+        </Box>
+        <WhereWorkRuns project={project} tasks={TasksMade.One} />
       </Stack>
     </form>
   );

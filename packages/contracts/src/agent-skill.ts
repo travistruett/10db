@@ -4,8 +4,9 @@ import { z } from 'zod';
 export const SKILL_VERSION_HEADER = 'x-10db-skill-version';
 
 /**
- * The file in the daemon's data dir holding the skill's own bearer token, made fresh at each start. A call that
- * presents it is an agent's, never the builder's; the window reads only `ui-token`.
+ * The file in the daemon's data dir holding the agents' bearer token (the 10db-task skill's and the builder
+ * bridge's), made fresh at each start. A call that presents it is an agent's, never the builder's; the installed
+ * app's window holds a token of its own that no file has.
  */
 export const AGENT_SKILL_TOKEN_FILE = 'agent-skill-token';
 
@@ -108,15 +109,42 @@ export const AgentSkillLink = z.object({
 });
 export type AgentSkillLink = z.infer<typeof AgentSkillLink>;
 
+/** The name 10db's MCP server has in an agent tool's own settings; an entry of another command keeps it. */
+export const BUILDER_MCP_SERVER = '10db-builder';
+
+/**
+ * What 10db did about its MCP server in one agent tool's settings: not looked yet, added it, left it out (the
+ * switch is off), left alone an entry of that name that is the builder's, theirs from the start or 10db's with a
+ * change of theirs, found no such tool in use here, or could not.
+ */
+export const AgentServerState = {
+  Checking: 'checking',
+  Added: 'added',
+  NotAdded: 'not_added',
+  LeftAsIs: 'left_as_is',
+  NotInstalled: 'not_installed',
+  Failed: 'failed',
+} as const;
+export type AgentServerState = (typeof AgentServerState)[keyof typeof AgentServerState];
+
+export const AgentServer = z.object({
+  tool: z.enum(AgentSkillTool),
+  state: z.enum(AgentServerState),
+  /** Why it failed, in words; null for every other state. */
+  reason: z.string().nullable(),
+});
+export type AgentServer = z.infer<typeof AgentServer>;
+
 export const AgentSkillStatus = z.object({
   enabled: z.boolean(),
   installable: z.union([z.literal(true), z.object({ reason: z.enum(AgentSkillNotInstallable) })]),
   /** The version this daemon ships; null when it ships none. */
   version: z.string().nullable(),
-  /** The version of the copy in `installedPath`; null when there is none. */
+  /** The version of the installed copy; null when there is none. */
   installedVersion: z.string().nullable(),
-  installedPath: z.string(),
   links: z.array(AgentSkillLink),
+  /** 10db's MCP server in each agent tool; empty where this daemon registers none, or is too old to say. */
+  servers: z.array(AgentServer).default([]),
   /** The last install's failure, in words; null when it succeeded or never ran. */
   error: z.string().nullable(),
 });

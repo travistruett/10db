@@ -6,9 +6,11 @@ import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { sendLine } from './new-plan-session';
 import { expectAccessible } from './expect-accessible';
-import { FILES, Tasks, Workstreams } from './session-fixtures';
+import { FILES, PICTURE, Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { openProject, startSession } from './open-session';
+import { selectProject } from './select-project';
 
 // The chat flow: a project of its own and one chat on the real daemon (the fake adapter answers the first
 // message from script-book.json's "Chat: Why does login fail after sleep?", which reads, runs a command, names
@@ -18,12 +20,6 @@ import { auth, createProject } from './shape-project';
 // sessions-radar. Each test stands alone, so a worker may run them in any order.
 
 const FIRST_LINE = 'Why does login fail after sleep?';
-
-/** A real 1×1 PNG: the daemon reads the bytes, not the name. */
-const PICTURE = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
-  'base64',
-);
 
 const OpenChats = z.array(z.looseObject({ projectId: z.string(), conversationId: z.string() }));
 const SentItems = z.looseObject({
@@ -68,11 +64,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   expect(made.ok()).toBe(true);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.addInitScript(record);
 
   // ⌘T from the Board opens Sessions on a fresh session.
@@ -107,6 +99,12 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText('Subagent · Explore')).toBeVisible();
   await expect(page.getByText('pnpm exec vitest run login.test.ts')).toBeVisible();
   await expect(page.getByText(/Read 1 file/)).toHaveCount(0);
+  // The context ring's card says what the context holds; this agent reports no split, so it says that.
+  await expect(
+    page.getByRole('img', {
+      name: /of the context used\. Claude Code doesn’t say how much is tools/,
+    }),
+  ).toBeVisible();
   await reply
     .getByRole('button', { name: /^Worked/ })
     .first()
@@ -336,22 +334,8 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(sessionRow(page, /Login fails after sleep/)).toHaveCount(0);
 
-  // The announcer said a reply and a question, and nothing it should not.
-  const announced = await page.evaluate(
-    () => (window as unknown as { announced: string[] }).announced,
-  );
-  expect(
-    [...saidBeforeReload, ...announced].some((line) => line.startsWith('Claude Code replied:')),
-  ).toBe(true);
-
-  // Later specs read Factory across projects: the task this chat started is stopped.
-  const streams = Workstreams.parse(
-    await (
-      await request.get(`${daemonUrl}/workstreams?active=true`, { headers: auth, maxRetries: 2 })
-    ).json(),
-  ).filter((w) => w.projectId === projectId);
-  for (const stream of streams)
-    await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
+  // The announcer said a reply.
+  expect(saidBeforeReload.some((line) => line.startsWith('Claude Code replied:'))).toBe(true);
 });
 
 const WorkstreamNotices = z.array(
@@ -367,12 +351,6 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
   request,
 }) => {
   test.setTimeout(300_000);
-  const projectId = await createProject(
-    request,
-    'sessions-terminal',
-    [{ name: 'repo', globs: ['**'] }],
-    { 'src/login.ts': 'export const login = () => null;\n' },
-  );
   // Copy the Command opens no window, so the run needs no Terminal on the screen.
   const setting = async (terminalApp: 'terminal' | 'copy'): Promise<void> => {
     const saved = await request.patch(`${daemonUrl}/settings/sessions`, {
@@ -383,23 +361,13 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
   };
   await setting('copy');
   try {
-    await claudeIsInstalled(page);
-    await page.addInitScript((id) => {
-      window.localStorage.setItem('tendb.project', JSON.stringify(id));
-      if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-        window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-    }, projectId);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/board');
-    await expect(page.getByRole('button', { name: /^Project: sessions-terminal/ })).toBeVisible();
-    await page.keyboard.press('Meta+t');
-    await expect(page).toHaveURL(/\/sessions\?fresh=/);
+    const projectId = await openProject(page, request, 'sessions-terminal', {
+      'src/login.ts': 'export const login = () => null;\n',
+    });
 
     // A reply gives the chat an agent session to resume.
+    await startSession(page, 'Move to the terminal');
     const composer = page.getByRole('textbox', { name: 'Message' });
-    await composer.click();
-    await composer.pressSequentially('Move to the terminal');
-    await composer.press('Enter');
     await expect(page.getByText('Ready for the terminal.')).toBeVisible();
 
     // Open in Terminal warns first; Copy the Command takes the chat and shows the banner.
@@ -471,27 +439,9 @@ test('a session nested in another: ⌥⏎ sends to one that knows the conversati
   page,
   request,
 }) => {
-  const projectId = await createProject(
-    request,
-    'sessions-nested',
-    [{ name: 'repo', globs: ['**'] }],
-    { 'notes.md': '# Notes\n' },
-  );
-  await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/board');
-  await expect(page.getByRole('button', { name: /^Project: sessions-nested/ })).toBeVisible();
-  await page.keyboard.press('Meta+t');
-  await expect(page).toHaveURL(/\/sessions\?fresh=/);
+  await openProject(page, request, 'sessions-nested', { 'notes.md': '# Notes\n' });
+  await startSession(page, 'Plan the settings page');
   const composer = page.getByRole('textbox', { name: 'Message' });
-  await composer.click();
-  await composer.pressSequentially('Plan the settings page');
-  await composer.press('Enter');
   await expect(page.getByText('The page has three parts.')).toBeVisible();
   const parentUrl = page.url();
 

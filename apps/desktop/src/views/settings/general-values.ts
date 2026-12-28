@@ -23,50 +23,19 @@ import {
 } from '@10db/contracts';
 
 /**
- * The seed names trimmed and without blanks, or the contract's message for the first rule they
- * break (a name that is not one directory, or more names than a project may seed).
+ * The names trimmed and without blanks, or the contract's message for the first rule they break as the
+ * project's `key`, else `fallback`.
  */
-export function checkSeedNames(names: readonly string[]): {
-  readonly names: string[];
-  readonly error: string | null;
-} {
+function checkNames(
+  key: 'worktreeSeed' | 'isolate' | 'generatedPaths',
+  names: readonly string[],
+  fallback: string,
+): { readonly names: string[]; readonly error: string | null } {
   const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
-  const checked = ProjectPatch.safeParse({ worktreeSeed: trimmed });
+  const checked = ProjectPatch.safeParse({ [key]: trimmed });
   return {
     names: trimmed,
-    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the seed names'),
-  };
-}
-
-/**
- * The isolate names trimmed and without blanks, or the contract's message for the first rule they
- * break (a name that is not an area or hazard name, or more names than a project may list).
- */
-export function checkIsolateNames(names: readonly string[]): {
-  readonly names: string[];
-  readonly error: string | null;
-} {
-  const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
-  const checked = ProjectPatch.safeParse({ isolate: trimmed });
-  return {
-    names: trimmed,
-    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the area names'),
-  };
-}
-
-/**
- * The generated paths trimmed and without blanks, or the contract's message for the first rule they
- * break (a path that is not relative or names a pattern, or more paths than a project may list).
- */
-export function checkGeneratedPaths(names: readonly string[]): {
-  readonly names: string[];
-  readonly error: string | null;
-} {
-  const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
-  const checked = ProjectPatch.safeParse({ generatedPaths: trimmed });
-  return {
-    names: trimmed,
-    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the paths'),
+    error: checked.success ? null : (checked.error.issues[0]?.message ?? fallback),
   };
 }
 
@@ -82,6 +51,8 @@ export interface GeneralValues {
   readonly generatedPaths: readonly string[];
   /** Rebuilds the generated paths after a merge; '' means none, which paths can't be saved without. */
   readonly regenerateCommand: string;
+  /** '' means off: no flaky test file is set aside. */
+  readonly flakeQuarantineAfter: number | '';
   readonly maxLanes: number | '';
   /** Whether a free lane starts the top Ready task by itself. */
   readonly autoStart: boolean;
@@ -194,6 +165,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     precheckCommand: project.precheckCommand ?? '',
     generatedPaths: project.generatedPaths,
     regenerateCommand: project.regenerateCommand ?? '',
+    flakeQuarantineAfter: project.flakeQuarantineAfter ?? '',
     maxLanes: project.maxLanes,
     autoStart: project.autoStart,
     autoStartPerDay: project.autoStartPerDay,
@@ -295,12 +267,16 @@ export function checkGeneral(
   // The daemon refuses a pre-check without a gate command, and a gate command cleared under one.
   if (precheckCommand !== '' && gateCommand === '') errors.precheckCommand = PRECHECK_NEEDS_GATE;
   const regenerateCommand = values.regenerateCommand.trim();
-  const checkedGenerated = checkGeneratedPaths(values.generatedPaths);
+  const checkedGenerated = checkNames('generatedPaths', values.generatedPaths, 'Check the paths');
   if (checkedGenerated.error !== null) errors.generatedPaths = checkedGenerated.error;
   else if (checkedGenerated.names.length > 0 && regenerateCommand === '')
     errors.regenerateCommand = GENERATED_PATHS_NEED_COMMAND;
   else if (checkedGenerated.names.length === 0 && regenerateCommand !== '')
     errors.generatedPaths = REGENERATE_NEEDS_PATHS;
+  const flakes = values.flakeQuarantineAfter;
+  if (flakes !== '' && (!Number.isInteger(flakes) || flakes < 2 || flakes > 20))
+    errors.flakeQuarantineAfter =
+      'Enter a whole number from 2 to 20, or leave it empty to turn it off';
   if (values.maxLanes === '') errors.maxLanes = 'Enter the lane cap';
   if (
     values.autoStartPerDay === '' ||
@@ -339,10 +315,10 @@ export function checkGeneral(
   if (prefix !== '' && !PrTitlePrefix.safeParse(prefix).success)
     errors.prTitlePrefix = 'Enter a PR title prefix such as feat(app)';
   const teardown = values.copyTeardownCommand.trim();
-  const checkedSeed = checkSeedNames(values.worktreeSeed);
+  const checkedSeed = checkNames('worktreeSeed', values.worktreeSeed, 'Check the seed names');
   if (checkedSeed.error !== null) errors.worktreeSeed = checkedSeed.error;
   const seed = checkedSeed.names;
-  const checkedIsolate = checkIsolateNames(values.isolate);
+  const checkedIsolate = checkNames('isolate', values.isolate, 'Check the area names');
   if (checkedIsolate.error !== null) errors.isolate = checkedIsolate.error;
   const appUrlText = values.appUrl.trim();
   const appUrl = appUrlText === '' ? null : AppUrl.safeParse(appUrlText);
@@ -363,6 +339,8 @@ export function checkGeneral(
   const harnessText = values.claudeHarnessSettings.trim();
   const harnessProblem = harnessText === '' ? null : claudeHarnessNotes(harnessText).invalid;
   if (harnessProblem !== null) errors.claudeHarnessSettings = harnessProblem;
+  const readySelectorText = values.readySelector.trim();
+  if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const patch: { -readonly [K in keyof ProjectPatch]: ProjectPatch[K] } = {};
@@ -384,6 +362,8 @@ export function checkGeneral(
     patch.generatedPaths = checkedGenerated.names;
     patch.regenerateCommand = regenerate;
   }
+  const quarantine = values.flakeQuarantineAfter === '' ? null : values.flakeQuarantineAfter;
+  if (quarantine !== project.flakeQuarantineAfter) patch.flakeQuarantineAfter = quarantine;
   if (values.maxLanes !== '' && values.maxLanes !== project.maxLanes)
     patch.maxLanes = values.maxLanes;
   if (values.autoStart !== project.autoStart) patch.autoStart = values.autoStart;
@@ -435,8 +415,6 @@ export function checkGeneral(
   if (copyTeardownCommand !== commands.copyTeardownCommand)
     patch.copyTeardownCommand = copyTeardownCommand;
   if (values.copiesRunApp !== commands.copiesRunApp) patch.copiesRunApp = values.copiesRunApp;
-  const readySelectorText = values.readySelector.trim();
-  if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   const address = appUrl?.success ? appUrl.data : null;
   if (address !== project.appUrl) patch.appUrl = address;
   const devLogin = values.devLoginCommand.trim();

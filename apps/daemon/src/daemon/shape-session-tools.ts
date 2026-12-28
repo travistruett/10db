@@ -15,7 +15,7 @@ import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { HARNESS_TRAITS, sessionConfigDir, type AwsCredentialsExporter } from '../environment';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import type { ProtectedPath } from '../guard';
+import { realPathOrNull, type ProtectedPath } from '../guard';
 import {
   createPermissionBroker,
   createProjectMcpReader,
@@ -42,13 +42,9 @@ import {
   projectHooksForSession,
   readChatInstructions,
   yourMcpForSession,
+  yourSessionServers,
 } from '../session-setup';
-import {
-  skippedServersNote,
-  splitProjectMcp,
-  type ProjectMcp,
-  type YourSessionServer,
-} from '../sessions';
+import { skippedServersNote, splitProjectMcp, StartStep, type ProjectMcp } from '../sessions';
 import type { TakeoverServers } from '../takeover';
 import { privateHostProblem, type ShapePrepareInput, type ShapePrepared } from '../shape';
 import {
@@ -254,29 +250,8 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
         logger.warn({ stored }, 'a stored MCP approvals or switch value is not a shape 10db reads');
       },
     });
-    const yourServers = (
-      launched: LaneSession['yourMcpServers'],
-    ): Record<string, YourSessionServer> => ({
-      ...Object.fromEntries(
-        Object.entries(launched ?? {}).flatMap(([name, connect]) => {
-          const planned = yours.stdio[name];
-          return planned === undefined
-            ? []
-            : [[name, { connect, claudeName: null, claudeOAuth: null, codex: planned.codex }]];
-        }),
-      ),
-      ...Object.fromEntries(
-        Object.entries(yours.remote).map(([name, remote]) => [
-          name,
-          {
-            connect: { type: remote.type, url: remote.url, headers: remote.headers },
-            claudeName: remote.claudeName,
-            claudeOAuth: remote.oauth,
-            codex: remote.codex,
-          },
-        ]),
-      ),
-    });
+    const yourServers = (launched: LaneSession['yourMcpServers']) =>
+      yourSessionServers(yours, launched);
     return {
       projectMcp,
       problem,
@@ -424,6 +399,7 @@ export function createShapePreparer(
       switches,
       writableRoots,
     } = await plan(project);
+    input.onStartStep?.(StartStep.Setup);
     let session: LaneSession;
     // An attended chat's commands read the Mac but secrets. A Full access relay builds no profile from it.
     const opensReads = input.chat === true && input.relayOnly !== true;
@@ -489,6 +465,7 @@ export function createShapePreparer(
       };
     }
     const sandboxed = session;
+    input.onStartStep?.(StartStep.Sandbox);
     // Every way out from here leaves the sandbox removed: its sealed files can hold AWS credentials.
     try {
       for (const failure of sandboxed.mcpFailures)
@@ -530,15 +507,7 @@ export function createShapePreparer(
             ...(input.unsandboxedAsk === undefined
               ? {}
               : {
-                  unsandboxed: {
-                    agent: input.harness,
-                    mayRun: input.unsandboxedAsk.mayRun,
-                    changes: input.unsandboxedAsk.changes,
-                    bump: input.unsandboxedAsk.bump,
-                    background: input.unsandboxedAsk.background,
-                    remembers: input.unsandboxedAsk.remembers,
-                    checkoutState: input.unsandboxedAsk.checkoutState,
-                  },
+                  unsandboxed: { agent: input.harness, ...input.unsandboxedAsk },
                 }),
           },
           ...(input.limits === undefined ? {} : { limits: input.limits }),
@@ -653,6 +622,12 @@ export function createShapePreparer(
             agent: input.harness,
           },
         ),
+        browser: {
+          copy: realPathOrNull(sandboxed.spec.checkout) ?? sandboxed.spec.checkout,
+          tempDir: realPathOrNull(sandboxed.tmpDir) ?? sandboxed.tmpDir,
+          fileAccess: sandboxed.fileAccess,
+          members: () => sandboxed.processMembers(),
+        },
         trackProcesses: (pid) => {
           tracked = true;
           void sandboxed.trackProcesses({ pid, startedAt: null });

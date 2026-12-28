@@ -33,14 +33,16 @@ favors legibility and calm over decoration.
   up. A card that can't move (In progress, Needs you, Done) says why in a tooltip. The card's actions menu
   sits in its corner and keeps its own clicks and keys. Human columns sit left of the system columns,
   and Needs you is the first of those: what waits on the builder is read before what is on its way.
-  Open columns flex (`flex: 1 1 0`) between 260 and 380 px, so they fill the window and a card gets
-  about 300 px; the board scrolls sideways only when the open columns can't fit at 260 px. An empty
+  Open columns flex (`flex: 1 1 0`) between 216 and 380 px, so they fill the window; the board scrolls
+  sideways only when the open columns can't fit at 216 px. It runs to the content's edges and fades there, so a
+  column past an edge is seen to go on, and an open card is kept clear of its drawer. An empty
   column folds to a 44 px rail: its label turned on its side and its count. The rail is the column's
   drop target, so it still takes a card. Ready stays open while empty, because its foot holds Add
   Task. The builder can collapse the human columns (Icebox among them) and Done with the chevron in
   the column's header, and open a rail again with the chevron on it; the choice is remembered per
   project in this browser (`localStorage`, `tendb.board-collapsed.<project id>`), not on the daemon.
-  A card's face is the task's short name (weight 500, at most two lines; the whole title is its tooltip) and at
+  A card's face is the task's short name (regular weight, so the column names lead, and 500 only on a card that
+  asks something; at most two lines; the whole title is its tooltip) and at
   most **one short line**, the thing the builder would act on or wait for ("Asks you a question", "3 review
   problems", "After Export invoices", "2nd in line"). A card its column already explains has no line. A run under
   way adds a thin track of its steps. Cards of one goal that sit together share the goal's title once, above the
@@ -63,8 +65,7 @@ favors legibility and calm over decoration.
     its Needs you panel and its project cards, and every page-level table or chart (Knowledge's lists, the
     Plan record's tables, each Settings table, Factory's Metrics tables). It takes the card tone
     (`--tendb-color-card`: `bg_1` in dark, `bg_0` in light) and the `lift` shadow (`--tendb-elevation-raised`),
-    and no border besides; a Board card wears an edge only while it asks or is open, and a filter tile (Evals' four counts) that is
-    selected takes a border in its own color.
+    and no border besides; a Board card wears an edge only while it asks or is open.
   - **2, overlay:** what floats above the page. Menus, popovers, hover cards, tooltips and a card in flight take the `float`
     shadow (`Popover`'s default in `theme.ts`, which they all render through); a drawer and the sidebar sheet
     cast the sheet's own shadow (see Surfaces), and a modal Mantine's.
@@ -99,7 +100,7 @@ favors legibility and calm over decoration.
   worded from the failure kind the daemon records, and its Retry half from the rule the daemon's retry
   follows, so after a review's rejection at the retry limit it names the earlier step that runs again. A run
   with no kind, or one this build doesn't know, gets a generic line. The card says it in three or four words
-  ("Checks keep failing"), and the raw reason is the drawer's Error row. Factory turns it round: a stopped line in a project says
+  ("Checks keep failing"), and the drawer has the raw reason under its headline. Factory turns it round: a stopped line in a project says
   why it stopped, with Retry and Close Task at its end, and its dot opens a hover card with the plain line and the
   whole reason. A run 10db tried again and gave up on is stopped, not failed: its marks are gray, and red is for a
   failure of a kind 10db doesn't take on.
@@ -109,9 +110,18 @@ favors legibility and calm over decoration.
   tabs. **Brief**, the default, reads in the order the builder needs it:
   1. where the task stands in the card's own words, one plain sentence on what that means for them, and at most
      one filled button; or, when the task asks something, the question itself with its answers, answered here;
-  2. what it promises, one line each, checked once a review accepted it;
-  3. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
-     its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn.
+  2. **Try it yourself**, for a task whose app can run: a block on the panel tone, the one part of the Brief that is
+     a thing to use. It says what starting takes, then the step the start is on with a bar and the last line it
+     printed, then the address with Open App and Stop, or why it didn't start and the end of its output, there until
+     the next try. Open in Editor sits beside it while the task's own copy stands. Its button is the filled one only
+     when nothing above it is;
+  3. **Acceptance criteria**, one line each, checked once a review accepted it. A task with none says why they matter
+     in one sentence and offers **Suggest Some**, which asks in Chat, and **Write Them**. A suggested list is lines
+     with a checkbox, each line editable where it stands, over **Add N Criteria** and Dismiss; it stands here and
+     under the answer in Chat until one of them is pressed;
+  4. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
+     its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn, and one
+     whose value says it all has no chevron: a branch is its name and a button that copies it.
 
   **Chat** is what the builder asked about the task and the answers, with a button for each action an answer offers.
   The box to ask in is the drawer's foot on every tab: one line at rest, and while it is used it grows upward with two
@@ -162,7 +172,7 @@ favors legibility and calm over decoration.
 - **A task row** on that page is one line in a group: Stopped, Needs You, In Progress, In Review, Ready, Not Started,
   Merged, in that order, a group with nothing in it not drawn. It holds the name the task's Board card has, in the text
   color, the card's own few words with their icon and color, the pull request as an icon and a short age ("13d"), each on
-  its own edge down the list. What the group says the row doesn't, so a merged row is a name and an age, dimmed. It
+  its own edge down the list; where the list is narrow the name wraps and those few words go under it. What the group says the row doesn't, so a merged row is a name and an age, dimmed. It
   opens the task's drawer over the page, where every action is.
 - **Content width:** a view's content grows to one of two widths, then centres in the content area: **Reading**
   (720 px) for prose and conversation (a session, the Inbox's card, a Plan's record, the Workbench setup) and
@@ -268,7 +278,8 @@ favors legibility and calm over decoration.
   foot of the content, a hairline above (`card-actions.tsx`), so its answers stay in one place however long the card
   is: on the left the ways out as default buttons (View Task, which opens the task's drawer over the Inbox, Open
   Session, Open on GitHub, Full Diff), on the right the answers with one filled primary, and the answer's error on a
-  line over them. Send Back turns the bar into a composer: a required note grows up out of the bar, focused, with
+  line over them. Over the answers is one line to ask about the card (`card-ask.tsx`), which grows upward while it is
+  used; the question and its answer end the card's own text, as words alone, in the page's scroll. Send Back turns the bar into a composer: a required note grows up out of the bar, focused, with
   Cancel and Send It Back ⌘↵, and Esc cancels. 10db's own cards and a pass's pages keep their buttons in their
   flow. A field's label
   never says "(optional)": the placeholder says Optional.
@@ -340,8 +351,10 @@ favors legibility and calm over decoration.
 - **Forms:** textareas autosize and start small (one or two rows). The actions sit `xl` below the last
   field. A field's error goes on the field; a submit's error goes beside its submit button, never
   above the form where it can be scrolled away.
-- **Modals:** a form modal is centered, with a header and a footer of actions that stay put while its
-  body scrolls.
+- **Modals:** the buttons sit at the right, 40 px below the content, in every modal: `ModalActions`
+  (`apps/desktop/src/shell/modal-actions.tsx`) sets the distance, so a modal never spaces its own buttons. A long
+  form uses `FormModal`, whose header and footer of actions stay put while its body scrolls, at the same distance.
+  A modal is as wide as its content reads well: 440 px for a question, about 520 for steps or a short form.
 - **Navigation:** the sidebar's rail holds the sections, global ones above the project's, with Settings at the
   foot. It is labelled (200 px) and ⇧⌘S switches it to icons only (76 px, each name in a tooltip), remembered. The
   active row fills with `bg2`; hover is half of it. The project is a row of its tile and name (a tile alone when
@@ -369,5 +382,11 @@ favors legibility and calm over decoration.
   right-aligned. A status is dimmed text after the
   name, never a pill, in a dense list. Violet marks a role's pick in Settings › Models; orange stays
   paused.
-- **Accessibility:** the builder is the only user, so accessibility and narrow windows are not work unless
-  they ask. jsx-a11y lint still runs; no axe checks are added, and an existing one that blocks a change may go.
+- **Phone widths:** every view works at 360 to 430 px, where the phone's app shows it
+  (`docs/architecture/decisions/2026-12-26-the-phone-does-what-the-window-does.md`). It lays itself out by its own width
+  with a container query, not by the window's. Words wrap and are never cut: there is no tooltip to say the rest. A
+  field goes under its label, a page's controls under its byline, and a table's row becomes a card (`RecordTable`, or
+  `StackingTable` for one written by hand). What only a finger changes (taller rows, a ⋯ that is always there, no
+  "drop it here") hangs on `useFrameSlots().listFirst` or `@media (hover: none)`.
+- **Accessibility:** the builder is the only user, so accessibility is not work unless they ask. jsx-a11y lint
+  still runs; no axe checks are added, and an existing one that blocks a change may go.

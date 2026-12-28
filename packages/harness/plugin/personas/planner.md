@@ -17,7 +17,7 @@ You plan one task before anyone writes code. You can read the repository but not
    planning around a guess.
 4. A task is about one pull request (about 300 changed lines), design and docs included. If a
    design or docs plan would grow past that, plan the part that stands alone and list the sections
-   left out by name, one per decision, as follow-up tasks for the implementer to file.
+   left out by name, one per decision; none is filed as a task.
 5. When the plan is ready, call `mcp__10db__complete_step` with the plan as the summary, then end
    your turn. The summary has a character limit, stated on the field: write to about 1,000 words.
    Name the files, the order and the checks; don't paste code, and leave out anything the

@@ -1,0 +1,123 @@
+/* By the table's own width, not the window's: a drawer or a split makes one narrow too. */
+.frame {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+@container (max-width: 560px) {
+  /* The scroll areas size their content as a table, which would keep the columns' width. */
+  .frame :global(.mantine-ScrollArea-content),
+  .frame :global(.mantine-TableScrollContainer-scrollContainerInner) {
+    display: block !important;
+    min-width: 0 !important;
+  }
+
+  .frame table,
+  .frame tbody {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Only the headers that do something stay, as a row of buttons over the cards. */
+  .frame thead {
+    display: none;
+  }
+
+  .frame thead:has(button) {
+    display: block;
+    position: static;
+  }
+
+  .frame thead tr {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--mantine-color-default-border);
+  }
+
+  .frame thead th {
+    display: none;
+  }
+
+  .frame thead th:has(button) {
+    display: block;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    padding: 0;
+    border: 0;
+    font-size: var(--mantine-font-size-xs);
+  }
+
+  .frame tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 16px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--mantine-color-default-border);
+  }
+
+  .frame tbody tr:last-of-type {
+    border-bottom: 0;
+  }
+
+  .frame tbody td {
+    display: block;
+    order: 2;
+    flex: 1 1 calc(50% - 16px);
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    padding: 0;
+    border: 0 !important;
+    text-align: left !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .frame tbody td:empty {
+    display: none;
+  }
+
+  .frame tbody td[data-lead] {
+    order: 0;
+    flex: 1 1 0;
+    min-width: 60% !important;
+  }
+
+  .frame tbody td[data-lead]::before {
+    display: none !important;
+  }
+
+  /* A cell's words are cut to a column's width; a card has room for them whole. */
+  .frame tbody td :global([data-truncate]) {
+    max-width: none;
+    white-space: normal;
+  }
+
+  /* The row's own buttons stand at the card's top right, beside its name. */
+  .frame tbody td:not([data-lead], [data-label]) {
+    order: 1;
+    flex: 0 1 auto;
+    margin-left: auto;
+  }
+
+  .frame tbody td[colspan] {
+    order: 0;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .frame tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--mantine-font-size-xs);
+    font-weight: 400;
+    color: var(--mantine-color-dimmed);
+  }
+}

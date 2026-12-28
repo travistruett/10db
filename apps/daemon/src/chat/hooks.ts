@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { ConversationFileId, SessionId, ShapeId } from '@10db/contracts';
 import {
+  BrowserToolName,
   ChatToolName,
   FolderAsker,
   JudgeDecision,
@@ -14,6 +15,7 @@ import {
   NestedKnows,
   DeniedBy,
   ShapeEventKind,
+  isFromAgent,
   parseItemBody,
   InvalidError,
   Provider,
@@ -42,6 +44,7 @@ import {
   hasItemOfKind,
   listItems,
   listPrecedents,
+  listProjects,
   planIdOfChat,
   planOfChat,
   planOfConversation,
@@ -72,14 +75,17 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import type { CommittedReader, ComposeServices } from '../folders';
+import { realPathOrNull } from '../guard';
 import { createHookJudge, createLimitNotes } from '../inbox';
 import type { Judge } from '../judge';
 import { principlesBrief } from '../knowledge';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
 import {
   fullAccessSettings,
+  StartStep,
   type ExploreProfile,
   type FullAccessSettings,
   type SessionHandle,
@@ -109,6 +115,9 @@ import {
 } from '../trust';
 import { digestText, type AttachedFileLines } from './brief';
 import {
+  FULL_ACCESS_BROWSER_ASK,
+  FULL_ACCESS_JUDGED_BROWSER_TOOLS,
+  isJudgedBrowserTool,
   judgeChatCall,
   judgeFullAccessCall,
   outsideSandboxRefusal,
@@ -184,6 +193,11 @@ const WEB_SWITCH_OFF = 'The Web switch is off for this project, so this chat has
 const READ_TOOLS = ['Read', 'Grep', 'Glob', 'Skill'] as const;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'] as const;
 const AGENT_TOOLS = ['Task', 'Agent'] as const;
+/**
+ * Claude Code defers MCP tools only where its search is one of the session's built-ins: without it every
+ * connected server's definitions are sent on every request.
+ */
+const SEARCH_TOOLS = ['ToolSearch'] as const;
 /** The file tools a chat edits with, judged on each call by whether its turn holds Your folder. */
 const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'] as const;
 /** Named so that a built-in that watches without end never reaches a chat. */
@@ -191,6 +205,10 @@ const WATCH_TOOLS = ['Monitor'] as const;
 
 /** Every chat tool as the session names it on 10db's own server. */
 export const CHAT_MCP_TOOLS: readonly string[] = Object.values(ChatToolName).map(
+  (name) => `mcp__10db__${name}`,
+);
+
+const BROWSER_MCP_TOOLS: readonly string[] = Object.values(BrowserToolName).map(
   (name) => `mcp__10db__${name}`,
 );
 
@@ -202,16 +220,19 @@ const PLAN_MCP_TOOLS: readonly string[] = Object.values(ShapeToolName).map(
 /**
  * A chat's tools by whether it has a sandbox to run commands in. The web tools stay out of
  * `allowedTools`: an allow rule would approve a call before auto mode's classifier sees it, and with
- * no judge the hook refuses them.
+ * no judge the hook refuses them. `anyLoopback` is a Full access chat, whose browser reaches any server on
+ * this Mac: the tools that can change one stay out too.
  */
 export function chatProfile(
   sandboxed: boolean,
+  anyLoopback = false,
 ): Omit<ExploreProfile, 'kind' | 'systemPrompt' | 'judge'> {
   return {
     tools: [
       ...READ_TOOLS,
       ...WEB_TOOLS,
       ...AGENT_TOOLS,
+      ...SEARCH_TOOLS,
       ...(sandboxed ? ['Bash', ...EDIT_TOOLS] : []),
     ],
     // The tools that reach GitHub are left off: an allow rule would approve them before any judge sees them.
@@ -221,6 +242,11 @@ export function chatProfile(
       'Glob',
       'Skill',
       ...CHAT_MCP_TOOLS.filter((tool) => !JUDGED_CHAT_TOOLS.has(tool.slice('mcp__10db__'.length))),
+      // A contained chat's browser reaches only what the chat started, so it never asks.
+      ...BROWSER_MCP_TOOLS.filter(
+        (tool) =>
+          !anyLoopback || !FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(tool.slice('mcp__10db__'.length)),
+      ),
       // Plan's tools never ask, and every session has them: the confinement judges who calls which, and a
       // session started before its plan could not gain them later.
       ...PLAN_MCP_TOOLS,
@@ -304,14 +330,21 @@ export interface ChatHooksDeps {
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
   readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
+  /** Closes a session's browser once the session ends; absent, no chat has one. */
+  readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
 }
 
-/** A builder message's words for the session: under its id, with each picture not sent as a block named by path. */
+/**
+ * A message's words for the session: under its id, with each picture not sent as a block named by path. An agent's
+ * mark opens a line of its own.
+ */
 function messageText(message: DeliverableMessage, blocks: ReadonlySet<string>): string {
   const paths = message.files
     .filter((f) => !blocks.has(f.id))
     .map((f) => `[picture] ${f.storedPath}`);
-  return [`[m:${message.id}] ${message.body}`, ...paths].join('\n');
+  const id = `[m:${message.id}]`;
+  const said = isFromAgent(message.body) ? [id, message.body] : [`${id} ${message.body}`];
+  return [...said, ...paths].join('\n');
 }
 
 /** The presses whose note carries an ask for the session: Plan's reviews and the Figma presses. */
@@ -635,6 +668,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
 
     turnAccess: (conv) => turnAccess.get(chatOf(conv).id) ?? null,
 
+    fullAccess: (conv) => chatOf(conv).fullAccess,
+
     onState(conv, to) {
       const chat = chatOf(conv);
       if (BUSY.has(to)) {
@@ -684,12 +719,20 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       return limitsOf(deps.launch(conv.projectId, conv.model, conv.effort));
     },
 
+    // A message pushed and never seen taken is looked for in the thread, where the agent can be read back.
+    readBackSpec(conv) {
+      const launch = deps.launch(conv.projectId, conv.model, conv.effort);
+      const { root } = chatRoot(withWorktreeOnDisk(chatOf(conv)), { repoPath: launch.cwd });
+      return Promise.resolve({ account: launch.account, env: launch.env, cwd: root });
+    },
+
     async spec(conv, start) {
       const chat = chatOf(conv);
       const launch = deps.launch(conv.projectId, conv.model, conv.effort);
       const limits = limitsOf(launch);
       // A chat asks for its agent's judge, as Plan does; 10db's judge where it is the account's and ready.
       const tendbReady = (await deps.judge?.ready(JudgeDecision.CrossesLimit)) ?? false;
+      start.onStartStep?.(StartStep.Judge);
       const judge = startingJudge(deps.judgeOf(launch.account, launch.modelId), true, tendbReady);
       const project = getProject(state.db, conv.projectId);
       const { root } = chatRoot(withWorktreeOnDisk(chat), { repoPath: launch.cwd });
@@ -786,6 +829,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...(root === launch.cwd ? {} : { checkout: root }),
         signal: ending.signal,
         observer: start.observer,
+        ...(start.onStartStep === undefined ? {} : { onStartStep: start.onStartStep }),
         limits: limitNotes,
         chat: true,
         ...(asksOutside
@@ -846,11 +890,56 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           : null;
       let noSubagents = false;
       let opened: SessionHandle | null = null;
+      // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
+      // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
+      const open = fullOwn
+        ? { docker: true, localhost: true }
+        : sessionDevAccess(project, {
+            sandboxed: (ready?.sandbox ?? null) !== null,
+            writes: writable,
+          });
+      // The browser over what the chat started itself, or, with Full access, over any server on this Mac.
+      const host =
+        full !== null || fullOwn
+          ? {
+              copy: realPathOrNull(root) ?? root,
+              tempDir: chatFolder(deps.dataDir, conv.id),
+              fileAccess: null,
+              members: () => [],
+              loopback: true,
+              anyLoopback: true,
+              docker: false,
+            }
+          : ready?.browser === undefined
+            ? null
+            : { ...ready.browser, loopback: open.localhost, docker: open.docker };
+      const browser: LaneBrowserSession | null =
+        host === null
+          ? null
+          : {
+              ...host,
+              sessionId: start.sessionId,
+              projectId: project.id,
+              owner: {
+                kind: 'chat',
+                conversationId: conv.id,
+                picturesDir: chatFolder(deps.dataDir, conv.id),
+              },
+              registeredCheckouts: listProjects(state.db).map(
+                (other) => realPathOrNull(other.repoPath) ?? other.repoPath,
+              ),
+              builderApp: null,
+              runtimeApp: null,
+              copySignIn: null,
+            };
       deps.live.open(conv.id, {
         sessionId: start.sessionId,
         observer: start.observer,
         signal: ending.signal,
         planRules,
+        ...(browser === null
+          ? { noBrowser: 'This chat has no sandbox, so 10db can’t give it a browser.' }
+          : { browser }),
         noSubagents: () => noSubagents,
         // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
         // message steered into the turn, under 10db's own caption and never the tool's text.
@@ -902,6 +991,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             outsideForget.delete(chat.id);
           if (owedRules.get(conv.id)?.sessionId === start.sessionId) owedRules.delete(conv.id);
           deps.live.end(conv.id, start.sessionId);
+          // Before the sandbox goes: the browser reaches only what that sandbox's processes serve.
+          try {
+            await deps.endLaneBrowser?.(start.sessionId);
+          } catch (error) {
+            log.warn(
+              { err: error, conversationId: conv.id },
+              'a chat session’s browser could not be closed',
+            );
+          }
           try {
             await ready?.release();
           } catch (error) {
@@ -952,14 +1050,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(log));
       const claudeConnectors =
         (ready?.claudeConnectors ?? false) && usesClaudeAiConnectors(harness, launch.account.kind);
-      // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
-      // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
-      const open = fullOwn
-        ? { docker: true, localhost: true }
-        : sessionDevAccess(project, {
-            sandboxed: (ready?.sandbox ?? null) !== null,
-            writes: writable,
-          });
       const policyOf = (compose: ComposeServices | null): TrustPolicy =>
         buildTrustPolicy({
           surface: TrustSurface.Chat,
@@ -1065,7 +1155,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
                   }`,
-            ...chatProfile(full !== null || fullOwn || ready?.commands !== undefined),
+            ...chatProfile(
+              full !== null || fullOwn || ready?.commands !== undefined,
+              full !== null || fullOwn,
+            ),
             ...(plan === undefined
               ? {}
               : {
@@ -1178,6 +1271,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       secretFiles: access.secretFiles ?? [],
                       preExisting: [],
                       setupReads: access.setupReads ?? [],
+                      // Codex's Full access chat is the one of the two that 10db's judge watches.
+                      ...(fullOwn ? { judgedOwnTools: FULL_ACCESS_JUDGED_BROWSER_TOOLS } : {}),
                     },
                     policy: policy ?? policyOf(null),
                     allowLines: () => projectGrantLines(state.db, project.id),
@@ -1192,6 +1287,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                         { ...access, judge: JudgeKind.Rules },
                         folder,
                       );
+                      // A Full access chat's browser reaches any server on this Mac, so with no judge to read
+                      // the call the builder decides.
+                      if (
+                        fullOwn &&
+                        floor.decision === 'allow' &&
+                        isJudgedBrowserTool(req.toolName)
+                      )
+                        return { decision: 'ask', reason: FULL_ACCESS_BROWSER_ASK };
                       // A rewrite of the call is the guard's; its decision is what the floor gives.
                       return 'updatedInput' in floor ? { decision: 'allow' } : floor;
                     },
@@ -1324,19 +1427,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     outgoing(conv, item, session) {
       const shapeId = planOf(conv);
       const carried = session.fresh ? { bytes: 0, pictures: 0 } : carriedBy(conv, session.limits);
-      const spent = carried.bytes;
+      const spent = carried.bytes + session.bytesAhead;
+      // The starters ahead in the same message have used their share of what one message carries.
+      const limits = {
+        ...session.limits,
+        messageMaxBytes: session.limits.messageMaxBytes - session.bytesAhead,
+      };
       // How many pictures that is, with those of the starters ahead of this one in the same message.
       const held = session.picturesAhead + carried.pictures;
       const message = deliverable(state, item);
-      const out = outgoingMessage(
-        message,
-        spent,
-        session.limits,
-        false,
-        messageText,
-        randomUUID,
-        held,
-      );
+      const out = outgoingMessage(message, spent, limits, false, messageText, randomUUID, held);
       const attached =
         item.kind === ConversationItemKind.Message
           ? (parseItemBody(item.kind, item.body).attached ?? [])
@@ -1355,12 +1455,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         digest: session.digest,
         limits: session.limits,
         provider: providerKnown(conv),
-        carrying,
+        carrying: session.bytesAhead + carrying,
         carryingPictures: session.picturesAhead + out.images.length,
       });
       // The message's own pictures that the model's count left out: the builder is told with the send.
       const unsent = message.files.filter((file) => !file.inlineSent);
-      const reasons = pathImageReasons(unsent, unsent, spent, session.limits, held);
+      const reasons = pathImageReasons(unsent, unsent, spent, limits, held);
       const overCount = unsent.filter((file) => reasons.get(file.id) === 'too-many');
       // A session that started before its plan is owed the planning rules: they go first, and are owed no
       // longer once the send has happened, so a send that throws leaves them for the next message.

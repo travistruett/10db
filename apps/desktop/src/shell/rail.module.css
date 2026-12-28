@@ -97,10 +97,7 @@
   min-height: 8px;
 }
 
-/*
- * Labelled the foot is Settings on a row of its own, then the status icons in a row under it, so the
- * name is never cut by the icons beside it; icons only it stacks.
- */
+/* Labelled the foot is a row per item, the download status at the end of Settings' row; icons only it stacks. */
 .foot {
   flex: none;
   display: flex;
@@ -112,6 +109,11 @@
 .foot > .item {
   flex: 1 1 100%;
   min-width: 0;
+}
+
+/* The status takes the end of the row before it, so nothing moves when it comes or goes. */
+.foot > .item:has(+ .status) {
+  flex-basis: 0;
 }
 
 .rail:not([data-labelled]) .foot {
@@ -141,6 +143,14 @@
   flex: none;
   display: grid;
   margin: 4px 0 12px;
+}
+
+/* In the phone's bar the select stands at the end, after the title. */
+.tileHost[data-place='bar'] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  margin: 0;
 }
 
 /* The button is styled from its wrapper: the tooltip and combobox around it replace its own class. */

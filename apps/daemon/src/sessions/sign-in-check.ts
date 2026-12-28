@@ -22,13 +22,12 @@ const AuthStatus = z.looseObject({ loggedIn: z.boolean() });
 export function claudeAuthStatus(
   claudePath: string,
   env: Readonly<Record<string, string | undefined>>,
-  timeoutMs: number = AUTH_STATUS_MS,
 ): Promise<SignInState> {
   return new Promise((resolve) => {
     execFile(
       claudePath,
       ['auth', 'status', '--json'],
-      { env: { ...env }, timeout: timeoutMs, maxBuffer: 1_000_000 },
+      { env: { ...env }, timeout: AUTH_STATUS_MS, maxBuffer: 1_000_000 },
       (error, stdout) => {
         if (error && (error.killed === true || typeof error.code !== 'number')) {
           resolve('unknown');

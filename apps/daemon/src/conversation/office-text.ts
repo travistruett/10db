@@ -64,37 +64,45 @@ function runsOf(body: string, ns: 'w' | 'a'): string {
   }
 }
 
+/** A paragraph still open: where its line goes, and its XML outside the paragraphs inside it. */
+interface OpenParagraph {
+  readonly slot: number;
+  readonly parts: string[];
+}
+
 /**
- * The text of each paragraph of `xml`, where `ns` is `w` (Word) or `a` (PowerPoint). One forward scan
- * with `indexOf`: a part with openers and no closers is read once, never once per opener.
+ * The text of each paragraph of `xml`, where `ns` is `w` (Word) or `a` (PowerPoint), in the order they
+ * open. A Word text box puts paragraphs inside a paragraph, so open ones are stacked. One forward scan:
+ * a part with openers and no closers is read once, never once per opener.
  */
 function paragraphs(xml: string, ns: 'w' | 'a'): string[] {
-  const open = `<${ns}:p`;
-  const close = `</${ns}:p>`;
-  const found: string[] = [];
+  // `<w:pPr>` and the like are other elements.
+  const tag = new RegExp(`<(?:/${ns}:p>|${ns}:p(?=[\\s/>]))`, 'g');
+  const found: (string | undefined)[] = [];
+  const stack: OpenParagraph[] = [];
   let chars = 0;
-  let at = 0;
-  while (chars < MAX_PART_CHARS) {
-    const start = xml.indexOf(open, at);
-    if (start < 0) break;
-    at = start + open.length;
-    // `<w:pPr>` and the like are other elements.
-    const next = xml[at];
-    if (next !== '>' && !isSpace(next)) continue;
-    const tagEnd = xml.indexOf('>', at);
-    if (tagEnd < 0) break;
-    if (xml[tagEnd - 1] === '/') {
-      at = tagEnd + 1;
-      continue;
+  // Where the innermost open paragraph's own XML carries on.
+  let from = 0;
+  for (let match = tag.exec(xml); match !== null && chars < MAX_PART_CHARS; match = tag.exec(xml)) {
+    if (match[0].startsWith('</')) {
+      const done = stack.pop();
+      if (done === undefined) continue;
+      done.parts.push(xml.slice(from, match.index));
+      const line = runsOf(done.parts.join(''), ns);
+      chars += line.length + 1;
+      found[done.slot] = line;
+      from = tag.lastIndex;
+    } else {
+      const tagEnd = xml.indexOf('>', tag.lastIndex);
+      if (tagEnd < 0) break;
+      tag.lastIndex = tagEnd + 1;
+      if (xml[tagEnd - 1] === '/') continue;
+      stack.at(-1)?.parts.push(xml.slice(from, match.index));
+      stack.push({ slot: found.push(undefined) - 1, parts: [] });
+      from = tagEnd + 1;
     }
-    const end = xml.indexOf(close, tagEnd);
-    if (end < 0) break;
-    const line = runsOf(xml.slice(tagEnd + 1, end), ns);
-    chars += line.length + 1;
-    found.push(line);
-    at = end + close.length;
   }
-  return found;
+  return found.filter((line) => line !== undefined);
 }
 
 function unzipped(

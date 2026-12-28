@@ -6,13 +6,7 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import {
-  followUpSourceTask,
-  getTask,
-  projectFollowUpSources,
-  skipFollowUpSourceTask,
-  type DbReader,
-} from '@10db/db';
+import { followUpParentOf, getTask, projectFollowUpSources, type DbReader } from '@10db/db';
 
 /** The Linear issue a task reports to, and the task it reports for when that is another task's issue. */
 export interface LinearTaskLink {
@@ -36,7 +30,7 @@ export function linearLinkOf(db: DbReader, taskId: TaskId): LinearTaskLink | nul
   if (task.external !== undefined && task.external !== null) return null;
   const seen = new Set<TaskId>([taskId]);
   const chain: TaskId[] = [];
-  let sourceId = parentOf(db, taskId);
+  let sourceId = followUpParentOf(db, taskId);
   while (sourceId !== null && !seen.has(sourceId)) {
     seen.add(sourceId);
     chain.push(sourceId);
@@ -45,14 +39,9 @@ export function linearLinkOf(db: DbReader, taskId: TaskId): LinearTaskLink | nul
     // Linear is the only tracker a task links today.
     if (source.external !== undefined && source.external !== null)
       return { link: source.external, followUpOf: source, chain };
-    sourceId = parentOf(db, sourceId);
+    sourceId = followUpParentOf(db, sourceId);
   }
   return null;
-}
-
-/** The task `taskId` follows: the one its skipped calls were run for, or the one it was filed to finish. */
-function parentOf(db: DbReader, taskId: TaskId): TaskId | null {
-  return skipFollowUpSourceTask(db, taskId) ?? followUpSourceTask(db, taskId);
 }
 
 /**

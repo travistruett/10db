@@ -1,7 +1,8 @@
 import { PROTOCOL_VERSION } from '@10db/contracts';
 import { Alert, Button, Center, Code, CopyButton, Group, Stack, Text, Title } from '@mantine/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { HostRef } from '../daemon/connection';
+import { hostsAvailable } from '../hosts/host-store';
 import { UseThisMac } from '../hosts/use-this-mac';
 
 /** `make install-app` prints the commit it installs to 12 characters, so the host's is shown the same way. */
@@ -61,6 +62,50 @@ function AppIsOlder({ host, commit }: { readonly host: HostRef; readonly commit:
   );
 }
 
+/** The daemon version this page last loaded itself again for, so a build that still differs is not reloaded for good. */
+const RELOADED_FOR_KEY = 'tendb.reloadedForVersion';
+
+/** Whether this page has loaded itself again for `version`; the first call for one marks it. */
+function reloadedFor(version: number): boolean {
+  try {
+    if (sessionStorage.getItem(RELOADED_FOR_KEY) === String(version)) return true;
+    sessionStorage.setItem(RELOADED_FOR_KEY, String(version));
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** The phone's page comes from the Mac's own 10db, so after an update there a reload brings the matching one. */
+function UpdatedOnHost({
+  host,
+  daemonVersion,
+}: {
+  readonly host: HostRef;
+  readonly daemonVersion: number;
+}) {
+  useEffect(() => {
+    if (!reloadedFor(daemonVersion)) window.location.reload();
+  }, [daemonVersion]);
+  return (
+    <Center h="100dvh" px="lg">
+      <Stack align="center">
+        <Title order={2} ta="center">
+          10db was updated
+        </Title>
+        <Text ta="center">{`${host.name} runs a newer 10db. Reload to use it here.`}</Text>
+        <Button
+          onClick={() => {
+            window.location.reload();
+          }}
+        >
+          Reload
+        </Button>
+      </Stack>
+    </Center>
+  );
+}
+
 export function VersionMismatch({
   daemonVersion,
   commit,
@@ -76,6 +121,8 @@ export function VersionMismatch({
   readonly onRetry: () => void;
 }) {
   const [reason, setReason] = useState<string | null>(null);
+  if (host !== undefined && !hostsAvailable())
+    return <UpdatedOnHost host={host} daemonVersion={daemonVersion} />;
   if (host !== undefined) {
     // Which side is older: the one with the lower protocol version.
     const appIsOlder = daemonVersion > PROTOCOL_VERSION;

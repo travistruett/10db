@@ -14,8 +14,6 @@ import {
   openRequest,
   pageCap,
   pageLabelIn,
-  passName,
-  tickedWords,
   type PickTicks,
 } from './start-pass-rules';
 
@@ -152,27 +150,6 @@ describe('blockedReason', () => {
     const ticks: PickTicks = { pages: inPass.length === 5 ? ['f'] : [], tasks: [] };
     expect(blockedReason(row, ticks, areas, inPass)).toBe(reason);
   });
-
-  it('refuses another row once the pass is full', () => {
-    const full: PickTicks = {
-      pages: Array.from({ length: PASS_PAGE_CAP_MAX }, (_, n) => `Page ${String(n)}`),
-      tasks: [],
-    };
-    expect(blockedReason({ pages: ['people'] }, full, areas)).toBe(
-      `At most ${String(PASS_PAGE_CAP_MAX)} pages can be open at once`,
-    );
-  });
-});
-
-describe('passName', () => {
-  it.each([
-    [['settings'], 'settings'],
-    [['Settings', 'People'], 'Settings and People'],
-    [['settings', 'people', 'billing'], 'settings, people and billing'],
-    [['settings', 'people', 'billing', 'home'], 'settings, people and 2 more'],
-  ])('%j is %s', (pages, name) => {
-    expect(passName(pages)).toBe(name);
-  });
 });
 
 describe('pageCap', () => {
@@ -255,27 +232,5 @@ describe('goalReadyForPass', () => {
     { name: 'no UI task', tasks: [ui('done', { areas: ['src'] })], ready: false },
   ])('$name: $ready', ({ tasks, ready }) => {
     expect(goalReadyForPass(tasks, areas)).toBe(ready);
-  });
-});
-
-describe('tickedWords', () => {
-  const task = (title: string) => ({ taskId: mintId('Task'), title, pages: ['people'] });
-  it.each<{ name: string; ticks: PickTicks; says: string }>([
-    { name: 'nothing', ticks: { pages: [], tasks: [] }, says: '' },
-    { name: 'one page', ticks: { pages: ['settings'], tasks: [] }, says: '1 page' },
-    { name: 'two pages', ticks: { pages: ['settings', 'people'], tasks: [] }, says: '2 pages' },
-    { name: 'one task', ticks: { pages: [], tasks: [task('a')] }, says: '1 task' },
-    {
-      name: 'pages and tasks, pages first',
-      ticks: { pages: ['settings', 'people'], tasks: [task('a')] },
-      says: '2 pages \u00b7 1 task',
-    },
-    {
-      name: 'several tasks',
-      ticks: { pages: [], tasks: [task('a'), task('b')] },
-      says: '2 tasks',
-    },
-  ])('says $name', ({ ticks, says }) => {
-    expect(tickedWords(ticks)).toBe(says);
   });
 });

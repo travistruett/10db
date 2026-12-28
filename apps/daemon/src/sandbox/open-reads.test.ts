@@ -58,10 +58,11 @@ describe('openReadsFor', () => {
   });
 
   /** Two chats' starts over one set of remembered listings: the secrets each finds and the folders it lists. */
-  function chatsSharing(now: () => number) {
+  function chatsSharing(now: () => number, limit?: number) {
     let listed: string[] = [];
     const list = createDirectoryListings({
       now,
+      ...(limit === undefined ? {} : { limit }),
       list: async (dir) => {
         listed.push(dir);
         return readdir(dir, { withFileTypes: true });
@@ -109,6 +110,30 @@ describe('openReadsFor', () => {
     const startChat = chatsSharing(Date.now);
     await startChat([checkout]);
     expect((await startChat([checkout])).listed).toEqual([checkout]);
+  });
+
+  it('keeps the folders it remembers when the projects hold more than the limit', async () => {
+    const sibling = join(root, 'sibling');
+    mkdirSync(join(sibling, 'apps', 'web'), { recursive: true });
+    mkdirSync(join(sibling, 'docs'));
+    const startChat = chatsSharing(() => Date.now() + 10_000, 3);
+    // Counts, not folders: the walk is concurrent, so which three are remembered is not fixed.
+    expect((await startChat([checkout, sibling])).listed).toHaveLength(5);
+    expect((await startChat([checkout, sibling])).listed).toHaveLength(2);
+    expect((await startChat([checkout, sibling])).listed).toHaveLength(2);
+  });
+
+  it('gives the place of folders no chat walked for a day to the ones walked now', async () => {
+    const sibling = join(root, 'sibling');
+    const other = join(root, 'other');
+    mkdirSync(sibling);
+    mkdirSync(other);
+    let ahead = 10_000;
+    const startChat = chatsSharing(() => Date.now() + ahead, 2);
+    await startChat([checkout, sibling]);
+    ahead += 25 * 60 * 60 * 1000;
+    await startChat([checkout, other]);
+    expect((await startChat([checkout, other])).listed).toEqual([]);
   });
 });
 

@@ -1,16 +1,25 @@
-import { clampKnowledgeSearch, KNOWLEDGE_SEARCH_MAX_LENGTH } from '@10db/contracts';
-import { Group, Pill, SegmentedControl, Stack, TextInput, TreeSelect } from '@mantine/core';
-import { IconFolder, IconLeaf, IconSearch } from '@tabler/icons-react';
-import { isParentNode, scopeTree } from './knowledge-scope-tree';
+import {
+  clampKnowledgeSearch,
+  KNOWLEDGE_SEARCH_MAX_LENGTH,
+  type ProjectPartsDto,
+  type ProjectViewDto,
+  type TaggedRecord,
+} from '@10db/contracts';
+import { SegmentedControl, Stack, TextInput } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
+import type { DataTableColumn } from 'mantine-datatable';
+import type { ReactNode } from 'react';
+import { ALL_RECORDS } from './knowledge-places';
 import { isShelf, KnowledgeShelf, SHELF_LABELS } from './knowledge-shelf';
+import { PlaceSelect } from './place-select';
 
 export interface FilterState {
-  /** The ticked nodes of the scope tree (`scopeNarrowing` says what they mean); none is any scope. */
-  readonly picked: readonly string[];
+  /** The chosen node of the tree of parts (`knowledge-places.ts`). */
+  readonly place: string;
   readonly q: string;
 }
 
-export const NO_FILTERS: FilterState = { picked: [], q: '' };
+export const NO_FILTERS: FilterState = { place: ALL_RECORDS, q: '' };
 
 export interface ShelfChoice {
   readonly shelf: KnowledgeShelf;
@@ -19,28 +28,67 @@ export interface ShelfChoice {
 }
 
 /**
- * What a list's filters are and how to change them. The first column's filter holds the shelf and the
- * search, the Scope column's filter the scope; both tabs share the search and the scope.
+ * What a list's filters are and how to change them. The first column's filter holds the shelf, the search
+ * and, when the tree has no room beside the list, the place; both tabs share the search and the place.
  */
 export interface ListControls {
   readonly shelves: readonly ShelfChoice[];
   readonly shelf: KnowledgeShelf;
   readonly onShelf: (next: KnowledgeShelf) => void;
   readonly filters: FilterState;
-  /** The project's name, the scope tree's middle node. */
-  readonly projectName: string;
-  readonly areas: readonly string[];
   readonly onFilters: (next: FilterState) => void;
+  /** What the chosen place is called; null while nothing is chosen. */
+  readonly placeName: string | null;
+  /** What else reaches work at the chosen place, said with the list; null when nothing does. */
+  readonly also: ReactNode;
+  /** The places to offer in the filter; null while the tree beside the list offers them. */
+  readonly places: {
+    readonly project: ProjectViewDto;
+    readonly tree: ProjectPartsDto;
+    readonly records: readonly TaggedRecord[];
+  } | null;
+  /** The filter's popover, which stays open while a shelf swaps one list for another. */
+  readonly filterOpened: boolean;
+  readonly onFilterOpened: (next: boolean) => void;
 }
 
-/** Whether the first column's filter narrows the list: a shelf other than Current, or a search. */
-export function firstColumnFiltering(c: ListControls): boolean {
-  return c.shelf !== KnowledgeShelf.Current || c.filters.q.trim() !== '';
+/** What the first column is called, which says the shelf where the list already has words. */
+export function firstColumnTitle(what: string, shelf: KnowledgeShelf): string {
+  switch (shelf) {
+    case KnowledgeShelf.Pending:
+      return `Proposed ${what}`;
+    case KnowledgeShelf.Current:
+      return what;
+    case KnowledgeShelf.Past:
+      return `Past ${what}`;
+  }
 }
 
-/** The first column's filter: which shelf, and the search. */
-export function ShelfSearchFilter({ controls }: { readonly controls: ListControls }) {
-  const { shelves, shelf, onShelf, filters, onFilters } = controls;
+/** The filter of a list's first column, and whether it narrows the list. */
+export function firstColumnFilter(
+  c: ListControls,
+): Pick<DataTableColumn<never>, 'filter' | 'filtering' | 'filterPopoverProps'> {
+  return {
+    filter: <ListFilter controls={c} />,
+    filtering:
+      c.shelf !== KnowledgeShelf.Current ||
+      c.filters.q.trim() !== '' ||
+      (c.places !== null && c.filters.place !== ALL_RECORDS),
+    filterPopoverProps: { opened: c.filterOpened, onChange: c.onFilterOpened },
+  };
+}
+
+/** What an empty list says at the chosen place, or null when no place is chosen. */
+export function emptyAtPlace(what: string, c: ListControls): string | null {
+  if (c.placeName === null) return null;
+  return c.shelf === KnowledgeShelf.Past
+    ? `No past ${what} for ${c.placeName}.`
+    : `No ${what} for ${c.placeName} yet.`;
+}
+
+/** The first column's filter: which shelf, the search and, without the tree beside the list, which part. */
+function ListFilter({ controls }: { readonly controls: ListControls }) {
+  const { shelves, shelf, onShelf, filters, onFilters, places } = controls;
   return (
     <Stack gap="xs" w={280}>
       <SegmentedControl
@@ -69,40 +117,20 @@ export function ShelfSearchFilter({ controls }: { readonly controls: ListControl
           onFilters({ ...filters, q: clampKnowledgeSearch(e.currentTarget.value) });
         }}
       />
-    </Stack>
-  );
-}
-
-/** The Scope column's filter: a tree of All Projects, this project and its areas, any of them ticked. */
-export function ScopeFilter({ controls }: { readonly controls: ListControls }) {
-  const { filters, projectName, areas, onFilters } = controls;
-  return (
-    <TreeSelect
-      aria-label="Scope"
-      placeholder="Any Scope"
-      size="xs"
-      w={240}
-      mode="checkbox"
-      checkedStrategy="parent"
-      defaultExpandAll
-      expandOnClick={false}
-      clearable
-      clearButtonProps={{ 'aria-label': 'Clear scope' }}
-      data={scopeTree(projectName, areas)}
-      value={[...filters.picked]}
-      onChange={(picked) => {
-        onFilters({ ...filters, picked });
-      }}
-      renderPill={({ node, onRemove, disabled, readOnly }) => (
-        <Pill withRemoveButton={!readOnly} onRemove={onRemove} disabled={disabled ?? false}>
-          <Group gap={4} wrap="nowrap">
-            {isParentNode(node.value) ? <IconFolder size={12} /> : <IconLeaf size={12} />}
-            {node.label}
-          </Group>
-        </Pill>
+      {places === null ? null : (
+        <PlaceSelect
+          {...places}
+          aria-label={`Part of ${places.project.name}`}
+          placeholder={`Any part of ${places.project.name}`}
+          size="xs"
+          // Inside the popover, or a click on a part would count as one outside it and close it.
+          comboboxProps={{ withinPortal: false }}
+          place={filters.place}
+          onPlace={(place) => {
+            onFilters({ ...filters, place });
+          }}
+        />
       )}
-      // Inside the filter's popover: a dropdown in a portal would count as a click outside and close it.
-      comboboxProps={{ withinPortal: false }}
-    />
+    </Stack>
   );
 }

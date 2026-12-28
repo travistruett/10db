@@ -3,34 +3,23 @@ import { type BigIntStats, close, fstat, lstatSync, read, realpathSync, statSync
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import {
+  ANSWERED_STATES,
   InboxKind,
-  InboxState,
   PermissionChoice,
   type InboxItemDto,
   type InboxItemId,
   type PermissionRuleDto,
   type WorkstreamId,
 } from '@10db/contracts';
+import { isEditTool } from '../guard';
 import { allowedWriteFor, storableRule } from '../permissions';
 import { LinkInPathError, openInRoot } from '../sessions';
-
-/** The tools whose permission cards name the file they write (the broker's edit family). */
-const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-
-/** The states of a permission card its builder has answered. */
-export const ANSWERED_STATES = [
-  InboxState.Answered,
-  InboxState.Delivering,
-  InboxState.Resolved,
-] as const;
 
 /** How many of a project's latest answered cards are read for an allowance. */
 export const ANSWERED_CARDS_READ = 500;
 
 /** A write the builder allowed, as an answered Allow Edit card or a stored rule says. */
 export interface EditAllowance {
-  /** The card behind it; null for a stored rule. */
-  readonly cardId: InboxItemId | null;
   readonly workstreamId: WorkstreamId | null;
   /** What names this allowance's single use; null for a stored rule. */
   readonly useKey: string | null;
@@ -55,7 +44,7 @@ export interface EditAllowance {
 export function cardAllowances(items: readonly InboxItemDto[]): EditAllowance[] {
   const allowed: EditAllowance[] = [];
   for (const item of items) {
-    if (item.kind !== InboxKind.Permission || !ANSWERED_STATES.some((s) => s === item.state)) {
+    if (item.kind !== InboxKind.Permission || !ANSWERED_STATES.includes(item.state)) {
       continue;
     }
     const choice = item.answer?.choice;
@@ -69,7 +58,7 @@ export function cardAllowances(items: readonly InboxItemDto[]): EditAllowance[] 
     }
     const tool = item.detail?.['toolName'];
     const path = item.detail?.['path'];
-    if (typeof tool !== 'string' || !EDIT_TOOLS.has(tool) || typeof path !== 'string') continue;
+    if (typeof tool !== 'string' || !isEditTool(tool) || typeof path !== 'string') continue;
     // A choice stands only when answering the card stored a rule (`applyPermissionChoice`); one that
     // stored none, such as a sandboxed path with a glob character, behaves as allow-once.
     const summary = item.detail?.['summary'];
@@ -79,7 +68,6 @@ export function cardAllowances(items: readonly InboxItemDto[]): EditAllowance[] 
     for (const target of item.targets) {
       const expected = allowedWriteFor(item.detail, target.workstreamId);
       allowed.push({
-        cardId: item.id,
         workstreamId: target.workstreamId,
         useKey: useKey(item.id, target.workstreamId),
         path,
@@ -104,9 +92,8 @@ export function cardUseKeys(items: readonly InboxItemDto[]): string[] {
 /** The stored rules that allow one file's edits: an edit tool's rule scoped to an absolute path. */
 export function ruleAllowances(rules: readonly PermissionRuleDto[]): EditAllowance[] {
   return rules
-    .filter((r) => EDIT_TOOLS.has(r.toolName) && r.pattern !== null && isAbsolute(r.pattern))
+    .filter((r) => isEditTool(r.toolName) && r.pattern !== null && isAbsolute(r.pattern))
     .map((r) => ({
-      cardId: null,
       workstreamId: r.workstreamId,
       useKey: null,
       path: r.pattern ?? '',
@@ -134,10 +121,8 @@ export function relativeIn(root: string, path: string): string | null {
   return null;
 }
 
-/** What every deletion's stamp starts with. */
 const GONE_PREFIX = 'gone:';
 
-/** Whether `stamp` (`writeStamp`) is a deletion's. */
 export function isDeletionStamp(stamp: string): boolean {
   return stamp.startsWith(GONE_PREFIX);
 }
@@ -162,26 +147,17 @@ function deletionStamp(root: string, path: string): string | null {
 }
 
 /**
- * Whether a directory between `root` and `path` (`root` itself excluded: the checkout may be reached by a
- * link) is a symlink. O_NOFOLLOW only checks the last component, so without this a lane that makes `sub` a
- * link to another directory gets 'sub/file' stamped by the content it reaches through the link. An ancestor
- * that is missing, or not a directory, is not a link: the open then fails as before.
- */
-function throughSymlink(root: string, path: string): boolean {
-  return lookAtAncestors(root, path) === 'link';
-}
-
-/**
- * One look at every directory between `root` (excluded, see `throughSymlink`) and `path`: 'link' when one is
- * a symlink, otherwise a string naming each one's device, inode and change time to the nanosecond (empty
- * when there is none), or null when one is missing. The change time moves when the directory is renamed,
- * swapped with a link, recreated, or has an entry added or removed, and no process can set it back, so two
- * equal strings mean none of those happened to these directories between the two looks. That was observed on
- * APFS (macOS, the data volume), including `renamex_np(RENAME_SWAP)` of a real directory with a symlink: each
- * swap moved the directory's change time, in both directions, and left its modification time alone. Other
- * filesystems were not checked, and the daemon does not check which filesystem a checkout is on. A directory
- * that can't be looked at throws: two refused looks prove nothing about what was there, so they must not read
- * as two equal looks.
+ * One look at every directory between `root` and `path` (`root` itself excluded: the checkout may be reached
+ * by a link): 'link' when one is a symlink. O_NOFOLLOW only checks the last component, so without this a
+ * lane that makes `sub` a link to another directory gets 'sub/file' stamped by the content it reaches through
+ * the link. An ancestor that is missing, or not a directory, is not a link. Otherwise a string naming each
+ * one's device, inode and change time to the nanosecond (empty when there is none), or null when one is
+ * missing. The change time moves when the directory is renamed, swapped with a link, recreated, or has an
+ * entry added or removed, and no process can set it back, so two equal strings mean none of those happened to
+ * these directories between the two looks. That was checked on APFS only (macOS, the data volume,
+ * `renamex_np(RENAME_SWAP)` with a symlink included), and the daemon does
+ * not check which filesystem a checkout is on. A directory that can't be looked at throws: two refused looks
+ * prove nothing about what was there, so they must not read as two equal looks.
  */
 function lookAtAncestors(root: string, path: string): string | null {
   const rel = relative(root, path);
@@ -205,20 +181,11 @@ function lookAtAncestors(root: string, path: string): string | null {
 
 /**
  * Whether `path` still leads to the file an open descriptor (`fd`, its `fstat`) is on, checked after the open
- * and the read. `throughSymlink` runs before the open, and the open runs on the thread pool, so a lane that
- * flips a directory above the file between a real directory and a link can have the open follow the link.
- * A look at the ancestors and an `lstat` of the path are separate steps, and a lane flipping a directory
- * faster than they run (by rename, which keeps the inode) can show a real directory to each look while the
- * open and the `lstat` both went through the link. So the ancestors are looked at before the open
- * (`before`, with the device, inode and change time of each), after the read, and once more after the `lstat`
- * of the path, and the answer is 'yes' only when no look saw a link and every look saw the same. A directory
- * that was swapped, renamed away and back, or recreated at any moment in between has another change time
- * whatever the timing of the flips, because each such operation moves it and it can't be set back: the
- * tests run the rename and symlink sequences on the filesystem they run on, and a `renamex_np(RENAME_SWAP)`
- * of a directory with a symlink, run by hand on APFS, moved the directory's change time on every swap (Node
- * has no `renamex_np`, so no test here runs it). 'link': a directory above the file is a link. 'moved': the
- * path is gone or names another file (a rename over it is a real write, so the read is tried again), or a
- * directory above it changed.
+ * and the read, since a lane can flip a directory above the file to a link and back around any one look or
+ * the open itself. The ancestors are looked at before the open (`before`), after the read, and once more
+ * after the `lstat` of the path (`lookAtAncestors`). 'yes': no look saw a link and every look saw the same.
+ * 'link': a directory above the file is a link. 'moved': the path is gone or names another file (a rename
+ * over it is a real write, so the read is tried again), or a directory above it changed.
  *
  * The cost: adding or removing an entry in a directory above the file, such as a neighbouring file, also moves
  * its change time, so a neighbour written during the read makes this read 'moved'. `stampOrReason` reads again
@@ -298,9 +265,6 @@ export const STAMP_BUDGET_MS = 30_000;
 /**
  * One read of a regular file through a single descriptor: the file type and the metadata before and after
  * come from that descriptor (`fstat`), never from path lookups that another process could answer differently.
- * A link in a directory above the file is refused by `stampOrReason` (`throughSymlink`) before this opens it,
- * and a swap in the window between that check and the open is caught after the read (`descriptorIsAtPath`),
- * which compares the ancestors as they were just before the open with how they are after the read.
  * The open (`openForStamp`) is non-blocking, so a FIFO can't block the daemon on the open, and it refuses a
  * link at the path or at a directory on the way, so a symlink, to a file, a FIFO or nothing, is not a file,
  * and where the open itself can refuse a swapped-in directory the checks by path are a second proof. The read is
@@ -429,7 +393,6 @@ export async function stampOrReason(
   const deadline = performance.now() + budgetMs;
   for (let attempt = 0; attempt < STAMP_ATTEMPTS; attempt++) {
     try {
-      if (throughSymlink(root, path)) return { reason: 'not-a-file' };
       const read = await readStamp(root, path, deadline);
       if ('stamp' in read) return read;
       if (read.skip !== 'changing') return { reason: read.skip };

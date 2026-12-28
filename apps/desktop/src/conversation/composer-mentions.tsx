@@ -11,6 +11,7 @@ import { IconFile } from '@tabler/icons-react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { z } from 'zod';
 import { COMMAND_MENTION, FILE_MENTION } from './mention-text';
+import { useFrameSlots } from '../shell/frame-slots';
 
 // Sessions UI spec §7.9: the composer's input on Mantine `Mentions`. `@` lists the files of the session's
 // checkout (the daemon's answer, ranked, 8 of its 50) and `/`, at the start of the input, the commands the
@@ -138,6 +139,7 @@ export function ComposerInput({
   inputRef,
   onKeyDown,
 }: ComposerInputProps) {
+  const { listFirst } = useFrameSlots();
   const files = mentions?.files;
   const commands = mentions?.commands ?? null;
   const commandItems: MentionItem[] = (commands ?? []).map((command) => ({
@@ -155,6 +157,8 @@ export function ComposerInput({
         aria-label={label}
         {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
         variant="unstyled"
+        // Under 16 px a phone zooms the page into a field it focuses.
+        size={listFirst ? 'md' : 'sm'}
         minRows={minRows}
         maxRows={10}
         placeholder={placeholder}

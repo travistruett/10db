@@ -57,7 +57,6 @@ export const RECOMMEND_TABLE: readonly RecommendEntry[] = [
   npm('Astro', 'astro'),
   npm('Remix', '@remix-run/react'),
   npm('Expo', 'expo'),
-  github('Django', 'django/django', 'django'),
   github('FastAPI', 'fastapi/fastapi', 'fastapi'),
   github('Flask', 'pallets/flask', 'flask'),
   github('Pydantic', 'pydantic/pydantic', 'pydantic'),

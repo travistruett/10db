@@ -16,11 +16,10 @@ export const LINEAR_ISSUES_STALE_MS = 60_000;
 const issuesKey = (projectId: ProjectId) => ['linear-issues', projectId] as const;
 
 /** The open issues the project's key sees; read again by Refresh or after the minute is up. */
-export function useLinearIssues(projectId: ProjectId, enabled: boolean) {
+export function useLinearIssues(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: issuesKey(projectId),
-    enabled,
     staleTime: LINEAR_ISSUES_STALE_MS,
     gcTime: LINEAR_ISSUES_STALE_MS * 5,
     retry: false,

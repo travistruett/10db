@@ -1,14 +1,21 @@
 import {
+  agentWordsOf,
+  Answerer,
   InboxState,
+  isFromAgent,
+  isFromTenDb,
   OUTPUT_TAIL_CHARS,
   PermissionChoice,
   type ConversationItemDto,
   type InboxItemDto,
   type TaskId,
   type ToolCallView,
+  counted,
 } from '@10db/contracts';
 import { createElement } from 'react';
-import type { ConversationEntry } from './entry';
+import { BrowserPicture } from './browser-picture';
+import { formatElapsed } from './elapsed';
+import { type ConversationEntry, MessageSender } from './entry';
 import type { LiveCall, LiveItems } from './live-items';
 import { MentionChips } from './mention-chips';
 
@@ -43,15 +50,13 @@ export interface ItemEntryOptions {
   readonly own?: (item: ConversationItemDto) => ConversationEntry | null | undefined;
 }
 
-const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
-
 /** What a permission card asked about: the call when it has one, else its title without the question mark. */
 function askedOf(card: InboxItemDto): string {
   const summary = card.detail?.['summary'];
   return typeof summary === 'string' && summary !== '' ? summary : card.title.replace(/\?$/, '');
 }
 
-/** What the builder answered on a card: words, the call it was about, and what follows it. */
+/** What the builder, or an agent, answered on a card: words, the call it was about, and what follows it. */
 function answeredLine(card: InboxItemDto): {
   text: string;
   call?: string;
@@ -62,25 +67,34 @@ function answeredLine(card: InboxItemDto): {
   if (choice === undefined) return null;
   const note = card.answer?.note;
   const call = askedOf(card);
+  const agents = card.answer?.answerer === Answerer.Agent;
+  const who = agents ? 'An agent' : 'You';
+  const forYou = agents ? ' for you' : '';
   switch (choice) {
     case PermissionChoice.AllowOnce:
-      return { text: 'You allowed', call, tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: forYou, tone: 'allowed' };
     case PermissionChoice.AllowWorkstream:
-      return { text: 'You allowed', call, tail: ' for the session', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: `${forYou} for the session`, tone: 'allowed' };
     case PermissionChoice.AllowProject:
-      return { text: 'You allowed', call, tail: ' in the project', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: `${forYou} in the project`, tone: 'allowed' };
     case PermissionChoice.AllowChat:
-      return { text: 'You allowed', call, tail: ' in this turn', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: `${forYou} in this turn`, tone: 'allowed' };
     case PermissionChoice.Deny:
       return {
-        text: 'You said no to',
+        text: `${who} said no to`,
         call,
-        ...(note === undefined ? {} : { tail: `: ${note}` }),
+        tail: note === undefined ? forYou : `${forYou}: ${agentWordsOf(note)}`,
         tone: 'refused',
       };
     default:
-      return { text: `You answered: ${choice}`, tone: 'info' };
+      return { text: `${who} answered${forYou}: ${choice}`, tone: 'info' };
   }
+}
+
+/** Who wrote a message in the builder's place, by its mark; undefined for the builder's own. */
+export function senderOf(text: string): MessageSender | undefined {
+  if (isFromTenDb(text)) return MessageSender.TenDb;
+  return isFromAgent(text) ? MessageSender.Agent : undefined;
 }
 
 function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): ConversationEntry {
@@ -100,7 +114,13 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
     files.length === 0 && item.mentions.length === 0 && line === null
       ? null
       : createElement(MentionChips, { files, paths: item.mentions, waiting: line });
-  return { kind: 'builder', id: item.id, text: item.text, extra };
+  return {
+    kind: 'builder',
+    id: item.id,
+    text: agentWordsOf(item.text),
+    sender: senderOf(item.text),
+    extra,
+  };
 }
 
 /**
@@ -146,6 +166,16 @@ export function itemEntry(
                 },
         };
       }
+      if (item.picture !== undefined) {
+        const { conversationId, picture, text } = item;
+        return {
+          kind: 'notice',
+          id,
+          text,
+          tone: 'info',
+          extra: createElement(BrowserPicture, { conversationId, picture, alt: text }),
+        };
+      }
       return item.change === undefined
         ? { kind: 'notice', id, text: item.text, tone: 'info' }
         : {
@@ -164,7 +194,7 @@ export function itemEntry(
       return {
         kind: 'notice',
         id,
-        text: `Made a plan · ${plural(item.steps.length, 'step', 'steps')}`,
+        text: `Made a plan · ${counted(item.steps.length, 'step', 'steps')}`,
         tone: 'info',
       };
     case 'turn_marker':
@@ -206,13 +236,6 @@ export function liveEntries(live: LiveItems, stored: ReadonlySet<string>): Conve
   });
 }
 
-/** "1m 12s", "45s": a turn's length. */
-function turnLength(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  return minutes === 0 ? `${String(seconds)}s` : `${String(minutes)}m ${String(seconds % 60)}s`;
-}
-
 /** A turn shorter than this has no "Worked for" line. */
 const TURN_LENGTH_MIN_MS = 2_000;
 
@@ -232,7 +255,7 @@ function turnLengths(items: readonly ConversationItemDto[], working: boolean): M
   const settle = (): void => {
     if (began !== null && last !== null) {
       const ms = Date.parse(last.createdAt) - began;
-      if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, turnLength(ms));
+      if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, formatElapsed(ms));
     }
     if (last !== null) earlierEnd = Date.parse(last.createdAt);
     began = null;

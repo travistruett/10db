@@ -13,12 +13,19 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { TaskScreenId } from '@10db/contracts';
-import { readAccess } from '../sandbox';
+import { realPathOrNull } from '../guard';
+import { readAccess, type FileAccessContext } from '../sandbox';
 import { LinkInPathError, openInRoot } from '../sessions';
 import type { LaneBrowserSession, UploadFile } from '../lane-browser';
+import { errorCode } from '../error-code';
 
-type UploadSession = Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess'>;
+type UploadSession = Pick<LaneBrowserSession, 'copy' | 'tempDir'> & {
+  readonly fileAccess: FileAccessContext;
+  /** A chat's session, so a refusal names the chat's copy. */
+  readonly chat?: boolean;
+};
+
+const whose = (session: UploadSession): 'chat' | 'lane' => (session.chat ? 'chat' : 'lane');
 
 /** All files of one `browser_upload` call together. */
 export const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
@@ -71,25 +78,22 @@ function accessRefusal(
   if (access === 'protected' || access === 'contains-protected')
     return { refused: `${spelled}: a secret or a file of 10db's own is never uploaded` };
   if (access === 'outside-copy')
-    return { refused: `${spelled}: in the worktrees folder but outside this lane's copy` };
-  if (access === 'ask') return { refused: `${spelled}: outside the lane's copy and temp dir` };
+    return {
+      refused: `${spelled}: in the worktrees folder but outside this ${whose(session)}'s copy`,
+    };
+  if (access === 'ask')
+    return { refused: `${spelled}: outside the ${whose(session)}'s copy and temp dir` };
   const roots = [session.copy, session.tempDir, ...(session.fileAccess.setupReads ?? [])];
   if (!roots.some((root) => isAtOrUnder(realPath, root)))
-    return { refused: `${spelled}: only files in the lane's copy or temp dir are uploaded` };
+    return {
+      refused: `${spelled}: only files in the ${whose(session)}'s copy or temp dir are uploaded`,
+    };
   return { realPath };
 }
 
 /** The file's folder lies in none of the roots a lane uploads from. */
 class OutsideUploadRoots extends Error {
   override readonly name = 'OutsideUploadRoots';
-}
-
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -101,7 +105,7 @@ function openUpload(resolved: string, session: UploadSession): number {
   const folder = realpathSync.native(dirname(resolved));
   const roots = [session.copy, session.tempDir, ...(session.fileAccess.setupReads ?? [])];
   for (const root of roots) {
-    const real = realOrNull(root);
+    const real = realPathOrNull(root);
     if (real === null || !isAtOrUnder(folder, real)) continue;
     return openInRoot(real, join(relative(real, folder), basename(resolved)));
   }
@@ -129,7 +133,9 @@ export function readUploads(
         const checked = accessRefusal(spelled, resolved, session);
         return 'refused' in checked
           ? checked
-          : { refused: `${spelled}: only files in the lane's copy or temp dir are uploaded` };
+          : {
+              refused: `${spelled}: only files in the ${whose(session)}'s copy or temp dir are uploaded`,
+            };
       }
       const code = errorCode(error);
       return {
@@ -179,11 +185,6 @@ function readExactly(fd: number, size: number): Buffer | null {
 
 const SCREENS_DIR = '10db-screens';
 
-/** The `code` of a failed system call, undefined for anything else. */
-function errorCode(error: unknown): unknown {
-  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-}
-
 function lstatSyncOrNull(path: string): Stats | null {
   try {
     return lstatSync(path);
@@ -200,7 +201,8 @@ function lstatSyncOrNull(path: string): Stats | null {
  */
 export function writeScreenCopy(
   tempDir: string,
-  screenId: TaskScreenId,
+  /** The picture's id: a lane screen's, or a chat's conversation file's. */
+  screenId: string,
   png: Uint8Array,
 ): { readonly path: string } | { readonly path: null; readonly why: string } {
   try {
@@ -241,17 +243,13 @@ export function writeScreenCopy(
           named.ino === made.ino &&
           named.nlink === 1;
         if (!intact) {
-          closeSync(fd);
           if (named !== null && named.ino === made.ino && named.dev === made.dev) unlinkSync(path);
           return { path: null, why: `${dir} changed while the copy was written` };
         }
         writeSync(fd, png);
       } finally {
-        try {
-          closeSync(fd);
-        } catch {
-          // Already closed above.
-        }
+        // Closed here only: a number closed twice can by then be another open file's.
+        closeSync(fd);
       }
       return { path };
     } finally {

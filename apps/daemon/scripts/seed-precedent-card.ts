@@ -8,12 +8,10 @@ import {
   WorkstreamState,
 } from '@10db/contracts';
 import {
-  createStore,
   getProject,
   insertJudgeCall,
   insertTask,
   insertWorkstream,
-  openDatabase,
   recordSkip,
   transitionWorkstream,
 } from '@10db/db';
@@ -22,6 +20,7 @@ import { systemClock } from '../src/clock';
 import { createEventBus, createStateStore } from '../src/events';
 import { createPrecedentService } from '../src/inbox';
 import { silentLogger } from '../src/log';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds what two ended runs leave when 10db's judge keeps doubting a command, then raises the project's proposal
@@ -43,10 +42,7 @@ const Seed = z.object({
     .min(1),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-precedent-card.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-precedent-card.ts', Seed);
 store.write((ctx) => {
   const area = getProject(ctx.tx, seed.projectId).areas[0]?.name ?? 'repo';
   const runs = ['Seeded run with a doubted call', 'Second seeded run with a doubted call'].map(

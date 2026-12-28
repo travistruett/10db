@@ -19,8 +19,6 @@
   request is kept in memory, so a daemon that restarts first waits to be asked again.
 - **On:** as before, with its wait limit and windows. Turning the switch off ends a drain and forgets a request;
   the staged build stays and waits for Update. An install already started goes on.
-- **After a relaunch from an update**, manual or automatic, the app says "Updated to <commit>" until the builder
-  dismisses it (`self_update.updated_to`).
 - **A failed install** leaves the running app, and the button comes back in red with the reason. Pressing it, or
   Try Again on the card, tries that head again.
 - The startup and version mismatch screens have no usable daemon client, so they show no button.

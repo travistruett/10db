@@ -24,6 +24,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { z } from 'zod';
 import { chatKeys } from './chat-queries';
 import { DaemonRequestError, readJson } from './client';
 import { useDaemon } from './provider';
@@ -35,7 +36,7 @@ import { radarKeys } from './radar-queries';
 
 export const topicKeys = {
   list: ['radar', 'topics'],
-  one: (id: ResearchTopicId | null) => ['radar', 'topic', id] as const,
+  one: (id: ResearchTopicId) => ['radar', 'topic', id] as const,
   settings: ['radar', 'settings'],
   searchStatus: ['radar', 'search-status'],
   search: (q: string) => ['radar', 'search', q] as const,
@@ -70,20 +71,14 @@ function useRecommendationOptions() {
 }
 
 /** One topic and its runs; a topic that is gone stays gone. */
-export function useResearchTopic(id: ResearchTopicId | null) {
+export function useResearchTopic(id: ResearchTopicId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: topicKeys.one(id),
     retry: (count, error) =>
       !(error instanceof DaemonRequestError && error.status === 404) && count < 3,
     queryFn: async () =>
-      id === null
-        ? null
-        : readJson(
-            await client.radar.topics[':id'].$get({ param: { id } }),
-            ResearchTopicDetailDto,
-          ),
-    enabled: id !== null,
+      readJson(await client.radar.topics[':id'].$get({ param: { id } }), ResearchTopicDetailDto),
   });
 }
 
@@ -133,6 +128,7 @@ function useAfterTopicChange() {
 /** The builder's own edit of a brief field. */
 export function usePatchTopic(id: ResearchTopicId) {
   const { client } = useDaemon();
+  const queryClient = useQueryClient();
   const after = useAfterTopicChange();
   return useMutation({
     meta: { quiet: true },
@@ -141,7 +137,13 @@ export function usePatchTopic(id: ResearchTopicId) {
         await client.radar.topics[':id'].$patch({ param: { id }, json: patch }),
         ResearchTopicDto,
       ),
-    ...after,
+    onSuccess: (topic) => {
+      // The form compares its next pick with the cached topic, so it must hold this one at once.
+      queryClient.setQueryData<ResearchTopicDetailDto | null>(topicKeys.one(id), (held) =>
+        held === undefined || held === null ? held : { ...held, topic },
+      );
+      after.onSuccess();
+    },
   });
 }
 
@@ -178,8 +180,8 @@ export function useDeleteTopic(id: ResearchTopicId) {
   return useMutation({
     meta: { quiet: true },
     mutationFn: async () => {
-      const response = await client.radar.topics[':id'].$delete({ param: { id } });
-      if (!response.ok) await readJson(response, ResearchTopicDto);
+      // The answer is 204 with no body; a refusal throws with the daemon's message.
+      await readJson(await client.radar.topics[':id'].$delete({ param: { id } }), z.unknown());
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });

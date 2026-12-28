@@ -9,8 +9,4 @@ export const barHidden = {
   set: (chatId: string, askedAt: string | null): void => {
     hidden.set(chatId, askedAt);
   },
-  /** A session starts afresh. */
-  forget: (chatId: string): void => {
-    hidden.delete(chatId);
-  },
 };

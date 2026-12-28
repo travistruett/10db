@@ -1,3 +1,4 @@
+import { notifications } from '@mantine/notifications';
 import {
   type ChatId,
   type ConversationFileId,
@@ -124,12 +125,12 @@ export function useDismissFinding(shapeId: ShapeId | null) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { readonly findingId: ShapeFindingId; readonly how?: string }) => {
+    mutationFn: async (input: { readonly findingId: ShapeFindingId }) => {
       if (shapeId === null) throw new Error('Open a conversation first.');
       await readJson(
         await client.shapes[':shapeId'].findings[':findingId'].dismiss.$post({
           param: { shapeId, findingId: input.findingId },
-          json: input.how === undefined ? {} : { how: input.how },
+          json: {},
         }),
         z.null(),
       );
@@ -182,6 +183,13 @@ export function useApproveAttachment(shapeId: ShapeId) {
       );
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onError: (error) => {
+      notifications.show({
+        color: 'red',
+        title: "Couldn't change the approval",
+        message: error.message,
+      });
+    },
   });
 }
 

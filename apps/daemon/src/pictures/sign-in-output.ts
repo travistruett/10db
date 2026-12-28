@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   APP_URL_IS_DAEMON,
   AppPreviewHealthState,
   AppPreviewStep,
@@ -39,7 +40,7 @@ function maskLine(line: string): string {
   let masked = line.replace(ADDRESS, '<address>').replace(QUERY, `?${MASK}`);
   masked = masked.replace(BARE_TOKEN, MASK);
   for (const pattern of SECRET_PATTERNS) masked = masked.replace(pattern, MASK);
-  return masked.length > LINE_MAX ? `${masked.slice(0, LINE_MAX)}…` : masked;
+  return masked.length > LINE_MAX ? `${cutWhole(masked, LINE_MAX)}…` : masked;
 }
 
 /** The text with every long run holding a digit, and every secret, masked. */

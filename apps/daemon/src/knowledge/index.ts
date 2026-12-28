@@ -1,15 +1,11 @@
-export { workstreamAreas } from './areas';
+export { whatApplies } from './applies';
 export { principlesBrief } from './brief';
 export { proposeStandingRules, recordAnswerDecision } from './capture';
 export { decisionHit, principleHit } from './hits';
 export { repairKnowledgeIndex } from './index-health';
 export { decisionItem, draftOf, principleItem } from './items';
-export {
-  CHARS_PER_TOKEN,
-  CONTEXT_PACK_BUDGET_TOKENS,
-  PACK_SEARCH_LIMIT,
-  packKnowledge,
-} from './pack';
+export { principlesFor, UNKNOWN_WORK, type Work } from './matching';
+export { CHARS_PER_TOKEN, CONTEXT_PACK_BUDGET_TOKENS } from './pack';
 export {
   acceptProposal,
   applyPrincipleCard,
@@ -31,5 +27,13 @@ export {
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from './records';
-export { renderDecisionIndex, renderDecisions, renderRules } from './render';
-export { mostSpecific } from './scope';
+export {
+  renderDecisionIndex,
+  renderDecisions,
+  renderLeftOut,
+  renderRules,
+  ruleWords,
+} from './render';
+export { areasWithin, taggedRecords } from './tags';
+export { packForTask } from './task-pack';
+export { workOf } from './work';

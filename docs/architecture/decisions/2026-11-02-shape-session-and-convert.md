@@ -29,7 +29,7 @@
 - **`basis` accepts any Done task of the project** until `task_lane_times` exists (slice 3).
 - **A change cannot set dependencies**, because `patchTask` has no `dependsOn`; a change that names them is
   refused by validation.
-- **Search skips a superseded decision.** `searchDecisions` and `listRecentDecisions` leave out a decision a
+- **Search skips a superseded decision.** `searchDecisions` leaves out a decision a
   later, non-withdrawn one superseded, so a replaced decision stops reaching context packs.
 - **A conversation moves to a fresh session past 70% of the context** (strictly past), seeded with a
   deterministic digest stored as a `digest` message. A session idle for 10 minutes closes and is resumed from

@@ -9,8 +9,6 @@ export interface LadderRung {
   readonly label: string;
   /** What the builder gets, in one short sentence: the dropdown's line and the line under the control. */
   readonly gets: string;
-  /** How far up the ladder it is: 1 for Show to 3 for Hold. */
-  readonly level: number;
 }
 
 /**
@@ -22,19 +20,16 @@ export const LADDER: readonly LadderRung[] = [
     value: WatchpointLoudness.Show,
     label: 'Show',
     gets: 'Listed in Updates and shown in the task.',
-    level: 1,
   },
   {
     value: WatchpointLoudness.Review,
     label: 'Review',
     gets: 'A fresh reviewer checks it first. Updates leads with any concern.',
-    level: 2,
   },
   {
     value: WatchpointLoudness.Hold,
     label: 'Hold',
     gets: 'A card in Decisions, and the merge waits for your answer.',
-    level: 3,
   },
 ];
 
@@ -42,7 +37,6 @@ export const LADDER: readonly LadderRung[] = [
 export const OFF_RUNG = {
   label: 'Off',
   gets: (project: string): string => `Not watched in ${project}.`,
-  level: 0,
 } as const;
 
 export function rungOf(loudness: WatchpointLoudness): LadderRung | undefined {

@@ -97,7 +97,6 @@ const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 // --- The rules that need the project --------------------------------------------------------------
 
 export interface BriefProject {
-  /** The names of the project's areas. */
   readonly areaNames: readonly string[];
   /** Who an `accept` criterion can name, by handle or by name. */
   readonly people: readonly { readonly handle: string; readonly name: string }[];

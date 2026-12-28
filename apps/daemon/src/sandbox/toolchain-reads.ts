@@ -1,7 +1,14 @@
-import { lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
+import { lstatSync, statSync, type Dirent } from 'node:fs';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { directoryEntries, isLink, jsRealPathOrNull } from '../guard';
 import { miseDirs, miseKeyFiles } from './mise-config';
-import { childListingGrant, isSandboxPath, listingGrant, SandboxProfileError } from './profile';
+import {
+  childListingGrant,
+  isSandboxPath,
+  listingGrant,
+  SandboxProfileError,
+  spellings,
+} from './profile';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import {
   foldNameCase,
@@ -104,30 +111,6 @@ function safeUnderHome(path: string, home: string, protectedReads: readonly stri
   );
 }
 
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-function listOrEmpty(dir: string): Dirent[] {
-  try {
-    return readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
 function isDirectoryEntry(dir: string, entry: Dirent): boolean {
   if (entry.isDirectory()) return true;
   if (!entry.isSymbolicLink()) return false;
@@ -143,7 +126,7 @@ function isDirectoryEntry(dir: string, entry: Dirent): boolean {
  * with the rest appended: how the kernel would resolve it once it exists.
  */
 function realOrNearest(path: string): string {
-  const real = realOrNull(path);
+  const real = jsRealPathOrNull(path);
   if (real !== null) return real;
   const parent = dirname(path);
   return parent === path ? path : join(realOrNearest(parent), basename(path));
@@ -151,12 +134,6 @@ function realOrNearest(path: string): string {
 
 /** True for a path a lane can write: inside a checkout or the lane temp root, by spelling or real path. */
 type Untrusted = (path: string) => boolean;
-
-/** A path and, when it differs, its real path: the kernel judges the real one. */
-function bothSpellings(path: string): string[] {
-  const real = realOrNull(path);
-  return real === null || real === path ? [path] : [path, real];
-}
 
 /** The npmrc files a node prefix keeps: its global config and npm's builtin one. */
 function npmrcsOf(prefix: string): string[] {
@@ -262,7 +239,7 @@ function lies(path: string, base: string, depth: number): boolean {
  */
 function versionsAccess(at: VersionsAt, granted: readonly string[], untrusted: Untrusted): Access {
   const access = NO_ACCESS();
-  const baseReal = realOrNull(at.base);
+  const baseReal = jsRealPathOrNull(at.base);
   if (baseReal === null || untrusted(at.base)) return access;
   const bases = [
     at.base,
@@ -274,16 +251,16 @@ function versionsAccess(at: VersionsAt, granted: readonly string[], untrusted: U
   const toolDirs =
     at.toolLevels === 0
       ? [at.base]
-      : listOrEmpty(at.base)
+      : directoryEntries(at.base)
           .filter((tool) => isDirectoryEntry(at.base, tool))
           .map((tool) => join(at.base, tool.name));
   const byReal = new Map<string, Version[]>();
   for (const toolDir of toolDirs) {
     if (untrusted(toolDir)) continue;
-    for (const version of listOrEmpty(toolDir)) {
+    for (const version of directoryEntries(toolDir)) {
       if (!isDirectoryEntry(toolDir, version)) continue;
       const written = join(toolDir, version.name);
-      const real = realOrNull(written);
+      const real = jsRealPathOrNull(written);
       if (real === null || untrusted(written)) continue;
       byReal.set(real, [...(byReal.get(real) ?? []), { written, link: isLink(written) }]);
     }
@@ -303,7 +280,7 @@ function versionsAccess(at: VersionsAt, granted: readonly string[], untrusted: U
       : [(members.find((member) => !member.link) ?? members[0])?.written ?? real];
     if (realGranted && !at.besideByPattern)
       access.reads.push(...members.filter((member) => member.link).map((member) => member.written));
-    for (const entry of listOrEmpty(real)) {
+    for (const entry of directoryEntries(real)) {
       const grant = nameGrant(entry.name);
       if (grant.kind === 'closed') continue;
       if (!byPattern || grant.kind === 'literal')
@@ -348,11 +325,11 @@ function layoutAccess(
   const access = NO_ACCESS();
   for (const parts of layout.open) {
     const path = join(root, ...parts);
-    if (realOrNull(path) !== null && !untrusted(path)) access.reads.push(...bothSpellings(path));
+    if (jsRealPathOrNull(path) !== null && !untrusted(path)) access.reads.push(...spellings(path));
   }
   if (layout.installs === null) return access;
   const installs = join(root, ...layout.installs);
-  const installsReal = realOrNull(installs);
+  const installsReal = jsRealPathOrNull(installs);
   if (layout.listsInstalls && installsReal !== null && !untrusted(installs)) {
     access.listed.push(installs);
     if (installsReal !== installs && granted.some((path) => isEqualOrUnder(installsReal, path)))
@@ -389,7 +366,7 @@ function pathEntryAccess(
   granted: readonly string[],
   untrusted: Untrusted,
 ): Access & { readonly names: PathEntryNames } {
-  const entries = listOrEmpty(entry);
+  const entries = directoryEntries(entry);
   const isDir = (item: Dirent): boolean => isDirectoryEntry(entry, item);
   const names: PathEntryNames = {
     entry,
@@ -460,7 +437,7 @@ function pathEntryFileAccess(
  */
 function pathNodeNpmrcs(path: readonly string[]): string[] {
   return path.flatMap((entry) => {
-    const real = realOrNull(join(entry, 'node'));
+    const real = jsRealPathOrNull(join(entry, 'node'));
     return real === null ? [] : [dirname(entry), dirname(dirname(real))].flatMap(npmrcsOf);
   });
 }
@@ -468,11 +445,11 @@ function pathNodeNpmrcs(path: readonly string[]): string[] {
 /** Each install prefix's npmrc files, and those of each direct child that holds `bin/node`. */
 function systemNpmrcs(prefixes: readonly string[]): string[] {
   return prefixes.flatMap((prefix) => {
-    const children = listOrEmpty(prefix)
+    const children = directoryEntries(prefix)
       .filter((entry) => isDirectoryEntry(prefix, entry))
       .map((entry) => join(prefix, entry.name))
-      .filter((child) => realOrNull(join(child, 'bin', 'node')) !== null);
-    return [prefix, ...children].flatMap((dir) => bothSpellings(dir).flatMap(npmrcsOf));
+      .filter((child) => jsRealPathOrNull(join(child, 'bin', 'node')) !== null);
+    return [prefix, ...children].flatMap((dir) => spellings(dir).flatMap(npmrcsOf));
   });
 }
 
@@ -506,7 +483,7 @@ function deniedSpellings(path: string): string[] {
   }
   if (isFile) return [expressible(path)];
   if (!isLink) return [];
-  const real = realOrNull(path);
+  const real = jsRealPathOrNull(path);
   if (real === null) return [expressible(path)];
   let leadsToFile: boolean;
   try {
@@ -587,7 +564,9 @@ export function toolchainAccess(
   const fixed = [mise.state, ...mise.cache, join(home, '.cargo', 'bin')].filter(usable);
   const managers = LAYOUTS.flatMap((layout) => {
     const root = layout.home(home, env);
-    return usable(root) && realOrNull(root) !== null && !untrusted(root) ? [{ layout, root }] : [];
+    return usable(root) && jsRealPathOrNull(root) !== null && !untrusted(root)
+      ? [{ layout, root }]
+      : [];
   });
   const managerRoots = managers.map((manager) => manager.root);
   const granted = [...fixed, ...managerRoots];
@@ -663,7 +642,7 @@ export function toolchainAccess(
   );
   for (const pattern of keptPatterns) {
     const reached = denied.find((secret) =>
-      bothSpellings(secret).some((spelling) => readPatternReaches(pattern, spelling)),
+      spellings(secret).some((spelling) => readPatternReaches(pattern, spelling)),
     );
     if (reached !== undefined)
       throw new SandboxProfileError(

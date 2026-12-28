@@ -1,4 +1,4 @@
-import { Effort, Rigor } from '@10db/contracts';
+import { Effort, Rigor, RIGORS } from '@10db/contracts';
 
 /** How each rigor reads, with the line that says what it is for. */
 export const RIGOR_LABELS: Readonly<
@@ -12,7 +12,8 @@ export const RIGOR_LABELS: Readonly<
 
 export const rigorLabel = (rigor: Rigor): string => RIGOR_LABELS[rigor].label;
 
-/** How each effort reads in a list. */
+export const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
+
 export const EFFORT_LABELS: Readonly<Record<Effort, string>> = {
   [Effort.Low]: 'Low',
   [Effort.Medium]: 'Medium',

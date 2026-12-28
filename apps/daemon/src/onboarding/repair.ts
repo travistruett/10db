@@ -14,6 +14,7 @@ import {
   type QueueWait,
   type TaskId,
   type WorkstreamId,
+  errorText,
 } from '@10db/contracts';
 import {
   clearWorktreePath,
@@ -28,8 +29,7 @@ import {
   transitionBatch,
   type DbReader,
 } from '@10db/db';
-import type { Clock } from '../clock';
-import { chargeSetupClock, sessionSteps, SETUP_CLOCK_START, type SetupClock } from '../copy-setup';
+import { pause, systemClock, type Clock } from '../clock';
 import type { AccountRuntime } from '../accounts';
 import { madeWorktreeRoot, worktreePathFor } from '../delivery';
 import { projectAgentOf } from '../environment';
@@ -40,6 +40,8 @@ import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { abandonedLaneRef, makeDraftCommit } from './branch';
 import { noRepairArea, REPAIR_BRANCH, REPAIR_BUDGET_MS, repairTask } from './brief';
+import { sessionSteps } from './session-steps';
+import { chargeSetupClock, SETUP_CLOCK_START, type SetupClock } from './setup-clock';
 
 // The setup session of a failed proof: a hidden lane on the project's account, in a worktree of its own on the
 // onboarding branch. It implements only (no gate, no ship, no base merge) and reaches no Docker; the one way it
@@ -95,16 +97,15 @@ export interface RepairDeps {
   readonly onWorkQueued: () => void;
   /** Whether the harness's tool is installed and ready (a Codex copy is fetched); absent, every one is. */
   readonly toolReady?: (harness: Provider) => boolean;
-  /** Where 10db's worktrees live. */
   readonly worktreeRoot: string;
   readonly clock: Clock;
   readonly logger: Pick<Logger, 'warn' | 'info'>;
   /** Whether the lane waits at a hold on new sessions: it has begun nothing, so the time is not charged. */
   readonly waitsAtHold?: (id: WorkstreamId) => boolean;
-  /** Waits `ms` unless `signal` aborts first; a timer by default. */
-  readonly pause?: (ms: number, signal: AbortSignal) => Promise<void>;
-  readonly timing?: Partial<{ readonly budgetMs: number; readonly watchEveryMs: number }>;
 }
+
+/** How often the lane is looked at. */
+const WATCH_EVERY_MS = 2_000;
 
 /** A lane state that has stopped working on its own: finished, waiting on a person, failed or stopped. */
 const LANE_OVER: readonly WorkstreamState[] = [
@@ -115,28 +116,8 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Cancelled,
 ];
 
-const realPause = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    // A real timer on purpose: it paces a real lane.
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-
-const wordsOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 export function createRepair(deps: RepairDeps): Repair {
   const db: DbReader = deps.state.db;
-  const pause = deps.pause ?? realPause;
-  const budgetMs = deps.timing?.budgetMs ?? REPAIR_BUDGET_MS;
-  const watchEveryMs = deps.timing?.watchEveryMs ?? 2_000;
   /** Each session's worktree cut, which its lane starts after. */
   const cuts = new Map<TaskId, Promise<string>>();
 
@@ -220,7 +201,7 @@ export function createRepair(deps: RepairDeps): Repair {
       try {
         harness = projectAgentOf(project, account).harness;
       } catch (error) {
-        return `10db can't run a setup session on ${account.label} yet (${wordsOf(error)})`;
+        return `10db can't run a setup session on ${account.label} yet (${errorText(error)})`;
       }
       if (deps.toolReady?.(harness) === false)
         return `The ${harness} tool isn't installed and ready on this Mac yet, so no setup session can run on ${account.label}`;
@@ -259,11 +240,12 @@ export function createRepair(deps: RepairDeps): Repair {
       try {
         await cuts.get(taskId);
       } catch (error) {
-        return { kind: 'refused', words: wordsOf(error) };
+        return { kind: 'refused', words: errorText(error) };
       }
       let used: SetupClock = SETUP_CLOCK_START;
       for (;;) {
-        await pause(watchEveryMs, signal);
+        // The system clock, not `deps.clock`: this wait paces a real lane.
+        await pause(systemClock, WATCH_EVERY_MS, signal);
         if (signal.aborted) return { kind: 'stopped' };
         const ws = latestWorkstreamOf(db, taskId);
         const running =
@@ -272,7 +254,7 @@ export function createRepair(deps: RepairDeps): Repair {
           deps.waitsAtHold?.(ws.id) !== true &&
           proving?.() !== true;
         used = chargeSetupClock(used, deps.clock.now().getTime(), running);
-        if (used.usedMs > budgetMs) return { kind: 'spent' };
+        if (used.usedMs > REPAIR_BUDGET_MS) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
       }
     },
@@ -282,7 +264,7 @@ export function createRepair(deps: RepairDeps): Repair {
       await cuts.get(taskId)?.catch(() => undefined);
       if (ws !== undefined)
         await deps.runner.cancel(ws.id).catch((error: unknown) => {
-          deps.logger.warn({ taskId, err: wordsOf(error) }, 'a setup lane was not stopped');
+          deps.logger.warn({ taskId, err: errorText(error) }, 'a setup lane was not stopped');
         });
       const latest = latestWorkstreamOf(db, taskId) ?? ws;
       const batchId: BatchId | null = latest?.batchId ?? null;
@@ -298,7 +280,7 @@ export function createRepair(deps: RepairDeps): Repair {
         await deps.git
           .removeWorktree(project.repoPath, batch.worktreePath)
           .catch((error: unknown) => {
-            deps.logger.warn({ taskId, err: wordsOf(error) }, 'a setup worktree was not removed');
+            deps.logger.warn({ taskId, err: errorText(error) }, 'a setup worktree was not removed');
           });
       }
       deps.state.write((w) => {

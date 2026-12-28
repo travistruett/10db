@@ -1,7 +1,8 @@
-import { hazardScope, HazardScope, type ProjectDto } from '@10db/contracts';
+import { hazardScope, HazardScope, type ProjectDto, counted } from '@10db/contracts';
 import { Menu, Stack, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import type { DataTableColumn } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { useLookAgainAtHazards } from '../../daemon/hazard-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
@@ -11,46 +12,30 @@ import { SectionHeading } from './section-heading';
 import { SplitButton } from './split-button';
 import { Pill, RowActions } from './table-cells';
 import { useListPatch } from './use-list-patch';
+import { useRowEditing } from './watchpoint-editing';
 import { RaisedPanel } from '../../shell/raised-panel';
 
 type Hazard = ProjectDto['hazards'][number];
 
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** "70 commands · 22 paths": what a hazard covers, in brief; its drawer lists them. */
 function coverage(hazard: Hazard): string {
   return [
-    count(hazard.commands.length, 'command', 'commands'),
-    count(hazard.globs.length, 'path', 'paths'),
+    counted(hazard.commands.length, 'command', 'commands'),
+    counted(hazard.globs.length, 'path', 'paths'),
   ].join(' · ');
 }
 
 /** The project's hazards as a table of names and what each covers, with what 10db found by itself under it. */
 export function HazardsSection({ project }: { readonly project: ProjectDto }) {
-  const [editing, setEditing] = useState<Hazard | null>(null);
-  const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Hazard | null>(null);
   const remove = useListPatch(project);
   const look = useLookAgainAtHazards(project.id);
-  // Unsaved edits in the open drawer, and the row asked for while they stand.
-  const [dirty, setDirty] = useState(false);
-  const [switchTo, setSwitchTo] = useState<{ readonly to: Hazard | null } | null>(null);
-  const show = (to: Hazard | null) => {
-    setDirty(false);
-    setAdding(to === null);
-    setEditing(to);
-  };
-  const request = (to: Hazard | null) => {
-    const drawerOpen = adding || editing !== null;
-    // The open row again changes nothing, and keeps its edits.
-    if (drawerOpen && editing?.name === to?.name) return;
-    if (dirty && drawerOpen) setSwitchTo({ to });
-    else show(to);
-  };
-  const open = (row: Hazard) => {
-    request(row);
-  };
+  const edit = useRowEditing<Hazard>({
+    keyOf: (row) => row.name,
+    name: (row) => row.name,
+    noun: 'hazard',
+  });
+  const { editing } = edit;
   const columns: DataTableColumn<Hazard>[] = [
     {
       accessor: 'name',
@@ -93,7 +78,7 @@ export function HazardsSection({ project }: { readonly project: ProjectDto }) {
           noun="hazard"
           name={hazard.name}
           onEdit={() => {
-            open(hazard);
+            edit.request(hazard);
           }}
           onRemove={() => {
             remove.clear();
@@ -135,7 +120,7 @@ export function HazardsSection({ project }: { readonly project: ProjectDto }) {
             label="Add Hazard"
             menuLabel="More ways to add hazards"
             onClick={() => {
-              request(null);
+              edit.request(null);
             }}
           >
             <Menu.Item
@@ -152,7 +137,7 @@ export function HazardsSection({ project }: { readonly project: ProjectDto }) {
       />
       <HazardLookStatus project={project} look={look} />
       <RaisedPanel>
-        <DataTable<Hazard>
+        <RecordTable<Hazard>
           aria-label="Hazards"
           records={project.hazards}
           columns={columns}
@@ -165,39 +150,21 @@ export function HazardsSection({ project }: { readonly project: ProjectDto }) {
           rowStyle={() => ({ cursor: 'pointer' })}
           customRowAttributes={() => ({ 'data-keeps-drawer': '' })}
           onRowClick={({ record }) => {
-            open(record);
+            edit.request(record);
           }}
         />
       </RaisedPanel>
       <FoundByTendb project={project} />
-      {adding || editing !== null ? (
+      {edit.opened ? (
         <HazardDrawer
           key={editing?.name ?? 'new'}
           project={project}
           hazard={editing}
-          onDirty={setDirty}
-          onClose={() => {
-            setAdding(false);
-            setEditing(null);
-          }}
+          onDirty={edit.setDirty}
+          onClose={edit.close}
         />
       ) : null}
-      <ConfirmModal
-        opened={switchTo !== null}
-        title="Discard Changes"
-        confirmLabel="Discard"
-        cancelLabel="Keep Editing"
-        destructive
-        onCancel={() => {
-          setSwitchTo(null);
-        }}
-        onConfirm={() => {
-          if (switchTo !== null) show(switchTo.to);
-          setSwitchTo(null);
-        }}
-      >
-        {`Discard your changes to ${editing?.name ?? 'the new hazard'}?`}
-      </ConfirmModal>
+      {edit.discardModal}
       <ConfirmModal
         opened={removing !== null}
         title="Remove Hazard"

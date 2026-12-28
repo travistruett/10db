@@ -4,13 +4,10 @@ import { isLeavingHost, rejectHostToken } from './host-store';
 /** The selected host has no usable token on this Mac (never paired here, refused, or the Keychain refused it). */
 export class HostUnpairedError extends Error {
   override readonly name = 'HostUnpairedError';
-  readonly host: HostRef;
-
   constructor(host: HostRef) {
     super(
       `This Mac is no longer paired with ${host.name}. To pair it again, open Settings › Devices on ${host.name}, press Pair a Device, and type the code it shows into Pair Again here.`,
     );
-    this.host = host;
   }
 }
 

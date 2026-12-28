@@ -13,8 +13,6 @@ const pkg = (
   manager: PackageManager = PackageManager.Pnpm,
 ): WebPackage => ({ dir, scripts, manager });
 
-// Value: protects=the port-taking form of each framework's dev command; fails_when=a framework's
-// flags or the package chosen change; why_new=pure rule table; no_claim=the framework honours the flags
 describe('inferServeCommand', () => {
   const cases: readonly {
     name: string;
@@ -45,13 +43,6 @@ describe('inferServeCommand', () => {
       name: 'next (orgtools)',
       web: pkg({ dev: 'next dev' }, 'orgtools/frontend'),
       command: 'pnpm --dir orgtools/frontend exec next dev -p $PORT -H 127.0.0.1',
-      framework: Framework.Next,
-      namesPort: true,
-    },
-    {
-      name: 'next (Ampsio)',
-      web: pkg({ dev: 'next dev' }, 'amps/frontend'),
-      command: 'pnpm --dir amps/frontend exec next dev -p $PORT -H 127.0.0.1',
       framework: Framework.Next,
       namesPort: true,
     },

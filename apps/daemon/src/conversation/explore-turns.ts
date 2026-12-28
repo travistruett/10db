@@ -15,6 +15,7 @@ import {
   updateItem,
   type ConversationItemRow,
 } from '@10db/db';
+import { ofOneTurn, refuseAgentsWithFullAccess, askedByAgent } from './agent-starters';
 import { clientUuid } from './delivery-rules';
 import type { Outgoing } from './explore-hooks';
 import type { EngineCore, Runtime, Session } from './explore-runtime';
@@ -50,17 +51,20 @@ export interface ExploreTurns {
 
 /**
  * Several starters as one message, in `seq` order: what waited goes in one turn. None is marked sent until
- * all are, so each is told how many pictures the ones ahead of it send, which the same request holds.
+ * all are, so each is told how many pictures and how many picture bytes the ones ahead of it send, which
+ * the same request holds.
  */
 export const combined = (
   items: readonly ConversationItemRow[],
-  outgoing: (item: ConversationItemRow, picturesAhead: number) => Outgoing,
+  outgoing: (item: ConversationItemRow, picturesAhead: number, bytesAhead: number) => Outgoing,
 ): Outgoing => {
   const outs: Outgoing[] = [];
   let pictures = 0;
+  let bytes = 0;
   for (const item of items) {
-    const out = outgoing(item, pictures);
+    const out = outgoing(item, pictures, bytes);
     pictures += out.images.length;
+    bytes += out.images.reduce((sum, image) => sum + Buffer.byteLength(image.data, 'base64'), 0);
     outs.push(out);
   }
   return {
@@ -90,22 +94,29 @@ export function createTurns(core: EngineCore): ExploreTurns {
     const conv = core.conversation(rt.id);
     const hooks = core.hooksOf(conv);
     const limits = session.open.launch.limits;
-    const out = combined(items, (item, picturesAhead) =>
-      hooks.outgoing(conv, item, { fresh: false, digest: null, limits, picturesAhead }),
+    const out = combined(items, (item, picturesAhead, bytesAhead) =>
+      hooks.outgoing(conv, item, {
+        fresh: false,
+        digest: null,
+        limits,
+        picturesAhead,
+        bytesAhead,
+      }),
     );
     const uuid = clientUuid(first, randomUUID);
     const ids = items.map((item) => item.id);
-    state.write((ctx) => {
-      for (const id of ids) markItemPushedUnder(ctx, id, uuid);
-    });
     try {
+      state.write((ctx) => {
+        refuseAgentsWithFullAccess(session.open.launch, items);
+        for (const id of ids) markItemPushedUnder(ctx, id, uuid);
+      });
       session.open.handle.send(out.text, out.images, uuid);
     } catch (error) {
       state.write((ctx) => {
         markItemsHandedBack(ctx, rt.id, ids);
       });
       const reason = error instanceof Error ? error.message : String(error);
-      core.notice(rt, hooks.words?.startFailed?.(reason) ?? reason);
+      core.notice(rt, reason);
       return false;
     }
     state.write((ctx) => {
@@ -121,28 +132,25 @@ export function createTurns(core: EngineCore): ExploreTurns {
     return pct !== null && pct > core.hooksOf(conv).freshAtContextPct;
   };
 
-  /** Hands the live session every starter waiting, as one message; answers them, or null on a failed send. */
-  const pushWaiting = (rt: Runtime, session: Session): ConversationItemRow[] | null => {
-    const items = core.unpushed(rt);
-    return handTo(rt, session, items) ? items : null;
-  };
-
   return {
     handTo,
     beginTurn(rt) {
       const session = rt.session;
       // The state moved on while the effect waited (an end, a close): no turn begins now.
       if (session === null || rt.state !== S.Running) return;
-      const earlier = core.handed(rt).map((item) => item.id);
-      const waiting = pushWaiting(rt, session);
+      const earlier = core.handed(rt);
+      // What waits and may share the turn goes as one message; the rest waits for a turn of its own.
+      const waiting = ofOneTurn([...earlier, ...core.unpushed(rt)]).slice(earlier.length);
       // A send that failed began no turn: what it carried waits for the next.
-      const pushed = waiting?.map((item) => item.id) ?? [];
+      const pushed = handTo(rt, session, waiting) ? waiting : [];
       if (earlier.length === 0 && pushed.length === 0) {
         // Nothing was left to run: the queue emptied while the effect waited.
         core.setState(rt, S.IdleWarm);
         return;
       }
-      rt.starters = [...earlier, ...pushed];
+      const starters = [...earlier, ...pushed];
+      rt.starters = starters.map((item) => item.id);
+      rt.agentsTurn = starters.some(askedByAgent);
       rt.inTurn = true;
       core.beginTurn(rt);
       session.open.newTurn();

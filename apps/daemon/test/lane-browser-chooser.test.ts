@@ -4,17 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser } from 'playwright-core';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { mintId } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
 import { systemClock } from '../src/clock';
 import { createEventBus, createStateStore } from '../src/events';
-import {
-  launchPlaywrightDriver,
-  type LaneBrowsers,
-  type LaneBrowserSession,
-} from '../src/lane-browser';
+import { launchPlaywrightDriver, type LaneBrowsers } from '../src/lane-browser';
 import { browserTools } from '../src/mcp/browser-tools';
 import { launchOptions } from '../src/pictures';
+import { laneBrowserSession } from './lane-browser-session';
 
 // The browser is the stand-in: a page whose controls open a file chooser or don't, and whose chooser
 // listeners come and go as Playwright's do. The tool, the file checks and the driver are the real ones;
@@ -135,30 +131,7 @@ beforeEach(async () => {
     close: () => driver.close(),
   };
   close = () => browsers.close();
-  const session: LaneBrowserSession = {
-    sessionId: mintId('Session'),
-    projectId: mintId('Project'),
-    taskId: mintId('Task'),
-    workstreamId: mintId('Workstream'),
-    copy,
-    tempDir: copy,
-    fileAccess: {
-      checkout: copy,
-      home: root,
-      protectedReads: [],
-      readList: [],
-      configDir: copy,
-      providerSessionId: null,
-      sandboxTemp: { roots: [copy], own: copy },
-    },
-    registeredCheckouts: [],
-    loopback: true,
-    docker: false,
-    builderApp: null,
-    runtimeApp: null,
-    copySignIn: null,
-    members: () => [],
-  };
+  const session = laneBrowserSession(copy, { fileAccess: { home: root } });
   const store = createTestStore(() => new Date());
   const state = createStateStore(store.store, createEventBus());
   close = async () => {

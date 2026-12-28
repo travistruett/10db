@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { shellQuote, trustCard, worktreeRemovalCommand } from './trust-card';
+import { singleQuoted } from '../sandbox';
+import { trustCard, worktreeRemovalCommand } from './trust-card';
 import { GitTrustError } from './trust-error';
 
 const NASTY = [
@@ -11,10 +12,10 @@ const NASTY = [
   ['a semicolon and spaces', 'a; rm -rf ~'],
 ] as const;
 
-describe('shellQuote', () => {
+describe('singleQuoted', () => {
   it('round-trips every shell character through /bin/sh unchanged', () => {
     for (const [name, value] of NASTY) {
-      const out = execFileSync('/bin/sh', ['-c', `printf %s ${shellQuote(value)}`], {
+      const out = execFileSync('/bin/sh', ['-c', `printf %s ${singleQuoted(value)}`], {
         encoding: 'utf8',
         env: { PATH: '/usr/bin:/bin' },
       });

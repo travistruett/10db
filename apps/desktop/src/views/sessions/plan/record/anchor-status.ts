@@ -17,7 +17,6 @@ export interface AnchorStatus {
   readonly detail: string | null;
 }
 
-/** What one check found, in words. */
 export function checkStatus(check: AnchorCheckDto | undefined, anchor: PlanAnchor): AnchorStatus {
   if (anchor.kind === 'url')
     return {

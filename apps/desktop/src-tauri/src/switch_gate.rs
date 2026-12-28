@@ -41,9 +41,7 @@ mod tests {
 
     const DEADLINE: Duration = Duration::from_secs(5);
 
-    // Value: protects=Quit never exits between a switch's daemon stop and its selection write;
-    // fails_when=Quit stops the daemon without waiting for a running switch, or a queued switch runs after it;
-    // why_new=escaped bug merged in #1064; no_claim=the switch's own steps leave a whole state.
+    // Quit never exits between a switch's daemon stop and its selection write.
     #[test]
     fn quit_waits_for_a_running_switch_and_refuses_later_ones() {
         let gate = Arc::new(SwitchGate::default());

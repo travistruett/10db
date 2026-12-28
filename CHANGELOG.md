@@ -1,5 +1,111 @@
 # Changelog
 
+## [0.16.0](https://github.com/travistruett/10db/compare/v0.15.2...v0.16.0) (2026-12-27)
+
+
+### Features
+
+* **daemon:** a paired phone connects review links and keeps the mac awake ([#1922](https://github.com/travistruett/10db/issues/1922)) ([7865d69](https://github.com/travistruett/10db/commit/7865d694f93343f4eb71c56f3437d81f69d7c3f3))
+* **desktop:** the phone does what the window does ([#1921](https://github.com/travistruett/10db/issues/1921)) ([e4d7330](https://github.com/travistruett/10db/commit/e4d7330c2cce1ee2f6f19b1415228ccb985dd7d0))
+
+
+### Bug Fixes
+
+* **desktop:** draw the menu bar icon at the size of its neighbours ([#1920](https://github.com/travistruett/10db/issues/1920)) ([c9e4ff2](https://github.com/travistruett/10db/commit/c9e4ff2d31bb18e8bd3e733e6de5a717ed29af2c))
+* **repo:** an install keeps one database backup a day for a week ([#1916](https://github.com/travistruett/10db/issues/1916)) ([bc1da2e](https://github.com/travistruett/10db/commit/bc1da2e2cd33cd89481a9bb3628e546485a861ef))
+
+## [0.15.2](https://github.com/travistruett/10db/compare/v0.15.1...v0.15.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **desktop:** an empty evals page offers one way to find evals ([#1910](https://github.com/travistruett/10db/issues/1910)) ([80417e1](https://github.com/travistruett/10db/commit/80417e132e493b2690ac80ca0f7ec823a0d9aacf))
+* retry, verified landings and flaky tests say what is true ([#1911](https://github.com/travistruett/10db/issues/1911)) ([fe1468c](https://github.com/travistruett/10db/commit/fe1468c933364f21e163c8394c3f5876b59a4569))
+* text cut to a length never ends in half an emoji ([#1909](https://github.com/travistruett/10db/issues/1909)) ([f897a25](https://github.com/travistruett/10db/commit/f897a25bb50ee93c60ffb6bc9aaa727af01a9bac))
+
+## [0.15.1](https://github.com/travistruett/10db/compare/v0.15.0...v0.15.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* small bugs the slop audit turned up ([#1904](https://github.com/travistruett/10db/issues/1904)) ([7ef8396](https://github.com/travistruett/10db/commit/7ef8396ef6eff25b7bbaf595b60b7c9d462cccde))
+
+## [0.15.0](https://github.com/travistruett/10db/compare/v0.14.0...v0.15.0) (2026-12-25)
+
+
+### Features
+
+* 10db adds its own two tools to claude code and codex ([#1905](https://github.com/travistruett/10db/issues/1905)) ([ae6fcea](https://github.com/travistruett/10db/commit/ae6fcea2b407b4693f3f57d24b86ec2e0fafddcc))
+* 10db no longer reads the builder's agent-os folder ([#1878](https://github.com/travistruett/10db/issues/1878)) ([1d248a3](https://github.com/travistruett/10db/commit/1d248a3d5a3ca9749d9fa1cbe3a096d9962f8482))
+* agents can do everything in 10db but what stays yours ([#1902](https://github.com/travistruett/10db/issues/1902)) ([ec6bc00](https://github.com/travistruett/10db/commit/ec6bc005007314c5a349a06feb8650934a251887))
+* ask about an Inbox card under its own text ([#1882](https://github.com/travistruett/10db/issues/1882)) ([32a7a43](https://github.com/travistruett/10db/commit/32a7a43cc238cb068cbcbffd6b48f4bdf810088b))
+* clearer evals page, a shorter New Eval and Suggest Evals ([#1881](https://github.com/travistruett/10db/issues/1881)) ([5801a24](https://github.com/travistruett/10db/commit/5801a24d0fbec216a88890019914cc112a6263cb))
+* only you can approve, open this Mac or loosen a limit ([#1896](https://github.com/travistruett/10db/issues/1896)) ([3476dbe](https://github.com/travistruett/10db/commit/3476dbe5f3a1277f79982f470ce5a6527b4fd4b4))
+* open Knowledge down to a file and see what applies there ([#1891](https://github.com/travistruett/10db/issues/1891)) ([d056a8d](https://github.com/travistruett/10db/commit/d056a8dd4ecfe576b4d3fc0ab250fc31b1e7352b))
+* show interviews and tags in the site's knowledge section ([#1859](https://github.com/travistruett/10db/issues/1859)) ([dedcca8](https://github.com/travistruett/10db/commit/dedcca8b547149e7e4ff46c38686887974fcc04a))
+* the Inbox asks only what is yours to decide ([#1862](https://github.com/travistruett/10db/issues/1862)) ([36de8a2](https://github.com/travistruett/10db/commit/36de8a2560c3fbd0032504eaf75b8eb0e029c65b))
+
+
+### Bug Fixes
+
+* **daemon:** a copy's teardown can't delete your own database ([#1885](https://github.com/travistruett/10db/issues/1885)) ([ee49da4](https://github.com/travistruett/10db/commit/ee49da43e18494a08cc4b58e6815a8cb91732a29))
+* **daemon:** a git command could bypass the approval check, and 57 smaller bugs ([#1890](https://github.com/travistruett/10db/issues/1890)) ([00d434e](https://github.com/travistruett/10db/commit/00d434e0e7b63fc25209280fe65f7a050e0bd24e))
+* **daemon:** eighty-two small bugs the slop audit found ([#1893](https://github.com/travistruett/10db/issues/1893)) ([dca306e](https://github.com/travistruett/10db/commit/dca306ebaeb60e8db939995c2ba3a51a29ed798a))
+* **daemon:** twenty-one bugs the slop audit found in chats, setup and accounts ([#1887](https://github.com/travistruett/10db/issues/1887)) ([719ceb9](https://github.com/travistruett/10db/commit/719ceb9a6632daaeef6e8cfb7231815ada84548a))
+* **daemon:** twenty-seven bugs the slop audit found in running and landing work ([#1886](https://github.com/travistruett/10db/issues/1886)) ([52623a3](https://github.com/travistruett/10db/commit/52623a38cfdad0db2d640f368147dd6df1abb837))
+* **desktop:** a failed read of the docs is one plain line on Issue Status ([#1875](https://github.com/travistruett/10db/issues/1875)) ([5957365](https://github.com/travistruett/10db/commit/5957365e10f9cbc580a497a40904e45ce5af2fe3))
+* **desktop:** eighteen bugs the slop audit found in the app ([#1884](https://github.com/travistruett/10db/issues/1884)) ([5d8c9d1](https://github.com/travistruett/10db/commit/5d8c9d1ae2df442ec810c02027efe9cfa2c40361))
+* **desktop:** filtering knowledge moves only the list's rows ([#1883](https://github.com/travistruett/10db/issues/1883)) ([ddfda75](https://github.com/travistruett/10db/commit/ddfda754dbdbde82027ebddae63097706c4e7748))
+* **desktop:** one icon for every agent download, and Settings stays put ([#1876](https://github.com/travistruett/10db/issues/1876)) ([0951c83](https://github.com/travistruett/10db/commit/0951c83b6937b340148ba575f0839f4b818cf41f))
+* **desktop:** seventy-eight small bugs the slop audit found in the app ([#1888](https://github.com/travistruett/10db/issues/1888)) ([aed2acb](https://github.com/travistruett/10db/commit/aed2acbeaeab60d7198ac326da9183a097d1f75b))
+* **desktop:** the Use Linear switch stays inside its card ([#1868](https://github.com/travistruett/10db/issues/1868)) ([ef78db1](https://github.com/travistruett/10db/commit/ef78db15302ea99f01b7c7fada983fb0a06ac743))
+* get decisions of removed areas back to agents ([#1892](https://github.com/travistruett/10db/issues/1892)) ([81a3dd5](https://github.com/travistruett/10db/commit/81a3dd55993186c12096ca2f6b8c2ae0016b747d))
+* **repo:** a test run cut off by a time limit leaves no servers running ([#1873](https://github.com/travistruett/10db/issues/1873)) ([4209300](https://github.com/travistruett/10db/commit/420930015b7b635656dc961a75c8095e6bcb432b))
+* six serious bugs the audit found ([#1877](https://github.com/travistruett/10db/issues/1877)) ([452be39](https://github.com/travistruett/10db/commit/452be392f38d5d4097815d69d688a43fb675c18f))
+
+## [0.14.0](https://github.com/travistruett/10db/compare/v0.13.0...v0.14.0) (2026-12-24)
+
+
+### Features
+
+* 10db says a file stopped naming a command only when it read the whole file ([#1865](https://github.com/travistruett/10db/issues/1865)) ([2d103bc](https://github.com/travistruett/10db/commit/2d103bc93dd19e9cd873e68ec0f35021f6252c37))
+* a chat's check for secret files stays quick when the projects hold over 100,000 folders ([#1863](https://github.com/travistruett/10db/issues/1863)) ([10d2920](https://github.com/travistruett/10db/commit/10d2920dec95b08c2c7fe2725dbaa5f4b9150a31))
+* an e2e flow runs a lane on a Codex account ([#1861](https://github.com/travistruett/10db/issues/1861)) ([69d6e5c](https://github.com/travistruett/10db/commit/69d6e5c210c181b366a5a07921f5d427134f5a02))
+* **daemon:** warn when the file-change service runs away ([#1848](https://github.com/travistruett/10db/issues/1848)) ([bb1bffa](https://github.com/travistruett/10db/commit/bb1bffa79d3889678572ae4c33c1ed8f94ecb3e9))
+* only harm files a task by itself, and an untouched one is retired ([#1852](https://github.com/travistruett/10db/issues/1852)) ([97d3d52](https://github.com/travistruett/10db/commit/97d3d5250d865a804eed3391070849588eeba068))
+* suggest tags for knowledge records ([#1858](https://github.com/travistruett/10db/issues/1858)) ([3e00088](https://github.com/travistruett/10db/commit/3e00088a22c55ffbdd3e4f7376f6f9ab7ec8b602))
+* tag a rule or decision with the part of the project it is about ([#1853](https://github.com/travistruett/10db/issues/1853)) ([454f9b0](https://github.com/travistruett/10db/commit/454f9b0ff2c083a6d9963d3bb197fd8fbaf05b2d))
+
+
+### Bug Fixes
+
+* a briefing picks rules by the task and names what it left out ([#1847](https://github.com/travistruett/10db/issues/1847)) ([e5c07ed](https://github.com/travistruett/10db/commit/e5c07edc066d69a02a97886cc48c63054aef4dea))
+* **daemon:** a sandboxed command can't read the builder's other programs ([#1846](https://github.com/travistruett/10db/issues/1846)) ([08f1af9](https://github.com/travistruett/10db/commit/08f1af925067ac5a5da57dbd0e2a347b67724398))
+* **daemon:** an account's key stays out of its agent's environment ([#1851](https://github.com/travistruett/10db/issues/1851)) ([08c605b](https://github.com/travistruett/10db/commit/08c605b153aad0ead2947b7b4bf6e2ce14975536))
+* **daemon:** stop ends an app's detached server, or says it still runs ([#1849](https://github.com/travistruett/10db/issues/1849)) ([2e355f4](https://github.com/travistruett/10db/commit/2e355f44bb86cb17eff371af8704075305d9bd16))
+* **desktop:** a saved Linear key is a quiet link under the field ([#1855](https://github.com/travistruett/10db/issues/1855)) ([fc6d2c2](https://github.com/travistruett/10db/commit/fc6d2c202fd460d4d0cd45f9bde6d1415743305b))
+* **desktop:** the Inbox switch fits the panel at its narrowest ([#1856](https://github.com/travistruett/10db/issues/1856)) ([61a268b](https://github.com/travistruett/10db/commit/61a268bdd1e08b6f465d433149fb52addd494ed4))
+
+## [0.13.0](https://github.com/travistruett/10db/compare/v0.12.0...v0.13.0) (2026-12-24)
+
+
+### Features
+
+* a clearer review links setup, and the same button room in every modal ([#1837](https://github.com/travistruett/10db/issues/1837)) ([b375494](https://github.com/travistruett/10db/commit/b375494ce442bbbeed63c136cfebebb967b62f68))
+* a task's chat suggests its acceptance criteria ([#1845](https://github.com/travistruett/10db/issues/1845)) ([aa2bd3f](https://github.com/travistruett/10db/commit/aa2bd3fbbb4f449679d088130ca1e9a02a252232))
+* **desktop:** the board and the task drawer read lighter ([#1840](https://github.com/travistruett/10db/issues/1840)) ([f818b58](https://github.com/travistruett/10db/commit/f818b58e469ef347b0f2d0f207283deacfceabff))
+* the website offers 10db as a download ([#1823](https://github.com/travistruett/10db/issues/1823)) ([1568f08](https://github.com/travistruett/10db/commit/1568f08128a80886ad9ac2bda7e4d684b534e588))
+* try a task from a panel that says how far its app is ([#1843](https://github.com/travistruett/10db/issues/1843)) ([0084004](https://github.com/travistruett/10db/commit/0084004e3bb050a78e194d5ee28604e51b836ff9))
+
+
+### Bug Fixes
+
+* an update waits for a 10db that is on its way out ([#1836](https://github.com/travistruett/10db/issues/1836)) ([6de78ca](https://github.com/travistruett/10db/commit/6de78ca18bfdc43cf444f29158d6f5a993fe0380))
+* **ci:** a run that got no github mac is no failure on main ([#1839](https://github.com/travistruett/10db/issues/1839)) ([2ea0ad3](https://github.com/travistruett/10db/commit/2ea0ad30699fd8875fb87b7fdbf6e2e930911b42))
+* **daemon:** a copy's app is up once the address it printed answers ([#1844](https://github.com/travistruett/10db/issues/1844)) ([c50f7bc](https://github.com/travistruett/10db/commit/c50f7bcf742c032654407a739ad0962d6791b051))
+* **desktop:** 10db asks for macos 15 before it opens ([#1835](https://github.com/travistruett/10db/issues/1835)) ([8c0d238](https://github.com/travistruett/10db/commit/8c0d23836361b88335b66342cf16363958f5c728))
+* **desktop:** a task's Brief lines hold still as its drawer opens ([#1833](https://github.com/travistruett/10db/issues/1833)) ([5c04ab4](https://github.com/travistruett/10db/commit/5c04ab4bfda6db9e0fd52753f643a8698fcfe507))
+
 ## [0.12.0](https://github.com/travistruett/10db/compare/v0.11.0...v0.12.0) (2026-12-23)
 
 

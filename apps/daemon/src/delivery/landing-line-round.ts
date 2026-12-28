@@ -50,7 +50,10 @@ interface RoundBase {
 
 const baseKey = (repo: string, base: string): string => `${repo}\n${base}`;
 
-/** Whether 10db lands this batch's pull request itself: a root batch set to merge by itself. */
+/**
+ * Whether 10db lands this batch's pull request itself: a root batch set to merge by itself. A pull request
+ * held for the builder is the builder's to update.
+ */
 export function landsItself(batch: BatchDto): boolean {
   return (
     batch.state === BatchState.Shipped &&
@@ -282,7 +285,6 @@ export function createLandingLineRound(deps: {
           const memory: LineMemory = { outstanding: line.outstanding, skipped: line.skipped };
           const choice = chooseLandingHead(entry.candidates, {
             protection: effective,
-            fullRound: true,
             baseRed: deps.baseIsRed(entry.repo, entry.base),
             memory,
             now,

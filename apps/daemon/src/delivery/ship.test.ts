@@ -36,7 +36,7 @@ import {
   transitionWorkstream,
   updateInboxItem,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { committed, onOrigin, shipped } from '../../test/delivery-worlds';
 import { waitFor } from '../../test/fixtures';
@@ -75,10 +75,6 @@ const PR_TEMPLATE = [
 ].join('\n');
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** Opens a batch of `titles`, one task per area, and returns it with its workstreams. */
 async function openBatch(title: string, ...titles: string[]) {
   const areas = ['api', 'ui'];
@@ -801,11 +797,6 @@ describe('a push the remote declines by repository rule or hook', () => {
       'remote: error: GH013: Repository rule violations found for refs/heads/10db/x.\n ! [remote rejected] 10db/x -> 10db/x (push declined due to repository rule violations)\nerror: failed to push some refs',
       'push declined due to repository rule violations',
     ],
-    [
-      'a hook decline',
-      ' ! [remote rejected] 10db/x -> 10db/x (pre-receive hook declined)\nerror: failed to push some refs',
-      'pre-receive hook declined',
-    ],
   ])(
     '%s: one push, a card quoting the reason, no claim of divergence',
     async (_n, stderr, reason) => {
@@ -918,7 +909,6 @@ describe('Ship anyway, Retry and Abandon', () => {
         projectId: h.project.id,
         workstreamId: beta.id,
         requests: claimRequestsForTask(getTask(c.tx, beta.taskId), h.project),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       }),
     );
     h.settle(beta.id, 'RUNNING');

@@ -1,13 +1,15 @@
 import { inputLines } from './call-rows';
 import {
+  cutWhole,
+  agentAnswererOf,
+  isFromAgent,
+  type RecordedAnswer,
+  Answerer,
   Approval,
   approvalOf,
   LimitName,
   SkipKind,
   SkipSource,
-  type ConversationId,
-  type TaskId,
-  type JudgeKind,
   DeniedBy,
   PermissionChoice,
   Provider,
@@ -17,7 +19,6 @@ import {
   UNSANDBOXED_DETAIL,
   QuestionCategory,
   Urgency,
-  type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
   type HazardDef,
@@ -25,8 +26,6 @@ import {
   type McpToolGrant,
   type ProjectId,
   type SessionId,
-  type ShapeId,
-  type WorkstreamId,
   DEPS_HAZARD,
   INBOX_OPTION_LABEL_MAX,
   commandParagraph,
@@ -42,6 +41,8 @@ import {
   firstUnread,
   hazardHit,
   isEditTool,
+  isTooDeep,
+  MONITOR_INPUT_KEYS,
   passGitCall,
   runsInBackground,
   runsOutsideSandbox,
@@ -99,6 +100,7 @@ import {
   limitCardTitle,
   limitOptions,
   NOTE_NEEDED_DETAIL,
+  PLAIN_CALL_DETAIL,
 } from './limit-card';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import {
@@ -108,27 +110,37 @@ import {
   type PermissionSubject,
 } from './permission-brief';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
-import { ParkedError, type InboxService } from './service';
+import { ParkedError, type AskOwner, type InboxService } from './service';
+
+/** What the broker needs to ask the builder about a command that runs outside the sandbox. */
+export interface UnsandboxedAsk {
+  readonly mayRun: () => string | null;
+  /**
+   * The session's count of calls that could change something, which also moves when its turn ends or another
+   * chat joins the checkout: a remembered command lasts until it moves. `toolUseId` is the asking call's,
+   * whose own sandboxed attempt (a Codex escalation's) does not count.
+   */
+  readonly changes: (toolUseId: string | null) => number;
+  /** Counts a command the builder allowed to run outside the sandbox: it may have changed anything. */
+  readonly bump: () => void;
+  /** Whether a background task or job is running now, which may still write. */
+  readonly background: () => boolean;
+  /**
+   * False once the session started something in the background, and while something that can write
+   * the checkout shares it (not a waiting chat, nor a closed pass waiting for its merge): no command
+   * is remembered then.
+   */
+  readonly remembers: () => boolean;
+  /** The checkout's HEAD and working tree now, as one value; null when they can't be read. */
+  readonly checkoutState: () => Promise<string | null>;
+}
 
 export interface WaitObserver {
   onWaitStart(item: InboxItemDto): void;
   onWaitEnd(item: InboxItemDto): void;
 }
 
-/** Whose session asks: a lane's workstream, or a conversation (Plan's), which offers no workstream rule. */
-type BrokerOwner =
-  | {
-      readonly workstreamId: WorkstreamId;
-      readonly conversationId?: never;
-      readonly shapeId?: never;
-    }
-  | {
-      readonly workstreamId: null;
-      readonly conversationId: ConversationId;
-      readonly shapeId?: ShapeId;
-    };
-
-type BrokerContext = BrokerOwner & {
+type BrokerContext = AskOwner & {
   /** A chat's session: the builder's no reaches it as a chat's denial text. */
   readonly chat?: true;
   readonly projectId: ProjectId;
@@ -167,28 +179,9 @@ type BrokerContext = BrokerOwner & {
      * the builder is asked about that exact command. `mayRun` says why it may not run now (null: it may), at
      * the call and again at the builder's yes. Absent, such a call is refused.
      */
-    readonly unsandboxed?: {
+    readonly unsandboxed?: UnsandboxedAsk & {
       /** The agent that asks, named on the card. */
       readonly agent: Provider;
-      readonly mayRun: () => string | null;
-      /**
-       * The session's count of calls that could change something, which also moves when its turn ends or another
-       * chat joins the checkout: a remembered command lasts until it moves. `toolUseId` is the asking call's,
-       * whose own sandboxed attempt (a Codex escalation's) does not count.
-       */
-      readonly changes: (toolUseId: string | null) => number;
-      /** Counts a command the builder allowed to run outside the sandbox: it may have changed anything. */
-      readonly bump: () => void;
-      /** Whether a background task or job is running now, which may still write. */
-      readonly background: () => boolean;
-      /**
-       * False once the session started something in the background, and while something that can write
-       * the checkout shares it (not a waiting chat, nor a closed pass waiting for its merge): no command
-       * is remembered then.
-       */
-      readonly remembers: () => boolean;
-      /** The checkout's HEAD and working tree now, as one value; null when they can't be read. */
-      readonly checkoutState: () => Promise<string | null>;
     };
     /**
      * Where an allowed Read of the checkout's secret is served from (`LaneSession.secretReadsDir`):
@@ -211,13 +204,9 @@ type BrokerContext = BrokerOwner & {
    * is skipped and recorded, unless the builder approved that exact call (Run these now).
    */
   readonly unattended?: {
-    readonly judge: JudgeKind;
     readonly checkout: string;
     readonly approvedKeys: readonly string[];
     readonly skips: SkipRecorder;
-    /** The run's task, whose question routes say who still answers a question. */
-    readonly taskId: TaskId;
-    readonly projectId: ProjectId;
   };
   /**
    * The limits 10db's judge stopped calls at in this session (`createHookJudge`): a noted call is asked with
@@ -299,7 +288,6 @@ const chatOnceOptions = (agent: string): readonly InboxOption[] => [
   { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
 ];
 
-const OUTSIDE_CARD_TITLE = 'Run this outside the sandbox?';
 /** How much of what the agent says a command is for the card quotes. */
 const SAID_MAX = 300;
 /** What a command run outside the sandbox gets, by agent: a Codex escalation keeps its network allowlist and the files 10db's profile denies by name. */
@@ -312,8 +300,6 @@ const OUTSIDE_NOT_AVAILABLE =
   'A command outside the sandbox is not available in this session. Run it inside the sandbox.';
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
-/** The Monitor input keys a card-free call may carry; any other (`ws`, or one added later) cards. */
-const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
 
 const HOST_CARD_BODY =
   'The command was refused. Allow the host for the project and the next session gets it; allow once only reaches a session that is still running.';
@@ -334,27 +320,36 @@ function passGitCardBody(call: Extract<PassGitCall, { kind: 'run' }>): string {
 const LOOP_CARD_BODY =
   'This command runs something that never ends (a loop with no exit, `yes`, or the like) in the background, behind an `&` or the Bash tool’s own background flag: the lane goes on working while it holds a core, until something stops it. Behind an `&` it also outlives the command and the session that started it. 10db tries to stop what a session leaves when the session ends, but it cannot promise to find all of it (a job that leaves the command’s process tree and group within a second, with no file open in the lane’s temp dir, escapes), and until then a loop like this holds the Mac busy and makes gates and tests fail on timeouts. Allowing it covers this call only: the next one is asked about again.';
 
+/** Who refused a call on its card, and the note they gave. */
+type Refusal = Pick<RecordedAnswer, 'answerer' | 'onBehalfOf' | 'note'>;
+
+/** The note under a refusal; an agent's carries its own mark. */
+const refusalNote = (note: string): string =>
+  isFromAgent(note) ? note : `Note from the builder: ${note}`;
+
 /** What a chat is told when the builder says no: it invites another way, and carries their note. */
-function chatDenialMessage(toolName: string, summary: string, note: string | undefined): string {
-  const call = summary.length > 300 ? `${summary.slice(0, 300)}…` : summary;
-  const parts = [`The builder said no to this ${toolName} call: ${call}`];
-  if (note) parts.push(`Note from the builder: ${note}`);
-  parts.push('Try another way, or ask them.');
+function chatDenialMessage(toolName: string, summary: string, given: Refusal): string {
+  const call = summary.length > 300 ? `${cutWhole(summary, 300)}…` : summary;
+  const parts = [
+    `${agentAnswererOf(given) ?? 'The builder'} said no to this ${toolName} call: ${call}`,
+  ];
+  if (given.note) parts.push(refusalNote(given.note));
+  parts.push('Try another way, or ask the builder.');
   return parts.join('\n');
 }
 
 /**
- * What a lane is told when the builder denies a call. It names the call and says the denial covers
+ * What a lane is told when a call is denied on its card. It names the call and says the denial covers
  * its equivalents, because a lane that reads a refusal as being about one spelling tries the next
  * (a `yes` loop denied, then a `while :` loop).
  */
-export function denialMessage(toolName: string, summary: string, note: string | undefined): string {
-  const call = summary.length > 300 ? `${summary.slice(0, 300)}…` : summary;
+export function denialMessage(toolName: string, summary: string, given: Refusal): string {
+  const call = summary.length > 300 ? `${cutWhole(summary, 300)}…` : summary;
   const parts = [
-    `The builder denied this ${toolName} call: ${call}`,
+    `${agentAnswererOf(given) ?? 'The builder'} denied this ${toolName} call: ${call}`,
     'The denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not retry it or a variant of it; work without it, or ask the builder with ask_human what they would allow.',
   ];
-  if (note) parts.push(`Note from the builder: ${note}`);
+  if (given.note) parts.push(refusalNote(given.note));
   return parts.join('\n');
 }
 
@@ -385,8 +380,6 @@ interface Ask {
   readonly onceOnly?: boolean;
   /** What an unattended lane records it as, when it is skipped. */
   readonly kind?: SkipKind;
-  /** The card's title, where the default `Allow <tool>?` doesn't say it. */
-  readonly title?: string;
   /**
    * A chat's command outside the sandbox: only the builder answers it, so no stored rule, carried allowance or
    * project grant does. The one yes that is remembered is this exact call, for this session. The value is the
@@ -395,6 +388,11 @@ interface Ask {
   readonly chatOnce?: Provider;
   /** A Read of the checkout's secret: its card is the builder's alone, never an agent's to answer. */
   readonly secret?: boolean;
+  /**
+   * A command that runs inside the sandbox and hits no hazard, or an edit in the session's own copy: the only
+   * calls whose Allow once the builder can hand to an agent. Set where the call is judged, never worked out after.
+   */
+  readonly plain?: boolean;
 }
 
 /** Why an unattended lane skipped what would have been a card, by kind; null where the kind says it. */
@@ -448,14 +446,6 @@ const unattendedLimit = (kind: SkipKind): LimitName | null => {
   if (kind === SkipKind.MonitorSocket) return LimitName.SendsDataOut;
   return kind === SkipKind.SecretRead ? LimitName.ReadsSecrets : null;
 };
-
-/**
- * A command nested deeply enough to overflow the stack in a shell scanner is one nothing can
- * read, so a person is asked. The name is checked because the error may come from another realm.
- */
-function isTooDeep(cause: unknown): boolean {
-  return cause instanceof Error && cause.name === 'RangeError';
-}
 
 /** The result of `read`, or `fallback` when the command is too deeply nested to scan. */
 function unlessTooDeep<T>(read: () => T, fallback: T): T {
@@ -537,9 +527,9 @@ export function createPermissionBroker(
     const outside = ctx.sandbox?.unsandboxed;
     return outside === undefined ? OUTSIDE_NOT_AVAILABLE : outside.mayRun();
   };
-  const denied = (toolName: string, summary: string, note: string | undefined): string =>
-    isChat ? chatDenialMessage(toolName, summary, note) : denialMessage(toolName, summary, note);
-  const owner: BrokerOwner =
+  const denied = (toolName: string, summary: string, given: Refusal): string =>
+    isChat ? chatDenialMessage(toolName, summary, given) : denialMessage(toolName, summary, given);
+  const owner: AskOwner =
     ctx.workstreamId === null
       ? {
           workstreamId: null,
@@ -554,7 +544,10 @@ export function createPermissionBroker(
       (o) => ctx.workstreamId !== null || o.label !== PermissionChoice.AllowWorkstream,
     );
 
-  async function wait(item: InboxItemDto, answer: Promise<InboxAnswer>): Promise<InboxAnswer> {
+  async function wait(
+    item: InboxItemDto,
+    answer: Promise<RecordedAnswer>,
+  ): Promise<RecordedAnswer> {
     ctx.observer.onWaitStart(item);
     const result = await answer;
     ctx.observer.onWaitEnd(item);
@@ -571,9 +564,9 @@ export function createPermissionBroker(
 
   async function waitOrWithdraw(
     item: InboxItemDto,
-    answer: Promise<InboxAnswer>,
+    answer: Promise<RecordedAnswer>,
     withCall = ctx.workstreamId === null,
-  ): Promise<InboxAnswer> {
+  ): Promise<RecordedAnswer> {
     try {
       return await wait(item, answer);
     } catch (error) {
@@ -613,7 +606,13 @@ export function createPermissionBroker(
         signal: ctx.signal,
       });
       const result = await wait(item, answer);
-      answers[q.question] = result.note ? `${result.choice} (${result.note})` : result.choice;
+      const agent = agentAnswererOf(result);
+      answers[q.question] =
+        agent !== null
+          ? [result.choice, `${agent} answered this.`, result.note].filter(Boolean).join('\n')
+          : result.note
+            ? `${result.choice} (${result.note})`
+            : result.choice;
     }
     return { behavior: 'allow', updatedInput: { ...req.input, answers } };
   }
@@ -811,6 +810,9 @@ export function createPermissionBroker(
       ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
       ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
       ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
+      ...(ask?.plain === true && !judged && !onceOnly && !chatOnce && grant === null
+        ? { [PLAIN_CALL_DETAIL]: true }
+        : {}),
     };
     const brief = permissionBrief({
       subject: subjectOf(req, ask),
@@ -823,9 +825,7 @@ export function createPermissionBroker(
       sessionId: ctx.sessionId,
       kind: 'permission',
       ...(readFold === null ? {} : { foldKey: readFold }),
-      title:
-        ask?.title ??
-        (noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted)),
+      title: noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted),
       body: noted === undefined ? (ask?.body ?? callLines(req, summary)) : summary,
       options: offered,
       recommendation: null,
@@ -872,14 +872,15 @@ export function createPermissionBroker(
     }
     return {
       behavior: 'deny',
-      message: denied(req.toolName, summary, result.note),
-      // The builder answered the card with Deny: the one refusal that is theirs.
+      message: denied(req.toolName, summary, result),
+      // The card was answered with Deny: the one refusal that is the builder's or an agent's for them.
       by: DeniedBy.Builder,
     };
   }
 
   const hostsAsked = new Set<string>();
   const hostsAllowedOnce = new Set<string>();
+  const hostsDenied = new Map<string, Answerer>();
 
   /** A host the lane's command reached for: allowed by a rule or a one-time allowance, else refused and asked about once. */
   async function judgeHost(req: ToolRequest): Promise<ToolDecision> {
@@ -899,7 +900,11 @@ export function createPermissionBroker(
     ) {
       return { behavior: 'allow' };
     }
-    if (hostsAllowedOnce.delete(host)) return { behavior: 'allow' };
+    if (hostsAllowedOnce.delete(host)) {
+      // The allowance was for this one request: the next is asked about again.
+      hostsAsked.delete(host);
+      return { behavior: 'allow' };
+    }
     if (allowOnce?.toolName === NETWORK_TOOL && allowOnce.summary === host) {
       allowOnce = null;
       return { behavior: 'allow' };
@@ -953,14 +958,31 @@ export function createPermissionBroker(
       void answer.then(
         (result) => {
           if (result.choice === PermissionChoice.AllowOnce) hostsAllowedOnce.add(host);
+          if (result.choice !== PermissionChoice.Deny) return;
+          const by = getInboxItem(deps.state.db, item.id).answer?.answerer;
+          hostsDenied.set(host, by ?? Answerer.Builder);
         },
         () => undefined,
       );
     }
+    const denier = hostsDenied.get(host);
+    if (denier === undefined)
+      return {
+        behavior: 'deny',
+        message: `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
+        by: DeniedBy.TenDb,
+      };
+    // A delegated agent or a rule can answer Deny too, and is never passed off as the builder.
+    const who = {
+      [Answerer.Builder]: 'The builder',
+      [Answerer.Agent]: 'An agent',
+      [Answerer.Stakeholder]: 'A stakeholder',
+      [Answerer.Rule]: 'A rule',
+    }[denier];
     return {
       behavior: 'deny',
-      message: `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
-      by: DeniedBy.TenDb,
+      message: `${who} said no to ${host}. Work without it.`,
+      by: denier === Answerer.Builder ? DeniedBy.Builder : DeniedBy.TenDb,
     };
   }
 
@@ -981,14 +1003,13 @@ export function createPermissionBroker(
       // What the agent says the command is for stays one line, led by the agent's name, with its hidden
       // characters shown: a paragraph of its own, or a bidi or format character, could pass for 10db's words.
       const said = (stringField(req.input, 'description') ?? '').replace(/\s+/g, ' ').trim();
-      const why = visibleLine(said.length > SAID_MAX ? `${said.slice(0, SAID_MAX)}…` : said);
+      const why = visibleLine(said.length > SAID_MAX ? `${cutWhole(said, SAID_MAX)}…` : said);
       const reason = closedReason(why);
       const consequence = OUTSIDE_CARD_WARNING[sandbox.unsandboxed.agent];
       return {
         summary: command,
         why: reason,
         consequence,
-        title: OUTSIDE_CARD_TITLE,
         // The command is the card's detail.summary, shown on its own in a code block; the body is only what
         // the agent says and 10db's warning, so nothing in the command can pass for either.
         body: [
@@ -1024,13 +1045,14 @@ export function createPermissionBroker(
         kind: SkipKind.EndlessLoop,
       };
     }
-    if (sandbox.commandsAsk === true) return { summary: command };
+    const plain = hit === null;
+    if (sandbox.commandsAsk === true) return { summary: command, plain };
     if (hit === null && !req.escalated && unread === null && unreadable === null)
       return { behavior: 'allow' };
     const kind = hit !== null ? SkipKind.HazardCard : SkipKind.UnreadHazard;
     return hit?.name === DEPS_HAZARD && hit.words[0] === 'pnpm'
       ? { summary: command, body: [PNPM_CARD_BODY, commandParagraph(command)].join('\n\n'), kind }
-      : { summary: command, kind };
+      : { summary: command, kind, plain };
   }
 
   /**
@@ -1128,6 +1150,7 @@ export function createPermissionBroker(
         summary: realPath,
         realPaths: [realPath],
         ...(editor ? { kind: SkipKind.EditorConfigWrite } : {}),
+        plain: !editor && access === 'ok' && isEqualOrUnder(realPath, sandbox.fileAccess.checkout),
       };
     } catch {
       return UNJUDGED_PATH;
@@ -1178,7 +1201,7 @@ export function createPermissionBroker(
     if (!ALLOWING.includes(result.choice)) {
       return {
         behavior: 'deny',
-        message: denialMessage(req.toolName, command, result.note),
+        message: denialMessage(req.toolName, command, result),
         by: DeniedBy.Builder,
       };
     }

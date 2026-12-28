@@ -97,6 +97,9 @@ export function startBrowserPicker(shellOrigin: string): void {
 
   function placeBadges(): void {
     for (const badge of badges) {
+      // An element the app has taken off the page has no box: its rect would read as the top-left corner.
+      // The note keeps its pick, so only the badge is hidden.
+      badge.node.style.display = badge.element.isConnected ? '' : 'none';
       const r = rectOf(badge.element);
       badge.node.style.left = `${String(r.x)}px`;
       badge.node.style.top = `${String(r.y)}px`;
@@ -172,6 +175,12 @@ export function startBrowserPicker(shellOrigin: string): void {
   );
   window.addEventListener('scroll', placeBadges, true);
   window.addEventListener('resize', placeBadges);
+  // A client-side route change takes picked elements off the page with no scroll or resize, and the app draws
+  // after it has changed the address.
+  new MutationObserver(() => {
+    if (badges.some((badge) => badge.element.isConnected === (badge.node.style.display === 'none')))
+      placeBadges();
+  }).observe(document.documentElement, { childList: true, subtree: true });
 
   const route = () => {
     channel.post({ v: 1, kind: 'route', route: routeNow() });

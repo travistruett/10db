@@ -9,6 +9,7 @@ import type { Logger } from '../log';
 import { createChannel } from './channel';
 import type { QueryFn } from './claude-session';
 import { mcpToolPrefix } from './mcp-tool-names';
+import { isMissing } from '../error-code';
 
 /** How long a probe waits for the connectors to load before it answers with what it has. */
 export const CONNECTOR_PROBE_MS = 10_000;
@@ -16,7 +17,7 @@ export const CONNECTOR_PROBE_MS = 10_000;
 export const CONNECTOR_POLL_MS = 500;
 /** How long a session waits for the connectors before it starts without them and says so. */
 export const CONNECTOR_WAIT_MS = 12_000;
-/** How long an answer, connectors or none, is kept. */
+/** How long an answer, connectors or none, is fresh; after it, a list is served while a probe reads again. */
 export const CONNECTOR_TTL_MS = 600_000;
 /** How long a failed probe is kept before the next session tries again. */
 export const CONNECTOR_RETRY_MS = 60_000;
@@ -83,7 +84,8 @@ export function connectorsForSession(
 export interface ConnectorDirectory {
   /**
    * The connectors of the plan account that `env` (its session environment) launches: `[]` when it has none,
-   * null when they could not be read.
+   * null when they could not be read. A list read before is answered at once, however old, while a probe
+   * reads it again.
    */
   list(
     accountId: AccountId,
@@ -117,15 +119,12 @@ export class ConnectorProbeRefusedError extends Error {
   }
 }
 
-const missing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
-
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
     return true;
   } catch (error) {
-    if (missing(error)) return false;
+    if (isMissing(error)) return false;
     throw error;
   }
 }
@@ -136,7 +135,7 @@ async function refuseLink(probeRoot: string): Promise<void> {
     if ((await lstat(probeRoot)).isSymbolicLink())
       throw new ConnectorProbeRefusedError('The connector probe folder is a link.');
   } catch (error) {
-    if (!missing(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
 }
 
@@ -145,7 +144,7 @@ async function refuseLink(probeRoot: string): Promise<void> {
  * and the managed file: a non-strict start reads those and would run their servers outside any sandbox
  * before the list is read.
  */
-async function prepareProbeRoot(probeRoot: string, managedMcpPath: string): Promise<void> {
+async function prepareProbeRoot(probeRoot: string): Promise<void> {
   await refuseLink(probeRoot);
   await mkdir(probeRoot, { recursive: true, mode: 0o700 });
   // `mkdir` leaves a folder that already exists as it was.
@@ -158,10 +157,10 @@ async function prepareProbeRoot(probeRoot: string, managedMcpPath: string): Prom
       );
     if (dirname(dir) === dir) break;
   }
-  if (await exists(managedMcpPath))
+  if (await exists(MANAGED_MCP_PATH))
     throw new ConnectorProbeRefusedError(
       'Managed MCP servers are set on this Mac.',
-      managedMcpPath,
+      MANAGED_MCP_PATH,
     );
 }
 
@@ -172,7 +171,7 @@ export async function sweepConnectorProbeRoot(probeRoot: string): Promise<void> 
   try {
     names = await readdir(probeRoot);
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+    if (isMissing(error)) return;
     throw error;
   }
   for (const name of names) await rm(join(probeRoot, name), { recursive: true, force: true });
@@ -195,8 +194,6 @@ export function createConnectorDirectory(deps: {
   readonly query: QueryFn;
   readonly claudePath: string;
   readonly probeRoot: string;
-  /** Claude Code's managed MCP file; a probe never starts where it exists. Tests pass a path of their own. */
-  readonly managedMcpPath?: string;
   readonly clock?: Clock;
   readonly logger: Logger;
 }): ConnectorDirectory {
@@ -210,7 +207,7 @@ export function createConnectorDirectory(deps: {
   const nowMs = (): number => clock.now().getTime();
 
   async function probe(env: Readonly<Record<string, string>>): Promise<ClaudeConnector[] | null> {
-    await prepareProbeRoot(deps.probeRoot, deps.managedMcpPath ?? MANAGED_MCP_PATH);
+    await prepareProbeRoot(deps.probeRoot);
     const base = await mkdtemp(join(deps.probeRoot, 'probe-'));
     const cwd = join(base, 'cwd');
     const config = join(base, 'config');
@@ -303,40 +300,55 @@ export function createConnectorDirectory(deps: {
     }
   }
 
+  /** Probes the account and keeps the answer. */
+  function refresh(
+    accountId: AccountId,
+    env: Readonly<Record<string, string>>,
+  ): Promise<readonly ClaudeConnector[] | null> {
+    let refused = false;
+    let refusedPath: string | null = null;
+    const started = probe(env)
+      .catch((error: unknown): null => {
+        if (error instanceof ConnectorProbeRefusedError) {
+          refused = true;
+          refusedPath = error.configPath;
+          deps.logger.warn({}, 'the connector probe was refused: it would start MCP servers');
+        }
+        return null;
+      })
+      .then((read) => {
+        // A read that fails keeps the list read before; a refused one drops it.
+        const connectors =
+          read === null && !refused ? (cache.get(accountId)?.connectors ?? null) : read;
+        if (!state.stopped)
+          cache.set(accountId, {
+            until: nowMs() + (read === null ? CONNECTOR_RETRY_MS : CONNECTOR_TTL_MS),
+            connectors,
+            refusedPath,
+          });
+        deps.logger.info(
+          { connectors: read === null ? 'failed' : read.length },
+          'claude.ai connectors read',
+        );
+        return connectors;
+      })
+      .finally(() => {
+        inFlight.delete(accountId);
+      });
+    inFlight.set(accountId, started);
+    return started;
+  }
+
   return {
     list(accountId, env) {
       if (state.stopped) return Promise.resolve(null);
       const cached = cache.get(accountId);
       if (cached !== undefined && cached.until > nowMs()) return Promise.resolve(cached.connectors);
-      const running = inFlight.get(accountId);
-      if (running !== undefined) return running;
-      let refusedPath: string | null = null;
-      const started = probe(env)
-        .catch((error: unknown): null => {
-          if (error instanceof ConnectorProbeRefusedError) {
-            refusedPath = error.configPath;
-            deps.logger.warn({}, 'the connector probe was refused: it would start MCP servers');
-          }
-          return null;
-        })
-        .then((connectors) => {
-          if (!state.stopped)
-            cache.set(accountId, {
-              until: nowMs() + (connectors === null ? CONNECTOR_RETRY_MS : CONNECTOR_TTL_MS),
-              connectors,
-              refusedPath,
-            });
-          deps.logger.info(
-            { connectors: connectors === null ? 'failed' : connectors.length },
-            'claude.ai connectors read',
-          );
-          return connectors;
-        })
-        .finally(() => {
-          inFlight.delete(accountId);
-        });
-      inFlight.set(accountId, started);
-      return started;
+      const running = inFlight.get(accountId) ?? refresh(accountId, env);
+      // A probe can take its whole deadline, so a list read before answers at once and the probe
+      // refreshes it for the next session.
+      const stale = cached?.connectors ?? null;
+      return stale === null ? running : Promise.resolve(stale);
     },
     peek(accountId) {
       const cached = cache.get(accountId);

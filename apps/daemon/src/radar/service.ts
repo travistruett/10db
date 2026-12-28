@@ -6,8 +6,6 @@ import {
 } from '@10db/contracts';
 import {
   findAccountRow,
-  findOpenByFoldKey,
-  getProject,
   getRadarSettings,
   listResearchRuns,
   requireResearchRun,
@@ -17,8 +15,6 @@ import {
 import type { ApiServices, RadarRoutes } from '../api';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
-import type { InboxService } from '../inbox';
-import { clearRunCard, closeRunCard } from './report-notice';
 import { radarRunTarget } from './account';
 import { radarSearchStatus } from './search-status';
 import type { RadarSchedule } from './schedule';
@@ -37,15 +33,12 @@ export interface RadarSessionTools {
 export interface Radar {
   readonly routes: RadarRoutes;
   readonly tools: RadarSessionTools;
-  /** The lifecycle the owner's hooks report to. */
-  readonly runs: RadarRuns;
 }
 
 export interface RadarDeps {
   readonly state: StateStore;
   /** Made first, since the engine's owner hooks report to it; the routes join it once services exist. */
   readonly runs: RadarRuns;
-  readonly inbox: Pick<InboxService, 'flag' | 'notice' | 'resolve'>;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
   readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'get'>;
   readonly topics: RadarTopics;
@@ -55,32 +48,7 @@ export interface RadarDeps {
 export function createRadar(deps: RadarDeps): Radar {
   const { runs } = deps;
   const list = () => listResearchRuns(deps.state.db);
-  const triage = createRadarTriage(
-    {
-      ...deps,
-      archived: (run) => {
-        const projectId = run.projectIds[0];
-        if (projectId === undefined) return;
-        closeRunCard(
-          deps.inbox,
-          (foldKey) => findOpenByFoldKey(deps.state.db, projectId, foldKey),
-          run,
-          'The report was archived',
-        );
-      },
-      changed: (run) => {
-        const projectId = run.projectIds[0];
-        if (projectId === undefined) return;
-        clearRunCard(
-          deps.inbox,
-          (foldKey) =>
-            findOpenByFoldKey(deps.state.db, getProject(deps.state.db, projectId).id, foldKey),
-          run,
-        );
-      },
-    },
-    list,
-  );
+  const triage = createRadarTriage(deps);
   const putSettings = (body: RadarSettingsDto): RadarSettingsDto => {
     if (
       body.everywhereAccountId !== null &&
@@ -95,31 +63,20 @@ export function createRadar(deps: RadarDeps): Radar {
     return getRadarSettings(deps.state.db);
   };
   return {
-    runs,
     tools: { fileReport: (conversationId, input) => runs.fileReport(conversationId, input) },
     routes: {
       start: (body) => runs.start(body),
       list,
+      ...triage,
       detail: (id) => {
         requireResearchRun(deps.state.db, id);
         return triage.detail(id);
       },
-      finding: (id) => triage.finding(id),
-      task: (id, body) => triage.task(id, body),
-      notDoing: (id, body) => triage.notDoing(id, body),
-      principle: (id, body) => triage.principle(id, body),
-      decision: (id, body) => triage.decision(id, body),
-      discuss: (id, body) => triage.discuss(id, body),
-      discussReport: (id, body) => triage.discussReport(id, body),
-      archiveRun: (id, archived) => triage.archiveRun(id, archived),
-      renameRun: (id, name) => triage.rename(id, name),
-      reopen: (id) => triage.reopen(id),
-      forTask: (taskId) => triage.forTask(taskId),
       topics: () => deps.topics.list(),
       topic: (id) => deps.topics.detail(id),
       recommendations: (project) => deps.topics.recommendations(project),
       draftTopic: (body) => deps.topics.draft(body),
-      startTopicConversation: (id) => deps.topics.conversation(id),
+      startTopicConversation: (id, by) => deps.topics.conversation(id, by),
       patchTopic: (id, patch) => deps.topics.patch(id, patch),
       saveTopic: (id) => deps.topics.save(id),
       pauseTopic: (id) => deps.topics.pause(id),

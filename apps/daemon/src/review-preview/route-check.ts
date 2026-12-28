@@ -104,12 +104,15 @@ function get(
 const headerValues = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
-/** Whether a `frame-ancestors` source admits the origin: itself, `*`, its scheme, or a `*.` host above it. */
+/** Whether a `frame-ancestors` source admits the origin: itself or its host, `*`, its scheme, or a `*.` host above it. */
 function admits(source: string, origin: string): boolean {
   const wanted = new URL(origin);
   const token = source.toLowerCase().replace(/\/$/, '');
   if (token === '*' || token === wanted.protocol) return true;
-  if (token === origin.toLowerCase()) return true;
+  // A browser lets an `http:` source match https too.
+  if (token === 'http:' && wanted.protocol === 'https:') return true;
+  // A host source needs no scheme.
+  if (token === origin.toLowerCase() || token === wanted.host) return true;
   const wild = /^(https?:\/\/)?\*\.([a-z0-9.-]+)$/.exec(token);
   if (wild === null) return false;
   const [, scheme, parent] = wild;
@@ -146,10 +149,7 @@ function sendCookies(kept: Map<string, string>): string | null {
 }
 
 function keepCookies(kept: Map<string, string>, values: readonly string[]): void {
-  for (const value of values) {
-    const cookie = hostOnly(value);
-    kept.set(cookie.split('=')[0] ?? '', cookie);
-  }
+  for (const value of values) kept.set(value.split('=')[0] ?? '', value);
 }
 
 export type SelectedRouteHealth = { readonly ok: true } | { readonly ok: false; why: string };
@@ -188,7 +188,7 @@ export async function selectedRouteHealth(input: {
           ok: false,
           why: `The page ${input.route} answered ${String(answer.status)} without a location after sign-in.`,
         };
-      const next = urlOf(location, url);
+      const next = URL.parse(location, url);
       if (next === null || next.origin !== origin)
         return {
           ok: false,
@@ -224,23 +224,6 @@ export function cookieOf(setCookie: string): { name: string; value: string } | n
   const at = pair.indexOf('=');
   if (at < 1) return null;
   return { name: pair.slice(0, at).trim(), value: pair.slice(at + 1).trim() };
-}
-
-/** A `Set-Cookie` value without its `Domain` attribute, so the door sets it on the link's own host. */
-export function hostOnly(setCookie: string): string {
-  return setCookie
-    .split(';')
-    .filter((part, index) => index === 0 || !/^\s*domain\s*=/i.test(part))
-    .join(';');
-}
-
-/** The URL, or null for one that can't be parsed. */
-function urlOf(text: string, base?: URL): URL | null {
-  try {
-    return new URL(text, base);
-  } catch {
-    return null;
-  }
 }
 
 export type SessionCookies =

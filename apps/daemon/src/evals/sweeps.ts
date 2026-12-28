@@ -19,6 +19,7 @@ import {
   type EvalSweepId,
   type ProjectId,
   type StartEvalSweepBody,
+  errorText,
 } from '@10db/contracts';
 import {
   getEvalSweep,
@@ -38,6 +39,7 @@ import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { previewHash, refusalText, type EvalLiveRuns } from './live-runs';
 import { readEvalManifest } from './manifest-store';
+import { runCost } from './run-summary';
 import { modelEnvValue } from './model-env';
 import { aliasesOf } from './model-aliases';
 import type { EvalsService } from './service';
@@ -117,8 +119,6 @@ function dtoOf(row: EvalSweepRow): EvalSweepDto {
     spentUsd: spentOf(steps),
     winner: row.winner,
     steps,
-    startedAt: row.startedAt,
-    endedAt: row.endedAt,
   };
 }
 
@@ -141,9 +141,6 @@ const lastLineOf = (text: string): string | null =>
     .split('\n')
     .map((line) => line.trim())
     .findLast((line) => line !== '') ?? null;
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
   const { state } = deps;
@@ -308,9 +305,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     const results = newest.models.filter((m) => aliases.includes(m.model));
     return {
       state: results.every((m) => m.passed) ? EvalSweepStepState.Passed : EvalSweepStepState.Failed,
-      costUsd: results.some((m) => m.costUsd === null)
-        ? null
-        : results.reduce((sum, m) => sum + (m.costUsd ?? 0), 0),
+      costUsd: runCost(results),
       runId: run.id,
     };
   }
@@ -421,7 +416,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
       });
     } catch (error) {
       deps.logger.warn(
-        { sweepId: id, err: messageOf(error) },
+        { sweepId: id, err: errorText(error) },
         'could not record a sweep step’s run',
       );
     }
@@ -431,7 +426,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
   function guarded(id: EvalSweepId, work: () => Promise<void>): Promise<void> {
     const done = work()
       .catch((error: unknown) => {
-        const text = messageOf(error);
+        const text = errorText(error);
         deps.logger.error({ sweepId: id, err: text }, 'a model sweep could not go on');
         try {
           endNow(id, {
@@ -441,7 +436,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
           });
         } catch (again) {
           deps.logger.error(
-            { sweepId: id, err: messageOf(again) },
+            { sweepId: id, err: errorText(again) },
             'could not record a model sweep’s end',
           );
         }
@@ -517,7 +512,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
         });
       } catch (error) {
         deps.logger.error(
-          { sweepId: row.id, err: messageOf(error) },
+          { sweepId: row.id, err: errorText(error) },
           'could not end a model sweep',
         );
       }

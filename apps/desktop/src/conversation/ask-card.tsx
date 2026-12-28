@@ -8,10 +8,10 @@ import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } f
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
-import { CardReasonRows, hasReasonRows } from '../views/inbox/card-reason';
+import { CardReasonRows, detailLine, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
-import { WAITING_CARD_ATTRIBUTE } from './escape';
+import { isComposing, WAITING_CARD_ATTRIBUTE } from './escape';
 import { WAITING_BORDER, WaitingDot } from './waiting-mark';
 
 // Every ask a conversation's session raises (a limit, a push, a command outside the sandbox) is this card,
@@ -22,11 +22,6 @@ function buttonLabel(item: InboxItemDto, option: InboxOption): string {
   if (option.label === PermissionChoice.AllowOnce) return 'Yes';
   if (option.label === PermissionChoice.Deny) return 'No';
   return optionLabel(item, option);
-}
-
-function detailText(item: InboxItemDto, key: string): string | null {
-  const value = item.detail?.[key];
-  return typeof value === 'string' && value !== '' ? value : null;
 }
 
 /**
@@ -47,14 +42,12 @@ export function AskCard({
   item,
   queued,
   agentLabel,
-  onAnswered,
 }: {
   readonly item: InboxItemDto;
   /** The conversation's agent (Claude or Codex); unknown, the line says no name. */
   readonly agentLabel?: string | undefined;
   /** Other cards waiting behind this one. */
   readonly queued: number;
-  readonly onAnswered?: () => void;
 }) {
   const answer = useAnswerInbox();
   const field = useRef<HTMLInputElement>(null);
@@ -70,7 +63,6 @@ export function AskCard({
     answer.mutate(
       { id: item.id, answer: trimmed === '' ? { choice } : { choice, note: trimmed } },
       {
-        ...(onAnswered === undefined ? {} : { onSuccess: onAnswered }),
         onError: (failure) => {
           setError(
             failure instanceof DaemonRequestError && failure.status === 409
@@ -86,6 +78,8 @@ export function AskCard({
   };
   // Digits pick an option only while focus is on one of the card's buttons; the input keeps its own keys.
   const onKeyDown = (event: KeyboardEvent): void => {
+    // An input method's Enter and Esc belong to what it is composing, never to the card.
+    if (isComposing(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       deny(note);
@@ -98,7 +92,7 @@ export function AskCard({
     send(option.label, note);
   };
   if (answer.isSuccess) return null;
-  const call = detailText(item, 'summary');
+  const call = detailLine(item, 'summary');
   // The command is in its own block, with its hidden characters shown; the body's own copy of it is left out.
   const rest = bodyWithoutCall(item.body, call);
   return (
@@ -177,7 +171,7 @@ export function AskCard({
             setNote(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && note.trim() !== '') {
+            if (!isComposing(event) && event.key === 'Enter' && note.trim() !== '') {
               event.preventDefault();
               deny(note);
             }

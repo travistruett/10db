@@ -1,7 +1,7 @@
 import { Badge, Group, Text, UnstyledButton } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
-import { StatusDot } from '../factory/status-dot';
+import { StatusDot } from '../../shell/status-dot';
 import { PageStatus } from './page-status';
 import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 import type { QueueRow as Row } from './queue-rows';

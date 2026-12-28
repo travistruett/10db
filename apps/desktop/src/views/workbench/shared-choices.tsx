@@ -1,4 +1,9 @@
-import { SharedChoiceKind, type SharedChoice, type SharedUnlandedDto } from '@10db/contracts';
+import {
+  SharedChoiceKind,
+  type SharedChoice,
+  type SharedUnlandedDto,
+  andList,
+} from '@10db/contracts';
 import { Box, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 
 // Workbench spec §7.2: a page leaving the pass with shared changes that have not landed keeps each
@@ -21,11 +26,7 @@ export function sharedChoicesOf(
 
 /** "People changed these files later.", "People and Billing changed…". */
 function laterLine(pages: readonly string[]): string {
-  const names =
-    pages.length < 2
-      ? pages.join('')
-      : `${pages.slice(0, -1).join(', ')} and ${pages.at(-1) ?? ''}`;
-  return `${names} changed these files later.`;
+  return `${andList(pages)} changed these files later.`;
 }
 
 export interface SharedChoicesProps {

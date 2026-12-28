@@ -7,6 +7,7 @@ import {
   type BatchDto,
   type BatchId,
   Urgency,
+  errorText,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -26,19 +27,16 @@ import { jobKey, JobQueue } from './jobs';
 import { worktreeLockReason } from './worktree-cut';
 import { raiseInstallHostCards } from './worktree-dependencies';
 import { withWorktreeLock } from './worktree-lock';
-import { seedDirs, seedWorktree } from './worktree-seed';
+import { seedAndInstall } from './worktree-prepare';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 
 /** What `ensureWorktreeWhole` found: a worktree kept, one made again, or a refusal with its card. */
 export type Wholeness = 'whole' | 'replaced' | 'refused';
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /**
  * Spec §5 Retry: keep a whole worktree (there, pinned, with an index, on the batch branch), else
- * replace it from the existing branch (a new locked worktree on it, with no new branch, plus the
- * seed). Refuses with a card
+ * replace it from the existing branch (a new locked worktree on it, with no new branch, seeded and
+ * installed as a cut is). Refuses with a card
  * over a worktree on another branch, or a detached one, with uncommitted changes, over one git can't
  * read the branch or changes of, and over anything git doesn't list as 10db's; refuses, without
  * removing anything, a worktree git won't trust (the trust card explains). Uncommitted work is never
@@ -74,7 +72,7 @@ async function makeWhole(
     } catch (error) {
       if (error instanceof GitTrustError) return 'refused';
       // Not a worktree git can read: replaced below, only if git lists it as 10db's.
-      ctx.logger.warn({ batchId: batch.id, path, err: message(error) }, 'worktree unreadable');
+      ctx.logger.warn({ batchId: batch.id, path, err: errorText(error) }, 'worktree unreadable');
     }
     if (gitDir !== null) {
       try {
@@ -94,7 +92,7 @@ async function makeWhole(
       } catch (error) {
         if (error instanceof GitTrustError) return 'refused';
         // A worktree whose branch or changes git can't read may hold work: never removed unseen.
-        return inTheWay(`git can't read it (${message(error)})`);
+        return inTheWay(`git can't read it (${errorText(error)})`);
       }
     }
   }
@@ -113,42 +111,33 @@ async function makeWhole(
     startPoint: null,
     lockReason: worktreeLockReason(batch.id),
   });
-  try {
-    const seeded = await seedWorktree({
-      from: main,
-      to: path,
-      dirs: seedDirs(await ctx.git.ignoredDirectories(main), project.worktreeSeed),
-      signal,
-    });
-    ctx.logger.info(
-      {
-        batchId: batch.id,
-        path,
-        files: seeded.files,
-        links: seeded.links,
-        skipped: seeded.skipped,
-      },
-      'worktree seeded',
-    );
-  } catch (error) {
-    // Without its seed the worktree is not whole: the next Retry makes it again.
-    await ctx.git.removeWorktree(main, path).catch((removal: unknown) => {
-      ctx.logger.warn({ batchId: batch.id, path, err: message(removal) }, 'worktree left unseeded');
-    });
-    throw error;
-  }
   const dropUninstalled = async (): Promise<void> => {
     await ctx.git.removeWorktree(main, path).catch((removal: unknown) => {
-      ctx.logger.warn({ batchId: batch.id, path, err: message(removal) }, 'worktree left unseeded');
+      ctx.logger.warn(
+        { batchId: batch.id, path, err: errorText(removal) },
+        'worktree left unseeded',
+      );
     });
   };
-  const installed = await ctx.dependencies
-    .refresh({ owner: { kind: 'batch', id: batch.id }, project, path, signal })
-    .catch(async (error: unknown) => {
-      // A worktree without current packages must not look whole to the next Retry.
-      await dropUninstalled();
-      throw error;
-    });
+  const prepared = await seedAndInstall(ctx, {
+    owner: { kind: 'batch', id: batch.id },
+    project,
+    main,
+    path,
+    signal,
+    // Only a cut builds templates.
+    buildTemplates: false,
+  }).catch(async (error: unknown) => {
+    // A worktree without current packages must not look whole to the next Retry.
+    await dropUninstalled();
+    throw error;
+  });
+  if ('failed' in prepared) {
+    // Without its seed the worktree is not whole: the next Retry makes it again.
+    await dropUninstalled();
+    throw prepared.error;
+  }
+  const { installed } = prepared;
   await recordInstall(ctx, batch.id, path, installed);
   if (installed.kind === 'failed' || installed.kind === 'aborted') {
     // Without current packages the worktree is not whole: the next Retry makes it again.
@@ -231,13 +220,8 @@ export async function reopenWhenWhole(
 }
 
 /** In the cut queue, make the worktree whole, then FAILED → OPEN and ask for a tick. */
-export function reopenWorktreeBatch(
-  ctx: DeliveryContext,
-  batchId: BatchId,
-  reason: string,
-  then?: (w: WriteContext) => void,
-): void {
+export function reopenWorktreeBatch(ctx: DeliveryContext, batchId: BatchId, reason: string): void {
   ctx.jobs.run(jobKey(getBatch(ctx.state.db, batchId), JobQueue.Cut), async (signal) => {
-    await reopenWhenWhole(ctx, batchId, reason, signal, then);
+    await reopenWhenWhole(ctx, batchId, reason, signal);
   });
 }

@@ -1,8 +1,16 @@
 export { areaOverlaps, holdsOwner, owningClaim } from './owning-claim';
 export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
 export { stringField } from './tool-input';
+export { projectScopedHazards } from './project-scoped-hazards';
+export { unwrapShell } from './unwrap-shell';
 export { editPathOf, isEditTool } from './edit-path';
-export { CLASSIFIER_TOOLS, judgePreToolUse, readsEndlessFile } from './pre-tool-use';
+export {
+  CLASSIFIER_TOOLS,
+  isTooDeep,
+  judgePreToolUse,
+  MONITOR_INPUT_KEYS,
+  readsEndlessFile,
+} from './pre-tool-use';
 export { CLAUDE_TOOLS_REVIEWED } from './reviewed-tools';
 export { expandBraces } from './braces';
 export {
@@ -37,8 +45,18 @@ export { EQUALS_EXPANSION, plainCommandWords } from './plain-command';
 export { plainWordReadings } from './command-forms';
 export { runsInBackground, startsEndlessBackgroundLoop } from './background-loops';
 export { runsOutsideSandbox } from './sandbox-flag';
-export { hazardFor, hazardHit } from './hazards';
+export { hazardHit } from './hazards';
 export { firstUnread } from './unread-commands';
 export { unreadableHazard } from './unread-hazards';
 export { isProtected, passGitCall, type PassGitCall } from './pass-git';
 export { answerUnattended } from './unattended';
+export {
+  directoryEntries,
+  isDirectory,
+  isLink,
+  isRealDirectory,
+  jsRealPathOrNull,
+  realPathOrNull,
+  resolvedOrNull,
+  sortedNames,
+} from './path-probes';

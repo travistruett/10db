@@ -1,28 +1,5 @@
-import { BatchId, InboxKind, InboxState, WorkstreamId } from '@10db/contracts';
-import { z } from 'zod';
+import { InboxKind, InboxState, OutOfMovesDetail, OutOfMovesKind } from '@10db/contracts';
 import type { InboxCardView } from './api-views';
-
-// The daemon's `OutOfMovesKind` and `OutOfMovesDetail` (`apps/daemon/src/inbox/out-of-moves-card.ts`),
-// written twice because a package never imports an app: a change there changes these.
-// `apps/daemon/test/agent-skill-details.test.ts` compares them.
-const OutOfMovesKind = {
-  Gate: 'gate',
-  Run: 'run',
-  Recovery: 'recovery',
-  Ci: 'ci',
-  Stall: 'stall',
-  NothingBuilt: 'nothing_built',
-  Unproven: 'unproven',
-} as const;
-type OutOfMovesKind = (typeof OutOfMovesKind)[keyof typeof OutOfMovesKind];
-
-const OutOfMovesDetail = z.object({
-  kind: z.enum(OutOfMovesKind),
-  more: z.number().int().positive(),
-  batchId: BatchId.nullable(),
-  workstreamId: WorkstreamId.nullable(),
-  outside: z.boolean().optional(),
-});
 
 /** What the Inbox reads say of an out-of-moves card, from its stored detail and state alone. */
 export interface OutOfMovesSummary {

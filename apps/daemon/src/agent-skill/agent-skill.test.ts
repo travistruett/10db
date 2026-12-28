@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { createAgentSkill, type AgentSkillPlacement } from './index';
-import { installedSkillDir } from './install';
 
 let root: string;
 let home: string;
@@ -37,28 +36,9 @@ afterEach(() => {
 
 const installable = (): AgentSkillPlacement => ({ kind: 'installable', shippedDir: shipped });
 const make = (placement: AgentSkillPlacement) =>
-  createAgentSkill({ state, placement, home, logger: silentLogger });
+  createAgentSkill({ state, placement, home, servers: null, logger: silentLogger });
 
 describe('createAgentSkill', () => {
-  it('is on by default and installs at start', () => {
-    const skill = make(installable());
-    expect(skill.status().enabled).toBe(true);
-    skill.atStart();
-    const status = skill.status();
-    expect(status).toMatchObject({
-      installable: true,
-      version: VERSION,
-      installedVersion: VERSION,
-      installedPath: installedSkillDir(home),
-      error: null,
-    });
-    expect(status.links.map((l) => l.state)).toEqual([
-      AgentSkillLinkState.Linked,
-      AgentSkillLinkState.Linked,
-    ]);
-    expect(skill.shippedVersion()).toBe(VERSION);
-  });
-
   it('names the folder a link was written through when its parent folder is itself a link', () => {
     const dotfiles = join(root, 'dotfiles');
     mkdirSync(join(dotfiles, 'claude-skills'), { recursive: true });

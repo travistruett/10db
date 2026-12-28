@@ -1,40 +1,21 @@
-import { isDeepStrictEqual } from 'node:util';
 import {
   BuilderOwns,
-  CARD_DECIDER,
-  CardDecider,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
   HookApprovalDetail,
   type HookReview,
   type InboxAnswer,
   type InboxItemDto,
-  InboxKind,
-  InboxState,
   InvalidError,
   type ProjectId,
   Urgency,
+  firstLines,
+  visibleText,
 } from '@10db/contracts';
-import {
-  type DbReader,
-  getInboxItem,
-  getProject,
-  listOpenByFoldKeyPrefix,
-  updateInboxItem,
-  type WriteContext,
-} from '@10db/db';
-import type { StateStore } from '../events';
-import {
-  acknowledgeHooks,
-  approveHooks,
-  hookApprovals,
-  keepHooksOff,
-  keptOffHooks,
-} from '../permissions';
-import { readProjectHooks, readRegisteredConfigFileIn } from '../sessions';
+import type { WriteContext } from '@10db/db';
+import { acknowledgeHooks, approveHooks, keepHooksOff } from '../permissions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import type { FlagInput, InboxService } from './service';
-import { visible } from './repo-text';
 
 /** Hooks the body names one by one; the rest are counted, and the card's detail lists them all. */
 const LISTED = 20;
@@ -50,23 +31,20 @@ const hookApprovalFoldKey = (projectId: ProjectId): string => `${FOLD_PREFIX}${p
  */
 const shownReview = (review: HookReview): HookReview => ({
   ...review,
-  event: visible(review.event),
-  matcher: visible(review.matcher),
-  type: visible(review.type),
-  shown: visible(review.shown),
+  event: visibleText(review.event),
+  matcher: visibleText(review.matcher),
+  type: visibleText(review.type),
+  shown: visibleText(review.shown),
 });
 
 /** Each hook whole, never clipped: the approval covers every field of it. */
 function hookLine(review: HookReview): string {
   const where = review.matcher === '' ? review.event : `${review.event} (${review.matcher})`;
-  return `- ${where}: ${review.shown}`;
+  return `${where}: ${review.shown}`;
 }
 
-function listedLines(reviews: readonly HookReview[]): string[] {
-  const lines = reviews.slice(0, LISTED).map(hookLine);
-  if (reviews.length > LISTED) lines.push(`- and ${String(reviews.length - LISTED)} more`);
-  return lines;
-}
+const listedLines = (reviews: readonly HookReview[]): string[] =>
+  firstLines(reviews.map(hookLine), LISTED);
 
 function hookApprovalBody(pending: readonly HookReview[], leftOut: readonly HookReview[]): string {
   const lines = [
@@ -209,57 +187,6 @@ export function requestHookApproval(
   leftOut: readonly HookReview[],
 ): InboxItemDto {
   return inbox.flag(hookApprovalCard(projectId, pending, leftOut));
-}
-
-/**
- * Whether a card stored without Keep Off may gain it: the builder's open hook card with the three answers it was
- * raised with, every hook it asks about still declared as the card shows it, and none approved or kept off.
- */
-function mayGainKeepOff(
-  db: DbReader,
-  item: InboxItemDto,
-  declared: readonly HookReview[],
-): boolean {
-  if (item.state !== InboxState.Open || item.kind !== InboxKind.Flag) return false;
-  if (item.targets.length > 0 || item.detail?.[CARD_DECIDER] !== CardDecider.Builder) return false;
-  const without = HOOK_OPTIONS.filter((option) => option.label !== HookApprovalChoice.KeepOff);
-  if (!isDeepStrictEqual(item.options, without)) return false;
-  const detail = HookApprovalDetail.safeParse(item.detail[HOOK_APPROVAL_DETAIL]);
-  if (!detail.success || detail.data.pending.length === 0) return false;
-  const approved = hookApprovals(db, item.projectId);
-  const refused = keptOffHooks(db, item.projectId);
-  return detail.data.pending.every(
-    (asked) =>
-      !approved.has(asked.hash) &&
-      !refused.has(asked.hash) &&
-      declared.some((review) => isDeepStrictEqual(review, asked)),
-  );
-}
-
-/**
- * At startup: a card stores its answers, so one raised without Keep Off gets it in place, with nothing else
- * changed. The checkout is read outside the write. A card that can't be read or checked stays as it is, and the
- * next sandboxed session rewrites it as usual.
- */
-export function addKeepOffToOpenHookCards(
-  state: StateStore,
-  onFailure: (projectId: ProjectId, error: unknown) => void = () => undefined,
-): void {
-  for (const { id, projectId, foldKey } of listOpenByFoldKeyPrefix(state.db, FOLD_PREFIX)) {
-    if (foldKey !== hookApprovalFoldKey(projectId)) continue;
-    try {
-      const { repoPath } = getProject(state.db, projectId);
-      const declared = readProjectHooks(repoPath, readRegisteredConfigFileIn)
-        .hooks.filter(({ review }) => !review.owned)
-        .map(({ review }) => shownReview(review));
-      state.write((ctx) => {
-        if (mayGainKeepOff(ctx.tx, getInboxItem(ctx.tx, id), declared))
-          updateInboxItem(ctx, id, { options: HOOK_OPTIONS });
-      });
-    } catch (error) {
-      onFailure(projectId, error);
-    }
-  }
 }
 
 /**

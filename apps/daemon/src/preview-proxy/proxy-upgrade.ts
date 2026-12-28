@@ -1,5 +1,5 @@
 import { request, type IncomingMessage } from 'node:http';
-import type { Duplex } from 'node:stream';
+import { pipeline, type Duplex } from 'node:stream';
 import type { SocketRegistry, TicketOwner } from '../devices';
 import { PathVerdict, previewPathVerdict } from './path-rule';
 import { appTarget, proxyRequestHeaders } from './rewrite-headers';
@@ -99,8 +99,10 @@ export function proxyUpgrade(
   });
   // The app answered the handshake with a plain response: it goes back and the socket ends.
   upstream.once('response', (answer) => {
-    client.write(responseHead(answer, ['connection']) + 'connection: close\r\n\r\n');
-    answer.pipe(client);
+    // Node has undone any chunking, so the body ends with the connection.
+    const dropped = ['connection', 'transfer-encoding'];
+    client.write(responseHead(answer, dropped) + 'connection: close\r\n\r\n');
+    pipeline(answer, client, () => undefined);
   });
   upstream.once('error', () => {
     if (joined === undefined) refuse(client, '502 Bad Gateway');

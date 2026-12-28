@@ -10,12 +10,12 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { insertBatch, recordPullRequestStatus, transitionBatch } from './batches';
+import { recordPullRequestStatus, transitionBatch } from './batches';
 import { insertLocalCopy } from './local-copies';
 import { addPrerequisite } from './prerequisites';
 import type { Store } from './store';
-import { dependenciesDone, dependencyWaits, insertTask, setTaskStatus } from './tasks';
-import { createTestStore, seedProject } from './test-support';
+import { dependenciesDone, dependencyWaits, setTaskStatus } from './tasks';
+import { createTestStore, openBatch as seedBatch, seedProject, seedTask } from './test-support';
 import { insertWorkstream, setWorkstreamNotice, transitionWorkstream } from './workstreams';
 
 let store: Store;
@@ -29,39 +29,14 @@ const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 describe('dependenciesDone', () => {
   it('counts a dependency in an unlanded copy as done only for a dependent run in that copy', () => {
-    const project = seedProject(store);
-    const task = (title: string, dependsOn: TaskId[] = []) =>
-      store.write((ctx) =>
-        insertTask(ctx, project.id, {
-          title,
-          acceptanceCriteria: ['x'],
-          areas: ['api'],
-          dependsOn,
-        }),
-      ).value.id;
-    const openBatch = (title: string): BatchId =>
-      store.write((ctx) => {
-        const batch = insertBatch(ctx, {
-          projectId: project.id,
-          title,
-          baseBranch: 'main',
-          worktreePath: `/tmp/${title}`,
-        });
-        return transitionBatch(ctx, batch.id, { to: BatchState.Open }).id;
-      }).value;
+    const { task, openBatch, finish } = projectRuns();
 
     const dependency = task('A');
     const outside = task('B', [dependency]);
     const joined = task('C', [dependency]);
     const copy = openBatch('copy');
     store.write((ctx) => insertLocalCopy(ctx, { batchId: copy, teardownCommand: 'true' }));
-    const run = store.write((ctx) => insertWorkstream(ctx, dependency, { batchId: copy, first }))
-      .value.id;
-    for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
-      store.write((ctx) => transitionWorkstream(ctx, run, { to, fence: null }));
-    store.write((ctx) => {
-      setTaskStatus(ctx, dependency, TaskStatus.Done);
-    });
+    finish(dependency, copy);
 
     expect(dependenciesDone(store.db, outside)).toBe(false);
 
@@ -77,28 +52,12 @@ describe('dependenciesDone', () => {
     expect(dependenciesDone(store.db, outside)).toBe(true);
   });
 
-  /** Tasks, batches and runs in a pull-request project with worktree copies. */
-  const pullRequestProject = () => {
-    const project = seedProject(store, { delivery: 'pull_request', workspaceMode: 'worktree' });
+  /** Tasks, batches and runs in one project. */
+  const projectRuns = (overrides?: Parameters<typeof seedProject>[1]) => {
+    const project = seedProject(store, overrides);
     const task = (title: string, dependsOn: TaskId[] = []) =>
-      store.write((ctx) =>
-        insertTask(ctx, project.id, {
-          title,
-          acceptanceCriteria: ['x'],
-          areas: ['api'],
-          dependsOn,
-        }),
-      ).value.id;
-    const openBatch = (title: string): BatchId =>
-      store.write((ctx) => {
-        const batch = insertBatch(ctx, {
-          projectId: project.id,
-          title,
-          baseBranch: 'main',
-          worktreePath: `/tmp/${title}`,
-        });
-        return transitionBatch(ctx, batch.id, { to: BatchState.Open }).id;
-      }).value;
+      seedTask(store, project.id, title, dependsOn).id;
+    const openBatch = (title: string): BatchId => seedBatch(store, project.id, title);
     const queue = (taskId: TaskId, batchId: BatchId) =>
       store.write((ctx) => insertWorkstream(ctx, taskId, { batchId, first })).value.id;
     const finish = (taskId: TaskId, batchId: BatchId) => {
@@ -120,6 +79,8 @@ describe('dependenciesDone', () => {
     };
     return { task, openBatch, queue, finish, ship };
   };
+  const pullRequestProject = () =>
+    projectRuns({ delivery: 'pull_request', workspaceMode: 'worktree' });
 
   it("holds a dependent in another pull request batch until the dependency's pull request merges", () => {
     const { task, openBatch, queue, finish, ship } = pullRequestProject();
@@ -167,9 +128,7 @@ describe('dependenciesDone', () => {
   });
 
   it('keeps a dependent waiting on a failed run its merged pull request left out, not on one it shipped', () => {
-    // Value: protects=a dependent never starts from a base that lacks its prerequisite's work;
-    //   fails_when=a failed run in a merged batch releases its dependents whether or not it was left out;
-    //   why_new=escaped bug: left-out work read as merged; no_claim=the daemon marks the run left out
+    // A failed run left out of a merged batch must not read as merged work.
     const { task, openBatch, queue, ship } = pullRequestProject();
     const dependency = task('A');
     const shippedAnyway = task('B');

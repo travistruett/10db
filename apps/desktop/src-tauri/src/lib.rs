@@ -5,6 +5,7 @@ mod connection;
 mod dictation;
 mod host_tokens;
 mod hosts;
+mod pick_files;
 mod pick_rules;
 mod preview;
 mod sign_in_state;
@@ -15,6 +16,7 @@ mod switch_gate;
 mod tray;
 mod web_link;
 mod window_navigation;
+mod window_token;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -29,6 +31,7 @@ use startup_status::StartupStatus;
 use supervisor::Supervisor;
 use switch_gate::SwitchGate;
 use tray::{TrayCounts, TrayItems};
+use window_token::OwnDaemon;
 
 /// This Mac's daemon and what starting it again needs. The slot is `None` while a host is selected,
 /// and always with `TENDB_EXTERNAL_DAEMON=1`, when a development daemon runs outside the app.
@@ -44,6 +47,11 @@ struct Sidecar {
 impl Sidecar {
     fn slot(&self) -> MutexGuard<'_, Option<Supervisor>> {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The daemon this app runs now, with the window's token for it.
+    fn own_daemon(&self) -> Option<OwnDaemon> {
+        self.slot().as_ref().and_then(Supervisor::own_daemon)
     }
 
     /// The stop Quit makes: it waits up to the supervisor's stop timeout.
@@ -106,18 +114,20 @@ async fn switch(
     .await
 }
 
-/// Where the UI connects. On This Mac, the port and token the running daemon announced; with a host
-/// selected, its url and the token the Keychain keeps for it, and no `daemon.json` is read.
+/// Where the UI connects. On This Mac, the port the running daemon announced and the token this app handed it;
+/// with a host selected, its url and the token the Keychain keeps for it, and no `daemon.json` is read.
 #[tauri::command]
 async fn daemon_connection(app: AppHandle) -> Result<DaemonConnection, String> {
     blocking(move || {
-        let dir = app.state::<Sidecar>().data_dir.clone();
-        let list = HostList::read(&dir).map_err(|error| error.to_string())?;
+        let sidecar = app.state::<Sidecar>();
+        let dir = &sidecar.data_dir;
+        let list = HostList::read(dir).map_err(|error| error.to_string())?;
         let Some(host) = list
             .selected
             .and_then(|url| list.hosts.into_iter().find(|host| host.url == url))
         else {
-            return connection::read_connection(&dir).map_err(|error| error.to_string());
+            return connection::read_connection(dir, sidecar.external, sidecar.own_daemon().as_ref())
+                .map_err(|error| error.to_string());
         };
         match app.state::<HostTokens>().token(&host.url) {
             Ok(Some(token)) => Ok(DaemonConnection {
@@ -321,6 +331,8 @@ pub fn run() {
             open_app_page,
             dictation::start_dictation,
             web_link::open_web_link,
+            pick_files::pick_files_or_folders,
+            pick_files::read_picked_file,
             preview::open_preview,
             preview::drop_preview_picks,
             preview::flash_preview_pick,
@@ -335,6 +347,7 @@ pub fn run() {
         .setup(|app| {
             let items = tray::build(app.handle())?;
             app.manage(items);
+            app.manage(pick_files::PickedFiles::default());
             let resource_dir = app.path().resource_dir()?;
             let data_dir = connection::data_dir();
             let external = external_daemon();

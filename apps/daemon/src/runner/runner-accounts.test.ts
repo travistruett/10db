@@ -1,11 +1,10 @@
-import { AccountCardChoice, AccountKind, type WorkstreamId } from '@10db/contracts';
+import { AccountCardChoice, AccountKind } from '@10db/contracts';
 import {
   getAccount,
   getProject,
   getTask,
   insertTask,
   insertKind,
-  listEventsAfter,
   listInbox,
   listSessions,
   patchAccount,
@@ -25,16 +24,7 @@ import { createTestEngine, type TestEngine } from '../../test/engine';
 import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws, transitions, moveTo, requeue } = runnerScenario(() => engine);
-
-/** The `workstream.changed` events that marked a run as handing off, in order (`handingOff` is true on them). */
-const handoffAsks = (id?: WorkstreamId) =>
-  listEventsAfter(engine.store.db, 0, 1000).filter(
-    (e) =>
-      e.type === 'workstream.changed' &&
-      e.data['handingOff'] === true &&
-      (id === undefined || e.entityId === id),
-  );
+const { ws, transitions, moveTo, requeue, handoffAsks } = runnerScenario(() => engine);
 
 describe('accounts', () => {
   it('pauses the account and sends no prompt when the identity differs, then resumes after Resume or confirms the identity', async () => {
@@ -163,7 +153,7 @@ describe('moving accounts', () => {
       insertKind(ctx, { key: 'craft', label: 'Craft', skills: ['brainstorming'] }),
     );
     const { workstream } = engine.addTask('Alpha', ['api'], [], {
-      flow: 'quick',
+      rigor: 'light',
       kinds: ['craft'],
     });
     engine.launch(workstream.id);
@@ -205,9 +195,6 @@ describe('moving accounts', () => {
 });
 
 describe('resuming a session', () => {
-  // Value: protects=a lane never resumes a session on another harness; fails_when=the resume check compares the
-  // account but not the harness; why_new=recovery (core); no_claim=the warm-chat and admission-write checks,
-  // covered by review.
   it('starts fresh, not a resume, when the session it would resume ran on another harness of the same account', async () => {
     engine = await createTestEngine({
       Alpha: [

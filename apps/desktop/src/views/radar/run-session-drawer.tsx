@@ -1,4 +1,4 @@
-import { ConversationState, type ResearchRunDto } from '@10db/contracts';
+import { type ResearchRunDto, IN_TURN_STATES } from '@10db/contracts';
 import { Box } from '@mantine/core';
 import { ConversationList } from '../../conversation';
 import { itemEntries } from '../../conversation/item-entries';
@@ -9,14 +9,6 @@ import {
 } from '../../daemon/conversation-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
-
-/** A turn is under way in these states. */
-const IN_TURN: ReadonlySet<string> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
 
 /** A run's session, read only: what the agent did and said while it researched. It takes no message. */
 export function RunSessionDrawer({
@@ -36,7 +28,7 @@ export function RunSessionDrawer({
     sendNow: () => undefined,
     label,
     receipts: false,
-    working: conversation !== undefined && IN_TURN.has(conversation.state),
+    working: conversation !== undefined && IN_TURN_STATES.has(conversation.state),
     cards: [],
   });
   return (

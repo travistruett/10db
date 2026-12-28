@@ -48,7 +48,7 @@ function read(
     yours?: boolean;
     laneWritable?: string[];
     scope?: readonly string[] | null;
-    imports?: undefined;
+    imports?: Parameters<typeof readInstructions>[0]['imports'];
   } = {},
 ): Instructions {
   return readInstructions({
@@ -58,6 +58,7 @@ function read(
     yours: opts.yours ?? true,
     laneWritable: opts.laneWritable ?? [checkout],
     scope: opts.scope ?? null,
+    ...(opts.imports === undefined ? {} : { imports: opts.imports }),
   });
 }
 
@@ -284,7 +285,7 @@ describe('leftOutNote', () => {
       'Note from 10db: left out of this session:\n' +
         '- CLAUDE.md: it must be a regular file, not a link\n' +
         '- skill x: no SKILL.md\n' +
-        "- already loaded under the same name, or 10db's own skill: ~/.agents/skills/a, ~/.claude/skills/10db-task",
+        "- already loaded under the same name, or 10db's own: ~/.agents/skills/a, ~/.claude/skills/10db-task",
     );
   });
 });
@@ -339,6 +340,17 @@ describe('readInstructions imports', () => {
       },
     };
   }
+
+  it('loads a project file once when an earlier one already imports it', () => {
+    write(join(checkout, 'AGENTS.md'), 'agents text @CLAUDE.md');
+    write(join(checkout, 'CLAUDE.md'), 'claude text');
+    const result = read({
+      imports: { fileAccess: chatAccess(checkout), laneWritable: [checkout] },
+    });
+    expect(result.text?.split('claude text')).toHaveLength(2);
+    expect(result.sources).toEqual(expect.arrayContaining(['AGENTS.md', 'CLAUDE.md']));
+    expect(projectInstructionsLoaded(result)).toBe(true);
+  });
 
   it('inlines what a chat may read, and leaves out one line for each import it may not', () => {
     const registered = join(realpathSync(root.path), 'agent-os');

@@ -1,7 +1,8 @@
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NightReportDto, NightReportQuery } from '@10db/contracts';
-import { readNightReportInputs, type DbReader } from '@10db/db';
+import { getTask, readNightReportInputs, type DbReader } from '@10db/db';
+import { acceptedCriteria } from '../acceptance';
 import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import { computeNightReport } from './compute';
@@ -19,7 +20,7 @@ import {
 export interface NightReportService {
   /**
    * Computes the report for the window the query names; with `save` it also writes the Markdown under the
-   * reports folder. The builder reads the rolling Report in the Inbox; this file is for the CLI and for keeping.
+   * reports folder. It is read through the 10db-task skill's `report` command and the saved file.
    */
   report(query: NightReportQuery): Promise<NightReportDto>;
   /** Saves the report of the night ending at 08:00 this morning: the 08:00 job. */
@@ -51,7 +52,10 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
       since: window.since.toISOString(),
       until: window.until.toISOString(),
     });
-    const computed = computeNightReport(inputs, window, deps.machineLaneCap());
+    const computed = computeNightReport(inputs, window, deps.machineLaneCap(), (run) => ({
+      criteria: getTask(deps.db, run.taskId).acceptanceCriteria,
+      accepted: acceptedCriteria(deps.db, run.id),
+    }));
     const reviewRounds = readReviewRoundsReport(deps.db);
     const stoppedRuns = readStoppedRunsReport(deps.db, now);
     const markdown = renderMarkdown({ ...computed, reviewRounds, stoppedRuns }, window);
@@ -68,20 +72,12 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
       }
     }
     return {
+      ...computed,
       since: window.since.toISOString(),
       until: window.until.toISOString(),
       generatedAt: now.toISOString(),
-      projects: [...computed.projects],
-      assumptions: computed.assumptions,
-      decisionsNeeded: computed.decisionsNeeded,
-      setupHealth: computed.setupHealth,
-      skipped: computed.skipped,
-      settingsChanged: computed.settingsChanged,
-      accounts: computed.accounts,
       reviewRounds,
       stoppedRuns,
-      constraint: computed.constraint,
-      notes: [...computed.notes],
       markdown,
       path,
     };

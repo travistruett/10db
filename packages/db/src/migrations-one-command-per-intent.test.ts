@@ -1,25 +1,13 @@
 import { COPY_ID_VARIABLE, foldCommands } from '@10db/contracts';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { expect, it } from 'vitest';
+import { migrateDatabase } from './index';
+import { migrationDatabase, migrationsBefore } from './migrations-test-support';
 
 const AT = '2026-12-07T12:00:00.000Z';
 const MIGRATION = '0173_copies_run_app';
 
-let dir: string;
-let db: TendbDatabase;
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), '10db one command '));
-  db = openDatabase(join(dir, '10db.sqlite'));
-});
-afterEach(() => {
-  db.$client.close();
-  rmSync(dir, { recursive: true, force: true });
-});
+const database = migrationDatabase('one command');
 
 interface Row {
   readonly app_start_command: string | null;
@@ -39,8 +27,8 @@ const HOSTILE = `echo "copy's"; echo '; fi; echo escaped; if true; then :'`;
 const HOSTILE_OUTPUT = "copy's\n; fi; echo escaped; if true; then :\n";
 
 it('folds each pair of folder and copy commands into one that still does both', () => {
-  migrateDatabase(db, migrationsBefore(dir, MIGRATION));
-  db.$client
+  migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
+  database.db.$client
     .prepare(
       `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
        VALUES ('acc_x', 'anthropic_api_key', 'gw', 'me', '{}', 2, ?, ?)`,
@@ -53,7 +41,7 @@ it('folds each pair of folder and copy commands into one that still does both', 
     login: string | null,
     copyLogin: string | null,
   ): void => {
-    db.$client
+    database.db.$client
       .prepare(
         `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, account_id,
            handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at,
@@ -68,11 +56,11 @@ it('folds each pair of folder and copy commands into one that still does both', 
   insert('prj_same', 'echo one', 'echo one', null, null);
   insert('prj_none', null, null, null, null);
 
-  migrateDatabase(db);
+  migrateDatabase(database.db);
 
   const row = (id: string): Row =>
     // The columns selected are the row's shape.
-    db.$client
+    database.db.$client
       .prepare(
         'SELECT app_start_command, dev_login_command, copies_run_app FROM projects WHERE id = ?',
       )

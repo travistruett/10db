@@ -30,7 +30,7 @@
   (the acceptance row records what stayed open, and the landed sweep files it as a fix task). Nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`) or a coordinating agent answers a kind the builder delegated to it
-  (`inbox/delegation.ts`; `acceptance` for an ordinary card, `try_it` for a Try it card). `acceptedCriteria` counts
+  (`inbox/delegation.ts`; kind `acceptance`). `acceptedCriteria` counts
   only answers `isBuildersAnswer` accepts: the builder's own, or an agent's stored with `onBehalfOf: builder`.
 - A criterion only the builder can prove (a device, the host, a sign-in, a live run: `proofNeedsHands` in `hands.ts`, a closed
   pattern table) is never sent back, since no round could prove it, and no card is raised for it at
@@ -39,45 +39,38 @@
 - The landed sweep (`landed.ts`, `settleLandedRuns`) looks at a run once its change has landed (`runLanded`: its batch
   shipped with its pull request merged or never made, or, with no batch, the run is Done; no installed-build check). It
   runs on `batch.updated`, on a run's Done, on any change to a fix task (`settleFixTaskSource` settles the run it was
-  filed for, found by `sourceRunOfFixTask`, so a cancelled fix raises its card at once), and at daemon start and hourly
+  filed for, found by `sourceRunOfFixTask`), and at daemon start
   over `recentlyLandedRuns`: the runs of batches shipped and the runs delivered in place that finished within
-  `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Each run is one `state.write` so a
+  `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Hourly it looks only at
+  `landedRunsDueHourly`: runs landed in the last day or whose evidence or task changed in it, and runs a fix task was filed for. A new way for an older
+  landed run to change on its own must settle it or join that list. Each run is one `state.write` so a
   repeat finds what the last one wrote. It never reads Linear. Per run, in order:
   - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
     (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing
-    for earlier runs; `openUnprovenResults` also reads nothing from a row stored before `reviewFollows` was recorded.
+    for earlier runs; `openResults` also reads nothing from a row stored before `reviewFollows` was recorded.
     A row that sent the run back is read: a landed run whose last read was a send-back had no later pass write one.
   - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
-    run already has a stored Try it card (fold key `try-it:<run>`). Stored Try it cards stay answerable
-    (`applyAcceptanceAnswer`, delegation kind `try_it`), but none is raised.
+    run already has a stored Try it card (fold key `try-it:<run>`).
   - Each open result is placed first (`place.ts`, `CriterionClass`): the read stores `class` (and the lane's
     `drafted` line, from `Checklist: <criterion> :: <how>` via `checklistTextOf`), else the closed tables place it
     (deferred, process = Void, hands = Builder, outside-repository = Outside), else the judge's `repo` question
     ("can a change to this repository's files make this true?", asked only for a not-met or unclear criterion no table
     places; no answer keeps Code). Builder and Outside go to the checklist (Outside with the drafted text), Void gets
     one Activity notice at acceptance (`noteDeferredCriteria`), and none raises a card or a task. A measurement
-    10db can't time and the lane didn't record is a Builder step; only an owned or untimed one keeps the measured card.
-    `unprovenResults` counts only Code, so a process criterion is never unproven.
+    10db can't time and the lane didn't record is a Builder step; an owned or untimed one stays on the task.
   - The Code criteria the last acceptance row left unproven that the task still names and the builder has not accepted file
     one fix task (`insertAcceptanceFollowUp`, with the note "Attempt n of 3 …"), recorded in `unproven_follow_ups` with
     its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
     most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`, which
     counts along the whole follow-up chain: a follow-up another path filed (retry limit, Change It, skip) continues
-    the count and never restarts it. The unmet-checks card lists each check with what was found (`foundNote`). A fix
+    the count and never restarts it. A fix
     task whose run changed nothing (`changedNothing`: `NothingBuilt`, or no commits on its last acceptance read) ends
     the chain: no further round, and its Code criteria go to the checklist as "Couldn't prove: …", both in its own
     sweep and in the sweep of the run it was filed for.
-  - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` puts the run on the
-    project's one unmet-checks card (`OutOfMovesKind.Unproven`, fold key `unproven:<project>`) as a row, opening the
-    card when none is open. A later sweep adds its runs to the open card; a run already a row is not added again, and
-    a card an older sweep raised for one run (`unprovenCardKey`, `measuredCardKey`, counted over every state) still
-    counts as raised. A row answered is gone, and its checks are dropped or have a fix task, so no sweep re-adds it.
-    Its words follow `UnprovenWhy` (`inbox/out-of-moves-card.ts`): each says the change
-    landed, only a spent budget names a count of attempts, and a cancelled or missing fix task is told as that, never
-    as attempts that ran and failed. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no
-    limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
-    adds a new row; Drop takes the open criteria off every task of the chain (`followUpChainOf`). An answer's
-    `picks` name the rows (run ids) it acts on; with none it acts on every row.
+  - At the limit, or once the fix task was cancelled or its row is gone, the sweep does nothing more and asks nothing
+    (`decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`). `openChecksOf` answers what a
+    task's merged change left open, less what a later landed fix task proved; the drawer is the only place that says it,
+    so a change that hides it there hides the gap for good. `closeOpenCheckCards` closes an earlier 10db's cards at start.
 
 ## Criterion marks (`criterion-marks.ts`)
 
@@ -125,8 +118,7 @@
   the last read copied with its `reviewFollows` and `sentBack`, each owned result replaced by `ownedMeasureMet` (met,
   not met, or unread with a setup-health note when the check, its duration, its phases or the phase is missing). Any
   measurement still open then (owned and not met, or lane-measured and unproven) puts one row for the run on the project's unproven
-  card, listing every open check, and files no fix task. Unread raises nothing. `landingCredited`
-  is the one rule the night report asks.
+  card, listing every open check, and files no fix task. Unread raises nothing.
 - The build, Review and QA briefings give that record's shape for such criteria (`briefing/prompts.ts`
   `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`). It says
   "Measured by 10db at landing" only for what a finished run's newest acceptance row left to the landing.

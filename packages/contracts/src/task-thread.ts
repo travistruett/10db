@@ -30,15 +30,9 @@ export const TASK_MESSAGE_PICTURES_MAX_BYTES = 2 * TASK_PICTURE_MAX_BYTES;
 /** A pasted picture. Where the daemon keeps it stays with the daemon; the UI reads it by its id. */
 export const TaskFileDto = z.object({
   id: TaskFileId,
-  taskId: TaskId,
-  messageId: TaskMessageId,
   name: z.string(),
   mediaType: TaskPictureKind,
   size: z.int().min(0),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  /** Whether the live session's history holds it as an image block. */
-  inlineSent: z.boolean(),
-  createdAt: Timestamp,
 });
 export type TaskFileDto = z.infer<typeof TaskFileDto>;
 
@@ -67,10 +61,6 @@ export const TaskMessageDto = z.object({
   allowThis: z.boolean(),
 });
 export type TaskMessageDto = z.infer<typeof TaskMessageDto>;
-
-/** A task's thread, oldest first. */
-export const TaskThreadDto = z.object({ taskId: TaskId, messages: z.array(TaskMessageDto) });
-export type TaskThreadDto = z.infer<typeof TaskThreadDto>;
 
 /** The text part of a builder's message; its pictures travel beside it as `picture` parts. */
 export const TaskMessageInput = z.object({ text: z.string().max(TASK_MESSAGE_MAX_CHARS) });

@@ -26,6 +26,14 @@ describe('failingTests', () => {
       { file: 'src/plain.spec.tsx', name: 'renders' },
       { file: 'src/broken.test.ts', name: null },
     ]);
+    const linked =
+      '\u001b[?25l FAIL  \u001b]8;;file:///r/src/a.test.ts\u001b\\src/a.test.ts\u001b]8;;\u001b\\ > one';
+    expect
+      .soft(failingTests(linked), 'private codes and a hyperlink')
+      .toEqual([{ file: 'src/a.test.ts', name: 'one' }]);
+    expect
+      .soft(failingTests('\u001b]0;a title with no end\n FAIL  src/a.test.ts'), 'an unended title')
+      .toEqual([{ file: 'src/a.test.ts', name: null }]);
     expect
       .soft(failingTests('error: lint failed\n FAIL  something else'), 'a log naming no test file')
       .toEqual([]);

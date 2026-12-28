@@ -1,58 +1,21 @@
 import { GoalDto, GoalListDto, ProjectDto, type ProjectId } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { taskListOf } from './task-list';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { describe, expect, it } from 'vitest';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('goal adopt');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    // A tick long enough that nothing starts while the test looks.
-    tickMs: 3_600_000,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
+const app = useApiDaemon('goal adopt');
+const { api, tasksOf, send: post } = app;
 
-const api = () => apiClient(daemon.url, daemon.token);
-
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
-
-async function seed() {
+async function seed(extra: object = {}) {
   return await api().post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     areas: [
       { name: 'repo', globs: ['**'] },
       { name: 'docs', globs: ['docs/**'] },
     ],
+    ...extra,
   });
 }
 
@@ -85,8 +48,6 @@ Notes below the front matter.
 
 const adopt = (projectId: ProjectId, body: unknown) =>
   post(`/projects/${projectId}/goals/adopt`, body);
-const tasksOf = (projectId: ProjectId) =>
-  api().get(`/projects/${projectId}/tasks`, taskListOf(projectId));
 const goalsOf = async (projectId: ProjectId) =>
   (await api().get(`/projects/${projectId}/goals`, GoalListDto)).goals.map((s) => s.goal);
 
@@ -122,15 +83,7 @@ describe('POST /projects/:projectId/goals/adopt', () => {
   });
 
   it("runs the placement rule on the tasks it makes: an area in the project's isolate list gets a copy and a reason", async () => {
-    const project = await api().post('/projects', ProjectDto, {
-      name: 'demo',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      areas: [
-        { name: 'repo', globs: ['**'] },
-        { name: 'docs', globs: ['docs/**'] },
-      ],
+    const project = await seed({
       delivery: 'pull_request',
       prTitlePrefix: 'feat(app)',
       isolate: ['docs'],

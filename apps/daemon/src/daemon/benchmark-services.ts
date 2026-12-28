@@ -5,23 +5,14 @@ import {
 } from '@10db/contracts';
 import type { ApiServices } from '../api';
 import type { BenchmarkSync } from '../benchmarks';
-import { AA_KEY_ACCOUNT, KeychainError, KeychainLabel, type Keychain } from '../environment';
+import { AA_KEY_ACCOUNT, KeychainLabel, type Keychain } from '../environment';
+import { keychainConflict } from './keychain-conflict';
 
 /** The benchmark side of the HTTP API: the sync's status and the Artificial Analysis key. */
 export type BenchmarkApiServices = Pick<
   ApiServices,
   'benchmarkStatus' | 'syncBenchmarks' | 'setBenchmarkKey' | 'removeBenchmarkKey'
 >;
-
-/** A Keychain that refuses is a conflict the builder can act on, not a server fault. */
-async function keychainConflict<T>(fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof KeychainError) throw new ConflictError(error.message);
-    throw error;
-  }
-}
 
 export function createBenchmarkServices(deps: {
   readonly benchmarks: Pick<BenchmarkSync, 'status' | 'sync'>;

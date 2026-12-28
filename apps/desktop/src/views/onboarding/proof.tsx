@@ -71,7 +71,7 @@ function pictureCaption(proof: NonNullable<OnboardingRunDto['proof']>): string {
 
 /** The file the draft would make and what it changes of the base's, read when asked. */
 function DraftFile({ run }: { readonly run: OnboardingRunDto }) {
-  const file = useOnboardingFile(run.projectId, true);
+  const file = useOnboardingFile(run.projectId);
   if (file.isPending) return <Text size="sm">Reading the file…</Text>;
   if (file.isError)
     return (

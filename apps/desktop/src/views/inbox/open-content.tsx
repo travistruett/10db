@@ -1,5 +1,7 @@
 import { InboxKind } from '@10db/contracts';
 import { Alert, Box, Stack } from '@mantine/core';
+import type { Ref } from 'react';
+import { AskAboutCard, type AskHandle } from './card-ask';
 import { CardContext } from './card-context';
 import { InboxEmpty } from './inbox-empty';
 import { InboxCard, type InboxCardProps } from './inbox-card';
@@ -23,6 +25,7 @@ export function OpenContent({
   narrowed,
   onClearFilters,
   card,
+  askRef,
 }: {
   /** The selected row; null when there is none. */
   readonly row: OpenRow | null;
@@ -33,6 +36,8 @@ export function OpenContent({
   readonly narrowed: boolean;
   readonly onClearFilters: () => void;
   readonly card: OpenCardProps;
+  /** Reaches the box to ask about the card on screen. */
+  readonly askRef: Ref<AskHandle>;
 }) {
   return (
     // It fills the content's height, so the selected card's action bar sits at the pane's foot.
@@ -45,26 +50,41 @@ export function OpenContent({
       {empty ? (
         <InboxEmpty tab={InboxTab.Decisions} narrowed={narrowed} onClear={onClearFilters} />
       ) : null}
-      {row === null ? null : <Selected key={row.key} row={row} card={card} />}
+      {row === null ? null : <Selected key={row.key} row={row} card={card} askRef={askRef} />}
     </Stack>
   );
 }
 
-function Selected({ row, card }: { readonly row: OpenRow; readonly card: OpenCardProps }) {
+function Selected({
+  row,
+  card,
+  askRef,
+}: {
+  readonly row: OpenRow;
+  readonly card: OpenCardProps;
+  readonly askRef: Ref<AskHandle>;
+}) {
   if (row.kind === OpenRowKind.System) return <SystemCardView card={row.card} framed={false} />;
   if (row.row.passId !== null) return <PassReadyRow items={row.row.items} />;
   const [first] = row.row.items;
-  if (row.kind === OpenRowKind.Sent) return <WaitingContent item={first} />;
+  if (row.kind === OpenRowKind.Sent)
+    return (
+      <AskAboutCard item={first} askRef={askRef}>
+        <WaitingContent item={first} />
+      </AskAboutCard>
+    );
   return (
     <Box style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-      <InboxCard
-        {...card}
-        item={first}
-        count={row.row.items.length}
-        selected
-        framed={false}
-        context={first.kind === InboxKind.Question ? <CardContext item={first} /> : null}
-      />
+      <AskAboutCard item={first} askRef={askRef}>
+        <InboxCard
+          {...card}
+          item={first}
+          count={row.row.items.length}
+          selected
+          framed={false}
+          context={first.kind === InboxKind.Question ? <CardContext item={first} /> : null}
+        />
+      </AskAboutCard>
     </Box>
   );
 }

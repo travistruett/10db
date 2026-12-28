@@ -13,7 +13,6 @@ import {
   PassState,
   passHeldAreas,
   passHoldsTasks,
-  passIsLive,
   TaskStatus,
   PassGateState,
   WHOLE_PROJECT_PAGE,
@@ -109,10 +108,8 @@ function usualReadyMs(recent: unknown): number | null {
 /** Thrown when a pass row's stored landing facts are unreadable or half-written. */
 export class PassCopyRowError extends Error {
   override readonly name = 'PassCopyRowError';
-  readonly passId: PassId;
   constructor(passId: PassId, detail: string) {
     super(`The copy facts of pass ${passId} are unreadable (${detail}).`);
-    this.passId = passId;
   }
 }
 
@@ -386,12 +383,7 @@ export function markTasksMadeByPass(
 
 /** Whether `passId` made the task for one of its pages, rather than the task joining from the Board. */
 export function madeByPass(db: DbReader, passId: PassId, taskId: TaskId): boolean {
-  const row = db
-    .select({ madeByPassId: schema.tasks.madeByPassId })
-    .from(schema.tasks)
-    .where(eq(schema.tasks.id, taskId))
-    .get();
-  return row?.madeByPassId === passId;
+  return passThatMadeTask(db, taskId) === passId;
 }
 
 /** The pass that made the task for one of its pages, even after the task left it; null when none did. */
@@ -449,36 +441,6 @@ export function joinPass(ctx: WriteContext, passId: PassId, taskIds: readonly Ta
     entityId: passId,
     data: { joined: [...taskIds] },
   });
-}
-
-/**
- * Names the pass anew, and its batch, whose title its pull request takes, in the caller's write; the
- * pass's branch keeps the name it was made with. Refused once the pass is settled or abandoned.
- */
-export function renamePass(ctx: WriteContext, passId: PassId, name: string): PassDto {
-  const pass = getPass(ctx.tx, passId);
-  if (!passIsLive(pass.state))
-    throw new ConflictError(
-      `Pass "${pass.name}" is ${pass.state.toLowerCase()}: it keeps its name`,
-    );
-  ctx.tx
-    .update(schema.passes)
-    .set({ name, updatedAt: ctx.now })
-    .where(eq(schema.passes.id, passId))
-    .run();
-  ctx.tx
-    .update(schema.batches)
-    .set({ title: name, updatedAt: ctx.now })
-    .where(eq(schema.batches.id, pass.batchId))
-    .run();
-  ctx.emit({
-    type: EventType.BatchUpdated,
-    entityType: 'batch',
-    entityId: pass.batchId,
-    data: { title: name },
-  });
-  ctx.emit({ type: EventType.PassChanged, entityType: 'pass', entityId: passId, data: { name } });
-  return getPass(ctx.tx, passId);
 }
 
 /**
@@ -658,8 +620,6 @@ export interface PassProgress {
   readonly closeStep: CloseStep | null;
   readonly closePlan: PassCloseRequest | null;
   readonly stackedOn: PassId | null;
-  readonly closedAt: string | null;
-  readonly settledAt: string | null;
   readonly reviewedSha: string | null;
   readonly notices: readonly PassNotice[];
 }
@@ -671,8 +631,6 @@ export function getPassProgress(db: DbReader, passId: PassId): PassProgress {
       closeStep: schema.passes.closeStep,
       closePlan: schema.passes.closePlan,
       stackedOn: schema.passes.stackedOn,
-      closedAt: schema.passes.closedAt,
-      settledAt: schema.passes.settledAt,
       reviewedSha: schema.passes.reviewedSha,
       notices: schema.passes.notices,
     })

@@ -9,7 +9,8 @@ export const EXPORT_LEAVES_OUT = [
   'Your repositories',
   'Attached files, pictures and project icons',
   'Agent conversation transcripts',
-  'Review link addresses, phone notification sign-ups and env values in harness settings',
+  'Review link addresses and keys, paired phones, and env values in harness settings: send each link and pair each phone again',
+  "What a sign-in printed, the keys in a project's hooks, and the config of a server or hook a card asks about",
   'The Google Drive backup folder and how the last copy went',
 ] as const;
 
@@ -20,7 +21,6 @@ export const ExportInput = z.object({
 export type ExportInput = z.infer<typeof ExportInput>;
 
 export const ExportResultDto = z.object({
-  /** The file written. */
   file: z.string(),
   leftOut: z.array(z.string()),
 });

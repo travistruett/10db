@@ -7,7 +7,6 @@ import {
   DEFAULT_ACCOUNT_LABEL,
   DEFAULT_ACCOUNT_LANE_CAP,
   EventType,
-  harnessesOf,
   InvalidError,
   JudgeConfig,
   isMetered,
@@ -22,7 +21,7 @@ import {
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
-import { getAppSetting, JUDGE_SETTING_KEY, setAppSetting } from './settings';
+import { getAppSetting, readAppSetting, JUDGE_SETTING_KEY, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 export type AccountRow = typeof schema.accounts.$inferSelect;
@@ -37,8 +36,7 @@ export function accountSecretRef(id: AccountId): string {
 }
 
 export function defaultAccountId(db: DbReader): AccountId | null {
-  const parsed = AccountId.safeParse(getAppSetting(db, DEFAULT_ACCOUNT_KEY));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, DEFAULT_ACCOUNT_KEY, AccountId, null);
 }
 
 function toDto(db: DbReader, row: AccountRow): AccountDto {
@@ -82,13 +80,6 @@ function refuseTakenLabel(db: DbReader, label: string, except: AccountId | null)
     )
     .get();
   if (taken) throw new ConflictError(`An account is already called "${label}"`);
-}
-
-/** A project's account or backup must run a harness; a kind that allows none is refused. */
-export function refuseAccountWithoutHarness(db: DbReader, id: AccountId): void {
-  const account = getAccountRow(db, id);
-  if (harnessesOf(account.kind).length === 0)
-    throw new InvalidError(`no harness runs ${account.label} yet`);
 }
 
 export function findAccountRow(db: DbReader, id: AccountId): AccountRow | undefined {

@@ -10,6 +10,7 @@ import {
   plainCommandWords,
   readOnlyShellRefusal,
   realPathReadings,
+  isDirectory,
 } from '../guard';
 import { ChatToolName } from '@10db/contracts';
 import { Operands, readCallOf, type ReadCall } from './read-allowlist';
@@ -29,7 +30,6 @@ export interface LimitCall {
 }
 
 export interface FastPathContext {
-  /** The session's checkout. */
   readonly checkout: string;
   /** The session's own temp directory. */
   readonly tmpDir: string;
@@ -48,6 +48,8 @@ export interface FastPathContext {
    * skill's instructions and references, is read with no model; anything else in them goes to the judge.
    */
   readonly setupReads: readonly string[];
+  /** 10db's tools this session's judge reads too, besides `JUDGED_OWN_TOOLS`, by their bare names. */
+  readonly judgedOwnTools?: ReadonlySet<string>;
 }
 
 /** Key and credential files, by their last segment, case-folded, beside the sandbox's own `.env*`. */
@@ -112,14 +114,6 @@ const from = (cwd: string, path: string): string => (isAbsolute(path) ? path : r
 function isRegularFile(path: string): boolean {
   try {
     return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
   } catch {
     return false;
   }
@@ -291,8 +285,10 @@ export function fastPathAllows(call: LimitCall, ctx: FastPathContext): boolean {
   // An object is a record of unknown values here; each field is read by its type.
   const fields = input as Readonly<Record<string, unknown>>;
   const tool = call.toolName;
-  if (tool.startsWith(OWN_TOOL_PREFIX))
-    return !JUDGED_OWN_TOOLS.has(tool.slice(OWN_TOOL_PREFIX.length));
+  if (tool.startsWith(OWN_TOOL_PREFIX)) {
+    const own = tool.slice(OWN_TOOL_PREFIX.length);
+    return !JUDGED_OWN_TOOLS.has(own) && ctx.judgedOwnTools?.has(own) !== true;
+  }
   switch (tool) {
     case 'Task':
     case 'Agent':

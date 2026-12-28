@@ -76,7 +76,6 @@ export function AssumedQuestion({ item }: { readonly item: InboxItemDto }) {
       }}
       sendBackNote=""
       onSendBackNote={() => undefined}
-      onNoteFocus={() => undefined}
       onSubmit={submit}
       onDismiss={() => undefined}
     />

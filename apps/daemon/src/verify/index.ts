@@ -1,6 +1,7 @@
 export { BlockedRun } from './blocked-hosts';
 export {
   createGateRunner,
+  stoppedGate,
   type GateRequest,
   type GateResult,
   type GateRunner,
@@ -19,4 +20,4 @@ export {
   type Hold,
   type HoldReason,
 } from './gate-slots';
-export { GATE_TIMEOUT_CAP_MS, gateTimeoutFor } from './gate-timeout';
+export { gateTimeoutFor } from './gate-timeout';

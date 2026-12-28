@@ -41,7 +41,6 @@ const WEB_LINES: Readonly<Record<ResearchSearchMode, string>> = {
     'You have no web access on this account: work from the input and the project files, and say so in the brief. A finding that needs a primary source you could not fetch is a try or a watch.',
 };
 
-/** The rules the report is held to. */
 export const REPORT_RULES = [
   'How to report. Call file_report exactly once, when you are done; filing ends the run.',
   '- A finding that bears on an active goal or an open task of the builder\'s, listed under "What the builder is working on", names it by title in its "where it touches" box. Act findings that touch an active goal come first.',

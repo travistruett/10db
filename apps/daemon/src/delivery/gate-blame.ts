@@ -21,8 +21,6 @@ export interface GateFactsInput {
   /** The files the run changed, and the commits it made. */
   readonly ownFiles: readonly string[];
   readonly ownShas: readonly string[];
-  /** The files the base changed since the run started (a copy's). */
-  readonly baseChanged: readonly string[];
   readonly rerunUsed: boolean;
   /** What the run claims while its gate runs; nothing at ship, where every member has finished. */
   readonly heldClaims: readonly ClaimRequest[];
@@ -56,8 +54,6 @@ export interface GateFacts {
   readonly named: readonly GateFileFacts[];
   /** A named file is one the run (or, at ship, the batch) changed, or a failing test file of it is. */
   readonly ownNamed: boolean;
-  /** The files the base changed since the run started. */
-  readonly baseChanged: readonly string[];
   /** The failure's own signature, for the one fix task a failure gets; null when it can't be read. */
   readonly signature: string | null;
   /** The infrastructure line the output shows, whatever files it names; null for a timeout. */
@@ -114,7 +110,6 @@ function own(why: string): GateBlame {
  * 4. every named file has no owner and no passing gate behind it, in the project's own folder: unowned,
  *    unless no fix task could start for this run, or it would need a claim the run or a gate-held run keeps, where the two could wait on
  *    each other: then the run's own;
- * 5. every named file is one the base changed, in a copy: the base's;
  * 8. anything else, or output that can't be read: its own.
  *
  * Files of mixed classes fall to row 8, as a gate failure always has.
@@ -149,9 +144,6 @@ export function gateBlame(facts: GateFacts): GateBlame {
         return own('no fix task for the files could run while this run waits');
       }
       return { kind: 'unowned', paths, signature: facts.signature ?? paths.join('\n') };
-    }
-    if (facts.scope === 'copy' && files.every((f) => facts.baseChanged.includes(f.path))) {
-      return { kind: 'base', paths };
     }
     return own('the failure blames files of more than one kind');
   }

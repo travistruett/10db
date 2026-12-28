@@ -147,10 +147,12 @@ export function sessionContainers(
 
 /** The engine, as the end of a session reaches it. */
 export interface ContainerEngine {
-  /** The running containers of every engine that answered, and the sockets that failed. */
-  list(): Promise<{
+  /** The running containers of every engine that answered, `stopped` ones too when asked, and the sockets that failed. */
+  list(options?: { readonly stopped?: boolean }): Promise<{
     readonly containers: readonly ListedContainer[];
     readonly failed: readonly { readonly socket: string; readonly error: unknown }[];
+    /** Set when no engine listens on any socket, so an empty list says nothing of what one would hold. */
+    readonly noEngine?: boolean;
   }>;
   /** When one container last started, in ms; null when it is gone. */
   startedAt(container: ListedContainer): Promise<number | null>;
@@ -170,12 +172,15 @@ const STOP_TIMEOUT_MS = 15_000;
 /** The engine behind `sockets`, the profile's own (`dockerAccess`). */
 export function socketEngine(sockets: readonly string[]): ContainerEngine {
   return {
-    async list() {
+    async list(options) {
+      const path = options?.stopped === true ? `${LIST_PATH}?all=1` : LIST_PATH;
       const containers: ListedContainer[] = [];
       const failed: { socket: string; error: unknown }[] = [];
+      let noEngine = true;
       for (const socket of distinctSockets(sockets)) {
         try {
-          const { status, bytes } = await engineCall(socket, 'GET', LIST_PATH, LIST_TIMEOUT_MS);
+          const { status, bytes } = await engineCall(socket, 'GET', path, LIST_TIMEOUT_MS);
+          noEngine = false;
           if (status !== 200) throw new ContainerEngineError(`listing answered ${String(status)}`);
           // The engine's JSON is parsed by the schema in `parseContainerList`.
           containers.push(
@@ -185,7 +190,7 @@ export function socketEngine(sockets: readonly string[]): ContainerEngine {
           if (!isNoEngine(error)) failed.push({ socket, error });
         }
       }
-      return { containers, failed };
+      return { containers, failed, noEngine };
     },
     async startedAt(container) {
       const { status, bytes } = await engineCall(

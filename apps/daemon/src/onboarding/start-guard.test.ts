@@ -75,8 +75,8 @@ afterEach(() => {
   repo = null;
 });
 
-/** The stack name the draft says a copy would take over, from files committed as given. */
-async function fixedName(files: Record<string, string>, start = 'make up'): Promise<string | null> {
+/** The draft Notice makes of files committed as given. */
+async function drafted(files: Record<string, string>, start: string, teardown: string | null) {
   repo = createTempRepo();
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repo.path, path)), { recursive: true });
@@ -92,7 +92,7 @@ async function fixedName(files: Record<string, string>, start = 'make up'): Prom
     previewCommand: null,
     appStartCommand: start,
     devLoginCommand: null,
-    copyTeardownCommand: null,
+    copyTeardownCommand: teardown,
     copiesRunApp: false,
   } as unknown as ProjectDto;
   const facts = await readRepoFacts(
@@ -101,8 +101,12 @@ async function fixedName(files: Record<string, string>, start = 'make up'): Prom
     sha,
     new AbortController().signal,
   );
-  return draftProjectFile(facts).fixedComposeName;
+  return draftProjectFile(facts);
 }
+
+/** The stack name the draft says a copy would take over. */
+const fixedName = async (files: Record<string, string>, start = 'make up') =>
+  (await drafted(files, start, null)).fixedComposeName;
 
 const COMPOSE_UP = '\tdocker compose up -d\n';
 
@@ -313,5 +317,340 @@ describe('the fixed compose name guard', () => {
           'import os\nidentifier = os.environ["TENDB_COPY_ID"]\nrun(["docker", "compose", "--project-name", f"amps-e2e-{identifier}", "up"])\n',
       }),
     ).toBeNull();
+    // The name handed to the command in a variable; a name written out in the same script still pins.
+    const script = (name: string) =>
+      `import os\nproject = os.environ["TENDB_COMPOSE_PROJECT"]\nrun(["docker", "compose", "--project-name", ${name},\n     "up", "-d"])\n`;
+    const named = (name: string) =>
+      fixedName({ ...files, Makefile: AMPSIO_MAKEFILE, 'amps/tendb_copy.py': script(name) });
+    expect(await named('project')).toBeNull();
+    expect(await named('"shop"')).toBe('shop');
+    // Handed to a function, or kept on an object: not written out, so not a pin.
+    const wrapped = (text: string) =>
+      fixedName({
+        ...files,
+        Makefile: AMPSIO_MAKEFILE,
+        'amps/tendb_copy.py': `import os\n${text}`,
+      });
+    const RUN = '["docker", "compose", "-p", project, *args]';
+    const helper = (name: string) =>
+      `def compose(project, *args):\n    run(${RUN})\ncompose(${name}, "up", "-d")\n`;
+    expect(await wrapped(helper('os.environ["TENDB_COMPOSE_PROJECT"]'))).toBeNull();
+    const kept = (name: string) =>
+      `port = os.environ["TENDB_PORT"]\nself.project = ${name}\nrun(["docker", "compose", "-p", self.project, "up"])\n`;
+    expect(await wrapped(kept('os.environ["TENDB_COMPOSE_PROJECT"]'))).toBeNull();
+    expect(await wrapped(kept('"shop"'))).not.toBeNull();
+    // Orgtools' own: the start command names a script, which sources the one that names the stack.
+    const orgtools = (name: string) =>
+      fixedName(
+        {
+          ...files,
+          'scripts/app-up.sh':
+            '#!/bin/bash\nset -euo pipefail\nsource "$(dirname "${BASH_SOURCE[0]}")/lib/tendb-copy.sh"\ntendb_compose up -d --build >&2\n',
+          'scripts/lib/tendb-copy.sh': `tendb_compose() {\n  docker compose \\\n    -p ${name} \\\n    -f docker-compose.yml "$@"\n}\n`,
+        },
+        'bash scripts/app-up.sh',
+      );
+    expect(await orgtools('"$TENDB_COPY_PROJECT"')).toBeNull();
+    expect(await orgtools('shop')).toBe('shop');
+  });
+});
+
+describe('what a copy’s teardown may delete of the builder’s own stack', () => {
+  const volumes = (volume: string): string =>
+    `services:\n  db:\n    image: postgres\n    volumes: ["pgdata:/data"]\nvolumes:\n  pgdata:${volume}\n`;
+  const NAMED = volumes('\n    name: shop-pgdata');
+  const RENAMED = 'volumes:\n  pgdata:\n    name: ${TENDB_COPY_NAME:?}-pgdata\n';
+  const STACK = `name: shop\n${volumes('')}`;
+  const UP = 'docker compose -p "$TENDB_COPY_NAME"';
+  const python = (...lines: string[]): Record<string, string> => ({
+    'bin/gone.py': ['import os', 'port = os.environ["TENDB_PORT"]', ...lines, ''].join('\n'),
+  });
+  const COPY_PY = 'name = os.environ["TENDB_COMPOSE_PROJECT"]';
+  const HANDED = 'def down(name):\n    run(["docker", "compose", "-p", name, "down", "-v"])';
+  const HANDED_BY_NAME = HANDED.replace('(name)', '(quiet, name)');
+  const LISTED_PS = 'run(["docker", "compose", "-p", name, "ps"])';
+  const BASE = 'base = ["docker", "compose"]';
+  const LISTED = 'run(["docker", "compose", "-p", name, "down",  # the lot\n     "--volumes"])';
+
+  it.each<[string, string, string, Record<string, string>, string | null]>([
+    ['a teardown with -v', NAMED, `${UP} down -v`, {}, 'shop-pgdata'],
+    ['joined flags', NAMED, `${UP} down -tv`, {}, 'shop-pgdata'],
+    ['flags in a variable', NAMED, `${UP} down $FLAGS`, {}, 'shop-pgdata'],
+    [
+      'a target',
+      NAMED,
+      'make gone',
+      { Makefile: `gone:\n\t${UP} down --volumes\n` },
+      'shop-pgdata',
+    ],
+    ['a script', NAMED, 'python3 bin/gone.py', python(COPY_PY, LISTED), 'shop-pgdata'],
+    ['a script Notice cannot see', NAMED, 'bash bin/gone.sh', {}, 'shop-pgdata'],
+    ['a teardown that keeps volumes', NAMED, `${UP} down --remove-orphans`, {}, null],
+    ['an external volume', volumes('\n    external: true'), `${UP} down -v`, {}, null],
+    ['a volume compose names', volumes(''), `${UP} down -v`, {}, null],
+    [
+      'a volume named for the copy',
+      volumes('\n    name: ${COMPOSE_PROJECT_NAME}-pgdata'),
+      `${UP} down -v`,
+      {},
+      null,
+    ],
+    [
+      'a rename in a file the teardown loads after it',
+      NAMED,
+      `${UP} -f docker-compose.yml -f docker-compose.copy.yml down -v`,
+      { 'docker-compose.copy.yml': RENAMED },
+      null,
+    ],
+    [
+      'a rename in a file the teardown does not load',
+      NAMED,
+      `${UP} down -v`,
+      { 'docker-compose.test.yml': RENAMED, 'other/docker-compose.yml': RENAMED },
+      'shop-pgdata',
+    ],
+    [
+      'a shared volume in a file the teardown does not load',
+      volumes(''),
+      `${UP} down -v`,
+      { 'deploy/docker-compose.prod.yml': NAMED },
+      null,
+    ],
+    [
+      'COMPOSE_FILE set in an env file',
+      volumes(''),
+      `${UP} down -v`,
+      { 'docker-compose.dev.yml': NAMED, '.env.example': 'COMPOSE_FILE=docker-compose.dev.yml\n' },
+      'shop-pgdata',
+    ],
+    [
+      'a file that includes others',
+      `include: [db.yml]\n${STACK}`,
+      `${UP} down -v`,
+      {},
+      'the volumes',
+    ],
+    ['a stack not named for the copy', STACK, 'docker compose down -v', {}, 'the stack shop'],
+    ['a pinned stack', volumes(''), 'docker compose -p shop down -v', {}, 'the stack shop'],
+    ['the folder’s own stack', volumes(''), 'docker compose down -v', {}, null],
+    [
+      'a second down that names no stack',
+      STACK,
+      `${UP} down -v; docker compose down -v`,
+      {},
+      'the stack shop',
+    ],
+    [
+      'a test of a copy variable beside a down that names no stack',
+      STACK,
+      '[ -n "$TENDB_COPY_ID" ] && echo copy; docker compose down -v',
+      {},
+      'the stack shop',
+    ],
+    [
+      'a named stack and a script Notice cannot see',
+      STACK,
+      'bash bin/gone.sh',
+      {},
+      'the stack shop',
+    ],
+    [
+      'a script whose stack is written out',
+      volumes(''),
+      'python3 bin/gone.py',
+      python('name = "shop"', LISTED),
+      'the stack name,',
+    ],
+    [
+      'a script whose stack is the copy’s',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, LISTED),
+      null,
+    ],
+    [
+      'docker volume rm',
+      volumes(''),
+      `${UP} down; docker volume rm shop_pgdata`,
+      {},
+      'shop_pgdata',
+    ],
+    [
+      'docker volume rm of the copy’s',
+      STACK,
+      'docker volume rm "${TENDB_COPY_NAME}_pgdata"',
+      {},
+      null,
+    ],
+    [
+      'volumes picked by the copy’s stack',
+      STACK,
+      'docker volume ls -q --filter "name=$TENDB_COPY_NAME" | xargs docker volume rm',
+      {},
+      null,
+    ],
+    // Ampsio's own: the name comes from a function handed what another reads from the environment.
+    [
+      'a volume a function names for the copy',
+      volumes(''),
+      'python3 bin/gone.py',
+      python(
+        'def copy_id() -> str:',
+        '    found = os.environ.get("TENDB_COPY_ID", "")',
+        '    return found',
+        'def uploads(identifier: str, kind: str = "uploads") -> str:',
+        '    return f"amps-copy-uploads-{identifier}"',
+        'identifier = copy_id()',
+        'run(["docker", "volume", "rm", uploads(identifier)])',
+      ),
+      null,
+    ],
+    [
+      'a volume a function names for everyone',
+      volumes(''),
+      'python3 bin/gone.py',
+      python(
+        'def uploads() -> str:',
+        '    return "shop_uploads"',
+        'def other() -> str:',
+        '    return os.environ["TENDB_COPY_ID"]',
+        'run(["docker", "volume", "rm", uploads()])',
+      ),
+      'uploads()',
+    ],
+    ['docker volume prune', volumes(''), 'docker volume prune -af', {}, 'prunes volumes'],
+    [
+      'compose held in a variable, with no stack at its down',
+      STACK,
+      `COMPOSE="docker compose"; $COMPOSE -p "$TENDB_COPY_NAME" ps; $COMPOSE down -v`,
+      {},
+      'the stack shop',
+    ],
+    [
+      'compose held in a variable with the copy’s stack',
+      STACK,
+      `COMPOSE="${UP.replaceAll('"', '')}"; $COMPOSE down -v 2>"$LOG"`,
+      {},
+      null,
+    ],
+    [
+      'a list with no stack at its down',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, BASE, 'run(base + ["-p", name, "ps"])', 'run(base + ["down", "-v"])'),
+      'the stack shop',
+    ],
+    [
+      'a list the copy’s stack is added to',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, BASE, 'base += ["-p", name]', 'run(base + ["down", "-v"])'),
+      null,
+    ],
+    [
+      'a stack handed to a function in plain text',
+      volumes(''),
+      'python3 bin/gone.py',
+      python(HANDED, 'down("shop")'),
+      'the stack name',
+    ],
+    [
+      'a stack handed to a function from the copy’s variable',
+      STACK,
+      'python3 bin/gone.py',
+      python(HANDED, 'down(os.environ["TENDB_COMPOSE_PROJECT"])'),
+      null,
+    ],
+    [
+      'a stack handed over by its name in plain text',
+      STACK,
+      'python3 bin/gone.py',
+      python(HANDED_BY_NAME, 'down(name="shop", quiet=os.environ["TENDB_PORT"])'),
+      'the stack',
+    ],
+    [
+      'a written-out stack beside another function’s argument',
+      STACK,
+      'python3 bin/gone.py',
+      python(
+        'name = "shop"',
+        'def note(name): print(name)',
+        'note(os.environ["TENDB_PORT"])',
+        LISTED,
+      ),
+      'the stack',
+    ],
+    [
+      'a down of the copy’s stack and one of its folder’s',
+      volumes(''),
+      `${UP} down -v; docker compose down -v`,
+      {},
+      null,
+    ],
+    [
+      'a function called down that names no stack, on one line',
+      STACK,
+      'bash bin/gone.sh',
+      { 'bin/gone.sh': `up() { ${UP} up -d; }\ndown() { docker compose down -v; }\ndown\n` },
+      'the stack shop',
+    ],
+    [
+      'the copy’s stack beside another library’s argument of its name',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, 'client = Client(name="acme-dev")', LISTED),
+      null,
+    ],
+    [
+      'a stack handed over from outside the script',
+      volumes(''),
+      'python3 bin/gone.py',
+      python(HANDED, 'down(sys.argv[1])'),
+      "can't tell which stack",
+    ],
+    [
+      'a volumes flag added to a list that names no stack',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, LISTED_PS, 'cmd = ["docker", "compose", "down"]', 'cmd.append("-v")'),
+      'the stack shop',
+    ],
+    [
+      'a JavaScript function that names no stack',
+      STACK,
+      'node bin/gone.mjs',
+      {
+        'bin/gone.mjs': `const name = process.env.TENDB_COPY_NAME;\nconst dc = (...a) => run("docker", ["compose", ...a]);\ndc("-p", name, "ps");\ndc("down", "-v");\n`,
+      },
+      'the stack shop',
+    ],
+    [
+      'a function that names no stack',
+      STACK,
+      'bash bin/gone.sh',
+      { 'bin/gone.sh': `dc() {\n  docker compose "$@"\n}\n${UP} ps\ndc down -v\n` },
+      'the stack shop',
+    ],
+    [
+      'a function that names the copy’s stack',
+      STACK,
+      'bash bin/gone.sh',
+      { 'bin/gone.sh': `dc() {\n  ${UP} "$@"\n}\ndc down -v\n` },
+      null,
+    ],
+    [
+      'a rename the down itself does not load',
+      NAMED,
+      `${UP} -f docker-compose.yml -f docker-compose.copy.yml ps; ${UP} -f docker-compose.yml down -v`,
+      { 'docker-compose.copy.yml': RENAMED },
+      'shop-pgdata',
+    ],
+  ])('reads %s', async (_name, compose, teardown, files, lost) => {
+    const { teardownRisk } = await drafted(
+      { 'docker-compose.yml': compose, ...files },
+      `${UP} up -d`,
+      teardown,
+    );
+    expect(teardownRisk).toEqual(lost === null ? null : expect.stringContaining(lost));
   });
 });

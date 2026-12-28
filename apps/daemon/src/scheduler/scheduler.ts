@@ -55,11 +55,9 @@ import {
   listBatchIds,
   listWorkstreamPlaces,
   listWorkstreamRows,
-  liveWorkstreamIds,
   latestPassTurn,
   passHoldingTask,
   releaseClaim,
-  renewClaimLeases,
   renewLeases,
   setWorkstreamNotice,
   transitionWorkstream,
@@ -79,7 +77,7 @@ import {
   type AutoCeiling,
   type ModelListWait,
 } from '../accounts';
-import { CardTier, postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
+import { postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
 import { measureWork, WorkKind } from '../slow-work';
 import {
@@ -111,13 +109,11 @@ import { untakenMessages, type NeededClaim, type ParkContext } from '../runner';
 import { createParkSweep, owedPark } from './owed-park';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
-import { failedHolderWords, queueWait, type FoundWait, type QueueWaits } from './queue-waits';
+import { queueWait, type FoundWait, type QueueWaits } from './queue-waits';
 import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } from './warm-yield';
 
 /** The notice key of a queued task that waits for a claim another task holds. */
 const CLAIM_WAIT_NOTICE_KEY = 'claim-wait';
-/** The key of the notice a task in Your folder once showed while a pass held the folder. */
-const RETIRED_PASS_WAIT_NOTICE_KEY = 'workbench-pass';
 
 /** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
 const TICK_UNIT = 'scheduler tick';
@@ -197,7 +193,7 @@ export interface SchedulerOptions {
   readonly held?: () => boolean;
   /**
    * True while the Mac's load is the only thing `held` answers for. Then work the builder watches in the
-   * UI Workbench (a pass's pages and its copy's setup) still launches, one lane per pass; a low disk, memory
+   * UI Workbench (a pass's pages, and app setup) still launches, one lane per pass; a low disk, memory
    * pressure or an update's drain hold everything.
    */
   readonly heldOnlyForLoad?: () => boolean;
@@ -462,25 +458,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     conflict: NonNullable<ReturnType<typeof claimConflict>>,
   ): void {
     if (notice !== null && notice.key !== CLAIM_WAIT_NOTICE_KEY) return;
-    const holder = reads.holder(conflict.heldBy);
-    const card = reads.holderCard(projectId, holder);
     const folder = conflict.kind === ClaimKind.Folder;
-    const what = folder ? 'Your Folder' : conflict.name;
-    const line =
-      card !== null
-        ? `Waits for ${what}, still held by ${failedHolderWords(holder.title)}`
-        : folder
-          ? `Waits for ${holder.title} in Your Folder`
-          : `Waits for ${holder.title} to finish with ${conflict.name}`;
+    const wait = claimWait(reads, projectId, conflict);
+    const line = `Waits ${wait.line}`;
     if (notice?.line === line) return;
+    const what = folder
+      ? 'Your Folder'
+      : `the ${conflict.name} ${conflict.kind === ClaimKind.Hazard ? 'hazard' : 'area'}`;
     opts.state.write((ctx) => {
       setWorkstreamNotice(ctx, id, {
         key: CLAIM_WAIT_NOTICE_KEY,
-        tone: 'info',
+        tone: wait.endless ? 'warning' : 'info',
         line,
-        body: folder
-          ? 'Another task is working in Your Folder. This task starts once that task finishes or gives the folder up.'
-          : `Another task holds the ${conflict.name} ${conflict.kind === ClaimKind.Hazard ? 'hazard' : 'area'}. This task starts once that task finishes.`,
+        body: wait.endless
+          ? `A task that has finished still holds ${what}, so this task can't start by itself.`
+          : folder
+            ? 'Another task is working in Your Folder. This task starts once that task finishes or gives the folder up.'
+            : `Another task holds ${what}. This task starts once that task finishes.`,
       });
     });
     opts.logger.info(
@@ -538,17 +532,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     });
   }
 
-  /**
-   * Takes down the wait a run of an earlier version was left holding for a pass in Your folder, which
-   * nothing waits for now; any other notice stays.
-   */
-  function endPassWait(id: WorkstreamId): void {
-    opts.state.write((ctx) => {
-      if (getWorkstreamRow(ctx.tx, id).notice?.key === RETIRED_PASS_WAIT_NOTICE_KEY)
-        setWorkstreamNotice(ctx, id, null);
-    });
-  }
-
   /** What a run would ask to claim at its launch. */
   function claimAskOf(
     reads: TickReads,
@@ -572,10 +555,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // area conflict on the folder, and the wait line names the folder. One a held gate waits on takes no
     // turn behind the held run (`joinsHeldFolder`).
     const inFolder =
-      areaScope === undefined &&
-      inPass === null &&
-      task.setsUpPass === null &&
-      !(opts.joinsHeldFolder?.(ws.id) ?? false);
+      areaScope === undefined && inPass === null && !(opts.joinsHeldFolder?.(ws.id) ?? false);
     // Saved work comes back with the claims that own its files, which may be none of the task's areas.
     return {
       projectId: project.id,
@@ -623,7 +603,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const holder = reads.holder(conflict.heldBy);
       opts.state.write((ctx) => {
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: ws.projectId,
           taskId: ws.taskId,
           key: `claim-park:${ws.id}:${park.kind}:${park.name}`,
@@ -684,7 +663,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         });
         if (cycle === undefined) return;
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: holder.projectId,
           taskId: holder.taskId,
           key: `claim-cycle:${want.holder}:${want.waiter}:${want.kind}:${want.name}`,
@@ -861,7 +839,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       });
     if (lines.length === 0) return;
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: ws.projectId,
       taskId: ws.taskId,
       key: `criteria-marks:${ws.taskId}`,
@@ -885,7 +862,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     try {
       const held = opts.held?.() === true;
       // Held for load alone, only the work the builder is watching in the UI Workbench starts (a pass's
-      // pages and its copy's setup), as far as the lane caps allow: one lane of a pass. Any other hold
+      // pages, and app setup), as far as the lane caps allow: one lane of a pass. Any other hold
       // stops every launch.
       if (held && opts.heldOnlyForLoad?.() !== true) {
         const waitsOn = opts.updateHold?.() ?? null;
@@ -982,9 +959,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           : (byPass.get(ask.pass.id) ?? 0);
       waitForSession(ws.id, working);
     };
-    // App setup the builder waits on: a pass's copy setup or an onboarding repair.
-    const setsUpApp = (task: { setsUpPass: unknown; repairsProject: unknown }): boolean =>
-      task.setsUpPass !== null || task.repairsProject !== null;
+    // App setup the builder waits on: an onboarding repair.
+    const setsUpApp = (task: { repairsProject: unknown }): boolean => task.repairsProject !== null;
     // Work the builder is watching, a pass's pages and app setup, goes first after what the builder sent
     // with Run Next: a freed lane goes to it before the background queue.
     const watched = (ws: WorkstreamRow): number => {
@@ -1054,10 +1030,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const batch = reads.batch(ws.batchId);
       // The run's notice as the waits below leave it: one that no longer applies is taken down.
       let notice = ws.notice;
-      if (notice?.key === RETIRED_PASS_WAIT_NOTICE_KEY) {
-        endPassWait(ws.id);
-        notice = null;
-      }
       // A task's first start in Your folder waits for a chat's turn, or a chat waiting for the folder; a task
       // already started goes on between its steps.
       const firstInFolder =
@@ -1075,6 +1047,20 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       if (notice?.key === FOLDER_HOLD_WAIT_NOTICE_KEY) {
         endFolderWait(ws.id);
+        notice = null;
+      }
+      // A claim wait whose claim is free now would hide what the run waits for instead. The notice that
+      // says the run gave a claim up shares the key and stays.
+      if (
+        notice?.key === CLAIM_WAIT_NOTICE_KEY &&
+        notice.line.startsWith('Waits ') &&
+        reads.claimConflict(claimAskOf(reads, ws, task, project, inPass), (id) =>
+          takenOver(reads.holder(id), ws),
+        ) === null
+      ) {
+        opts.state.write((ctx) => {
+          setWorkstreamNotice(ctx, ws.id, null);
+        });
         notice = null;
       }
       const account = reads.account(project.accountId);
@@ -1299,7 +1285,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           const claimed = acquireClaims(ctx, {
             ...ask,
             requests: [...ask.requests, ...inherited],
-            leaseExpiresAt: leaseUntil,
           });
           if (!claimed.ok) throw new TakeOverRefusedError(ws.id, claimed.conflict);
           clearParks(ctx, ws.id);
@@ -1484,7 +1469,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const leaseUntil = new Date(opts.clock.now().getTime() + opts.leaseMs).toISOString();
     opts.state.write((ctx) => {
       renewLeases(ctx, opts.instanceId, leaseUntil);
-      renewClaimLeases(ctx, liveWorkstreamIds(ctx.tx), leaseUntil);
     });
   }
 

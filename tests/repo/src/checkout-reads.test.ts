@@ -67,10 +67,10 @@ const WRITE_ONLY = 'opens by path only to create or append to a file of its own,
  * `openInRoot`, so a folder a lane swaps for a link is refused at the open itself.
  */
 const BY_PATH: Record<string, string> = {
-  'agent-os/principles-file.ts': `${BUILDER_HOME}: principles.md in the builder's agent-os folder, only ever parsed and shown; the folder is a setting the builder may point into a checkout, where at most its numbered bold principles are shown`,
   'agent-skill/install.ts': "reads the VERSION of 10db's skill installed in the builder's home",
   'agent-skill/mailbox.ts':
     'reads request files in the mailbox folder it made in its temp folder, never a checkout file; a session may write there, so each is opened with O_NOFOLLOW, must be a regular file with one link within a size cap, and is only ever parsed as a request that the API guards then check',
+  'agent-skill/mcp-registration.ts': `${BUILDER_HOME}: Claude Code's own .claude.json`,
   'api/app-static.ts': BUNDLE,
   'attachments/receive.ts': DATA_DIR,
   'builder-bridge/bridge.ts': `${DATA_DIR}: daemon.json and the skill's token`,
@@ -145,7 +145,6 @@ const BY_PATH: Record<string, string> = {
   'session-setup/kind-skills.ts': `${BUILDER_HOME}: the SKILL.md of a builder skill a kind names`,
   'session-setup/skill-listing.ts': BUILDER_HOME,
   'session-setup/your-mcp-config.ts': BUILDER_HOME,
-  'sessions/before-text.ts': DESCRIPTOR_ONLY,
   'sessions/claude-onboarding.ts': BUILDER_HOME,
   'sessions/codex-home.ts': BUILDER_HOME,
   'sessions/fake-script.ts': FAKE,

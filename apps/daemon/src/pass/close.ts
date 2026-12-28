@@ -5,6 +5,7 @@ import {
   ConflictError,
   Delivery,
   DomainError,
+  fromTenDb,
   PassClosePageChoice,
   PassLandStep,
   PassNoticeKind,
@@ -21,6 +22,7 @@ import {
   type ProjectId,
   type TaskDto,
   type TaskId,
+  errorText,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -47,9 +49,17 @@ import {
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout } from '../delivery';
+import { pause, systemClock } from '../clock';
+import {
+  jobKey,
+  JobQueue,
+  PASS_GATE_NOTICE,
+  passCheckout,
+  signedOffTasks,
+  type PassShipDeps,
+} from '../delivery';
 import { GitNetworkError, GitTrustError, PassFolderOffBranchError } from '../git';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import {
   checkCloseRequest,
   closeChanges,
@@ -85,32 +95,8 @@ import { unfinishedPages } from './unowned';
 // only while the pass is closing, so an Abandon that took the pass over stops the close at its next
 // write. A failed gate puts the pass back to OPEN with as little undone as the order allows.
 
-/**
- * What a close needs of its pull request and its gate (7b's `PassShipDeps`, injected by the
- * composition root, since `pass/` reaches delivery's ship only through this seam).
- */
-export interface CloseShip {
-  gatePassTip(i: {
-    passId: PassId;
-    sha: string;
-    where: 'scratch' | 'copy';
-    signal: AbortSignal;
-  }): Promise<{
-    passed: boolean;
-    aborted: boolean;
-    logPath: string;
-    /** The end of the gate's log; empty when it did not run. */
-    tail: string;
-    dirtyNamed: readonly string[];
-  }>;
-  pushPassBranch(passId: PassId, signal: AbortSignal): Promise<'pushed' | 'no_origin'>;
-  ensurePassPr(
-    i: { passId: PassId; ready: boolean },
-    signal: AbortSignal,
-  ): Promise<{ url: string } | null>;
-  stopPassChecks(passId: PassId): Promise<void>;
-  openFollowOnPr(passId: PassId, signal: AbortSignal): Promise<{ url: string } | null>;
-}
+/** The pull request and gate steps of a pass, which the composition root hands the close. */
+export type CloseShip = PassShipDeps;
 
 /** What a close needs: a take-out's, the ship's seam, and where the project gates a pass. */
 export type CloseDeps = TakeOutDeps & {
@@ -140,18 +126,6 @@ export type CloseDeps = TakeOutDeps & {
 /** How often a close waiting for Your folder to be back on the pass's branch reads it again. */
 export const CLOSE_FOLDER_POLL_MS = 2_000;
 
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(done, ms);
-    function done(): void {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done, { once: true });
-  });
-}
-
 /**
  * Waits while the pass's checkout (its copy; Your folder for a pass opened before copies) is off the
  * pass's branch (spec §5.1, §12): the pass's folder card says so, and is withdrawn once it is back,
@@ -163,7 +137,7 @@ async function folderBack(deps: CloseDeps, passId: PassId, signal: AbortSignal):
     const pass = getPass(deps.state.db, passId);
     if (pass.state !== PassState.Closing || signal.aborted) throw new CloseStoppedError(passId);
     if (await passFolderOn(deps, passId)) return waited;
-    await pause(deps.folderPollMs ?? CLOSE_FOLDER_POLL_MS, signal);
+    await pause(systemClock, deps.folderPollMs ?? CLOSE_FOLDER_POLL_MS, signal);
   }
 }
 
@@ -194,9 +168,6 @@ export const gateFailedKey = (passId: PassId): string => `pass-gate:${passId}`;
  * on, and the notice stays for the builder to finish it on GitHub.
  */
 const PR_READY_NOTICE = 'close-pr-ready';
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** The pages a failed gate's log names: each page whose landed file the log mentions. */
 async function namedInLog(
@@ -233,7 +204,10 @@ function startPageFixes(
     const run = getTask(ctx.tx, page.taskId).workstreamId;
     if (run === null || getWorkstreamRow(ctx.tx, run).state !== WorkstreamState.Done) continue;
     const message = insertBuilderMessage(ctx, page.taskId, {
-      body: `The gate failed on this page's files as the pass closed. Fix what it reports; Close Pass runs the gate again.\n\n${tail}`,
+      // Its lines are what the page's own code printed, so they never read as the builder's.
+      body: fromTenDb(
+        `The gate failed on this page's files as the pass closed. Fix what it reports; Close Pass runs the gate again.\n\n${tail}`,
+      ),
       files: [],
     });
     if (reopenSignedOffPage(ctx, page.taskId, message.id) !== null) started.push(page.title);
@@ -291,7 +265,6 @@ async function failGate(
           at: ctx.now,
         });
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: pass.projectId,
         taskId: null,
         key: gateFailedKey(pass.id),
@@ -304,7 +277,10 @@ async function failGate(
 }
 
 /** Whether nothing can merge for the pass: the close lands it itself, by fast-forward in Your folder. */
-async function landsAtClose(deps: CloseDeps, pass: PassDto): Promise<boolean> {
+export async function landsAtClose(
+  deps: Pick<CloseDeps, 'state' | 'git'>,
+  pass: Pick<PassDto, 'projectId' | 'batchId'>,
+): Promise<boolean> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
   return (
@@ -526,12 +502,8 @@ export async function closeSteps(
   }
 
   pass = closing();
-  for (const task of listPassTasks(db, passId))
-    if (
-      task.workstreamId !== null &&
-      getWorkstreamRow(db, task.workstreamId).state === WorkstreamState.Done
-    )
-      await deps.git.deleteKeptRef(repo, passKeptRef(passId, task.id));
+  for (const task of signedOffTasks(db, passId))
+    await deps.git.deleteKeptRef(repo, passKeptRef(passId, task.id));
   const settled = lands;
   deps.state.write((ctx) => {
     if (!closePass(ctx, passId, { settled })) return;

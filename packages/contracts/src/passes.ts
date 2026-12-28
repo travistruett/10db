@@ -20,7 +20,6 @@ import {
 import { PassTurnActivity } from './pass-activity';
 import { GitObjectName } from './git-names';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
-import { QueueWait } from './queue-wait';
 import { Effort, PullRequestState, WorkstreamState } from './states';
 import { PageRoute } from './task-screens';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
@@ -93,8 +92,8 @@ export const PassCopyState = {
 export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
 
 /**
- * The step of making a copy ready that failed. `setup` is the setup session that works out how to start a
- * stack; `setup_action` is the setup action the repository's 10db.json names, run before the app.
+ * The step of making a copy ready that failed. `setup` is the clean-up of a copy an earlier release left
+ * mid-setup; `setup_action` is the setup action the repository's 10db.json names, run before the app.
  */
 export const PassCopyStep = {
   Cut: 'cut',
@@ -193,9 +192,6 @@ export const PassDto = z.object({
 });
 export type PassDto = z.infer<typeof PassDto>;
 
-/** A git object name: what a kept commit, a pass's start or a branch tip is. */
-const Sha = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
-
 /** How a turn ended: Ready for the builder, stopped by the builder, or unable to go on. */
 export const PassTurnEnding = { Ready: 'ready', Stopped: 'stopped', Failed: 'failed' } as const;
 export type PassTurnEnding = (typeof PassTurnEnding)[keyof typeof PassTurnEnding];
@@ -223,9 +219,9 @@ export const PassTurnDto = z.object({
   ending: z.enum(PassTurnEnding).nullable(),
   settledAt: Timestamp.nullable(),
   /** The task's kept commit after this turn; null while the task has never changed a page file. */
-  keptSha: Sha.nullable(),
+  keptSha: GitObjectName.nullable(),
   /** The pass branch tip the turn's work was compared with; null until the work is kept. */
-  keptBaseSha: Sha.nullable(),
+  keptBaseSha: GitObjectName.nullable(),
   /** The highest shared-change number granted in the pass when the turn ended; null with none. */
   sharedSeq: z.int().min(0).nullable(),
   check: z.enum(PassTurnCheck),
@@ -259,8 +255,8 @@ export const PassCheckDetail = z.object({
   taskId: TaskId,
   workstreamId: WorkstreamId,
   turnId: PassTurnId,
-  keptSha: Sha.nullable(),
-  keptBaseSha: Sha,
+  keptSha: GitObjectName.nullable(),
+  keptBaseSha: GitObjectName,
   turnFiles: z.array(PassFileChange),
   pageFiles: z.array(PassFileChange),
 });
@@ -352,7 +348,7 @@ export const PassPageDto = z.object({
   workstreamId: WorkstreamId.nullable(),
   state: z.enum(WorkstreamState).nullable(),
   nextActionKind: NextActionKind.nullable(),
-  /** Whether the builder has written to the page since the pass opened. */
+  /** Whether the page has been sent a message since the pass opened, by the builder, an agent or 10db. */
   spokenTo: z.boolean(),
   /** The task's conversation, which its thread reads; null while nothing was said on it. */
   conversationId: ConversationId.nullable(),
@@ -502,7 +498,7 @@ export const PassChecksView = z.object({
 export type PassChecksView = z.infer<typeof PassChecksView>;
 
 /**
- * `GET /passes/:passId`: the pass, a row per page it holds, every turn of the pass, and what its close
+ * A pass as `GET /passes?live=true` lists it: the pass, a row per page it holds, every turn of the pass, and what its close
  * reads: its open shared holds, its shared chain, its waiting sign-offs, its pull request and checks,
  * the close's last step, the pass it is stacked on and its header's notices.
  */
@@ -511,11 +507,6 @@ export const PassViewDto = z.object({
   pages: z.array(PassPageDto),
   /** How the pass's preview loaded last; while it is broken, a working page reads "changing". */
   preview: z.enum(PassPreview).nullable(),
-  /**
-   * What the run the copy waits on (its setup session) waits for in the queue, as the scheduler last found
-   * it, while the copy is on its way to ready; null while nothing holds it there.
-   */
-  copyWait: QueueWait.nullable(),
   /**
    * The name of the 10db.json setup action the copy is running now, before its app starts; null while
    * none runs.
@@ -568,7 +559,6 @@ export type PassOpenRequest = z.infer<typeof PassOpenRequest>;
 export const PassPageWaitDto = z.object({ taskId: TaskId, area: z.string(), heldBy: TaskId });
 export type PassPageWaitDto = z.infer<typeof PassPageWaitDto>;
 
-/** What opening a pass made. */
 export const PassOpenedDto = z.object({
   pass: PassDto,
   batch: BatchDto,
@@ -586,7 +576,7 @@ export const TakeOutResultDto = z.object({
    */
   tookOut: z.boolean(),
   /** The task's kept commit, now at its kept ref; null when it never changed a page file. */
-  keptSha: Sha.nullable(),
+  keptSha: GitObjectName.nullable(),
   stillChanging: z.array(z.string()),
   /** The files the put-back left as they are, because they changed after they were checked. */
   left: z.array(z.string()),

@@ -1,11 +1,11 @@
 export { proposeCandidates } from './candidates';
-export { PLAYBOOK_MOVE_REPORT_KEY } from './playbook-move-report';
 export { conversationRun, planConversationModel } from './plan-conversation';
-export { playbookInputs, routingInputs } from './routing-inputs';
+export { playbookInputs, routingInputs, tierDefaultChoice } from './routing-inputs';
 export { SEEDED_KINDS } from './seed-kinds';
 export { seedTeam } from './seed';
 export {
   actionEntering,
+  insertBuilderNote,
   insertJoinedWorkstream,
   insertPlannedWorkstream,
   neverRetried,
@@ -40,7 +40,7 @@ export {
   sendBackTarget,
   type StepEntry,
 } from './step-flow';
-export { builderNotesOf } from './builder-notes';
+export { builderNotesOf, planCheckNote } from './builder-notes';
 export { outstandingRetryContext } from './retry-context';
 export {
   handOverStoppedRun,

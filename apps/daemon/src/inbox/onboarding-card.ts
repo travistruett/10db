@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   cardType,
   CardType,
   BuilderOwns,
@@ -36,7 +37,7 @@ const STEP_WORDS: Readonly<Record<OnboardingStep, string>> = {
 
 const flat = (text: string, max: number): string => {
   const one = text.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max)}…` : one;
+  return one.length > max ? `${cutWhole(one, max)}…` : one;
 };
 
 /**

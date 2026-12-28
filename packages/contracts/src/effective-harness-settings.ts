@@ -27,7 +27,6 @@ export interface ClaudeDefaultSetting {
   readonly value: ClaudeSettingChoice;
   /** The values the editor offers, the default among them. */
   readonly choices: readonly ClaudeSettingChoice[];
-  /** Why 10db chose it. */
   readonly why: string;
 }
 

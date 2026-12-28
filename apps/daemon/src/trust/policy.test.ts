@@ -328,6 +328,7 @@ describe('buildTrustPolicy', () => {
       ['a paragraph separator', ' ', '\\u2029', '"make gate"'],
       ['a right-to-left override', '‮', '\\u202e', '"make\\u202egate"'],
       ['a zero-width space', '​', '\\u200b', '"make\\u200bgate"'],
+      ['a format character past U+FFFF', '\u{e0001}', '\\udb40\\udc01', '"make\\udb40\\udc01gate"'],
     ];
     for (const [name, char, escaped, gate] of rows) {
       const policy = buildTrustPolicy(

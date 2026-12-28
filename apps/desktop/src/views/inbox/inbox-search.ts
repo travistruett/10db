@@ -23,6 +23,12 @@ export type InboxSince = (typeof InboxSince)[keyof typeof InboxSince];
 
 const DAYS_BACK: Record<InboxSince, number> = { day: 0, week: 6, month: 29 };
 
+/**
+ * The history state of an entry that opens the Inbox on the row `rememberSelected` just named. A card has no address of
+ * its own, and the phone shows the bare address as its list.
+ */
+export const ON_CARD = { phoneList: false } as const;
+
 export interface InboxSearch {
   readonly state?: InboxTab;
   readonly q?: string;
@@ -114,7 +120,6 @@ export function withoutFilters(search: InboxSearch): InboxSearch {
   return inboxSearch({ state: search.state, q: search.q });
 }
 
-/** The search with its text removed. */
 export function withoutQuery(search: InboxSearch): InboxSearch {
   return withFilter(search, 'q', null);
 }
@@ -148,12 +153,10 @@ const memory: Record<InboxTab, TabMemory> = {
 /** A tab's selected row key and list scroll, kept across switching tabs and leaving the page. */
 export const inboxTabMemory = (tab: InboxTab): TabMemory => memory[tab];
 
-/** Remembers a tab's selected row key. */
 export function rememberSelected(tab: InboxTab, selected: string | null): void {
   memory[tab].selected = selected;
 }
 
-/** Remembers a tab's list scroll position. */
 export function rememberScroll(tab: InboxTab, scrollTop: number): void {
   memory[tab].scrollTop = scrollTop;
 }

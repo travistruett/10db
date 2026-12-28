@@ -5,6 +5,7 @@ import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { openNewPlan } from './new-plan-session';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // Shape spec §5.5: see_screen with nothing played. A session on the fake adapter asks; the app's real
 // host draws the screen in its hidden frame with html-to-image, in WebKit, which is what the shipped
@@ -116,9 +117,7 @@ test('the window draws the Board and Plan for a session, and the conversation sh
   expect(task.ok()).toBe(true);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openNewPlan(page);
 
@@ -137,16 +136,4 @@ test('the window draws the Board and Plan for a session, and the conversation sh
   await keep('plan', plan);
   expect(plan.naturalWidth).toBe(1000);
   expect(plan.colours).toBeGreaterThan(DRAWN_SCREEN_COLOURS);
-
-  // Later specs open Sessions on its first session: the plan session this one made is archived, so it
-  // does not fold their list.
-  const open = z
-    .array(z.looseObject({ id: z.string(), projectId: z.string() }))
-    .parse(
-      await (
-        await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-  for (const chat of open.filter((c) => c.projectId === projectId))
-    await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
 });

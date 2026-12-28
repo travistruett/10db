@@ -17,11 +17,12 @@ import {
   type StartMcpSignIn,
   type YourMcpServerDto,
   type YourMcpServerKey,
+  AgentCopyState,
 } from '@10db/contracts';
 import { getAccountRow, getProject } from '@10db/db';
 import { z } from 'zod';
 import { harnessReadsServer, type McpSignIns } from '../accounts';
-import { AgentState, AUTOUPDATE_OFF, HARNESS_TRAITS, type AgentTools } from '../environment';
+import { AUTOUPDATE_OFF, HARNESS_TRAITS, type AgentTools } from '../environment';
 import type { EventBus, StateStore } from '../events';
 
 /** One service Connect sets up: the name its server gets and its address. Only its own host is ever approved. */
@@ -182,7 +183,7 @@ export function createServiceConnector(deps: {
       .agents()
       ?.statuses()
       .find((s) => s.tool === tool);
-    if (status?.state !== AgentState.Ready || status.path === null)
+    if (status?.state !== AgentCopyState.Ready || status.path === null)
       throw new ConflictError(
         `${status?.label ?? tool} isn't ready yet, so ${label} can't be added. Try again once it has been checked.`,
       );
@@ -218,7 +219,6 @@ export function createServiceConnector(deps: {
       const project = getProject(deps.state.db, projectId);
       const account = getAccountRow(deps.state.db, project.accountId);
       const harness = projectHarness(project, account);
-      if (harness === null) throw new ConflictError(`This project's account can't run ${label}.`);
 
       // A server at the entry's host counts when this account can sign in to it: any source for Codex, Claude
       // Code's own config and plugins for Claude. One a session loads comes first.

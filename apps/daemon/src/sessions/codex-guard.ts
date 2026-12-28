@@ -18,7 +18,6 @@ export const HookInput = z.looseObject({
 });
 export type HookInput = z.infer<typeof HookInput>;
 
-/** One call as the guard judges it. */
 export interface GuardCall {
   readonly toolName: string;
   readonly input: Record<string, unknown>;

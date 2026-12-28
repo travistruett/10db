@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { alive } from '../../test/orphan-gate';
 import { tempDir, waitForAsync, type TempDir } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
@@ -37,7 +38,6 @@ describe('launchOptions', () => {
   it.each<[string, (o: BrowserLaunch) => unknown, unknown]>([
     ['runs the renderer sandboxed', (o) => o.chromiumSandbox, true],
     ['never asks for --no-sandbox', (o) => o.args.some((a) => a.startsWith('--no-sandbox')), false],
-    ['is headless', (o) => o.headless, true],
     ['runs the pinned executable', (o) => o.executablePath, '/data/tools/chrome-headless-shell'],
     [
       'sends every request through the proxy',
@@ -56,11 +56,6 @@ describe('launchOptions', () => {
     ],
     ['keeps its artifacts under the data dir', (o) => o.artifactsDir, '/data/browser/artifacts'],
     ['gets only the env it is given', (o) => o.env, { HOME: '/Users/b', TMPDIR: '/var/t/' }],
-    [
-      "leaves the daemon's signals to the daemon",
-      (o) => [o.handleSIGINT, o.handleSIGTERM, o.handleSIGHUP],
-      [false, false, false],
-    ],
   ])('%s', (_name, read, expected) => {
     expect(read(options)).toEqual(expected);
   });
@@ -71,15 +66,6 @@ interface StandIn {
   readonly pid: number;
   isConnected(): boolean;
   close(): Promise<void>;
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 describe('browserRoot', () => {

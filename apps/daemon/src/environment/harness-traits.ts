@@ -27,7 +27,6 @@ export interface HarnessTraits {
   readonly picturesAsFiles: boolean;
   /** Images a tool returns are steered into the model as a message. */
   readonly steersToolImages: boolean;
-  /** It reads a PDF passed raw. */
   readonly readsRawPdf: boolean;
   /**
    * Its refusal text already explains the rules the prompt would otherwise repeat. A new harness decides

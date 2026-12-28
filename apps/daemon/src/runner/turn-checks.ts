@@ -13,6 +13,7 @@ import {
   TaskMessageAuthor,
   WorkstreamState,
   type ProjectDto,
+  errorText,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -43,6 +44,7 @@ import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { CHECK_FAILED, checkNoticeLine, checkOffer, checkTargets } from './check-targets';
 import { CHECK_IDLE, step, type CheckQueueState, type TurnAsk } from './turn-check-queue';
+import { UNSTARTED_EXIT } from '../verify';
 
 // Workbench spec §8.1, W16, D19: after a page's turn ends Ready, the project's changed-files check
 // runs in the folder as advice, through the one gate runner and its slots. It is coalesced per pass
@@ -57,9 +59,6 @@ const LOG_TAIL_BYTES = 64 * 1024;
 
 /** The header's one notice of the pass's turn check. */
 const TURN_CHECK_NOTICE = 'turn-check';
-
-/** The exit code of a gate whose sandbox could not start (`verify/gate-runner.ts`). */
-const UNSTARTED_EXIT = 126;
 
 export interface TurnChecks {
   /** A page's turn ended Ready: coalesced per pass, run through the one gate slot. */
@@ -86,9 +85,6 @@ export interface TurnChecksDeps {
   /** The longest a check runs; the gate's timeout when that is shorter. */
   readonly timeoutMs: number;
 }
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** How a check that did not pass or fail could not run, in the builder's words. */
 function unrunText(result: GateResult): string {
@@ -177,9 +173,9 @@ function createTurnChecks(
     live.done = check(passId, turns, abort.signal)
       .catch((error: unknown) => {
         // A run that threw (a spawn error, a write refused) says so and lets the next one start.
-        deps.logger.warn({ passId, err: message(error) }, 'turn check not run');
+        deps.logger.warn({ passId, err: errorText(error) }, 'turn check not run');
         if (!abort.signal.aborted)
-          tell(passId, `The changed-files check after a turn could not run: ${message(error)}`);
+          tell(passId, `The changed-files check after a turn could not run: ${errorText(error)}`);
       })
       .finally(() => {
         if (runs.get(passId) === live) runs.delete(passId);
@@ -250,7 +246,7 @@ function createTurnChecks(
               recorded.pid = pid;
             })
             .catch((error: unknown) => {
-              deps.logger.warn({ passId, err: message(error) }, 'turn check pid not recorded');
+              deps.logger.warn({ passId, err: errorText(error) }, 'turn check pid not recorded');
             });
         },
       });

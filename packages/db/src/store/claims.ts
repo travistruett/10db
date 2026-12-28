@@ -108,7 +108,6 @@ export function claimHolder(
   return activeHolder(db, scopeOf(input.request, input), input.request)?.workstreamId ?? null;
 }
 
-/** What a workstream asks to claim, and where. */
 export interface ClaimAsk {
   readonly projectId: ProjectId;
   readonly workstreamId: WorkstreamId;
@@ -173,10 +172,7 @@ export function claimConflictIn(
 }
 
 /** Grants every requested claim or none. Active claims never overlap (spec §8.1). */
-export function acquireClaims(
-  ctx: WriteContext,
-  input: ClaimAsk & { readonly leaseExpiresAt: string },
-): AcquireResult {
+export function acquireClaims(ctx: WriteContext, input: ClaimAsk): AcquireResult {
   const conflict = claimConflict(ctx.tx, input);
   if (conflict !== null) return { ok: false, conflict };
   const toInsert = uniqueRequests(input.requests).filter(
@@ -193,8 +189,6 @@ export function acquireClaims(
         workstreamId: input.workstreamId,
         kind: request.kind,
         name: request.name,
-        exclusive: true,
-        leaseExpiresAt: input.leaseExpiresAt,
         releasedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
@@ -212,19 +206,7 @@ export function acquireClaims(
 
 export function releaseClaims(ctx: WriteContext, workstreamId: WorkstreamId): number {
   const held = activeClaims(ctx.tx, workstreamId);
-  for (const claim of held) {
-    ctx.tx
-      .update(schema.claims)
-      .set({ releasedAt: ctx.now, updatedAt: ctx.now })
-      .where(eq(schema.claims.id, claim.id))
-      .run();
-    ctx.emit({
-      type: EventType.ClaimReleased,
-      entityType: 'claim',
-      entityId: claim.id,
-      data: { workstreamId, kind: claim.kind, name: claim.name },
-    });
-  }
+  for (const claim of held) releaseClaim(ctx, claim.id);
   return held.length;
 }
 
@@ -294,27 +276,4 @@ export function workstreamsHoldingClaims(db: DbReader): WorkstreamId[] {
     .where(isNull(schema.claims.releasedAt))
     .all()
     .map((row) => row.id);
-}
-
-/** Every claim the workstream has held, released ones included: what a run that ended worked under. */
-export function claimsHeldBy(db: DbReader, workstreamId: WorkstreamId): ClaimRow[] {
-  return db.select().from(schema.claims).where(eq(schema.claims.workstreamId, workstreamId)).all();
-}
-
-export function renewClaimLeases(
-  ctx: WriteContext,
-  workstreamIds: readonly WorkstreamId[],
-  expiresAt: string,
-): void {
-  if (workstreamIds.length === 0) return;
-  ctx.tx
-    .update(schema.claims)
-    .set({ leaseExpiresAt: expiresAt, updatedAt: ctx.now })
-    .where(
-      and(
-        inArray(schema.claims.workstreamId, [...workstreamIds]),
-        isNull(schema.claims.releasedAt),
-      ),
-    )
-    .run();
 }

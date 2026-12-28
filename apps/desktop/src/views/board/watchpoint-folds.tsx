@@ -4,6 +4,7 @@ import {
   type WatchpointFileView,
   type WatchpointHitsDto,
   type WorkstreamId,
+  counted,
 } from '@10db/contracts';
 import { Accordion, Badge, Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
@@ -28,9 +29,6 @@ const LOUDNESS_LABEL: Readonly<Record<WatchpointLoudness, string>> = {
 };
 
 export type Hit = WatchpointHitsDto['hits'][number];
-
-export const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /** The reviewer's ✓ reads green and its ⚠ yellow. */
 function checkTone(note: string): 'green' | 'yellow' | undefined {
@@ -158,7 +156,7 @@ function Fold({ hit }: { readonly hit: Hit }) {
             {LOUDNESS_LABEL[watchpoint.loudness]}
           </Badge>
           <Text size="xs" c="dimmed">
-            {count(files.length, 'file', 'files')}
+            {counted(files.length, 'file', 'files')}
           </Text>
         </Group>
       </Accordion.Control>

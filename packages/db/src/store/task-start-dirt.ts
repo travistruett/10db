@@ -55,6 +55,24 @@ export function leaveTaskPaths(
 }
 
 /**
+ * Writes `given` over the record's entries for the same paths, except a path a session of the task
+ * named as someone else's, which keeps its entry.
+ */
+function addTaskEntries(ctx: WriteContext, taskId: TaskId, given: readonly StartDirtEntry[]): void {
+  if (given.length === 0) return;
+  const before = getTaskStartDirt(ctx.tx, taskId) ?? [];
+  const left = new Set(before.filter((e) => e.leftBy !== undefined).map((e) => e.path));
+  const added = given.filter((e) => !left.has(e.path));
+  const replaced = new Set(added.map((e) => e.path));
+  const entries = [...before.filter((e) => !replaced.has(e.path)), ...added];
+  ctx.tx
+    .insert(schema.taskStartDirt)
+    .values({ taskId, entries, createdAt: ctx.now })
+    .onConflictDoUpdate({ target: schema.taskStartDirt.taskId, set: { entries } })
+    .run();
+}
+
+/**
  * Adds `entries` to the task's record as another task's uncommitted edits, handed over with a claim
  * this task was granted. A path a session of the task named as someone else's keeps that entry; any
  * other entry for the path is replaced; a task with no record gets one holding only these.
@@ -68,17 +86,7 @@ export function handTaskPaths(
     readonly handedBy: WorkstreamId;
   }[],
 ): void {
-  if (handed.length === 0) return;
-  const before = getTaskStartDirt(ctx.tx, taskId) ?? [];
-  const left = new Set(before.filter((e) => e.leftBy !== undefined).map((e) => e.path));
-  const added = handed.filter((e) => !left.has(e.path));
-  const replaced = new Set(added.map((e) => e.path));
-  const entries = [...before.filter((e) => !replaced.has(e.path)), ...added];
-  ctx.tx
-    .insert(schema.taskStartDirt)
-    .values({ taskId, entries, createdAt: ctx.now })
-    .onConflictDoUpdate({ target: schema.taskStartDirt.taskId, set: { entries } })
-    .run();
+  addTaskEntries(ctx, taskId, handed);
 }
 
 /**
@@ -93,17 +101,7 @@ export function setAsideTaskPaths(
   taskId: TaskId,
   set: readonly { readonly path: string; readonly fingerprint: string | null }[],
 ): void {
-  if (set.length === 0) return;
-  const before = getTaskStartDirt(ctx.tx, taskId) ?? [];
-  const left = new Set(before.filter((e) => e.leftBy !== undefined).map((e) => e.path));
-  const added = set.filter((e) => !left.has(e.path));
-  const replaced = new Set(added.map((e) => e.path));
-  const entries = [...before.filter((e) => !replaced.has(e.path)), ...added];
-  ctx.tx
-    .insert(schema.taskStartDirt)
-    .values({ taskId, entries, createdAt: ctx.now })
-    .onConflictDoUpdate({ target: schema.taskStartDirt.taskId, set: { entries } })
-    .run();
+  addTaskEntries(ctx, taskId, set);
 }
 
 /**

@@ -2,17 +2,6 @@ import { capCardBody, type InboxOption } from '@10db/contracts';
 import type { Json } from '@10db/db';
 import { z } from 'zod';
 
-/** The kinds of symptom a cause card can hold. Their allow-list is in `cause.ts`. */
-export const SymptomKind = {
-  Stuck: 'stuck',
-  WaitsOn: 'waits-on',
-  GateHold: 'gate-hold',
-  GateCrash: 'gate-crash',
-  ClaimWrite: 'claim-write',
-  WorkspaceProposal: 'workspace-proposal',
-} as const;
-export type SymptomKind = (typeof SymptomKind)[keyof typeof SymptomKind];
-
 /** The answers a cause card adds for the symptoms attached to it. */
 export const CauseChoice = {
   RetryDependency: 'Retry Dependency',

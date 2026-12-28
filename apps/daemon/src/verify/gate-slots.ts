@@ -2,10 +2,7 @@ import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import type { CoreBudget } from '../sandbox';
 import type { GateCost } from './gate-admission';
-import type { GateRequest, GateResult, GateRunner } from './gate-runner';
-
-/** The exit code of a gate stopped by its abort signal, as the gate runner reports it. */
-const ABORT_EXIT = 130;
+import { stoppedGate, type GateRequest, type GateResult, type GateRunner } from './gate-runner';
 
 /**
  * How a waiting gate ranks for a freed slot. A gate whose result decides whether work lands (a ship
@@ -184,7 +181,6 @@ export function createGateSlots(initialLimit: number, admission?: GateAdmission)
 export const HoldKind = { Overload: 'overload', Update: 'update' } as const;
 export type HoldKind = (typeof HoldKind)[keyof typeof HoldKind];
 
-/** Which hold is on and since when. */
 export interface HoldReason {
   readonly kind: HoldKind;
   readonly since: Date;
@@ -242,15 +238,7 @@ export function limitGates(runner: GateRunner, options: LimitGatesOptions): Gate
         : null;
       if (slot === null) {
         options.logger.info({ logPath: request.logPath }, 'gate stopped while waiting for a slot');
-        return {
-          exitCode: ABORT_EXIT,
-          durationMs: 0,
-          tail: '',
-          logPath: request.logPath,
-          timedOut: false,
-          aborted: true,
-          blockedHosts: [],
-        };
+        return stoppedGate(request.logPath);
       }
       try {
         const waitedMs = options.clock.now().getTime() - asked;

@@ -26,10 +26,8 @@ import { unlinkSync } from 'node:fs';
 /** What the chat's session ran with, resolved from the session row that ran the conversation's thread. */
 export interface TakeoverSource {
   readonly cwd: string;
-  /** The account the thread's session ran on. */
   readonly accountId: AccountId;
   readonly kind: SupportedAccountKind;
-  /** The harness the thread's session ran on. */
   readonly harness: Provider;
   /** The model as the agent is launched with it. */
   readonly model: string;

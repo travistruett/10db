@@ -9,10 +9,8 @@ import {
 import { classifyContract } from './contract-change';
 import { classifySql } from './sql-change';
 
-// Files that change with their source and carry no risk of their own: drizzle's snapshots and a generated folder.
-// A drizzle snapshot or journal sits in `<migrations>/meta/`, beside the .sql files it describes.
+// Files that change with their source and carry no risk of their own. A drizzle snapshot or journal sits in `<migrations>/meta/`, beside the .sql files it describes.
 const DRIZZLE_META = /^(.*)\/meta\/(?:_journal|\d+_snapshot)\.json$/;
-const GENERATED_CONTRACTS = 'packages/contracts/generated/';
 
 /** The rule table for one file of a hit, or null when no table covers it (a drizzle snapshot, a test file). */
 function classifyFile(hit: WatchpointHit, file: WatchpointFileHit): WatchpointChange | null {
@@ -34,23 +32,17 @@ export function classifyHit(hit: WatchpointHit): WatchpointChange | undefined {
   if (!hit.files.some((f) => classifyFile(hit, f) !== null)) return undefined;
   // A file no table covers makes the hit unknown, so it is never quieted. Only a derived file that travels with a
   // classed source file in this hit is left out of the count: a drizzle snapshot beside the .sql files of its own
-  // migrations folder, or the contracts package's generated schemas beside a classed contracts source file.
+  // migrations folder.
   const sqlDirs = new Set(
     hit.files
       .filter((f) => f.path.endsWith('.sql'))
       .map((f) => f.path.split('/').slice(0, -1).join('/')),
   );
-  const hasContractSource = hit.files.some(
-    (f) => f.path.endsWith('.ts') && classifyFile(hit, f) !== null,
-  );
   const verdicts = hit.files.flatMap((f) => {
     const change = classifyFile(hit, f);
     if (change !== null) return [change];
     const meta = DRIZZLE_META.exec(f.path)?.[1];
-    const derived =
-      (meta !== undefined && sqlDirs.has(meta)) ||
-      (f.path.startsWith(GENERATED_CONTRACTS) && hasContractSource);
-    return derived ? [] : [WatchpointChange.Unknown];
+    return meta !== undefined && sqlDirs.has(meta) ? [] : [WatchpointChange.Unknown];
   });
   if (verdicts.includes(WatchpointChange.Risky)) return WatchpointChange.Risky;
   return verdicts.includes(WatchpointChange.Unknown)

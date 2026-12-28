@@ -23,12 +23,9 @@ import {
   type RouterSetup,
 } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
-import {
-  idleCloudflared,
-  memoryKeychain,
-  plainDoorLaunch,
-  standinLookup,
-} from './review-road-flow';
+import { createMemoryKeychain } from './fixtures';
+import { idleCloudflared, plainDoorLaunch, standinLookup } from './review-road-flow';
+import { listen } from './listen';
 
 /**
  * Set Up Review Links with the network alone faked: Cloudflare behind `fetch`, and the router a small server on this
@@ -40,15 +37,6 @@ const ACCOUNT = 'a'.repeat(32);
 const DOMAIN = 'review.localhost';
 const ACCESS = 'access-token-of-this-test';
 const INSTALL = 'abcdefgh';
-
-const listen = (server: Server): Promise<number> =>
-  new Promise((done, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      done(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 describe('Set Up Review Links', () => {
   let root: string;
@@ -201,14 +189,15 @@ describe('Set Up Review Links', () => {
         status: 200,
         routerTime: seconds,
         doorTime: seconds,
-        token: { tunnels: true, dns: true, wide: false },
+        // As a Worker that says `wide` of every token answers.
+        token: { tunnels: true, dns: true, wide: true },
       };
       send(200, check);
     });
     const port = await listen(router);
     const made = createTestStore();
     closeStore = made.close;
-    const keychain = memoryKeychain();
+    const keychain = createMemoryKeychain();
     const door = createDoorHost({
       dir: join(root, 'door'),
       launch: plainDoorLaunch,
@@ -261,7 +250,7 @@ describe('Set Up Review Links', () => {
     expect(connection.status()).toMatchObject({
       state: ReviewRouterState.Connected,
       domain: DOMAIN,
-      lastTest: { ok: true },
+      lastTest: { failure: null, warnings: [] },
     });
     // The first key is refused, as while it spreads, and tried again; the revoke comes before the router hears anything.
     expect(calls.slice(calls.indexOf('secrets'), calls.indexOf('secrets') + 5)).toEqual([

@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import * as schema from '../schema';
 import type { Json } from '../json';
 import type { DbReader, WriteContext } from './store';
@@ -18,6 +19,38 @@ export function getAppSetting(db: DbReader, key: string): Json | undefined {
     .where(eq(schema.appSettings.key, key))
     .get();
   return isJson(row?.value) ? row.value : undefined;
+}
+
+/** The setting as `schema` reads it, or `fallback` when it is unset or not that shape. */
+export function readAppSetting<S extends z.ZodType, F>(
+  db: DbReader,
+  key: string,
+  schema: S,
+  fallback: F,
+): z.output<S> | F {
+  const parsed = schema.safeParse(getAppSetting(db, key));
+  return parsed.success ? parsed.data : fallback;
+}
+
+/**
+ * A list kept under one setting. It reads as empty when unset or not that shape, and writing an empty list
+ * deletes the setting.
+ */
+export function listSetting<T extends Json>(
+  key: string,
+  item: z.ZodType<T>,
+): {
+  read: (db: DbReader) => T[];
+  write: (ctx: WriteContext, items: readonly T[]) => void;
+} {
+  const list = z.array(item);
+  return {
+    read: (db) => readAppSetting(db, key, list, []),
+    write: (ctx, items) => {
+      if (items.length === 0) deleteAppSetting(ctx, key);
+      else setAppSetting(ctx, key, [...items]);
+    },
+  };
 }
 
 /** Every stored setting whose key starts with `prefix`, in key order; a value that is not JSON is left out. */

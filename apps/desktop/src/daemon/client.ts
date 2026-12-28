@@ -57,6 +57,10 @@ export class DaemonRequestError extends Error {
   }
 }
 
+/** The daemon's own explanation of a failed call, or that it couldn't be reached. */
+export const daemonMessage = (error: unknown): string =>
+  error instanceof DaemonRequestError ? error.message : "Couldn't reach the daemon.";
+
 const ErrorBody = z.object({
   error: z.string().optional(),
   message: z.string().optional(),

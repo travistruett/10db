@@ -10,13 +10,6 @@ export function initialSelection(proposal: PickerProposalDto): ReadonlySet<TaskI
   return new Set(proposal.candidates.filter((c) => c.proposed).map((c) => c.task.id));
 }
 
-export function toggle(selection: ReadonlySet<TaskId>, id: TaskId): ReadonlySet<TaskId> {
-  const next = new Set(selection);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  return next;
-}
-
 /** The ticked tasks in the picker's order, which becomes their launch order. */
 export function orderedSelection(
   proposal: PickerProposalDto,

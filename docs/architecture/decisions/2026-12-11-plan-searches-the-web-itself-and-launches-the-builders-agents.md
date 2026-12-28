@@ -23,7 +23,8 @@
 - **In a chat, a builder's agent is judged as the session is, as Plan's own agents are.** Every Plan session is
   a chat's, and `judgeChatCall` (`chat/confinement.ts`) judges a subagent's call as the session's: it reads, runs
   judged and sandboxed commands, edits, uses skills, the web and MCP tools, and launches an agent with no
-  `isolation`, each exactly where the session may. Only Plan's tools are judged by who calls: `judgePlanTool`
+  `isolation` and on a model the account offers, each exactly where the session may. A chat's launch is not forced
+  into the foreground. Only Plan's tools are judged by who calls: `judgePlanTool`
   refuses `report_finding`, `propose_plan` and the rest to any agent but a `tendb-*` reviewer.
 - **`judgeShapeCall` given an `agent_id` is stricter, and nothing in production passes one.** There a builder's
   agent is judged as the code researcher is: reads, judged commands and skills, with no MCP server and no nested

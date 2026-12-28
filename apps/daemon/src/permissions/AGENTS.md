@@ -39,4 +39,4 @@
     setting means none, reported through `onInvalid`. `ProjectTrustDto.keptOffHooks` lists them, and
     `DELETE /projects/:projectId/kept-off-hooks/:hash` (`askAgainHook`) removes only the refusal; while the hash is
     also approved it answers 409, so Ask Again never leaves an approved hook running unasked.
-- `rules.ts`'s `WRITE_TOOLS` holds Claude Code's tool names; a Codex edit reaches the broker as one `Edit` per hunk. A new harness maps its edits to these names or adds its own.
+- The guard's `isEditTool`, which `rules.ts` asks, holds Claude Code's tool names; a Codex edit reaches the broker as one `Edit` per hunk. A new harness maps its edits to these names or adds its own.

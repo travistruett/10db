@@ -1,0 +1,2 @@
+ALTER TABLE `decisions` ADD `tags` text DEFAULT '{"parts":[],"kinds":[],"stages":[]}' NOT NULL;--> statement-breakpoint
+ALTER TABLE `principles` ADD `tags` text DEFAULT '{"parts":[],"kinds":[],"stages":[]}' NOT NULL;

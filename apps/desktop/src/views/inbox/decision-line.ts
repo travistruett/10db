@@ -4,9 +4,10 @@ import {
   AcceptanceVerdict,
   InboxKind,
   ProposalKind,
+  WatchpointCardDetail,
   type InboxItemDto,
 } from '@10db/contracts';
-import { isPrincipleCard, isProductCallCard, isTryItCard } from './permission-labels';
+import { isPrincipleCard, isProductCallCard } from './permission-labels';
 
 /** What the card's own state adds to its line: facts the card's data alone does not hold. */
 export interface DecisionFacts {
@@ -30,12 +31,6 @@ export function acceptanceCounts(item: InboxItemDto): { unmet: number; extra: bo
 
 /** The card's header already counts what is unconfirmed, so the line says only where the work is and what the answers do. */
 function acceptanceLine(item: InboxItemDto): string {
-  if (isTryItCard(item)) {
-    const skip = item.options.some((o) => o.label === AcceptanceChoice.Drop)
-      ? ' Skip stops asking.'
-      : '';
-    return `Works keeps the change.${skip} Still Broken files a task to fix it.`;
-  }
   const shipped =
     item.detail?.['reviewFollows'] === true ? 'The work moved on to review.' : 'Already shipped.';
   const drop = item.options.some((o) => o.label === AcceptanceChoice.Drop)
@@ -49,6 +44,21 @@ function acceptanceLine(item: InboxItemDto): string {
 /** The card's body already names the areas the change touched, so the line says only what the answers do. */
 const WATCHPOINT_LINE =
   'Nothing is waiting on this. Looks Right records it as a decision; Send Back files a follow-up task.';
+
+/** A card that holds a pull request offers Merge and Send Back in place of Looks Right. */
+const HELD_WATCHPOINT_LINE =
+  'The pull request waits for your answer. Merge lets it go on; Send Back closes it and files a follow-up task.';
+
+/** Until the pull request is open there is none for Send Back to close. */
+const UNOPENED_WATCHPOINT_LINE =
+  'The pull request waits for your answer. Merge lets it go on; Send Back files a follow-up task.';
+
+function watchpointLine(item: InboxItemDto): string {
+  const detail = WatchpointCardDetail.safeParse(item.detail);
+  const held = detail.success ? detail.data.held : undefined;
+  if (held === undefined) return WATCHPOINT_LINE;
+  return held.prUrl === null ? UNOPENED_WATCHPOINT_LINE : HELD_WATCHPOINT_LINE;
+}
 
 /** A line of several, one per button, as "Name: what it does". */
 function flagLine(item: InboxItemDto, facts: DecisionFacts): string | null {
@@ -91,7 +101,7 @@ export function decisionLine(item: InboxItemDto, facts: DecisionFacts = {}): str
     case InboxKind.Acceptance:
       return acceptanceLine(item);
     case InboxKind.Watchpoint:
-      return WATCHPOINT_LINE;
+      return watchpointLine(item);
     case InboxKind.Check:
       // The card's body says how many commits are ready.
       return 'Looks Good merges the work and finishes the task.';

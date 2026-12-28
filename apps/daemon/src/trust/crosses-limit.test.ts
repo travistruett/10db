@@ -24,6 +24,7 @@ import {
 import type { LimitCall, PatchHunk } from './fast-path';
 import { buildTrustPolicy } from './policy';
 import type { ShownPrecedent } from './precedents';
+import { hang } from '../../test/fixtures';
 
 interface Seen {
   readonly url: string;
@@ -298,7 +299,6 @@ describe('crossesLimit', () => {
     expect(second?.latencyMs).toBeGreaterThanOrEqual(2_000);
   });
 
-  // Value: protects=a rate-limited provider is left alone; fails_when=each unclear call asks the second opinion again inside its Retry-After; why_new=escaped bug found in review of the judge; no_claim=requests already in flight when the limit starts
   it('under a sustained rate limit the second opinion is asked once per backoff window, whichever session asks', async () => {
     const shared = judge();
     const askShared = () => crossesLimit({ judge: shared, state }, request());
@@ -349,11 +349,7 @@ describe('crossesLimit', () => {
       if (calls === 1)
         return Promise.resolve(json(answering({ ...ALL_LOW, writes_live: 0.5 }, asked)));
       // The second call is under way when the session is stopped.
-      const pending = new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+      const pending = hang(signal);
       queueMicrotask(() => {
         controller.abort();
       });
@@ -371,12 +367,7 @@ describe('crossesLimit', () => {
   });
 
   it('a timeout is the floor, with reason timeout', async () => {
-    reply = (signal) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+    reply = (signal) => hang(signal);
     // A lane's first judge waits 12 s a try and tries once more before the floor.
     const pending = ask();
     await vi.waitFor(

@@ -8,11 +8,14 @@ import {
   NotFoundError,
   PullRequestState,
   TaskStatus,
+  WorkstreamState,
   type BatchDto,
   type InboxItemDto,
+  type InboxItemId,
   type ProjectId,
   type TaskId,
   type WorkstreamId,
+  orNull,
 } from '@10db/contracts';
 import {
   findTaskCarryingCriteria,
@@ -27,6 +30,7 @@ import {
 import {
   FAILED_CARD_KEY_PREFIX,
   failedCardTaskId,
+  READ_CARD_PREFIXES,
   REPEAT_FINDINGS_DETAIL,
   RepeatFindingsDetail,
   resolveStaleCards,
@@ -85,12 +89,8 @@ export function resolveOverBatchCards(db: DbReader, inbox: InboxService): number
       when.event !== 'batch_shipped'
     )
       return null;
-    try {
-      return overBecause(getBatch(db, when.batchId));
-    } catch (error) {
-      if (error instanceof NotFoundError) return 'The work no longer exists';
-      throw error;
-    }
+    const batch = orNull(() => getBatch(db, when.batchId));
+    return batch === null ? 'The work no longer exists' : overBecause(batch);
   });
 }
 
@@ -103,18 +103,15 @@ export const SHIPPED_REVIEW_CARD_AGE_MS = 24 * 60 * 60_000;
  * closed or unread still has something the card may decide.
  */
 function shippedLongAgo(db: DbReader, workstreamId: WorkstreamId, nowMs: number): BatchDto | null {
-  try {
+  // A run or batch no longer stored leaves nothing to compare.
+  return orNull(() => {
     const { batchId } = getWorkstreamRow(db, workstreamId);
     if (batchId === null) return null;
     const batch = getBatch(db, batchId);
     if (batch.state !== BatchState.Shipped) return null;
     if (nowMs - Date.parse(batch.updatedAt) < SHIPPED_REVIEW_CARD_AGE_MS) return null;
     return batch.pr === null || batch.pr.state === PullRequestState.Merged ? batch : null;
-  } catch (error) {
-    // A run or batch no longer stored leaves nothing to compare.
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
+  });
 }
 
 /**
@@ -130,8 +127,6 @@ export function resolveShippedReviewCards(
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
     if (item.kind !== InboxKind.Acceptance && item.kind !== InboxKind.Watchpoint) continue;
-    // A card asking the builder to try the change is raised after it landed, and stays until they answer.
-    if (AcceptanceDetail.safeParse(item.detail).data?.tryIt === true) continue;
     if (item.targets.length === 0) continue;
     const batches = item.targets.map((t) => shippedLongAgo(db, t.workstreamId, nowMs));
     const first = batches[0];
@@ -165,7 +160,7 @@ function coveredBy(db: DbReader, item: InboxItemDto): string | null {
   const target = item.targets[0];
   if (item.kind === InboxKind.Acceptance) {
     const detail = AcceptanceDetail.safeParse(item.detail).data;
-    if (detail === undefined || detail.tryIt || target === undefined) return null;
+    if (detail === undefined || target === undefined) return null;
     const open = detail.criteria
       .filter((c) => c.verdict !== AcceptanceVerdict.Met)
       .map((c) => c.criterion);
@@ -191,13 +186,7 @@ export function resolveCoveredFindingCards(
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
     const repeat = item.detail?.[REPEAT_FINDINGS_DETAIL] !== undefined;
     if (item.kind !== InboxKind.Acceptance && !(item.kind === InboxKind.Flag && repeat)) continue;
-    let why: string | null;
-    try {
-      why = coveredBy(db, item);
-    } catch (error) {
-      if (error instanceof NotFoundError) continue;
-      throw error;
-    }
+    const why = orNull(() => coveredBy(db, item));
     if (why === null) continue;
     inbox.resolve(item.id, why);
     closed += 1;
@@ -218,13 +207,8 @@ export function resolveFinishedFailedCards(
   for (const item of listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)) {
     const taskId = failedCardTaskId(item.foldKey);
     if (taskId === null) continue;
-    let status: TaskStatus;
-    try {
-      status = getTask(db, taskId).status;
-    } catch (error) {
-      if (error instanceof NotFoundError) continue;
-      throw error;
-    }
+    const status = orNull(() => getTask(db, taskId).status);
+    if (status === null) continue;
     switch (status) {
       case TaskStatus.Open:
         continue;
@@ -277,8 +261,8 @@ export function resolveRerunFailedCards(
   for (const { id, foldKey } of listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)) {
     if (failedCardTaskId(foldKey) === null) continue;
     const item = getInboxItem(db, id);
-    const newer = item.targets.some((t) => {
-      try {
+    const newer = item.targets.some((t) =>
+      orNull(() => {
         const run = getWorkstreamRow(db, t.workstreamId);
         const { workstreamId } = getTask(db, run.taskId);
         return (
@@ -286,11 +270,8 @@ export function resolveRerunFailedCards(
           workstreamId !== run.id &&
           getWorkstreamRow(db, workstreamId).createdAt > run.createdAt
         );
-      } catch (error) {
-        if (error instanceof NotFoundError) return false;
-        throw error;
-      }
-    });
+      }),
+    );
     if (!newer) continue;
     inbox.resolve(item.id, 'The task has a newer run');
     closed += 1;
@@ -314,13 +295,10 @@ export function resolveFinishedAssumptionCards(
     const assumed = item.detail?.[ASSUMED_OPTION_DETAIL];
     const target = item.targets[0];
     if (typeof assumed !== 'string' || target === undefined) continue;
-    let status: TaskStatus;
-    try {
-      status = getTask(db, getWorkstreamRow(db, target.workstreamId).taskId).status;
-    } catch (error) {
-      if (error instanceof NotFoundError) continue;
-      throw error;
-    }
+    const status = orNull(
+      () => getTask(db, getWorkstreamRow(db, target.workstreamId).taskId).status,
+    );
+    if (status === null) continue;
     switch (status) {
       case TaskStatus.Open:
         continue;
@@ -334,4 +312,53 @@ export function resolveFinishedAssumptionCards(
     closed += 1;
   }
   return closed;
+}
+
+/** Whether the run can use no answer any more: it is done or cancelled, or its task is. A failed one can be retried. */
+function runFinished(db: DbReader, workstreamId: WorkstreamId): boolean {
+  try {
+    const run = getWorkstreamRow(db, workstreamId);
+    return (
+      run.state === WorkstreamState.Done ||
+      run.state === WorkstreamState.Cancelled ||
+      getTask(db, run.taskId).status !== TaskStatus.Open
+    );
+  } catch (error) {
+    if (error instanceof NotFoundError) return true;
+    throw error;
+  }
+}
+
+/**
+ * Closes every open Read card once each run that asked is finished: the work went on without the file, and a later run
+ * that needs it asks again. A failed run whose task is open can be retried with the answer, so it keeps the card, and
+ * so does a task held until the card is answered (`isHeld`). A chat's card names no run and is never touched.
+ * Returns how many it closed.
+ */
+export function resolveFinishedReadCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+  isHeld: (id: InboxItemId) => boolean,
+): number {
+  let closed = 0;
+  for (const { id } of READ_CARD_PREFIXES.flatMap((prefix) =>
+    listOpenByFoldKeyPrefix(db, prefix),
+  )) {
+    const { targets } = getInboxItem(db, id);
+    if (targets.length === 0 || !targets.every((t) => runFinished(db, t.workstreamId))) continue;
+    if (isHeld(id)) continue;
+    inbox.resolve(id, 'The task that asked is finished');
+    closed += 1;
+  }
+  return closed;
+}
+
+/** The fold-key prefixes of the cards an earlier 10db raised for checks a merged change left open. */
+const OPEN_CHECK_PREFIXES = ['unproven:', 'unproven-measured:'] as const;
+
+/** Closes the cards an earlier 10db raised for checks a merged change left open: the task shows them. */
+export function closeOpenCheckCards(db: DbReader, inbox: Pick<InboxService, 'resolve'>): number {
+  const cards = OPEN_CHECK_PREFIXES.flatMap((prefix) => listOpenByFoldKeyPrefix(db, prefix));
+  for (const { id } of cards) inbox.resolve(id, 'The task shows the checks that are not met');
+  return cards.length;
 }

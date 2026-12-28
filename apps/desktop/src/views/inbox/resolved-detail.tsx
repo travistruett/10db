@@ -5,6 +5,7 @@ import {
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLUTION,
   CardResolution,
+  isParkChoice,
   KnowledgeItemKind,
   KnowledgeState,
   ProposedPrinciples,
@@ -17,7 +18,7 @@ import { Link } from '@tanstack/react-router';
 import { useProvenance, useWithdrawDecision } from '../../daemon/knowledge-queries';
 import { usePeople } from '../../daemon/people';
 import { useSelectedProject } from '../../shell/selected-project';
-import { elapsedWords } from '../board/task-state';
+import { elapsedWords } from '../../shell/relative';
 import { optionLabel } from './permission-labels';
 import { sendFailureWords } from './send-failure';
 import { ThreadLink } from './thread-link';
@@ -28,9 +29,11 @@ export function answerWords(item: InboxItemDto, choice: string): string {
   return option ? optionLabel(item, option) : choice;
 }
 
-/** The letter an option has in the message a stakeholder read. */
+/** The letter an option has in the message a stakeholder read, which leaves out the park option. */
 function letterOf(item: InboxItemDto, choice: string): string {
-  const index = item.options.findIndex((o) => o.label === choice);
+  const index = item.options
+    .filter((o) => !isParkChoice(o.label))
+    .findIndex((o) => o.label === choice);
   return index < 0 ? choice : String.fromCharCode(65 + index);
 }
 
@@ -81,7 +84,6 @@ function answererWords(answerer: Answerer | undefined, onBehalfOf: Answerer | un
 
 /** How the card was closed, in words: 10db's reason, who answered and what, or just that it is done. */
 function resolvedHow(item: InboxItemDto): string {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const resolution = CardResolution.safeParse(item.detail?.[CARD_RESOLUTION]);
   if (resolution.success) return `Resolved by 10db: ${resolution.data.reason}`;
   if (item.answer)
@@ -91,7 +93,6 @@ function resolvedHow(item: InboxItemDto): string {
 
 /** The principles the answer to this card proposed (its note said "always" or "never"); empty for none. */
 function proposedBy(item: InboxItemDto): ProposedPrinciples | [] {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const proposed = ProposedPrinciples.safeParse(item.detail?.[CARD_PROPOSED_PRINCIPLES]);
   return proposed.success ? proposed.data : [];
 }
@@ -101,7 +102,6 @@ const WITHDRAWN_FROM_CARD = 'Withdrawn from a card it answered';
 
 /** The decision 10db answered the card from, or null for a card someone answered. */
 function answeredFrom(item: InboxItemDto): AnsweredFrom | null {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const from = AnsweredFrom.safeParse(item.detail?.[CARD_ANSWERED_FROM]);
   return from.success ? from.data : null;
 }

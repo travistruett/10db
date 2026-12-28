@@ -1,8 +1,6 @@
 import {
-  ConversationItemKind,
   DeniedBy,
   JudgeKind,
-  parseItemBody,
   Provider,
   RadarToolName,
   ResearchSearchMode,
@@ -20,7 +18,13 @@ import {
   requireResearchRun,
   type ConversationRow,
 } from '@10db/db';
-import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
+import {
+  pictureLimitsFor,
+  type ExploreOwnerHooks,
+  type ExploreStart,
+  releaseOnce,
+  runOwnerHooks,
+} from '../conversation';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { createHookJudge, createLimitNotes } from '../inbox';
@@ -194,14 +198,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
             signal: ending.signal,
             observer: start.observer,
           });
-    let released: Promise<void> | null = null;
-    const release = (): Promise<void> => {
-      released ??= (async () => {
-        ending.abort();
-        await prepared?.release();
-      })();
-      return released;
-    };
+    const release = releaseOnce(ending, prepared);
     try {
       const topic = run.topicId === null ? null : getResearchTopic(state.db, run.topicId);
       const baselines = await Promise.all(
@@ -345,23 +342,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
   return {
     freshAtContextPct: FRESH_AT_CONTEXT_PCT,
 
-    async spec(conv, start) {
-      try {
-        return await build(conv, start);
-      } catch (error) {
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
-
-    describeModel(conv) {
-      try {
-        return describe(conv).view;
-      } catch (error) {
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
+    ...runOwnerHooks({ runs: deps.runs, describe, build }),
 
     account: (conv) =>
       radarAccountOf(state.db, requireResearchRun(state.db, ResearchRunId.parse(conv.ownerId))),
@@ -374,20 +355,5 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
     // A run is told what it reads in its first message, so there is nothing to carry over.
     digest: () => '',
     keepsResume: () => false,
-
-    outgoing(_conv, item) {
-      const text =
-        item.kind === ConversationItemKind.Message ? parseItemBody(item.kind, item.body).text : '';
-      return { text, images: [], blocks: [], sent: () => undefined };
-    },
-
-    onTurnEnded(conv, end) {
-      deps.runs.turnEnded(conv, end);
-      return Promise.resolve();
-    },
-
-    onState(conv, to) {
-      deps.runs.stateChanged(conv, to);
-    },
   };
 }

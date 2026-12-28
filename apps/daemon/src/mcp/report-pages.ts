@@ -7,8 +7,8 @@ import {
   type StoryAnswer,
   type StoryStep,
   type StoryTarget,
+  keptRoute,
 } from '@10db/contracts';
-import { keptRoute } from '../pictures';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": what
 // report_pages keeps of the routes an agent names. The browser loads each one signed in as the
@@ -28,7 +28,6 @@ export interface ReportedRoutes {
  */
 export function judgeReportedRoutes(input: {
   readonly appUrl: AppUrl | null;
-  /** The routes of the project's page areas. */
   readonly areaRoutes: readonly string[];
   readonly refusal: string | null;
   readonly per: 'turn' | 'run';

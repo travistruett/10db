@@ -1,6 +1,7 @@
-import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+
+import { directoryEntries } from '../guard';
 
 /**
  * Reads the text of a file at `relative` in a checkout, refusing a link anywhere on the way and
@@ -127,14 +128,6 @@ function configText(checkout: string, relative: string, read: ReadCheckoutFile):
   }
 }
 
-function entriesOf(dir: string) {
-  try {
-    return readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
 /** The text of every config file of the project's that sets a worker count, with what it may set. */
 function projectConfigs(
   checkout: string,
@@ -145,13 +138,13 @@ function projectConfigs(
   // `queue` grows while it is walked, so the nearest directories come first.
   for (const [index, { dir, depth }] of queue.entries()) {
     if (index >= MAX_DIRECTORIES || found.length >= MAX_FILES) break;
-    for (const entry of entriesOf(join(checkout, dir))) {
+    for (const entry of directoryEntries(join(checkout, dir))) {
       const relative = join(dir, entry.name);
       if (entry.isFile() && VITEST_FILE.test(entry.name))
         found.push({ relative, settings: VITEST_SETTINGS });
       if (!entry.isDirectory()) continue;
       if (entry.name === CARGO_DIR)
-        for (const file of entriesOf(join(checkout, relative)))
+        for (const file of directoryEntries(join(checkout, relative)))
           if (file.isFile() && CARGO_FILE.test(file.name))
             found.push({ relative: join(relative, file.name), settings: CARGO_SETTINGS });
       if (depth < MAX_DEPTH && entry.name !== 'node_modules' && !entry.name.startsWith('.'))

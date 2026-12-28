@@ -1,6 +1,7 @@
 import {
   BatchState,
   CiStopped,
+  Delivery,
   ExternalKind,
   FixBatchKind,
   GoalStatus,
@@ -17,19 +18,22 @@ import { insertBatch, patchBatch, recordPullRequestStatus, transitionBatch } fro
 import { goalDigest } from './goal-digest';
 import { insertGoal } from './goals';
 import { insertLocalCopy } from './local-copies';
+import { patchProject } from './projects';
 import type { Store } from './store';
 import {
   getTask,
   getTasks,
+  insertFollowUpTask,
   insertTask,
   listOwnLinearTaskIds,
+  listOpenTasks,
   listTasks,
   listTaskWindowPlaces,
   readTaskWindow,
   setTaskStatus,
 } from './tasks';
 import { insertPerson } from './team';
-import { createTestStore, seedProject } from './test-support';
+import { createTestStore, seedProject, openBatch, seedTask } from './test-support';
 import { insertWorkstream, setWorkstreamNotice, transitionWorkstream } from './workstreams';
 
 let store: Store;
@@ -42,10 +46,31 @@ afterEach(() => {
 const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 describe('listTasks', () => {
+  it('owes criteria only for a task the builder wrote with none', () => {
+    const project = seedProject(store);
+    const { unsaid, said, followUp } = store.write((ctx) => {
+      const own = { title: 'Export invoices', areas: ['api'] };
+      return {
+        unsaid: insertTask(ctx, project.id, { ...own, acceptanceCriteria: [] }),
+        said: insertTask(ctx, project.id, { ...own, acceptanceCriteria: ['It works'] }),
+        followUp: insertFollowUpTask(
+          ctx,
+          insertTask(ctx, project.id, { ...own, acceptanceCriteria: ['x'] }).id,
+          {
+            title: 'The export names its columns',
+            description: 'The header row is missing.',
+          },
+        ),
+      };
+    }).value;
+    expect([unsaid, said, followUp].map((task) => task.criteriaOwed)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('reuses graph and latest-run facts while hydrating only selected Board tasks', () => {
-    // Value: protects=Board reads do not repeat whole-project graph and run queries;
-    //   fails_when=window ranking and task hydration rebuild the same facts;
-    //   why_new=escaped performance bug; no_claim=the HTTP transport is fast
     const project = seedProject(store);
     const tasks = Array.from(
       { length: 80 },
@@ -78,9 +103,6 @@ describe('listTasks', () => {
   });
 
   it('projects only visible tasks with their own Linear link in Board order', () => {
-    // Value: protects=the daily Linear sweep reads only issues it can reconcile;
-    //   fails_when=unlinked or hidden tasks are expanded before link filtering;
-    //   why_new=escaped performance bug; no_claim=Linear accepted an update
     const project = seedProject(store);
     const add = (title: string, linked: boolean) =>
       store.write((ctx) =>
@@ -113,24 +135,8 @@ describe('listTasks', () => {
   it('reads every task as getTask does, in a number of queries that does not grow with the tasks', () => {
     const project = seedProject(store);
     const task = (title: string, dependsOn: TaskId[] = []) =>
-      store.write((ctx) =>
-        insertTask(ctx, project.id, {
-          title,
-          acceptanceCriteria: ['x'],
-          areas: ['api'],
-          dependsOn,
-        }),
-      ).value.id;
-    const copyBatch = (title: string): BatchId =>
-      store.write((ctx) => {
-        const batch = insertBatch(ctx, {
-          projectId: project.id,
-          title,
-          baseBranch: 'main',
-          worktreePath: `/tmp/${title}`,
-        });
-        return transitionBatch(ctx, batch.id, { to: BatchState.Open }).id;
-      }).value;
+      seedTask(store, project.id, title, dependsOn).id;
+    const copyBatch = (title: string): BatchId => openBatch(store, project.id, title);
     const finish = (taskId: TaskId, batchId: BatchId | null) => {
       const run = store.write((ctx) => insertWorkstream(ctx, taskId, { batchId, first })).value.id;
       for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
@@ -143,6 +149,9 @@ describe('listTasks', () => {
       const listed = listTasks(store.db, project.id);
       expect(listed.map((t) => t.id).sort()).toEqual(tasks.slice().sort());
       expect(listed).toEqual(listed.map((t) => getTask(store.db, t.id)));
+      expect(listOpenTasks(store.db, project.id)).toEqual(
+        listed.filter((t) => t.status === TaskStatus.Open),
+      );
       return listed;
     };
 
@@ -180,9 +189,6 @@ describe('listTasks', () => {
   });
 
   it('shares a stopped original pull request with its shipped repair in every task read', () => {
-    // Value: protects=shipped CI repairs stay Blocked with their original pull request;
-    //   fails_when=a repair reads only its own empty ci_stopped; why_new=escaped bug;
-    //   no_claim=the pull request watcher recorded current CI jobs
     const project = seedProject(store);
     const task = store.write((ctx) =>
       insertTask(ctx, project.id, {
@@ -229,7 +235,7 @@ describe('listTasks', () => {
     const assertBlocked = (read: ReturnType<typeof getTask>) => {
       expect(read.boardStatus).toBe('blocked');
       expect(read.blocked).toEqual({
-        why: 'CI still fails and 10db reached its fix limit',
+        why: 'CI still fails after each fix',
         next: 'Fix the failing checks on PR #106. This task moves to Done on merge',
       });
     };
@@ -254,19 +260,10 @@ describe('listTasks', () => {
   });
 
   it('keeps a failed run its shipped pull request left out Blocked, in every read, beside its sibling', () => {
-    // Value: protects=left-out work stays visible as unfinished after its batch ships;
-    //   fails_when=a failed left-out run reads In review or Done with its pull request;
-    //   why_new=escaped bug: left-out task showed Done; no_claim=the daemon marks the run left out
+    // A left-out task must not show Done once its batch ships.
     const project = seedProject(store);
     const task = (title: string, dependsOn: TaskId[] = []) =>
-      store.write((ctx) =>
-        insertTask(ctx, project.id, {
-          title,
-          acceptanceCriteria: ['x'],
-          areas: ['api'],
-          dependsOn,
-        }),
-      ).value;
+      seedTask(store, project.id, title, dependsOn);
     const owner = store.write((ctx) => insertPerson(ctx, { handle: 'sam', name: 'Sam' })).value;
     const { goal, taskIds } = store.write((ctx) =>
       insertGoal(ctx, project.id, {
@@ -360,5 +357,23 @@ describe('listTasks', () => {
           { taskId: leftOut.id, title: 'Left out', hold: 'failed' },
         ]);
     }
+  });
+
+  it('says to start again a failed run with no batch once its project ships pull requests', () => {
+    const project = seedProject(store);
+    const task = seedTask(store, project.id, 'Ran before pull requests');
+    const run = store.write((ctx) => insertWorkstream(ctx, task.id, { first })).value.id;
+    for (const state of [S.Starting, S.Running, S.Failed])
+      store.write((ctx) => transitionWorkstream(ctx, run, { to: state, fence: null }));
+    expect(getTask(store.db, task.id).blocked?.startAgain).toBeUndefined();
+
+    store.write((ctx) => patchProject(ctx, project.id, { delivery: Delivery.PullRequest }));
+
+    const expected = {
+      next: 'Start it from the Board to run it in a new batch, or Close Task',
+      startAgain: true,
+    };
+    expect(getTask(store.db, task.id).blocked).toMatchObject(expected);
+    expect(listTasks(store.db, project.id)[0]?.blocked).toMatchObject(expected);
   });
 });

@@ -33,6 +33,7 @@ import {
 } from '../src/sandbox';
 import { createGateRunner, type GateResult, type GateRunner } from '../src/verify';
 import { isolatedGitEnv } from './fixtures';
+import { listen } from './listen';
 
 /**
  * The live evals spike (live evals design §10, slice 0): what a live eval's head code can reach on Docker Desktop
@@ -423,13 +424,7 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
       response.end(`tendb-spike-${token}`);
     });
     listener = server;
-    listenerPort = await new Promise<number>((done, fail) => {
-      server.once('error', fail);
-      server.listen(0, '127.0.0.1', () => {
-        const address = server.address();
-        done(typeof address === 'object' && address !== null ? address.port : 0);
-      });
-    });
+    listenerPort = await listen(server);
 
     const engine = await docker(
       ['version', '--format', '{{.Server.Version}} {{.Server.Platform.Name}}'],

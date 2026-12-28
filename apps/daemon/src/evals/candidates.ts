@@ -1,7 +1,7 @@
 import { EvalModelId, type EvalCandidateDto, type EvalLiveModels } from '@10db/contracts';
 import { joinOpenRouterId, type Catalogue } from '../catalogue';
 import { estimateRunCost } from './sweep-cost';
-import type { ParsedRun } from './run-summary';
+import { runCost, type ParsedRun } from './run-summary';
 
 /** The catalogue's OpenRouter entries are the models a suite can name; a row of the Models page names its figures. */
 export interface CandidateInput {
@@ -33,9 +33,7 @@ function verdictIn(run: ParsedRun, aliases: readonly string[]): Verdict | null {
   if (results.length === 0) return null;
   return {
     passed: results.every((r) => r.passed),
-    costUsd: results.some((r) => r.costUsd === null)
-      ? null
-      : results.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
+    costUsd: runCost(results),
     at: run.at,
   };
 }

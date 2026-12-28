@@ -24,7 +24,7 @@ export const radarKeys = {
   all: ['radar'],
   runs: ['radar', 'runs'],
   run: (runId: ResearchRunId | null) => ['radar', 'run', runId] as const,
-  taskFinding: (taskId: TaskId | null) => ['radar', 'task-finding', taskId] as const,
+  taskFinding: (taskId: TaskId) => ['radar', 'task-finding', taskId] as const,
 } as const;
 
 /** Every run, newest first, with its tally; the home page and the panel read it. */
@@ -70,18 +70,15 @@ export function useStartResearchRun() {
 }
 
 /** The finding a task was made from and its report; null for a task that came from elsewhere. */
-export function useTaskRadarFinding(taskId: TaskId | null) {
+export function useTaskRadarFinding(taskId: TaskId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: radarKeys.taskFinding(taskId),
     queryFn: async () =>
-      taskId === null
-        ? null
-        : readJson(
-            await client.tasks[':taskId']['radar-finding'].$get({ param: { taskId } }),
-            TaskRadarFindingDto,
-          ),
-    enabled: taskId !== null,
+      readJson(
+        await client.tasks[':taskId']['radar-finding'].$get({ param: { taskId } }),
+        TaskRadarFindingDto,
+      ),
   });
 }
 
@@ -192,21 +189,14 @@ export function useDiscussFinding(id: ResearchFindingId) {
   });
 }
 
-/** Discuss Report: the report's discussion chat, in the project named (else the run's first); it starts no turn. */
+/** Discuss Report: the report's discussion chat, in the run's first project; it starts no turn. */
 export function useDiscussReport(id: ResearchRunId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
     meta: { quiet: true },
-    mutationFn: async (projectId: ProjectId | null) =>
-      readJson(
-        // The route reads an optional body itself, as the finding's does; see `useDiscussFinding`.
-        await client.radar.runs[':id'].discuss.$post(
-          { param: { id } },
-          { init: { body: JSON.stringify(projectId === null ? {} : { projectId }) } },
-        ),
-        ReportDiscussDto,
-      ),
+    mutationFn: async () =>
+      readJson(await client.radar.runs[':id'].discuss.$post({ param: { id } }), ReportDiscussDto),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });

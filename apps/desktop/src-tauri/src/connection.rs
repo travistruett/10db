@@ -1,5 +1,5 @@
-//! Where the UI finds the daemon: on This Mac, the `daemon.json` and `ui-token` files it writes at
-//! start; on a host, its url and the token the Keychain keeps for it.
+//! Where the UI finds the daemon: on This Mac, the `daemon.json` it writes at start and the token this app
+//! handed it (`window_token.rs`); on a host, its url and the token the Keychain keeps for it.
 
 use std::fmt;
 use std::fs;
@@ -9,12 +9,14 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::hosts::Host;
+use crate::supervisor::process_gone;
+use crate::window_token::{OwnDaemon, WindowToken};
 
 /// The file in the data directory where the daemon announces its pid and port.
 const RUNTIME_INFO_FILE: &str = "daemon.json";
 
 /// What the UI needs to reach the running daemon.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaemonConnection {
     pub url: String,
@@ -28,6 +30,18 @@ pub struct DaemonConnection {
     pub host: Option<Host>,
 }
 
+impl fmt::Debug for DaemonConnection {
+    /// Everything but the token.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DaemonConnection")
+            .field("url", &self.url)
+            .field("protocol_version", &self.protocol_version)
+            .field("pid", &self.pid)
+            .field("host", &self.host)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The fields of `daemon.json` the shell uses; the daemon may add more.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,8 +53,10 @@ struct RuntimeInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConnectionError {
-    /// No `daemon.json`: the daemon hasn't started yet or stopped cleanly.
+    /// No `daemon.json`, or one a daemon that is gone left behind: the daemon hasn't started yet or stopped.
     NotRunning,
+    /// `daemon.json` names a running daemon this app did not start, whose token it doesn't have.
+    HeldByAnother,
     /// A runtime file exists but can't be read.
     Unreadable(String),
     /// A runtime file has unexpected contents.
@@ -51,6 +67,9 @@ impl fmt::Display for ConnectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotRunning => f.write_str("The 10db daemon is not running yet."),
+            Self::HeldByAnother => {
+                f.write_str("10db is waiting for another copy of itself to stop.")
+            }
             Self::Unreadable(detail) => {
                 write!(f, "Could not read the daemon's runtime files: {detail}")
             }
@@ -73,13 +92,49 @@ pub fn data_dir() -> PathBuf {
         .join("10db")
 }
 
-/// Reads the daemon's announced port and the UI token from `dir`.
+/// Which token opens the daemon `daemon.json` names.
+#[derive(Debug, PartialEq, Eq)]
+enum TokenSource<'a> {
+    /// The one this app handed that daemon.
+    HandedOver(&'a WindowToken),
+    /// The daemon's own `ui-token` file.
+    UiTokenFile,
+}
+
+/// The token source for the daemon with pid `named`, or `None` when the window may not connect to it. `external`
+/// is `TENDB_EXTERNAL_DAEMON=1`: a daemon outside the app writes its own token. Otherwise only the daemon this app
+/// started has one, and `own` is `None` once that has exited, so its token is never given out for whatever took
+/// its place.
+fn token_source(external: bool, own: Option<&OwnDaemon>, named: u32) -> Option<TokenSource<'_>> {
+    if external {
+        return Some(TokenSource::UiTokenFile);
+    }
+    own.filter(|daemon| daemon.pid == named)
+        .map(|daemon| TokenSource::HandedOver(&daemon.token))
+}
+
+fn read_ui_token(dir: &Path) -> Result<String, ConnectionError> {
+    let text = fs::read_to_string(dir.join("ui-token"))
+        .map_err(|error| ConnectionError::Unreadable(format!("ui-token: {error}")))?;
+    let token = text.trim();
+    if token.is_empty() {
+        return Err(ConnectionError::Invalid("ui-token is empty".to_owned()));
+    }
+    Ok(token.to_owned())
+}
+
+/// Reads the port the daemon announced in `dir` and pairs it with the token that opens it (`token_source`).
 ///
 /// # Errors
 ///
-/// `NotRunning` when `daemon.json` is absent, `Unreadable` when a file can't be read, and
-/// `Invalid` when `daemon.json` doesn't parse or the token is empty.
-pub fn read_connection(dir: &Path) -> Result<DaemonConnection, ConnectionError> {
+/// `NotRunning` when `daemon.json` is absent or names a daemon that is gone, `HeldByAnother` when it names one
+/// this app did not start, `Unreadable` when a file can't be read, and `Invalid` when `daemon.json` doesn't parse
+/// or the token is empty.
+pub fn read_connection(
+    dir: &Path,
+    external: bool,
+    own: Option<&OwnDaemon>,
+) -> Result<DaemonConnection, ConnectionError> {
     let info_text = match fs::read_to_string(dir.join(RUNTIME_INFO_FILE)) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -89,15 +144,16 @@ pub fn read_connection(dir: &Path) -> Result<DaemonConnection, ConnectionError> 
     };
     let info: RuntimeInfo = serde_json::from_str(&info_text)
         .map_err(|error| ConnectionError::Invalid(format!("daemon.json: {error}")))?;
-    let token_text = fs::read_to_string(dir.join("ui-token"))
-        .map_err(|error| ConnectionError::Unreadable(format!("ui-token: {error}")))?;
-    let token = token_text.trim();
-    if token.is_empty() {
-        return Err(ConnectionError::Invalid("ui-token is empty".to_owned()));
-    }
+    let token = match token_source(external, own, info.pid) {
+        Some(TokenSource::HandedOver(token)) => token.expose().to_owned(),
+        Some(TokenSource::UiTokenFile) => read_ui_token(dir)?,
+        // A crash leaves the file behind, so its pid says whether there is a daemon to wait for.
+        None if process_gone(info.pid) => return Err(ConnectionError::NotRunning),
+        None => return Err(ConnectionError::HeldByAnother),
+    };
     Ok(DaemonConnection {
         url: format!("http://127.0.0.1:{}", info.port),
-        token: token.to_owned(),
+        token,
         protocol_version: Some(info.protocol_version),
         pid: Some(info.pid),
         host: None,
@@ -137,7 +193,7 @@ mod tests {
         .expect("write daemon.json");
         fs::write(dir.join("ui-token"), "tok-123\n").expect("write ui-token");
         assert_eq!(
-            read_connection(&dir),
+            read_connection(&dir, true, None),
             Ok(DaemonConnection {
                 url: "http://127.0.0.1:51234".to_owned(),
                 token: "tok-123".to_owned(),
@@ -151,7 +207,7 @@ mod tests {
     #[test]
     fn a_missing_daemon_json_means_not_running() {
         assert_eq!(
-            read_connection(&scratch("missing")),
+            read_connection(&scratch("missing"), true, None),
             Err(ConnectionError::NotRunning)
         );
     }
@@ -162,7 +218,7 @@ mod tests {
         fs::write(dir.join("daemon.json"), "{ not json").expect("write");
         fs::write(dir.join("ui-token"), "tok").expect("write");
         assert!(matches!(
-            read_connection(&dir),
+            read_connection(&dir, true, None),
             Err(ConnectionError::Invalid(_))
         ));
     }
@@ -177,7 +233,7 @@ mod tests {
         .expect("write");
         fs::write(dir.join("ui-token"), "  \n").expect("write");
         assert!(matches!(
-            read_connection(&dir),
+            read_connection(&dir, true, None),
             Err(ConnectionError::Invalid(_))
         ));
     }
@@ -191,9 +247,32 @@ mod tests {
         )
         .expect("write");
         assert!(matches!(
-            read_connection(&dir),
+            read_connection(&dir, true, None),
             Err(ConnectionError::Unreadable(_))
         ));
+    }
+
+    #[test]
+    fn only_the_daemon_this_app_started_and_that_still_runs_is_opened_with_the_handed_token() {
+        let own = OwnDaemon {
+            pid: 4242,
+            token: WindowToken::make().expect("a token"),
+        };
+        let cases = [
+            (
+                "our child",
+                false,
+                Some(&own),
+                4242,
+                Some(TokenSource::HandedOver(&own.token)),
+            ),
+            ("another pid", false, Some(&own), 4243, None),
+            ("our child has exited", false, None, 4242, None),
+            ("external", true, None, 4242, Some(TokenSource::UiTokenFile)),
+        ];
+        for (name, external, child, named, expected) in cases {
+            assert_eq!(token_source(external, child, named), expected, "{name}");
+        }
     }
 
     #[test]

@@ -196,10 +196,8 @@ export type SlackWorkspaceState = (typeof SlackWorkspaceState)[keyof typeof Slac
 export const SlackWorkspaceStatusDto = z.strictObject({
   teamId: z.string(),
   teamName: z.string(),
-  botUserId: z.string().nullable(),
   botName: z.string().nullable(),
   state: z.enum(SlackWorkspaceState),
-  checkedAt: z.iso.datetime().nullable(),
   error: z.string().nullable(),
 });
 export type SlackWorkspaceStatusDto = z.infer<typeof SlackWorkspaceStatusDto>;
@@ -230,7 +228,6 @@ export type ProjectSlackDto = z.infer<typeof ProjectSlackDto>;
 
 /** `GET /projects/:projectId/integrations`: the GitHub login the project uses and its Slack workspace. */
 export const ProjectIntegrationsDto = z.strictObject({
-  github: z.strictObject({ login: z.string().nullable() }),
   slack: ProjectSlackDto,
   /**
    * The project's Linear reporter settings, why it does not report now (null when it does), and, when its

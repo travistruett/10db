@@ -1,4 +1,11 @@
-import { PassCopyState, PassState, TakeOutStep, type PassDto, type PassId } from '@10db/contracts';
+import {
+  PassCopyState,
+  PassState,
+  TakeOutStep,
+  type PassDto,
+  type PassId,
+  errorText,
+} from '@10db/contracts';
 import {
   findOpenPass,
   getPass,
@@ -32,9 +39,6 @@ const COPY_RUNS: readonly PassCopyState[] = [
   PassCopyState.Starting,
   PassCopyState.PuttingBack,
 ];
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * Puts back the saved work of each task the pass holds that still records some, as when the daemon

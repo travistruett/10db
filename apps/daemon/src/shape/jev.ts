@@ -1,4 +1,5 @@
 import {
+  isFromAgent,
   JudgeDecision,
   JudgeOutcome,
   SHADOW_MIN_AGREEMENT,
@@ -52,7 +53,6 @@ export interface ShapeJevDeps {
   /** Null when the daemon has no judge. */
   readonly judge: Judge | null;
   readonly log: Logger;
-  readonly now: () => Date;
 }
 
 export interface ShapeJev {
@@ -65,7 +65,9 @@ function stateOf(db: DbReader, shapeId: ShapeId, messageId: ConversationItemId):
   const messages = listShapeMessages(db, shapeId).filter(
     (m) =>
       m.kind === ShapeMessageKind.Text &&
-      (m.author === ShapeMessageAuthor.Builder || m.author === ShapeMessageAuthor.Claude),
+      (m.author === ShapeMessageAuthor.Builder || m.author === ShapeMessageAuthor.Claude) &&
+      // An agent's message is neither side's: no decision is read from it.
+      !isFromAgent(m.body),
   );
   const at = messages.findIndex((m) => m.id === messageId);
   const window = messages.slice(Math.max(0, at - CONTEXT_MESSAGES), at + 1);
@@ -124,10 +126,9 @@ export function createShapeJev(deps: ShapeJevDeps): ShapeJev {
 /** What happened: true, false, or null while it is not known yet. */
 type Truth = boolean | null;
 
-/** A conversation's rows and transcript, read once for every answer about it. */
+/** A conversation's rows, read once for every answer about it. */
 interface Conversation {
   readonly closed: boolean;
-  readonly messages: ReturnType<typeof listShapeMessages>;
   readonly proposals: ReturnType<typeof listShapeProposals>;
 }
 
@@ -174,7 +175,6 @@ function conversationReader(db: DbReader, now: Date): (shapeId: ShapeId) => Conv
       closed:
         shape.state === ShapeState.Converted ||
         now.getTime() - Date.parse(shape.updatedAt) >= IDLE_MS,
-      messages: listShapeMessages(db, shapeId),
       proposals: listShapeProposals(db, shapeId),
     };
     conversations.set(shapeId, conv);

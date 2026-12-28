@@ -1,9 +1,9 @@
 import type { BenchmarkStatusDto } from '@10db/contracts';
-import { Anchor, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Text } from '@mantine/core';
 import { useBenchmarkStatus } from '../../daemon/benchmark-queries';
 import { shortAgo } from '../factory/short-ago';
 import { SettingsSectionKey } from './sections';
+import { SettingsLink } from './settings-link';
 
 /** The card these links open, in Settings › Integrations. */
 const CARD = 'artificial-analysis';
@@ -46,20 +46,14 @@ export function ArtificialAnalysisStatusLine() {
       {link === null ? null : (
         <>
           {' · '}
-          <Anchor
+          <SettingsLink
+            section={SettingsSectionKey.Integrations}
+            focus={CARD}
             size="xs"
             underline="always"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Integrations }}
-                search={{ focus: CARD }}
-              />
-            )}
           >
             {link}
-          </Anchor>
+          </SettingsLink>
         </>
       )}
     </Text>

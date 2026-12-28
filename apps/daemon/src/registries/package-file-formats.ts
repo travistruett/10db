@@ -295,11 +295,6 @@ export interface NamedFileFormat {
   matches(name: string): boolean;
   /** The hosts the file's own settings name: allowed when the builder adds the project. */
   hosts(text: string, folder: FolderContext): string[];
-  /**
-   * The hosts a script in the file downloads from (a `RUN curl` line). They are shown, never allowed:
-   * anyone who edits the file would pick them.
-   */
-  downloads(text: string): string[];
 }
 
 const DOCKER_HUB_HOSTS = [
@@ -353,16 +348,13 @@ function pullable(reference: string | undefined, stages: ReadonlySet<string>): b
   );
 }
 
-const URL_IN_TEXT = /https?:\/\/[^\s"'\\)|;&<>]+/gi;
-
-/** What a Dockerfile pulls images from, and the hosts its `curl` and `wget` lines name. */
-function readDockerfile(text: string): { images: string[]; downloads: string[] } {
+/** What a Dockerfile pulls images from. A host its `RUN` lines name is never one of them. */
+function readDockerfile(text: string): string[] {
   const images: string[] = [];
-  const downloads: string[] = [];
   const defaults = new Map<string, string>();
   const stages = new Set<string>();
   for (const line of text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
-    const keyword = /^[ \t]*(FROM|ARG|RUN)\b/i.exec(line);
+    const keyword = /^[ \t]*(FROM|ARG)\b/i.exec(line);
     if (keyword?.[1] === undefined) continue;
     const rest = line.slice(keyword[0].length).trim();
     switch (keyword[1].toUpperCase()) {
@@ -373,20 +365,17 @@ function readDockerfile(text: string): { images: string[]; downloads: string[] }
         }
         break;
       }
-      case 'FROM': {
+      default: {
         const words = rest.split(/\s+/).filter((word) => !word.startsWith('--'));
         const image = expandVariables(words[0] ?? '', defaults);
         if (pullable(image, stages)) images.push(image);
         if (words[1]?.toUpperCase() === 'AS' && words[2] !== undefined) {
           stages.add(words[2].toLowerCase());
         }
-        break;
       }
-      default:
-        if (/\b(?:curl|wget)\b/.test(rest)) downloads.push(...(rest.match(URL_IN_TEXT) ?? []));
     }
   }
-  return { images, downloads: hostsOfUrls(downloads) };
+  return images;
 }
 
 const COMPOSE_IMAGE = /^[ \t]*image[ \t]*:[ \t]*["']?([^\s"'#]+)/gm;
@@ -396,8 +385,7 @@ export const NAMED_FORMATS: readonly NamedFileFormat[] = [
   {
     matches: (name) =>
       name === 'Dockerfile' || name.startsWith('Dockerfile.') || name.endsWith('.Dockerfile'),
-    hosts: (text) => readDockerfile(text).images.flatMap(imageHosts),
-    downloads: (text) => readDockerfile(text).downloads,
+    hosts: (text) => readDockerfile(text).flatMap(imageHosts),
   },
   {
     matches: (name) => /^(?:docker-)?compose[\w.-]*\.ya?ml$/.test(name),
@@ -406,13 +394,11 @@ export const NAMED_FORMATS: readonly NamedFileFormat[] = [
         .map((image) => expandVariables(image, new Map()))
         .filter((image) => pullable(image, new Set()))
         .flatMap(imageHosts),
-    downloads: () => [],
   },
   {
     matches: (name) => /\.(?:[cm]?[jt]sx?)$/.test(name),
     hosts: (text, folder) =>
       folder.usesNext && text.includes('next/font/google') ? [...GOOGLE_FONTS_HOSTS] : [],
-    downloads: () => [],
   },
 ];
 

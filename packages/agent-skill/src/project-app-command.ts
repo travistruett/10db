@@ -14,8 +14,9 @@ import { z } from 'zod';
 import { isOption } from './command-arguments';
 import type { CommandDeps } from './commands';
 import { usageOf } from './command-specs';
-import { AppUnreachableError, TendbError } from './errors';
-import { projectsNamed } from './project-ref';
+import { TendbError } from './errors';
+import { requireNamedProject } from './project-ref';
+import { readList } from './tasks-command';
 
 const UNREADABLE = 'The 10db app answered this project in a form this skill does not read.';
 
@@ -43,42 +44,14 @@ const NOTES = [
   "folder_fallback means the folder's command has no copy branch 10db wrote; the command is not looked inside.",
 ];
 
-/** Fixed words for each way the read can fail: a server's body or message is never shown. */
-function refusalOf(e: TendbError): TendbError {
-  if (e instanceof AppUnreachableError) return e;
-  switch (e.status) {
-    case 401:
-      return new TendbError('10db refused the token (401). Restart the app or rerun.', 401);
-    case 409:
-      return new TendbError(
-        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
-        409,
-      );
-    case null:
-      return new TendbError(UNREADABLE);
-    default:
-      return new TendbError('The 10db app could not answer the project read.', e.status);
-  }
-}
+const REFUSALS = {
+  unreadable: UNREADABLE,
+  failed: 'The 10db app could not answer the project read.',
+};
 
 async function readProject(ref: string, deps: CommandDeps): Promise<AppProject> {
-  let raw: unknown;
-  try {
-    raw = await deps.api('GET', '/projects');
-  } catch (e) {
-    if (e instanceof TendbError) throw refusalOf(e);
-    throw e;
-  }
-  const rows = Rows.safeParse(raw);
-  if (!rows.success || new Set(rows.data.map((p) => p.id)).size !== rows.data.length) {
-    throw new TendbError(UNREADABLE);
-  }
-  const [only, ...others] = projectsNamed(rows.data, ref);
-  if (!only) throw new TendbError('No project has that ID or name. Run context to list them.');
-  if (others.length > 0) {
-    throw new TendbError('More than one project has that name. Give the ID, as context lists it.');
-  }
-  const project = AppProject.safeParse(only);
+  const rows = await readList(deps, '/projects', Rows, REFUSALS);
+  const project = AppProject.safeParse(requireNamedProject(rows, ref));
   if (!project.success) throw new TendbError(UNREADABLE);
   return project.data;
 }

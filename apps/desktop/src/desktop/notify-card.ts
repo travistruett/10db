@@ -1,4 +1,4 @@
-import { SendState, type InboxItemDto } from '@10db/contracts';
+import { SendState, type InboxItemDto, andList } from '@10db/contracts';
 import { z } from 'zod';
 
 const AnsweredData = z.object({ inboxItemId: z.string(), state: z.string() });
@@ -7,12 +7,6 @@ const AnsweredData = z.object({ inboxItemId: z.string(), state: z.string() });
 export interface Notice {
   readonly title: string;
   readonly body: string;
-}
-
-function joinNames(names: readonly string[]): string {
-  const last = names.at(-1);
-  if (last === undefined) return '';
-  return names.length === 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
 }
 
 const recipientNames = (item: InboxItemDto): string[] =>
@@ -28,7 +22,7 @@ export function answeredNotice(data: unknown, open: readonly InboxItemDto[]): No
   const item = open.find((card) => card.id === parsed.data.inboxItemId);
   if (!item) return null;
   const names = recipientNames(item);
-  return names.length === 0 ? null : { title: `${joinNames(names)} answered`, body: item.title };
+  return names.length === 0 ? null : { title: `${andList(names)} answered`, body: item.title };
 }
 
 /** "Mark and Ana disagree: <question>" for each card whose recipients disagreed since `before`. */
@@ -40,7 +34,7 @@ export function disagreementNotices(
     if (item.send?.returnedReason !== 'disagreed') return [];
     const was = before.find((card) => card.id === item.id);
     if (was === undefined || was.send?.returnedReason === 'disagreed') return [];
-    return [{ title: `${joinNames(recipientNames(item))} disagree`, body: item.title }];
+    return [{ title: `${andList(recipientNames(item))} disagree`, body: item.title }];
   });
 }
 

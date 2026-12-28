@@ -1,11 +1,11 @@
 import { LinearStatusConvention, LinearTransition, type LinearStatusStep } from '@10db/contracts';
 import { z } from 'zod';
+import { modelJson } from '../judge';
 
 /** The most characters of one file's sections and of all of them that the model is given. */
 const MAX_FILE_CHARS = 12_000;
 const MAX_TOTAL_CHARS = 40_000;
 
-/** A doc as read from the repository. */
 export interface DocText {
   readonly path: string;
   readonly text: string;
@@ -117,16 +117,7 @@ export function parseConventionAnswer(
   reply: string,
   paths: readonly string[],
 ): { source: string; convention: LinearStatusConvention } | null {
-  const from = reply.indexOf('{');
-  const to = reply.lastIndexOf('}');
-  if (from === -1 || to <= from) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(reply.slice(from, to + 1));
-  } catch {
-    return null;
-  }
-  const answer = Answer.safeParse(json);
+  const answer = Answer.safeParse(modelJson(reply));
   if (!answer.success) return null;
   const { source, steps } = answer.data;
   if (source === null || !paths.includes(source)) return null;

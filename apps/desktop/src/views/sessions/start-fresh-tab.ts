@@ -28,8 +28,8 @@ export function startFreshTab(
   return made.opened.id;
 }
 
-/** New Plan from any view: Sessions opens on a fresh tab that creates its session with a plan. */
-export function useNewPlan(): () => void {
+/** New Session from any view: Sessions opens on a fresh tab, which with `plan` creates its session with a plan. */
+export function useNewSession({ plan }: { readonly plan: boolean }): () => void {
   const navigate = useNavigate();
   const { projects, project } = useSelectedProject();
   const open = useOpenChats();
@@ -38,7 +38,7 @@ export function useNewPlan(): () => void {
       projects.data ?? [],
       project?.id ?? null,
       open.data?.length ?? 0,
-      true,
+      plan,
     );
     if (id !== null) void navigate({ to: '/sessions', search: { fresh: id } });
   };

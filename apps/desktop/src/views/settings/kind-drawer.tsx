@@ -9,7 +9,7 @@ import {
   StepRole,
   type CellSetting,
   type KindDto,
-  type Rigor,
+  titleCase,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -35,7 +35,7 @@ import { useTrust } from '../../daemon/trust-queries';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell } from './playbook-edits';
-import { rigorLabel } from './rigor-labels';
+import { EFFORT_LABELS, isRigor, rigorLabel } from './rigor-labels';
 import { ROLES } from './role-labels';
 
 const NO_MINIMUM = 'none';
@@ -50,19 +50,7 @@ const NO_OVERRIDE_LABELS = {
 
 type Overrides = Partial<Record<StepRole, CellSetting>>;
 
-interface Draft {
-  readonly key: string;
-  readonly label: string;
-  readonly description: string;
-  readonly minimumRigor: Rigor | null;
-  readonly alwaysReviewed: boolean;
-  readonly ownCopy: boolean;
-  readonly toInbox: boolean;
-  readonly impliedBy: readonly string[];
-  readonly skills: readonly KindSkill[];
-  readonly addsSteps: readonly StepRole[];
-  readonly overrides: Overrides;
-}
+type Draft = Omit<KindDto, 'id' | 'position'>;
 
 const EMPTY_DRAFT: Draft = {
   key: '',
@@ -81,13 +69,7 @@ const EMPTY_DRAFT: Draft = {
 const draftOf = (kind: KindDto | null): Draft => (kind === null ? EMPTY_DRAFT : { ...kind });
 
 /** A craft skill as the list shows it: "test-first" reads "Test First". */
-const skillLabel = (name: SkillName): string =>
-  name
-    .split('-')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-
-const CRAFT_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: skillLabel(name) }));
+const CRAFT_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: titleCase(name) }));
 
 /**
  * The craft skills, then the builder's own by folder name. One the kind names that is not among `folders` stays
@@ -113,8 +95,6 @@ function skillOptions(folders: readonly string[] | undefined, chosen: readonly K
 }
 
 const isSkill = (value: string): value is KindSkill => KindSkill.safeParse(value).success;
-
-const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
 
 /** The overrides a kind stores: a role with no field set has none. */
 function storedOverrides(overrides: Overrides): Overrides {
@@ -150,12 +130,10 @@ const SWITCHES: readonly {
  */
 export function KindDrawer({
   kind,
-  opened,
   onClose,
 }: {
   /** The kind to edit, or null to add one. */
   readonly kind: KindDto | null;
-  readonly opened: boolean;
   readonly onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(kind));
@@ -201,7 +179,7 @@ export function KindDrawer({
   };
   return (
     <SurfaceDrawer
-      opened={opened}
+      opened
       onClose={onClose}
       label={kind === null ? 'Add Kind' : `Kind ${kind.label}`}
       title={kind === null ? 'Add Kind' : kind.label}
@@ -321,7 +299,10 @@ export function KindDrawer({
                       <Text size="xs" c="dimmed">
                         {isEmptyCell(cell)
                           ? 'None'
-                          : [cell.model === null ? null : settingSummary(cell.model), cell.effort]
+                          : [
+                              cell.model === null ? null : settingSummary(cell.model),
+                              cell.effort === null ? null : EFFORT_LABELS[cell.effort],
+                            ]
                               .filter((part) => part !== null)
                               .join(' · ') || 'Persona only'}
                       </Text>

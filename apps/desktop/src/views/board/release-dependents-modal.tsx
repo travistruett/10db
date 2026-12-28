@@ -1,7 +1,8 @@
-import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { TaskStatus, type TaskDto, type TaskId, firstFew } from '@10db/contracts';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTasks } from '../../daemon/queries';
+import { ModalActions } from '../../shell/modal-actions';
 
 export type WaitingTask = Pick<TaskDto, 'id' | 'title'>;
 
@@ -27,9 +28,10 @@ export function useWaitingOn(task: Pick<TaskDto, 'id' | 'projectId'>): WaitingTa
 
 /** The first three titles, then "and N more". */
 function namesOf(waiting: readonly WaitingTask[]): string {
-  const shown = waiting.slice(0, 3).map((t) => t.title);
-  const rest = waiting.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${String(rest)} more` : shown.join(', ');
+  return firstFew(
+    waiting.map((t) => t.title),
+    3,
+  );
 }
 
 export interface ReleaseDependentsModalProps {
@@ -84,7 +86,7 @@ export function ReleaseDependentsModal({
             </Text>
           </>
         ) : null}
-        <Group justify="flex-end" wrap="nowrap">
+        <ModalActions>
           <Button variant="default" onClick={onClose}>
             Keep Task
           </Button>
@@ -93,7 +95,7 @@ export function ReleaseDependentsModal({
               ? 'Discard Work and Remove'
               : `${shown.verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

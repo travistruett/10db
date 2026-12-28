@@ -1,4 +1,13 @@
-import type { AccountId, KindDto, ProjectId, Provider } from '@10db/contracts';
+import {
+  isModelTier,
+  StepRole,
+  type AccountId,
+  type Effort,
+  type KindDto,
+  type ModelTier,
+  type ProjectId,
+  type Provider,
+} from '@10db/contracts';
 import {
   getAccount,
   getAppSetting,
@@ -9,6 +18,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import {
+  chooseModel,
   offeredProfiles,
   SIZED_ROUNDS_SETTING_KEY,
   SizedRounds,
@@ -44,6 +54,31 @@ export function routingInputs(
       'tierOverrides' in account.settings ? (account.settings.tierOverrides ?? {}) : {},
     accountModels,
   };
+}
+
+/**
+ * The model a tier resolves to on an account running a harness, by the tier's default and never by score, so no
+ * score refuses it; null when the account offers none. `effort` null leaves the effort to the router.
+ */
+export function tierDefaultChoice(
+  db: DbReader,
+  on: { readonly accountId: AccountId; readonly harness: Provider },
+  tier: ModelTier,
+  effort: Effort | null,
+  project: ChooseInput['project'],
+): ReturnType<typeof chooseModel> | null {
+  const choice = chooseModel({
+    ...routingInputs(db, on),
+    def: { role: StepRole.Plan, need: 0 },
+    requirements: [{ kind: 'automatic' }],
+    effort,
+    fallback: null,
+    pinned: false,
+    task: { modelSetting: { kind: 'tier', tier }, effortPin: effort },
+    project,
+    byScore: false,
+  });
+  return isModelTier(choice.model) ? null : choice;
 }
 
 /**

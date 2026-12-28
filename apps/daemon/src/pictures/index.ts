@@ -53,10 +53,8 @@ export {
   taskInPicturedCopy,
 } from './copy-task';
 export { routedPages } from './picture-routes';
-export { isUnshownFile } from '@10db/contracts';
 export { startPruning } from './prune';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
-export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export {
@@ -69,7 +67,6 @@ export {
 export { runDevLogin, signIn } from './sign-in';
 export type { SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';
-export { createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
 export { runSetupAction } from './copy-setup-action';
 export { trackedEnvFiles, trackedEnvFilesAt } from './tracked-env-files';

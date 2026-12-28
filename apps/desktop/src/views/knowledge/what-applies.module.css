@@ -1,0 +1,14 @@
+.row {
+  border-radius: var(--mantine-radius-sm);
+  padding: 8px 10px;
+  margin-inline: -10px;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--mantine-color-default-hover) 50%, transparent);
+}
+
+.row[data-open] {
+  background: var(--mantine-color-default-hover);
+}

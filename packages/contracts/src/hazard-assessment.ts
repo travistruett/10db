@@ -16,7 +16,6 @@ export type HazardEvidence = z.infer<typeof HazardEvidence>;
 /** One glob or command 10db added to a project's hazards by itself, and why. */
 export const HazardAdditionDto = z.object({
   id: z.string().min(1),
-  /** The hazard it was added to. */
   hazard: AreaName,
   kind: z.enum([HazardEntryKind.Glob, HazardEntryKind.Command]),
   /** The glob or the command prefix, as stored in the hazard. */
@@ -34,8 +33,6 @@ export const HazardAssessmentDto = z.object({
   additions: z.array(HazardAdditionDto),
   /** When the repository was last read to the end; null before the first. */
   assessedAt: z.iso.datetime().nullable(),
-  /** The commit it read. */
-  commit: z.string().nullable(),
   /** The changes waiting for the builder's yes, as the one Inbox card lists them. */
   pendingRemovals: z.int().min(0),
 });

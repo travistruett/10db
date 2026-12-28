@@ -26,17 +26,6 @@ const ACCEPTED_NOTE = 'accepted by the builder';
 /** What `unasked` says when the check saw only a likelihood of unrequested behaviour, never what it is. */
 export const UNASKED_NO_DETAIL = "The change may do something the task didn't ask for.";
 
-/**
- * What a card says the change may do beyond the task, or null when the reading carries no description (a card
- * line with nothing after the colon is noise). A stored reading may still end in its score, "(0.97)".
- */
-export function unaskedDescription(unasked: string | null): string | null {
-  if (unasked === null) return null;
-  const text = unasked.replace(/\s*\(\d(?:\.\d+)?\)(?=\.?$)/, '').trim();
-  const bare = (t: string): string => t.replace(/\.$/, '');
-  return text === '' || bare(text) === bare(UNASKED_NO_DETAIL) ? null : text;
-}
-
 type Probabilities = Readonly<Record<string, number>> | null;
 
 const clamped = (floor: number): number => Math.max(floor, FLOOR_MIN);

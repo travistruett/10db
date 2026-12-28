@@ -3,6 +3,7 @@ export { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
 export {
   copyJournalKey,
   COPY_JOURNAL_PREFIX,
+  STANDING_UNKNOWN,
   readCopyJournal,
   shareCopyAt,
   CopyJournal,
@@ -39,7 +40,7 @@ export {
   type MigrationsBase,
   type MigrationsBaseTake,
 } from './migrations-base';
-export { heldLeftOutNotices, uncarriedSaid } from './notices';
+export { heldLeftOutNotices, shortPaths, uncarriedSaid } from './notices';
 export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
 export { createLaneBaseMerges, type LaneBaseMerges } from './lane-base-merge';
@@ -59,15 +60,11 @@ export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 export { cutChatWorktree } from './chat-worktree-cut';
+export { checkoutBehindBase } from './session-base';
 export { ensureWorktreeWhole } from './worktree-repair';
 export { reserveGitNaming } from './folder-wait';
-export {
-  DEFAULT_DELIVERY_LIMITS,
-  networkCall,
-  type DeliveryContext,
-  type DeliveryLimits,
-} from './context';
-export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
+export { DEFAULT_DELIVERY_LIMITS, networkCall, type DeliveryContext } from './context';
+export { createDeliveryJobs, jobKey, JobQueue, runCutJob, type DeliveryJobs } from './jobs';
 export {
   noteCopiesToRemake,
   remakeRestoredCopies,
@@ -92,17 +89,17 @@ export {
   passPlan,
   type PassOpenDeps,
   type PassOpenWithCopyDeps,
-  type PassOpened,
   type PassOpenInput,
-  type PassPageWait,
   type PutBackHolding,
   type PutBackKeptWork,
 } from './pass-open';
+export { signedOffTasks } from './pass-signed-off';
 export {
   createPassPullRequests,
   PASS_GATE_NOTICE,
   passGateKind,
   type PassPullRequests,
+  type PassShipDeps,
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
@@ -113,6 +110,7 @@ export {
   readStepLog,
   touchedBy,
   type GateStepFailure,
+  withoutColour,
 } from './gate-failures';
 export { failureSignature } from './gate-failure-action';
 export { withLoggedCrash } from './gate-crash-logs';
@@ -189,7 +187,7 @@ export { generatedFor } from './worktree-generated';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createLandingProtections, type LandingProtections } from './landing-protection';
-export { createCiStopAnswers } from './ci-stop';
+export { createCiStopAnswers, resumeCiStopAnswers } from './ci-stop';
 export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
 export {
@@ -200,23 +198,31 @@ export {
 } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
 export { baseRedKey, shipFailureFoldKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
-export { closeStartRefusalsUnderTitleKeys } from './start-refusal-key';
 export { folderLanding } from './landing-join';
 export {
   afterTurnHeldAgain,
   afterTurnPassed,
+  fixesBase,
   applyBaseRedAnswer,
   holdOnBase,
   syncBaseRedCards,
 } from './base-red-hold';
-export { baseVerdictOf, gatedBaseOf, judgeGateFailure, recordBaseVerdict } from './base-red-gate';
+export {
+  baseVerdictOf,
+  gatedBaseOf,
+  judgeGateFailure,
+  recordBaseVerdict,
+  recordFailedGate,
+} from './base-red-gate';
 export { createBaseRedResume } from './base-red-resume';
 export { GateFailureClass } from './gate-failure-class';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 export {
   resolveCoveredFindingCards,
+  closeOpenCheckCards,
   resolveFinishedAssumptionCards,
+  resolveFinishedReadCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -269,9 +275,9 @@ export {
 export { createWorktreeDependencies } from './worktree-dependencies';
 export { createNodeModulesTemplates, templatesRoot } from './node-modules-template';
 export { createWorktreeGenerators } from './worktree-generated';
-export { createCopyTeardown, type CopyTeardown } from './copy-teardown-run';
+export { createCopyTeardown } from './copy-teardown-run';
 export { createTryCopies, type TryCopies, type TryCopyResult } from './try-copy';
-export { seedDirs } from './worktree-seed';
+export { createCopySetupDrop } from './drop-copy-setup';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 export { readPnpmPin } from './pnpm-pin';
@@ -291,7 +297,12 @@ export {
   skippedParts,
   sweepUnlistedRuns,
 } from './skipped-card';
-export { skipFollowUpStarter, type FollowUpStarts, type SkipFollowUpDeps } from './skip-follow-up';
+export {
+  sayWhyItWaits,
+  skipFollowUpStarter,
+  type FollowUpStarts,
+  type SkipFollowUpDeps,
+} from './skip-follow-up';
 export { changeTaskStart, heldFollowUps } from './follow-up-held';
 export {
   askShipTogether,

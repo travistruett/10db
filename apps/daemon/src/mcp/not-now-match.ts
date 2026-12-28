@@ -11,9 +11,15 @@ const SAME_WORK_TEXT = 0.3;
 /** A slash-joined token, such as `~/Projects/agent-os` or `src/a/b.ts`. */
 const SLASH_WORDS = /[\w.~-]*(?:\/[\w.~-]+)+/g;
 
+/** A link's own slashes name no path: two texts that cite one page share no file. */
+const URLS = /https?:\/\/\S+/g;
+
 /** The paths a text names: slash-joined tokens deep, home-relative or with an extension, so "and/or" is not one. */
 export function pathsOf(text: string): Set<string> {
-  const tokens = text.match(SLASH_WORDS) ?? [];
+  // A full stop that ends a sentence is not part of the path before it; `.` and `..` segments stay.
+  const tokens = (text.replace(URLS, ' ').match(SLASH_WORDS) ?? []).map((t) =>
+    t.replace(/(?<=[^./])\.+$/, ''),
+  );
   return new Set(
     tokens.filter((t) => t.startsWith('~') || t.includes('.') || t.split('/').length > 2),
   );

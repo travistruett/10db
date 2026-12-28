@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -10,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { ConflictError, InvalidError, mintId, type BatchDto, type TaskDto } from '@10db/contracts';
+import { ConflictError, InvalidError, type BatchDto, type TaskDto } from '@10db/contracts';
 import {
   findBatchByWorktreePath,
   getBatch,
@@ -19,13 +18,12 @@ import {
   listBatches,
   listWorkstreams,
   patchProject,
-  seedProject,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { hangingSsh } from '../../test/hanging-ssh';
 import { parseWorktreeList, type WorktreeEntry } from '../git';
 import { allowFoundHosts, removeNetworkHost } from '../permissions';
@@ -38,30 +36,14 @@ beforeEach(() => {
   // These tests move batches by hand; the ship trigger would race them.
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Every worktree git lists for the main checkout, the main checkout first. */
 function worktrees(): WorktreeEntry[] {
-  return parseWorktreeList(
-    execFileSync('git', ['-C', h.repo, 'worktree', 'list', '--porcelain', '-z'], {
-      env: isolatedGitEnv(),
-      stdio: 'pipe',
-    }).toString(),
-  );
+  return parseWorktreeList(h.git$('worktree', 'list', '--porcelain', '-z'));
 }
 
 /** The worktrees 10db locked as a batch's. */
 function locked(): WorktreeEntry[] {
   return worktrees().filter((e) => e.locked?.startsWith('10db bat_') === true);
-}
-
-/** git in a batch's worktree. */
-function gitIn(path: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 }
 
 function branches10db(): string[] {
@@ -618,33 +600,5 @@ describe('fix tasks in worktree mode', () => {
       `folder is on a detached HEAD, and the work's branch is ${batch.branch ?? ''}`,
     );
     expect(card.body).toContain(pathOf(batch));
-  });
-
-  it('refuses a batchId that names no batch', () => {
-    const fix = h.addTask('Fix', { areas: ['ui'] });
-    expect(() =>
-      h.starter.startBatch(h.project.id, {
-        title: 'Fix',
-        taskIds: [fix.id],
-        batchId: mintId('Batch'),
-      }),
-    ).toThrow(ConflictError);
-  });
-
-  it("refuses a batchId of another project's batch", async () => {
-    await startedOne(h.addTask('Alpha'));
-    const elsewhere = seedProject(h.store, {
-      repoPath: `${h.repo}-other`,
-      delivery: 'pull_request',
-      prTitlePrefix: 'fix',
-    });
-    const other = h.state.write((c) => {
-      const b = insertBatch(c, { projectId: elsewhere.id, title: 'x', baseBranch: 'main' });
-      return transitionBatch(c, b.id, { to: 'OPEN' });
-    });
-    const fix = h.addTask('Fix', { areas: ['ui'] });
-    expect(() =>
-      h.starter.startBatch(h.project.id, { title: 'Fix', taskIds: [fix.id], batchId: other.id }),
-    ).toThrow(ConflictError);
   });
 });

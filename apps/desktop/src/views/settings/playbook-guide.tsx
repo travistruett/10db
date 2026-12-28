@@ -4,14 +4,12 @@ import { IconArrowDown, IconChevronRight } from '@tabler/icons-react';
 import { Fragment } from 'react';
 import { PageGuide, STILL_SURFACE, type PageGuideHandle } from '../../shell/page-guide';
 import { rigorLabel, RIGOR_LABELS } from './rigor-labels';
-import { ROLES } from './role-labels';
+import { roleLabel } from './role-labels';
 
 export const PLAYBOOK_GUIDE = 'How the playbook works';
 
 // Stills of the Playbook, drawn with its own words: a rigor's steps, one cell and what it resolves to, and a kind.
 // Nothing in them is live, and none names a model, since which one a cell gets changes with the account.
-
-const roleName = (role: StepRole): string => ROLES.find((r) => r.role === role)?.label ?? role;
 
 /** A word as the Kinds list draws it: a quiet pill that keeps its full width. */
 function Pill({ children }: { readonly children: string }) {
@@ -41,7 +39,7 @@ function RigorPicture() {
             {index === 0 ? null : (
               <IconChevronRight size={12} stroke={1.75} color="var(--mantine-color-dimmed)" />
             )}
-            <Pill>{roleName(step)}</Pill>
+            <Pill>{roleLabel(step)}</Pill>
           </Fragment>
         ))}
       </Group>
@@ -55,7 +53,7 @@ function CellPicture() {
     <Stack gap={6} align="flex-start">
       <Stack gap={0} px={10} py={6} style={STILL_SURFACE}>
         <Text fz={10} fw={600} c="dimmed">
-          {`${rigorLabel(Rigor.Careful)} · ${roleName(StepRole.Implement)}`}
+          {`${rigorLabel(Rigor.Careful)} · ${roleLabel(StepRole.Implement)}`}
         </Text>
         <Text size="xs" fw={500}>
           Auto, at least 40
@@ -91,7 +89,7 @@ function KindPicture() {
       </Group>
       <Group gap={4} wrap="nowrap">
         <Pill>Always Reviewed</Pill>
-        <Pill>{`${roleName(StepRole.Review)}: Top of Frontier`}</Pill>
+        <Pill>{`${roleLabel(StepRole.Review)}: Top of Frontier`}</Pill>
       </Group>
     </Stack>
   );

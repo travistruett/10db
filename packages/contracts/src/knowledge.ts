@@ -12,6 +12,7 @@ import {
   SourceId,
   WorkstreamId,
 } from './ids';
+import { KnowledgeTags, PartPath } from './knowledge-tags';
 import {
   KnowledgeScope,
   KnowledgeState,
@@ -82,6 +83,28 @@ export interface TargetColumns {
   readonly area: string | null;
 }
 
+/**
+ * The target at a scope and area, in a project. An area scope that names no area is the whole project: the
+ * schemas that take a scope refuse that pair, so only the types allow it.
+ */
+export function targetAt(
+  place: { readonly scope: KnowledgeScope; readonly area?: string | null | undefined },
+  projectId: ProjectId,
+): KnowledgeTarget {
+  switch (place.scope) {
+    case KnowledgeScope.You:
+      return { scope: KnowledgeScope.You };
+    case KnowledgeScope.Project:
+      return { scope: KnowledgeScope.Project, projectId };
+    case KnowledgeScope.Area: {
+      const area = place.area ?? null;
+      return area === null
+        ? { scope: KnowledgeScope.Project, projectId }
+        : { scope: KnowledgeScope.Area, projectId, area };
+    }
+  }
+}
+
 /** The stored columns for a target. A `you` record has no project, so it applies in every project. */
 export function targetColumns(target: KnowledgeTarget): TargetColumns {
   switch (target.scope) {
@@ -95,14 +118,10 @@ export function targetColumns(target: KnowledgeTarget): TargetColumns {
 }
 
 export const DecisionInput = z.object({
-  target: KnowledgeTarget,
   question: z.string().trim().min(1).max(2000),
   choice: z.string().trim().min(1).max(2000),
   rationale: z.string().trim().min(1).max(4000),
-  /** The answered card this decision comes from; its provenance then points at the card. */
-  fromInboxId: InboxItemId.optional(),
 });
-export type DecisionInput = z.infer<typeof DecisionInput>;
 
 export const DecisionState = z.enum([
   KnowledgeState.Current,
@@ -116,6 +135,7 @@ export const DecisionDto = z.object({
   projectId: ProjectId.nullable(),
   scope: z.enum(KnowledgeScope),
   area: z.string().nullable(),
+  tags: KnowledgeTags,
   question: z.string(),
   choice: z.string(),
   rationale: z.string(),
@@ -151,31 +171,32 @@ export const PrincipleDraft = z
     ),
     scope: z.enum(KnowledgeScope).default(KnowledgeScope.Project),
     area: AreaName.optional(),
+    parts: z
+      .array(PartPath)
+      .max(10)
+      .default([])
+      .describe(
+        'Folders or files of the repository it applies to, each with everything under it. Only with scope "project".',
+      ),
     quote: Quote.optional().describe('The words this principle comes from, quoted exactly.'),
     rationale: Rationale.optional().describe('Why the rule holds, in a sentence.'),
   })
   .refine((d) => (d.scope === KnowledgeScope.Area) === (d.area !== undefined), {
     error: 'area is required for scope "area" and only allowed there',
     path: ['area'],
+  })
+  .refine((d) => d.scope === KnowledgeScope.Project || d.parts.length === 0, {
+    error: 'parts: only a principle with scope "project" names folders or files of it',
+    path: ['parts'],
   });
 export type PrincipleDraft = z.output<typeof PrincipleDraft>;
-
-/** A principle the builder writes directly; it is confirmed at once. */
-export const PrincipleInput = z.object({
-  target: KnowledgeTarget,
-  statement: PrincipleStatement,
-  kind: z.enum(PrincipleKind),
-  topicKey: TopicKey,
-  quote: Quote.optional(),
-  rationale: Rationale.optional(),
-});
-export type PrincipleInput = z.infer<typeof PrincipleInput>;
 
 export const PrincipleDto = z.object({
   id: PrincipleId,
   projectId: ProjectId.nullable(),
   scope: z.enum(KnowledgeScope),
   area: z.string().nullable(),
+  tags: KnowledgeTags,
   statement: z.string(),
   /** Why the rule holds; the Knowledge view shows it beside the statement. */
   rationale: z.string().nullable(),
@@ -229,12 +250,10 @@ export const ProposalAccept = z.object({
   statement: PrincipleStatement.optional(),
   kind: z.enum(PrincipleKind).optional(),
   topicKey: TopicKey.optional(),
+  tags: KnowledgeTags.optional(),
   note: z.string().max(4000).optional(),
 });
 export type ProposalAccept = z.infer<typeof ProposalAccept>;
-
-export const ProposalReject = z.object({ note: z.string().max(4000).optional() });
-export type ProposalReject = z.infer<typeof ProposalReject>;
 
 /** The source a confirmation, a retire or a withdrawal named: the tool, its session and the words. */
 const ActionSource = z.object({
@@ -322,12 +341,3 @@ export const ProvenanceDto = z.object({
   confirmedSource: ActionSource.nullable(),
 });
 export type ProvenanceDto = z.infer<typeof ProvenanceDto>;
-
-export const ProposalQuery = z.object({
-  projectId: ProjectId,
-  status: z.enum(ProposalStatus).default(ProposalStatus.Pending),
-});
-export type ProposalQuery = z.output<typeof ProposalQuery>;
-
-/** The detail key of a "review this principle?" card. */
-export const PRINCIPLE_REVIEW_DETAIL = 'principleReview';

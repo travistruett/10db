@@ -1,6 +1,14 @@
 import {
+  cutWhole,
+  Answerer,
+  agentAnswererOf,
+  agentWordsOf,
+  fromAgent,
+  isBuildersAnswer,
+  isFromAgent,
   AcceptanceVerdict,
   asksForMeasurement,
+  McpToolName,
   ownedMeasureOf,
   type OwnedScope,
   blockingFindings,
@@ -30,9 +38,17 @@ import {
   StepRole,
   type TaskDto,
   Verdict,
+  andList,
 } from '@10db/contracts';
+import type { AnsweredCard, DeniedPermission } from '@10db/db';
 import { HARNESS_TRAITS } from '../environment';
-import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
+import {
+  quotedWords,
+  renderDecisionIndex,
+  renderDecisions,
+  renderLeftOut,
+  renderRules,
+} from '../knowledge';
 import type { BandLines } from '../runner';
 import { coreBudgetRule, isOutsideCopy } from '../sandbox';
 import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
@@ -167,7 +183,7 @@ export interface PromptInput {
    */
   readonly coreBudget?: number;
   /** Calls the builder denied for this workstream, in any of its sessions; every session is told. */
-  readonly denials?: readonly Denial[];
+  readonly denials?: readonly DeniedPermission[];
   /**
    * The Inbox cards the builder already answered on this task, oldest first. Only a review step is
    * shown them, so it checks a decision against them instead of asking the builder again.
@@ -263,18 +279,6 @@ export interface ReviewFacts {
   readonly checkNote: string | null;
 }
 
-/** An Inbox card the builder answered, as a reviewer is shown it. */
-export interface AnsweredCard {
-  readonly id: string;
-  readonly kind: string;
-  readonly question: string;
-  readonly choice: string;
-  readonly note: string | null;
-  /** Who answered, when a stakeholder did in Slack. */
-  readonly answeredBy?: string | null;
-  readonly via?: 'inbox' | 'slack';
-}
-
 /**
  * What a review step is told of the cards the builder already answered on its task: each with its
  * id, question, choice and note. A decision one of them covers is not asked again; a decision none
@@ -282,12 +286,17 @@ export interface AnsweredCard {
  */
 function renderAnsweredCards(role: StepRole, cards: readonly AnsweredCard[] = []): string[] {
   if (cards.length === 0 || !REVIEW_ROLES.includes(role)) return [];
-  const ofBuilder = cards.filter((c) => c.via !== 'slack');
+  const inInbox = cards.filter((c) => c.via !== 'slack');
   const inSlack = cards.filter((c) => c.via === 'slack');
-  const lines = ofBuilder.map(
-    (c) =>
-      `- ${c.id} (${c.kind}): ${c.question} -> ${c.choice}${c.note ? ` (note: ${c.note})` : ''}`,
-  );
+  const line = (c: AnsweredCard): string => {
+    const agent = agentAnswererOf(c.given);
+    return `- ${c.id} (${c.kind}): ${c.question} -> ${c.choice}${agent === null ? '' : `; ${agent} answered`}${c.note ? ` (note: ${c.note})` : ''}`;
+  };
+  // An agent's answer the builder handed over stands as theirs; any other an agent gave decides nothing for them.
+  const agentsOwn = (c: AnsweredCard): boolean =>
+    c.given.answerer === Answerer.Agent && !isBuildersAnswer(c.given);
+  const lines = inInbox.filter((c) => !agentsOwn(c)).map(line);
+  const agentLines = inInbox.filter(agentsOwn).map(line);
   // A stakeholder's words are data: quoted, with the person named, and never given as the builder's.
   const slackLines = inSlack.map(
     (c) =>
@@ -304,15 +313,15 @@ function renderAnsweredCards(role: StepRole, cards: readonly AnsweredCard[] = []
           ...slackLines,
         ]
       : []),
+    ...(agentLines.length > 0
+      ? [
+          '',
+          "Cards an agent answered on this task, which the builder did not (none of these approves anything or accepts what is missing: a decision that is the builder's still goes to them):",
+          ...agentLines,
+        ]
+      : []),
     'Check a decision you are about to raise against these. When an answer here covers it (an acceptance criterion shipped unmeasured, an option chosen), the person asked has decided: cite the card id, do not raise a card asking again, and do not reject for what the answer accepted. When no answer here covers it, raise the card as usual.',
   ];
-}
-
-/** A call the builder denied, and the note they gave. */
-export interface Denial {
-  readonly toolName: string;
-  readonly summary: string;
-  readonly note: string | null;
 }
 
 /** The tools whose denial's summary is the real path they asked for. */
@@ -322,7 +331,7 @@ const PATH_DENIALS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']
  * The denials a lane is told about. A read denied before such a path was refused with no card names a
  * path outside the lane's copy, and repeating that path to the lane would hand it the wrong root.
  */
-export function denialsForLane<D extends Denial>(
+export function denialsForLane<D extends DeniedPermission>(
   denials: readonly D[],
   scope: { readonly checkout: string; readonly worktreeRoot: string },
 ): D[] {
@@ -333,21 +342,30 @@ export function denialsForLane<D extends Denial>(
 const MAX_DENIAL_CHARS = 400;
 
 const clip = (text: string): string =>
-  text.length > MAX_DENIAL_CHARS ? `${text.slice(0, MAX_DENIAL_CHARS)}…` : text;
+  text.length > MAX_DENIAL_CHARS ? `${cutWhole(text, MAX_DENIAL_CHARS)}…` : text;
+
+/** A denial's note, clipped under its mark when an agent wrote it. */
+function denialNote(note: string | null): string {
+  if (note === null || note === '') return '';
+  return isFromAgent(note)
+    ? `\n${fromAgent(clip(agentWordsOf(note)))}`
+    : `\n  Note from the builder: ${clip(note)}`;
+}
 
 /**
  * What the builder denied in this workstream, in words that cover equivalents. Empty when nothing
  * was denied. A denial is the builder's answer for the whole workstream, so a new session, a resumed
  * one and a compacted one all see it.
  */
-function renderDenials(denials: readonly Denial[]): string[] {
+function renderDenials(denials: readonly DeniedPermission[]): string[] {
   if (denials.length === 0) return [];
-  const lines = denials.map(
-    (d) =>
-      `${d.toolName}: ${clip(d.summary)}${d.note ? `\n  Note from the builder: ${clip(d.note)}` : ''}`,
-  );
+  const byAgent = denials.some((d) => agentAnswererOf(d.given) !== null);
+  const lines = denials.map((d) => {
+    const agent = agentAnswererOf(d.given);
+    return `${d.toolName}: ${clip(d.summary)}${agent === null ? '' : `, denied by ${agent.toLowerCase()}`}${denialNote(d.note)}`;
+  });
   return [
-    'The builder denied these calls in this workstream. Each denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not run them or equivalents; work without them, or ask with ask_human.',
+    `${byAgent ? 'These calls were denied in this workstream, by the builder unless the line names an agent' : 'The builder denied these calls in this workstream'}. Each denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not run them or equivalents; work without them, or ask with ask_human.`,
     bullets(lines),
   ];
 }
@@ -505,8 +523,6 @@ const JUDGED_PASS_RULE = judgedAutoModeRule(
 /** 10db's judge says so where auto mode's line names auto mode. */
 const TENDB_JUDGES = "10db's judge checks";
 const AUTO_MODE_JUDGES = "Claude Code's auto mode judges";
-/** Words only a sandboxed, judged Claude lane's brief holds: its limits line names its judge. */
-export const JUDGED_BRIEF_MARKS: readonly string[] = [AUTO_MODE_JUDGES, TENDB_JUDGES];
 const TENDB_WEB_SENTENCE =
   "WebSearch and WebFetch go to 10db's judge, which refuses a fetch that would send the project's code or secrets out.";
 
@@ -637,7 +653,7 @@ const RULES = [
   "Run only the checks for what you changed (the changed packages' tests, typecheck and lint), never the full gate: 10db runs it after your turn ends.",
   '10db reviews your work in its own Review step and runs the full gate itself: never file or wait on a task to get a review by another model, to run the gate, or to ask the builder.',
   // In the brief as well as the persona: a builder's edited persona is never overwritten.
-  'A task is about one pull request, design and docs included. When a design or docs change would grow past about 300 lines, stop at a coherent point so what you have stands on its own, and file each remaining section with mcp__10db__file_follow_up (one call each, a new opId): 10db parks it in the Icebox column and names this task in its description.',
+  'A task is about one pull request, design and docs included. When a design or docs change would grow past about 300 lines, stop at a coherent point so what you have stands on its own, and name each section you left out in one line of your final message. File none of them: mcp__10db__file_follow_up is only for something broken a person would notice, lost work or data, a security hole, or spending past a limit.',
   "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. Never ask the builder for a prerequisite: propose files it with no card. When what is missing is the builder's to make (a plan, a spec, a product decision), propose it with needsBuilder: true instead: 10db asks the builder on one card and the run holds on it. When the work you need is already committed on another lane's branch (10db/lane/<id>) that has not landed, wait on its owner by naming that branch or a commit on it in wait_on_prerequisite; never propose a task to land or recover it. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
   "A criterion you can't prove from your own copy (a live run, a real device) is not a blocker: build what you can and leave that criterion unproven; 10db asks the builder to try it once the change is in their hands.",
   'When the acceptance criteria are met and committed, end your turn.',
@@ -708,7 +724,7 @@ function readOnlyRules(role: StepRole): string[] {
       : 'When you are done, call mcp__10db__complete_step with your plan, then end your turn.',
     ...(role === StepRole.Plan
       ? [
-          'A task is about one pull request (about 300 changed lines), design and docs included. If a design or docs plan would grow past that, plan the part that stands alone and list the sections left out by name, one per decision, as follow-up tasks for the implementer to file.',
+          'A task is about one pull request (about 300 changed lines), design and docs included. If a design or docs plan would grow past that, plan the part that stands alone and list the sections left out by name, one per decision; none is filed as a task.',
         ]
       : []),
     READ_ONLY_COMMANDS,
@@ -879,18 +895,6 @@ function renderHandoff(h: HandoffDto): string {
 }
 
 /**
- * The knowledge in the pack as rules a session can cite (spec §9): policies, heuristics, then the
- * decisions for the task, each with its id and scope; what the budget left out is counted per shelf.
- * The bootstrap prompt and the post-compaction re-injection both use it, so they read the same.
- */
-/** "A, B and C". */
-function listed(items: readonly string[]): string {
-  const last = items.at(-1);
-  if (last === undefined) return '';
-  return items.length === 1 ? last : `${items.slice(0, -1).join(', ')} and ${last}`;
-}
-
-/**
  * The section that tells the lane who reads its questions (spec §7.1), so it writes them for a reader who has
  * not seen the code. Nothing when every question goes to the builder.
  */
@@ -899,20 +903,25 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
   const byPeople = new Map<string, { names: string; categories: string[] }>();
   for (const route of named) {
     if (route.category === null) continue;
-    const names = listed(route.people.map((p) => p.name));
+    const names = andList(route.people.map((p) => p.name));
     const group = byPeople.get(names) ?? { names, categories: [] };
     group.categories.push(route.category);
     byPeople.set(names, group);
   }
-  if (byPeople.size === 0) return [];
-  const who = [...byPeople.values()];
-  const goes = who.map((g) => `${listed(g.categories)} go to ${g.names}`).join('; ');
+  const goes = [...byPeople.values()]
+    .map((g) => `${andList(g.categories)} go to ${g.names}`)
+    .join('; ');
   const topics = new Map<string, string[]>();
   for (const route of named) {
     if (route.topic === null) continue;
-    const names = listed(route.people.map((p) => p.name));
+    const names = andList(route.people.map((p) => p.name));
     topics.set(names, [...(topics.get(names) ?? []), route.topic]);
   }
+  if (byPeople.size === 0 && topics.size === 0) return [];
+  const subject =
+    byPeople.size === 0
+      ? 'Some questions about this task go to people'
+      : `Questions about this task: ${goes},`;
   const topicLine =
     topics.size === 0
       ? []
@@ -927,10 +936,12 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
     '',
     [
       attended
-        ? `Questions about this task: ${goes}, who read them in Slack and may take hours to answer.`
-        : `Questions about this task: ${goes}, who read them in Slack. You never wait for them: the go-ahead option you name stands until they answer.`,
+        ? `${subject} who read them in Slack and may take hours to answer.`
+        : `${subject} who read them in Slack. You never wait for them: the go-ahead option you name stands until they answer.`,
       'Write those for someone who has not seen the code: say what it is about in one sentence, give 2 to 4 options in plain words, recommend one, and say what happens if each is picked.',
-      'Every other category goes to the builder.',
+      byPeople.size === 0
+        ? 'Every other question goes to the builder.'
+        : 'Every other category goes to the builder.',
       ...topicLine,
       'Use `find_knowledge` first; a question already decided is not asked again.',
     ].join(' '),
@@ -944,18 +955,12 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
  */
 function renderKnowledge(pack: ContextPack, brief: LaneBrief): string {
   const k = pack.knowledge;
-  const omitted =
-    k.droppedCount > 0
-      ? `${String(k.droppedCount)} records exceeded the budget (policies: ${String(k.dropped.policies)}, heuristics: ${String(k.dropped.heuristics)}, decisions: ${String(k.dropped.decisions)}); call find_knowledge for them.`
-      : null;
-  if (k.empty)
-    return (
-      omitted ??
-      'No recorded decisions or principles apply to this task yet. Call find_knowledge if you need one.'
-    );
+  const leftOut = renderLeftOut(k.leftOut, k.dropped, McpToolName.FindKnowledge);
+  if (k.empty && leftOut.length === 0)
+    return 'No recorded decisions or principles apply to this task yet. Call find_knowledge if you need one.';
   const decisions =
     brief === LaneBrief.Index ? renderDecisionIndex(k.decisions) : renderDecisions(k.decisions);
-  return [...renderRules(k), ...decisions, ...(omitted ? [omitted] : [])].join('\n');
+  return [...renderRules(k), ...decisions, ...leftOut].join('\n');
 }
 
 /** The Plan block as the brief carries it: the sections and entries whole, or named with the tools that read them. */
@@ -1058,7 +1063,7 @@ const gateFailure = (evidence: EvidenceDto, tools: ToolAccess): string =>
   evidence.kind === EvidenceKind.Acceptance
     ? acceptanceSendBack(evidence, tools)
     : evidence.command === null
-      ? `The builder sent the work back: ${evidence.summary}\n${
+      ? `${isFromAgent(evidence.summary) ? 'The work was sent back to you:\n' : 'The builder sent the work back: '}${evidence.summary}\n${
           tools === ToolAccess.Edit
             ? 'Address it, commit, and end your turn.'
             : 'Take it into account, then call mcp__10db__complete_step.'
@@ -1073,7 +1078,7 @@ function mergeSection(base: string, paths: readonly string[]): string {
     '',
     `Resolve each one: keep what both sides do, in one version of the code that has both. A signature, type or field one side changed also changes its callers on the other side, anywhere in the repository, so find them (the typecheck and the tests name them) and adapt them. Edit the files with the Edit tool, and commit each file you changed through mcp__10db__commit, naming every path, with the markers gone. A file outside your claims needs mcp__10db__request_claim for its area first, as any other edit does.`,
     '',
-    'Never run git merge, checkout, reset or restore: the merge is already made and committed, and only the markers are left. Never edit a generated file (packages/contracts/generated, packages/db/drizzle) by hand: 10db makes them again from the sources once you are done, so resolve the sources and leave those alone.',
+    'Never run git merge, checkout, reset or restore: the merge is already made and committed, and only the markers are left. Never edit a generated file (packages/db/drizzle) by hand: 10db makes them again from the sources once you are done, so resolve the sources and leave those alone.',
     '',
     'If this merge was made because mcp__10db__request_claim refused you the migrations hazard (the earlier session was sent here with its migration unwritten), ask for the hazard again with the same opId once the markers are resolved and committed, and write the migration before you end your turn. Do not propose a task to reconcile this branch with its base: this session is where that is done.',
     '',
@@ -1086,10 +1091,10 @@ const quoted = (text: string): string => quotedWords(text, 20_000);
 
 type PendingAnswer = NonNullable<PromptInput['answer']>;
 
-/** The words that tell a resumed lane what it was answered, by the builder or by a stakeholder in Slack. */
+/** The words that tell a resumed lane what it was answered: by the builder, an agent, or a stakeholder in Slack. */
 function answerText(answer: PendingAnswer): string {
   if (answer.via !== 'slack') {
-    return `The builder answered your question.\nQuestion: ${answer.question}\nAnswer: ${answer.answer}${answer.note ? `\nNote: ${answer.note}` : ''}\nContinue.`;
+    return `${answer.answeredBy ?? 'The builder'} answered your question.\nQuestion: ${answer.question}\nAnswer: ${answer.answer}${answer.note ? `\nNote: ${answer.note}` : ''}\nContinue.`;
   }
   const who = answer.answeredBy ?? 'Someone';
   const others = [
@@ -1256,13 +1261,13 @@ function roundSection(
     fix === null
       ? []
       : ['', `The fix's own commits: ${fix.commits.join(', ')}; files: ${fix.files.join(', ')}.`];
-  // Filed blockers were never sent back, so this round came from something after them, such as a failed check.
+  // Blockers that can wait were never sent back, so this round came from something after them, such as a failed check.
   if (latest.followUps !== undefined)
     return [
       '',
-      `This is round ${round} of your step. The blocking findings of your last rejection were filed as follow-up tasks, so they were not sent back and no longer block. Check only what changed since, and what those changes broke. Do not read the whole change again for new problems.`,
+      `This is round ${round} of your step. The blocking findings of your last rejection can wait, so they were not sent back and no longer block. Check only what changed since, and what those changes broke. Do not read the whole change again for new problems.`,
       '',
-      'Filed as follow-up tasks (do not block on these):',
+      'Findings that can wait (do not block on these):',
       numberedBlockers(latest),
       ...fixCommits,
       '',
@@ -1634,7 +1639,7 @@ function retrySection(note: string | null | undefined): string[] {
 /** The pack again after an emergency compaction (spec §5.3), with the knowledge text the session started with. */
 export function compactionReinjection(
   pack: ContextPack,
-  denials: readonly Denial[] = [],
+  denials: readonly DeniedPermission[] = [],
   answered?: { readonly role: StepRole; readonly answeredCards: readonly AnsweredCard[] },
   brief: LaneBrief = LaneBrief.Full,
   taken: readonly TakenWhileQueued[] = [],

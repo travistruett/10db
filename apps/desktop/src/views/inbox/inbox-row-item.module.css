@@ -36,3 +36,15 @@
   border-radius: 50%;
   background: var(--mantine-primary-color-filled);
 }
+
+/* A narrow window has room for a second line and no tooltip to say the rest. */
+@media (max-width: 600px) {
+  .line {
+    align-items: flex-start;
+  }
+
+  .line > [data-truncate] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

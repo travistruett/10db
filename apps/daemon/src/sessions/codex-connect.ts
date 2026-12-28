@@ -4,9 +4,9 @@ import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
 import { CODEX_INITIALIZE } from './codex-account-read';
 import { InitializeResponse } from './codex-protocol';
-import { stopLoginProcess, whenAborted } from './login-stop';
+import { expiresAfter, whenAborted } from './login-stop';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
-import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
+import { createCodexRpc, spawnAppServer, type CodexSpawn, stopRpc } from './codex-app-server';
 import {
   AccountLoginError,
   LOGIN_MS,
@@ -14,6 +14,7 @@ import {
   type AccountLoginOutcome,
   type AccountProbeSpec,
 } from './types';
+import { settleWithin } from './settle-within';
 
 export interface CodexLoginOptions {
   readonly codexPath: string;
@@ -83,15 +84,7 @@ export async function startCodexLogin(
       resolveOutcome(result);
       return;
     }
-    void stopLoginProcess(
-      {
-        kill: (signal) => {
-          rpc.close(signal);
-        },
-        exited: rpc.exited,
-      },
-      clock,
-    ).then(() => {
+    void stopRpc(rpc, clock).then(() => {
       resolveOutcome(result);
     });
   };
@@ -129,12 +122,11 @@ export async function startCodexLogin(
     settle({ ok: false, message: 'Codex stopped before the sign-in finished. Try Connect again.' });
   });
 
-  let startTimer: { cancel(): void } = { cancel: () => undefined };
-  const startDeadline = new Promise<never>((_, reject) => {
-    startTimer = clock.setTimeout(() => {
-      reject(new AccountLoginError('Codex did not start the sign-in in time'));
-    }, START_MS);
-  });
+  const startDeadline = expiresAfter(
+    clock,
+    START_MS,
+    new AccountLoginError('Codex did not start the sign-in in time'),
+  );
   const start = (async () => {
     await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
@@ -146,7 +138,7 @@ export async function startCodexLogin(
   );
   let started: z.infer<typeof LoginStartResponse>;
   try {
-    started = await Promise.race([start, startDeadline, stop.aborted]);
+    started = await Promise.race([start, startDeadline.expired, stop.aborted]);
   } catch (error) {
     settle({ ok: false, message: 'The sign-in did not start.' });
     await outcome;
@@ -158,11 +150,10 @@ export async function startCodexLogin(
     }
     throw error;
   } finally {
-    startTimer.cancel();
+    startDeadline.done();
     stop.done();
-    // Whichever of the start and its deadline lost the race must not become an unhandled rejection.
+    // A start that lost the race must not become an unhandled rejection.
     start.catch(() => undefined);
-    startDeadline.catch(() => undefined);
   }
 
   if (!isSignInUrl(started.authUrl)) {
@@ -183,18 +174,11 @@ export async function startCodexLogin(
     async cancel() {
       if (settled) return;
       cancelling = true;
-      let timer: { cancel(): void } = { cancel: () => undefined };
-      const waited = new Promise<void>((resolve) => {
-        timer = clock.setTimeout(resolve, CANCEL_MS);
-      });
-      const asked = rpc
-        .call('account/login/cancel', { loginId: started.loginId }, CancelLoginResponse)
-        .then(
-          () => undefined,
-          () => undefined,
-        );
-      await Promise.race([asked, waited]);
-      timer.cancel();
+      await settleWithin(
+        clock,
+        rpc.call('account/login/cancel', { loginId: started.loginId }, CancelLoginResponse),
+        CANCEL_MS,
+      );
       settle({ ok: false, message: 'The sign-in was cancelled.' });
       await outcome;
     },

@@ -16,6 +16,15 @@ import {
 import type { SlackIdentity } from '../slack';
 import { readSlackWorkspaces, writeSlackWorkspaces } from './slack-workspaces';
 
+/** Routes a card back to the builder, with no suggestion. */
+export function giveToBuilder(ctx: WriteContext, cardId: InboxItemId): void {
+  setInboxRecipients(ctx, cardId, {
+    assignees: [BUILDER_HANDLE],
+    routedBy: RoutedBy.Builder,
+    suggestion: null,
+  });
+}
+
 /** Fails each send with `code` and gives its card back to the builder; in the caller's write. */
 export function failSendsToBuilder(
   ctx: WriteContext,
@@ -24,11 +33,7 @@ export function failSendsToBuilder(
 ): void {
   for (const send of sends) {
     failSend(ctx, send.id, code);
-    setInboxRecipients(ctx, send.inboxItemId, {
-      assignees: [BUILDER_HANDLE],
-      routedBy: RoutedBy.Builder,
-      suggestion: null,
-    });
+    giveToBuilder(ctx, send.inboxItemId);
   }
 }
 

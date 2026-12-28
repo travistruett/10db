@@ -10,9 +10,9 @@ import {
 import {
   Button,
   Checkbox,
-  Group,
-  Select,
   SegmentedControl,
+  Select,
+  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -29,6 +29,7 @@ import {
   usePatchSecondOpinion,
 } from '../../../daemon/second-opinion-queries';
 import { FormModal } from '../../../shell/form-modal';
+import { useFrameSlots } from '../../../shell/frame-slots';
 import { INCLUDE_LABEL, LENS_LABEL } from './second-opinion-words';
 
 /** How long a pause in typing waits before the brief is saved. */
@@ -53,6 +54,7 @@ export function SecondOpinionDialog({
   has,
   onClose,
 }: SecondOpinionDialogProps) {
+  const { listFirst } = useFrameSlots();
   const patch = usePatchSecondOpinion();
   const ask = useAskSecondOpinion();
   const cancel = useCancelSecondOpinion();
@@ -68,29 +70,64 @@ export function SecondOpinionDialog({
   const brief = typed ?? current.brief;
   const [refusal, setRefusal] = useState<string | null>(null);
 
-  const save = (change: SecondOpinionPatch): Promise<void> =>
+  /** Saves a change; false when it was refused, which the form says. */
+  const save = (change: SecondOpinionPatch): Promise<boolean> =>
     patch.mutateAsync({ id: opinion.id, ...change }).then(
       (body) => {
         setSaved({ after: opinion, body });
         setRefusal(null);
+        return true;
       },
       (error: unknown) => {
         setRefusal(error instanceof Error ? error.message : String(error));
+        return false;
       },
     );
+
+  // What was typed and is not saved yet. Esc and the X unmount the dialog with no blur and no pause, so
+  // the unmount saves it.
+  const unsavedBrief = useRef<string | null>(null);
+  const unsavedQuestion = useRef<string | null>(null);
+  const saveTyped = (field: 'brief' | 'question', text: string): void => {
+    void save({ [field]: text }).then((done) => {
+      const unsaved = field === 'brief' ? unsavedBrief : unsavedQuestion;
+      if (done && unsaved.current === text) unsaved.current = null;
+    });
+  };
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = (): void => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   };
-  useEffect(() => clearTimer, []);
+  const { mutate: patchDraft } = patch;
+  useEffect(
+    () => () => {
+      clearTimer();
+      const brief = unsavedBrief.current;
+      const question = unsavedQuestion.current;
+      if (brief === null && question === null) return;
+      patchDraft({
+        id: opinion.id,
+        ...(brief === null ? {} : { brief }),
+        ...(question === null ? {} : { question }),
+      });
+    },
+    [opinion.id, patchDraft],
+  );
   const typeBrief = (text: string): void => {
     setTyped(text);
+    unsavedBrief.current = text;
     clearTimer();
     timer.current = setTimeout(() => {
-      void save({ brief: text });
+      saveTyped('brief', text);
     }, SAVE_BRIEF_MS);
+  };
+  /** Closes with nothing left to save: the Draft was sent or cancelled. */
+  const closeDone = (): void => {
+    unsavedBrief.current = null;
+    unsavedQuestion.current = null;
+    onClose();
   };
 
   const runnable = (accounts.data ?? []).filter(
@@ -114,13 +151,18 @@ export function SecondOpinionDialog({
   const asking = brief.trim() === '';
   const submit = async (): Promise<void> => {
     clearTimer();
-    if (typed !== null && typed !== current.brief) await save({ brief: typed });
+    // Ask sends what the daemon holds, so a brief or question it refused stays here instead.
+    if (typed !== null && typed !== current.brief && !(await save({ brief: typed }))) return;
     // A question still being typed is saved first, so Ask sends it.
-    if (typedQuestion !== null && typedQuestion !== (current.question ?? ''))
-      await save({ question: typedQuestion });
+    if (
+      typedQuestion !== null &&
+      typedQuestion !== (current.question ?? '') &&
+      !(await save({ question: typedQuestion }))
+    )
+      return;
     ask.mutate(opinion.id, {
       onSuccess: () => {
-        onClose();
+        closeDone();
       },
       onError: (error) => {
         setRefusal(error.message);
@@ -156,7 +198,7 @@ export function SecondOpinionDialog({
             loading={cancel.isPending}
             onClick={() => {
               clearTimer();
-              cancel.mutate(opinion.id, { onSuccess: onClose });
+              cancel.mutate(opinion.id, { onSuccess: closeDone });
             }}
           >
             Cancel
@@ -178,7 +220,7 @@ export function SecondOpinionDialog({
           <Text size="sm" fw={600}>
             Who
           </Text>
-          <Group gap="sm" grow wrap="nowrap" align="flex-start">
+          <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="sm" verticalSpacing="xs">
             <Select
               aria-label="Account"
               placeholder="Account"
@@ -213,7 +255,7 @@ export function SecondOpinionDialog({
                 void save({ effort: efforts.find((e) => e === value) ?? null });
               }}
             />
-          </Group>
+          </SimpleGrid>
           {runnable.length === 1 ? (
             <Text size="xs" c="dimmed">
               Only one account is connected. Another provider gives a more independent view.
@@ -227,6 +269,7 @@ export function SecondOpinionDialog({
           </Text>
           <SegmentedControl
             fullWidth
+            size={listFirst ? 'xs' : 'sm'}
             value={current.lens}
             data={Object.values(SecondOpinionLens).map((lens) => ({
               value: lens,
@@ -244,9 +287,10 @@ export function SecondOpinionDialog({
               defaultValue={current.question ?? ''}
               onChange={(event) => {
                 setTypedQuestion(event.currentTarget.value);
+                unsavedQuestion.current = event.currentTarget.value;
               }}
               onBlur={(event) => {
-                void save({ question: event.currentTarget.value });
+                saveTyped('question', event.currentTarget.value);
               }}
             />
           ) : null}

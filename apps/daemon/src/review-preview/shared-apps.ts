@@ -10,6 +10,7 @@ import {
   type AppTarget,
   type AppUrl,
   type ReviewLinkId,
+  errorText,
 } from '@10db/contracts';
 import {
   getProject,
@@ -22,7 +23,7 @@ import {
   type ReviewLinkRow,
 } from '@10db/db';
 import { holdsPort, type AppLease, type AppRuntime, type PortHeldReaders } from '../app-runtime';
-import type { Clock, Timer } from '../clock';
+import { pause, type Clock, type Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
@@ -140,7 +141,6 @@ const STOPPED: Failure = {
 };
 
 const keyOf = (linkId: ReviewLinkId, number: number): string => `${linkId}/${String(number)}`;
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export function createSharedApps(deps: SharedAppsDeps): SharedApps {
   const { runtime, clock } = deps;
@@ -200,24 +200,6 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       reviewLinkMoved(ctx, share.linkId);
     });
     await deps.doorFollows();
-  }
-
-  function pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) {
-        resolve();
-        return;
-      }
-      const timer = clock.setTimeout(() => {
-        signal.removeEventListener('abort', cut);
-        resolve();
-      }, ms);
-      const cut = (): void => {
-        timer.cancel();
-        resolve();
-      };
-      signal.addEventListener('abort', cut, { once: true });
-    });
   }
 
   /** Whether the app has its port. One that can't be read counts against the app, so a no is asked once more. */
@@ -322,7 +304,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       share.lease = lease;
       share.served = found.value;
     } catch (error) {
-      return await giveUp(failed(words(error)));
+      return await giveUp(failed(errorText(error)));
     }
     watch(share, lease);
     return { ok: true };
@@ -332,7 +314,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
   async function tries(share: Share, signal: AbortSignal, again: boolean): Promise<SharedOutcome> {
     for (let tried = 0; ; tried += 1) {
       const outcome = await tryOnce(share, signal, again).catch((error: unknown): SharedOutcome =>
-        over(signal) ? STOPPED : failed(words(error)),
+        over(signal) ? STOPPED : failed(errorText(error)),
       );
       if (outcome.ok || outcome.stopped === true || !again) return outcome;
       log.warn(
@@ -340,7 +322,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
         'a shared app did not start again',
       );
       if (!mayTryAgain(share)) return outcome;
-      await pause(AGAIN_AFTER_MS[Math.min(tried, AGAIN_AFTER_MS.length - 1)] ?? 0, signal);
+      await pause(clock, AGAIN_AFTER_MS[Math.min(tried, AGAIN_AFTER_MS.length - 1)] ?? 0, signal);
       if (over(signal)) return STOPPED;
     }
   }
@@ -362,7 +344,10 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     share.watch = clock.setTimeout(() => {
       share.watch = null;
       void look(share, lease).catch((error: unknown) => {
-        log.error({ linkId: share.linkId, err: words(error) }, 'a shared app was not looked at');
+        log.error(
+          { linkId: share.linkId, err: errorText(error) },
+          'a shared app was not looked at',
+        );
       });
     }, WATCH_EVERY_MS);
   }
@@ -390,7 +375,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       if (outcome.ok) await moved(share);
       return outcome;
     })();
-    const outcome = await track(share, run).catch((error: unknown) => failed(words(error)));
+    const outcome = await track(share, run).catch((error: unknown) => failed(errorText(error)));
     if (!outcome.ok && outcome.stopped !== true) lost(share, outcome.reason);
   }
 
@@ -407,7 +392,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       try {
         listener(share.linkId, share.number, why);
       } catch (error) {
-        log.error({ linkId: share.linkId, err: words(error) }, 'a lost-app listener failed');
+        log.error({ linkId: share.linkId, err: errorText(error) }, 'a lost-app listener failed');
       }
     }
   }
@@ -444,7 +429,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     if (link !== null) {
       const { repoPath } = getProject(deps.state.db, link.projectId);
       await deps.git.deleteKeptRef(repoPath, reviewRef(share.linkId, share.number));
-      write(share, { state: ReviewGenerationState.Ended, endedAt: deps.state.now() });
+      write(share, { state: ReviewGenerationState.Ended });
     }
     shares.delete(keyOf(share.linkId, share.number));
   }
@@ -461,7 +446,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     serving: (linkId, number) => shares.get(keyOf(linkId, number))?.served ?? null,
     clear: (linkId, number) =>
       clear(shareOf(linkId, number)).catch((error: unknown) => {
-        log.warn({ linkId, err: words(error) }, 'a shared app’s copy was not removed');
+        log.warn({ linkId, err: errorText(error) }, 'a shared app’s copy was not removed');
       }),
     end(linkId, number) {
       const share = shareOf(linkId, number);

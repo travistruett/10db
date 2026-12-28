@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  min-height: var(--panel-row-height, 30px);
   padding-inline: 12px;
   border-radius: var(--mantine-radius-md);
   color: var(--mantine-color-text);
@@ -29,7 +29,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
+  white-space: var(--panel-name-wrap, nowrap);
   text-overflow: ellipsis;
 }
 
@@ -149,4 +149,18 @@
 .item:focus-within .end,
 .item:has(.menu[data-open]) .end {
   visibility: hidden;
+}
+
+/* With nothing to hover, the ⋯ is always there and the row's end stands beside it. */
+@media (hover: none) {
+  .item .menu {
+    opacity: 1;
+  }
+
+  .item .end,
+  .item:hover .end,
+  .item:focus-within .end {
+    visibility: visible;
+    margin-right: 28px;
+  }
 }

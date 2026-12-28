@@ -10,7 +10,6 @@ import {
   DEFAULT_BOOK,
   DESKTOP_DIR,
   E2E_DIR,
-  E2E_WORKERS,
   SEED_BUNDLE_DIR,
   SEED_SCRIPTS_DIR,
   TEMPLATE_DATA_DIR,
@@ -18,9 +17,9 @@ import {
   TEMPLATE_REPO_DIR,
   TEMPLATE_REPO_DIR_TMP,
   UI_BUILD_DIR,
-  workerDir,
 } from './paths';
 import { e2eWorkerPorts } from './ports';
+import { gitEnv } from './isolated-git-env';
 
 /**
  * Runs one build and resolves when it succeeds. Its output is held and printed whole when it ends, so two
@@ -62,17 +61,6 @@ const uiBuild = runBuild(
   ['vite', 'build', '--mode', 'development', '--outDir', UI_BUILD_DIR, '--emptyOutDir'],
   { ...process.env, NODE_ENV: 'production', VITE_DAEMON_FACTORY: '1' },
 );
-
-// The same isolation as tests/git-isolation.setup.ts. An inherited GIT_DIR or GIT_WORK_TREE (git
-// exports them to hooks) would aim these commands at another repository, so no GIT_* variable is
-// passed on; and the builder's system and global config (signing, hooksPath) stay out of the repo.
-const globalConfig = join(E2E_DIR, 'gitconfig');
-writeFileSync(globalConfig, '');
-const gitEnv = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: globalConfig,
-};
 
 class PrepareError extends Error {
   override readonly name = 'PrepareError';
@@ -257,15 +245,3 @@ const failures = (await Promise.allSettled([uiBuild, bundled, seeds])).flatMap((
 if (repoError !== undefined) failures.push(repoError);
 for (const failure of failures) console.error(failure);
 if (failures.length > 0) process.exit(1);
-
-// A copy of each template per worker, so every run starts from the same nothing.
-for (let index = 0; index < E2E_WORKERS; index++) {
-  const dir = workerDir(index);
-  const repo = join(dir, 'repo');
-  const data = join(dir, 'data');
-  mkdirSync(dir, { recursive: true });
-  cpSync(TEMPLATE_REPO_DIR, repo, { recursive: true });
-  cpSync(TEMPLATE_DATA_DIR, data, { recursive: true });
-  console.log(`e2e repo: ${repo}`);
-  console.log(`e2e data: ${data}`);
-}

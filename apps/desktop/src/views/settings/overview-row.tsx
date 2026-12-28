@@ -5,6 +5,7 @@ import { LoadingTextLine, SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { useFocusTarget } from './focus-target';
 import type { OverviewRow } from './overview-rows';
+import classes from './overview-row.module.css';
 import { RowMarkIcon } from './row-mark';
 
 const MARK_SIZE = 16;
@@ -18,7 +19,7 @@ const ROW_HEIGHT =
 /** The mark and the name: the left of every row. */
 function Name({ row }: { readonly row: OverviewRow }) {
   return (
-    <Group gap="sm" wrap="nowrap" w={220} style={{ flex: 'none' }}>
+    <Group gap="sm" wrap="nowrap" className={classes['name']}>
       <RowMarkIcon mark={row.mark} />
       <Text size="sm" fw={500}>
         {row.name}
@@ -72,7 +73,7 @@ export function OverviewRowView({ row }: { readonly row: OverviewRow }) {
     );
   const search = row.link.focus === null ? {} : { focus: row.link.focus };
   return (
-    <Box ref={ref}>
+    <Box ref={ref} className={classes['frame']}>
       <UnstyledButton
         // A flex box, so a row with one line sits in the middle of its height rather than at the top.
         display="flex"
@@ -91,16 +92,18 @@ export function OverviewRowView({ row }: { readonly row: OverviewRow }) {
         )}
       >
         <Group gap="md" wrap="nowrap" align="flex-start" flex={1} miw={0}>
-          <Name row={row} />
-          <Stack gap={2} style={{ flex: 1 }} miw={0}>
-            <ConnectionStatus tone={state.tone} label={state.label} />
-            {state.detail === null ? null : (
-              // One line, so a longer answer never makes the row taller than its placeholder; the whole is its title.
-              <Text size="xs" c="dimmed" truncate title={state.detail}>
-                {state.detail}
-              </Text>
-            )}
-          </Stack>
+          <Box className={classes['facts']}>
+            <Name row={row} />
+            <Stack gap={2} className={classes['state']}>
+              <ConnectionStatus tone={state.tone} label={state.label} />
+              {state.detail === null ? null : (
+                // One line where the row is wide, so a longer answer never makes it taller than its placeholder; the whole is its title.
+                <Text size="xs" c="dimmed" className={classes['detail']} title={state.detail}>
+                  {state.detail}
+                </Text>
+              )}
+            </Stack>
+          </Box>
           <IconChevronRight
             size={MARK_SIZE}
             aria-hidden

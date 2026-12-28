@@ -22,7 +22,7 @@ import { sameToken } from '../same-token';
 // visible window's next ask takes it; only then does a hidden window get it.
 
 /** How long a request waits for a visible window's ask before a hidden window may take it. */
-export const VISIBLE_WINDOW_GRACE_MS = 3_000;
+const VISIBLE_WINDOW_GRACE_MS = 3_000;
 
 export interface ScreenSpec {
   readonly shapeId: ShapeId;
@@ -44,8 +44,6 @@ export interface ScreenBrokerOptions {
   readonly claimWaitMs?: number;
   /** How long a request waits for its picture, from the moment it is made. */
   readonly renderTimeoutMs?: number;
-  /** How recently a window must have asked for work for a request to be worth making. */
-  readonly rendererFreshMs?: number;
 }
 
 /** A window's ask for work: whether it is in sight, and which window it is. */
@@ -104,7 +102,8 @@ const second = (ms: number): string => String(Math.round(ms / 100) / 10).replace
 export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBroker {
   const claimWaitMs = options.claimWaitMs ?? 25_000;
   const renderTimeoutMs = options.renderTimeoutMs ?? 20_000;
-  const rendererFreshMs = options.rendererFreshMs ?? 40_000;
+  // How recently a window must have asked for work for a request to be worth making.
+  const rendererFreshMs = 40_000;
 
   const open = new Map<string, Open>();
   const waiters: Waiter[] = [];

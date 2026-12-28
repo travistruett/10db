@@ -68,7 +68,6 @@ function entryOf(
     generations: [
       {
         number: generation.number,
-        state: 'live',
         address: app.address,
         port: app.port,
         host: app.host,

@@ -1,5 +1,7 @@
-import { Button, Group, Modal, Text } from '@mantine/core';
+import { Button, Modal, Text } from '@mantine/core';
 import { useSyncExternalStore } from 'react';
+import { ModalActions } from '../shell/modal-actions';
+import { createListeners } from '../shell/listeners';
 
 // The browser's confirm before a link from agent text opens. In the desktop app the shell asks
 // natively instead (`open_web_link`); this one serves Vite and the e2e, where no shell exists.
@@ -11,16 +13,11 @@ interface Pending {
 }
 
 let pending: Pending | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function set(next: Pending | null): void {
   pending = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  listeners.notify();
 }
 
 /**
@@ -42,7 +39,7 @@ function answer(open: boolean): void {
 
 /** Draws the browser confirm; mounted once beside the app's providers. */
 export function LinkConfirmHost() {
-  const current = useSyncExternalStore(subscribe, () => pending);
+  const current = useSyncExternalStore(listeners.subscribe, () => pending);
   return (
     <Modal
       opened={current !== null}
@@ -55,7 +52,7 @@ export function LinkConfirmHost() {
       <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
         {current?.url}
       </Text>
-      <Group justify="flex-end" mt="md">
+      <ModalActions>
         <Button
           variant="default"
           onClick={() => {
@@ -71,7 +68,7 @@ export function LinkConfirmHost() {
         >
           Open
         </Button>
-      </Group>
+      </ModalActions>
     </Modal>
   );
 }

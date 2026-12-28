@@ -1,21 +1,32 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseVerdict, type WorkstreamId } from '@10db/contracts';
-import { activeClaims, findOpenByFoldKey, getWorkstreamRow, listBaseGateVerdicts } from '@10db/db';
+import {
+  activeClaims,
+  findOpenByFoldKey,
+  getWorkstreamRow,
+  insertBatch,
+  insertWorkstream,
+  listBaseGateVerdicts,
+  listTasks,
+  moveTask,
+  patchWorkstream,
+  transitionBatch,
+} from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
+import { isolatedGitEnv, tempDir, waitFor, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { createBaseRedResume } from './base-red-resume';
+import { syncBaseRedCards } from './base-red-hold';
 import { baseRedKey } from './cards';
-import { createDeliveryJobs } from './jobs';
 
 /** Fails while the base has the file BROKEN; its output names no test, so its one key is `exit:1`. */
 const GATE = 'test ! -f BROKEN';
 const turn = { do: 'turn_complete' as const };
+const MODEL = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 let engine: TestEngine | null = null;
 afterEach(async () => {
@@ -24,24 +35,13 @@ afterEach(async () => {
 });
 
 describe('runs held on a red base branch', () => {
-  // Value: protects=a gate that fails only on its base's own failures holds the run on one card with no
-  // attempt, and when the base moves exactly one held run gates in the card's turn, its pass releases the
-  // rest and the card goes, across a restart, and a card its last run left another way is withdrawn;
-  // fails_when=a held run takes the fix loop or an attempt, both gate at once, recovery requeues one, a
-  // pass leaves the other held or the card open, or a cancelled run's card stays open; why_new=recovery
-  // and gate scheduling are core; no_claim=a worktree or copy's tip and fetch, or the File Fix Task answer.
   it('holds two runs on one card, gates one when the base moves, and releases the other on its pass', async () => {
     engine = await createTestEngine(
       { Alpha: [[turn], [turn]], Beta: [[turn]], Gamma: [[turn]] },
       { gateCommand: GATE },
     );
     const e = engine;
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, {
-        cwd: e.repoPath,
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');
@@ -100,16 +100,7 @@ describe('runs held on a red base branch', () => {
     await waitFor(() => [alpha, beta].every((id) => activeClaims(e.store.db, id).length === 0));
 
     // A restart leaves both waiting on the same card, and charges no recovery attempt.
-    await recoverOnStartup({
-      state: e.state,
-      inbox: e.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: e.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+    await recoverEngine(e);
     for (const id of [alpha, beta])
       expect(ws(id)).toMatchObject({
         state: 'WAITING_HUMAN',
@@ -151,5 +142,159 @@ describe('runs held on a red base branch', () => {
     await e.runner.idle();
     expect(ws(second).state).toBe('DONE');
     expect([alpha, beta].map((id) => ws(id).attempt)).toEqual([1, 0]);
+  });
+
+  it('holds the second of two unrelated runs in worktrees that fail the same test', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[turn]], Beta: [[turn]] },
+      {
+        gateCommand:
+          "test ! -f BROKEN || { mkdir -p .gate; echo ' FAIL  src/base.test.ts > holds' > .gate/test.log; " +
+          "echo 'FAILED test: make test (log .gate/test.log)'; exit 1; }",
+        workspaceMode: 'worktree',
+        delivery: 'pull_request',
+        prTitlePrefix: 'feat(app)',
+      },
+    );
+    const e = engine;
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
+    writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
+    git('add', 'BROKEN');
+    git('commit', '-q', '-m', 'break the base');
+    const broken = git('rev-parse', 'HEAD');
+    const worktrees = tempDir('base-red-worktrees');
+    const run = async (title: string, area: string) => {
+      const path = join(worktrees.path, title);
+      git('worktree', 'add', '-q', '-b', `batch/${title}`, path);
+      const batch = e.state.write((ctx) => {
+        const inserted = insertBatch(ctx, {
+          projectId: e.project.id,
+          title,
+          baseBranch: 'main',
+          worktreePath: realpathSync(path),
+        });
+        return transitionBatch(ctx, inserted.id, {
+          to: 'OPEN',
+          patch: { branch: `batch/${title}`, baseSha: broken },
+        });
+      });
+      const id = e.addTask(title, [area], [], undefined, batch.id).workstream.id;
+      e.launch(id);
+      await e.runner.idle();
+      return getWorkstreamRow(e.store.db, id);
+    };
+
+    expect(await run('Alpha', 'api')).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    expect(await run('Beta', 'ui')).toMatchObject({
+      state: 'WAITING_HUMAN',
+      attempt: 0,
+      nextAction: { kind: 'base_red', heldAt: broken },
+    });
+    expect(
+      listBaseGateVerdicts(e.store.db, e.project.id, e.project.gateCommand ?? ''),
+    ).toMatchObject([{ commitSha: broken, verdict: BaseVerdict.Red }]);
+    worktrees.cleanup();
+  });
+
+  it('raises no second card after File Fix Task, and never holds the fix task', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[turn], [turn]], 'main passes its checks again': [[turn]] },
+      { gateCommand: GATE },
+    );
+    const e = engine;
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
+    writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
+    git('add', 'BROKEN');
+    git('commit', '-q', '-m', 'break the base');
+    const alpha = e.addTask('Alpha').workstream.id;
+    for (const _ of ['records the base red', 'held']) {
+      e.launch(alpha);
+      await e.runner.idle();
+    }
+    const held = getWorkstreamRow(e.store.db, alpha).nextAction;
+    if (held.kind !== 'base_red') throw new Error('Alpha is not held');
+    const key = baseRedKey(e.project.id, held.branch);
+
+    e.inbox.answer(held.inboxId, { choice: 'File Fix Task' });
+    const tasks = () => listTasks(e.store.db, e.project.id).length;
+    const filed = tasks();
+    await createBaseRedResume({
+      state: e.state,
+      git: createGit(),
+      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
+      clock: e.clock,
+      onLaneFreed: () => undefined,
+      logger: silentLogger,
+    }).tick();
+
+    expect(findOpenByFoldKey(e.store.db, e.project.id, key)).toBeUndefined();
+    expect(getWorkstreamRow(e.store.db, alpha).nextAction).toMatchObject({
+      inboxId: held.inboxId,
+    });
+    expect(tasks()).toBe(filed);
+
+    // The base's own failure is the fix task's to fix: held with the others, nothing would fix the base.
+    const fix = listTasks(e.store.db, e.project.id).find((t) =>
+      t.title.includes('passes its checks'),
+    );
+    if (fix === undefined) throw new Error('no fix task was filed');
+    await waitFor(() => activeClaims(e.store.db, alpha).length === 0);
+    const run = e.state.write((ctx) => {
+      moveTask(ctx, fix.id, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, fix.id, { first: MODEL });
+    }).id;
+    e.launch(run);
+    await e.runner.idle();
+    expect(getWorkstreamRow(e.store.db, run)).toMatchObject({
+      attempt: 1,
+      nextAction: { kind: 'fix' },
+    });
+  });
+
+  it('counts every failure on the card, and files a fix task while the one held run gates', async () => {
+    engine = await createTestEngine({ Alpha: [[turn], [turn]] }, { gateCommand: GATE });
+    const e = engine;
+    const commit = (file: string): void => {
+      writeFileSync(join(e.repoPath, file), 'x');
+      for (const args of [
+        ['add', file],
+        ['commit', '-q', '-m', file],
+      ])
+        execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
+    };
+    commit('BROKEN');
+    const alpha = e.addTask('Alpha').workstream.id;
+    for (const _ of ['records the base red', 'held']) {
+      e.launch(alpha);
+      await e.runner.idle();
+    }
+    const held = getWorkstreamRow(e.store.db, alpha).nextAction;
+    if (held.kind !== 'base_red') throw new Error('Alpha is not held');
+    const card = () =>
+      findOpenByFoldKey(e.store.db, e.project.id, baseRedKey(e.project.id, held.branch));
+
+    // A turn held again on twelve failures, then the timer's sync, which reads the runs' ten.
+    const keys = Array.from({ length: 12 }, (_, i) => `test ${String(i)}`);
+    e.state.write((w) => {
+      patchWorkstream(w, alpha, null, { nextAction: { ...held, keys: keys.slice(0, 10) } });
+      syncBaseRedCards(w, e.project.id, held.branch, { commit: held.heldAt, keys });
+    });
+    expect(card()?.body).toContain('and 2 more');
+    e.state.write((w) => syncBaseRedCards(w, e.project.id, held.branch));
+    expect(card()?.body).toContain('and 2 more');
+
+    commit('other');
+    await createBaseRedResume({
+      state: e.state,
+      git: createGit(),
+      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
+      clock: e.clock,
+      onLaneFreed: () => undefined,
+      logger: silentLogger,
+    }).tick();
+    expect(getWorkstreamRow(e.store.db, alpha).nextAction.kind).toBe('verify');
+    const tasks = listTasks(e.store.db, e.project.id).length;
+    e.inbox.answer(held.inboxId, { choice: 'File Fix Task' });
+    expect(listTasks(e.store.db, e.project.id)).toHaveLength(tasks + 1);
   });
 });

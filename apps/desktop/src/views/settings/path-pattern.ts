@@ -1,7 +1,6 @@
 export interface PathPatternText {
   /** The pattern in plain words, as a folder pattern. */
   readonly words: string;
-  /** A path the pattern matches. */
   readonly example: string;
 }
 

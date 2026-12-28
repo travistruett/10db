@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { DaemonRequestError } from '../../daemon/client';
+import { PatchError } from './patch-error';
 import { useDecisionModels, usePatchJudge } from '../../daemon/judge-queries';
 import { ControlLoading } from '../../shell/page-loading';
 import { formatDecisionUsd } from './decision-numbers';
@@ -162,13 +163,7 @@ export function DecisionModelPicker({
           </Text>
         </Group>
       )}
-      {patch.isError ? (
-        <Text size="xs" c="red" role="alert">
-          {patch.error instanceof DaemonRequestError
-            ? patch.error.message
-            : "Couldn't reach the daemon."}
-        </Text>
-      ) : null}
+      {patch.isError ? <PatchError error={patch.error} /> : null}
       {savedModel?.cantCall ? (
         <Text size="xs" c="yellow.8">
           {savedModel.cantCall}

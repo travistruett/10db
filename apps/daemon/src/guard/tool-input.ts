@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-/** A tool's input as it arrives: an object of untyped JSON values. */
 export const ToolInput = z.record(z.string(), z.unknown());
 
 /** Reads a string field from a tool's input, which arrives as untyped JSON. */

@@ -94,12 +94,7 @@ export function DecisionModelsView() {
         <Stack gap="sm">
           <SectionHeading title="Time and Cost" line="Rings mark the model each decision uses." />
           <RaisedPanel padded>
-            <DecisionModelsChart
-              points={series.points}
-              freeX={series.freeX}
-              models={modelList}
-              height={300}
-            />
+            <DecisionModelsChart points={series.points} freeX={series.freeX} models={modelList} />
           </RaisedPanel>
           <Text size="xs" c="dimmed">
             Past the dashed line 10db gives up on a model and applies today&apos;s rule.

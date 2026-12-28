@@ -23,6 +23,7 @@ import {
   type ShapeProposalKind,
 } from '@10db/contracts';
 import {
+  canonicalJson,
   findDocument,
   getAttachmentRevision,
   getShapeEntry,
@@ -43,7 +44,6 @@ import {
 } from '@10db/db';
 import { PIN_IMPORTED } from '../shape';
 import {
-  canonicalJson,
   findingContent,
   loadStoredRecord,
   proposalBodyText,

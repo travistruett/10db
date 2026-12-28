@@ -264,7 +264,14 @@ export const RouterCheckAnswer = z.strictObject({
   /** The door's `now`, unix seconds; null without an answer. */
   doorTime: z.int().nonnegative().nullable(),
   /** What the Worker's own Cloudflare token may do. */
-  token: z.strictObject({ tunnels: z.boolean(), dns: z.boolean(), wide: z.boolean() }),
+  token: z.strictObject({
+    tunnels: z.boolean(),
+    dns: z.boolean(),
+    /** The token can see a Worker, so it can do more than tunnels and DNS. */
+    seesWorkers: z.boolean().optional(),
+    /** What some deployed Workers send in place of `seesWorkers`: true for every token, so nothing reads it. */
+    wide: z.boolean().optional(),
+  }),
 });
 export type RouterCheckAnswer = z.infer<typeof RouterCheckAnswer>;
 
@@ -298,19 +305,6 @@ export const PutLinkBody = z.strictObject({
   ended: z.literal(true).optional(),
 });
 export type PutLinkBody = z.infer<typeof PutLinkBody>;
-
-export const ReviewSessionDto = z.strictObject({
-  id: ReviewSessionId,
-  startedAt: Timestamp,
-  lastSeenAt: Timestamp,
-});
-export type ReviewSessionDto = z.infer<typeof ReviewSessionDto>;
-
-export const LinkSessionsAnswer = z.strictObject({
-  v: V,
-  sessions: z.array(ReviewSessionDto).max(1_000),
-});
-export type LinkSessionsAnswer = z.infer<typeof LinkSessionsAnswer>;
 
 /** At most 50 Sends of 8 notes a link; one pull carries at most this many. */
 export const REVIEW_MAIL_MAX = 400;
@@ -381,9 +375,6 @@ export const ShellEnterRefusal = {
 } as const;
 export type ShellEnterRefusal = (typeof ShellEnterRefusal)[keyof typeof ShellEnterRefusal];
 
-export const ShellEnterRefused = z.strictObject({ v: V, error: z.enum(ShellEnterRefusal) });
-export type ShellEnterRefused = z.infer<typeof ShellEnterRefused>;
-
 export const ShellSendAnswer = z.strictObject({
   v: V,
   notes: z
@@ -394,13 +385,6 @@ export type ShellSendAnswer = z.infer<typeof ShellSendAnswer>;
 
 export const ShellTicketBody = z.strictObject({ v: V });
 export type ShellTicketBody = z.infer<typeof ShellTicketBody>;
-
-export const ShellTicketAnswer = z.strictObject({ v: V, ticket: Ticket });
-export type ShellTicketAnswer = z.infer<typeof ShellTicketAnswer>;
-
-/** The asleep page's `postMessage` to the shell. */
-export const ShellAsleepMessage = z.strictObject({ v: V, kind: z.literal('asleep') });
-export type ShellAsleepMessage = z.infer<typeof ShellAsleepMessage>;
 
 // Links on the Mac (§3, §8): `/review-links` and the rows behind it
 
@@ -423,9 +407,6 @@ export const ReviewGenerationState = {
 } as const;
 export type ReviewGenerationState =
   (typeof ReviewGenerationState)[keyof typeof ReviewGenerationState];
-
-export const ReviewLinkMode = { Builder: 'builder', Triage: 'triage' } as const;
-export type ReviewLinkMode = (typeof ReviewLinkMode)[keyof typeof ReviewLinkMode];
 
 /**
  * How a project's guest build is previewed (§3.4). A field it leaves out takes its default, so a project
@@ -495,17 +476,13 @@ export const ReviewLinkDto = z.strictObject({
   route: LinkRoute,
   name: z.string(),
   label: ReviewLabel,
-  hostname: Hostname,
   state: z.enum(ReviewLinkState),
   failure: z.string().nullable(),
-  following: z.boolean(),
   /** A later turn has settled for this page in this pass. A hand edit need not have a turn. */
   hasLaterTurns: z.boolean().optional(),
-  passwordSet: z.boolean(),
   liveGeneration: z.int().positive().nullable(),
   createdAt: Timestamp,
   expiresAt: Timestamp,
-  endedAt: Timestamp.nullable(),
   routerToldAt: Timestamp.nullable(),
   /** Null unless the link is Creating. */
   progress: z.enum(ReviewLinkProgress).nullable(),
@@ -552,19 +529,12 @@ export const ReviewNoteDto = z.strictObject({
   openingRouteOnly: z.literal(true).optional(),
   pick: z.strictObject({ tag: z.string(), text: z.string() }).nullable(),
   text: NoteText,
-  generation: Generation,
-  receivedAt: Timestamp,
   late: z.boolean(),
   closed: z.boolean(),
   crop: z.enum(ReviewCropState),
   cropScreenId: TaskScreenId.nullable(),
 });
 export type ReviewNoteDto = z.infer<typeof ReviewNoteDto>;
-
-export const ReviewNotesSentBody = z.strictObject({
-  noteIds: z.array(ReviewNoteId).min(1).max(REVIEW_MAIL_MAX),
-});
-export type ReviewNotesSentBody = z.infer<typeof ReviewNotesSentBody>;
 
 /** `InboxItemDto.detail` of a Feedback card. */
 export const FeedbackCardDetail = z.strictObject({
@@ -581,10 +551,6 @@ export type FeedbackCardDetail = z.infer<typeof FeedbackCardDetail>;
 
 export const FeedbackChoice = { MakeTask: 'make_task', Dismiss: 'dismiss' } as const;
 export type FeedbackChoice = (typeof FeedbackChoice)[keyof typeof FeedbackChoice];
-
-/** `review_link.changed`: a link, a generation or a note changed. Never the address. */
-export const ReviewLinkChangedData = z.object({ linkId: ReviewLinkId, projectId: ProjectId });
-export type ReviewLinkChangedData = z.infer<typeof ReviewLinkChangedData>;
 
 // The picker's channel: `postMessage` between the app's frame and the shell. Plain types, no schema: the
 // picker and the shell import types only and check each field by hand; the Worker parses the Send.
@@ -708,8 +674,6 @@ export const ConnectReviewRouterBody = z.strictObject({
 export type ConnectReviewRouterBody = z.infer<typeof ConnectReviewRouterBody>;
 
 export const ReviewRoadTestDto = z.strictObject({
-  ok: z.boolean(),
-  at: Timestamp,
   failure: z.enum(ReviewRoadFailure).nullable(),
   clockSkewSeconds: z.number().nullable(),
   warnings: z.array(z.enum(ReviewRoadWarning)),

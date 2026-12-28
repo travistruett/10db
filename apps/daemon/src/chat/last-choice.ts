@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   deleteAppSetting,
   getAppSetting,
+  readAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -15,8 +16,7 @@ const lastChoiceKey = (projectId: ProjectId): string => `chat-work-last-choice:$
 
 /** Null before the first answer, or when what is stored is not a place the builder can answer with. */
 export function readLastChoice(db: DbReader, projectId: ProjectId): ChosenPlace | null {
-  const stored = ChosenPlace.safeParse(getAppSetting(db, lastChoiceKey(projectId)));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, lastChoiceKey(projectId), ChosenPlace, null);
 }
 
 /** Written in the same transaction as the place it answered. */
@@ -28,8 +28,7 @@ const askedForKey = (chatId: ChatId): string => `chat-work-asked-for:${chatId}`;
 
 /** What made the session ask where it works; an edit when nothing was recorded. */
 export function readAskedFor(db: DbReader, chatId: ChatId): FirstChangeKind {
-  const stored = z.enum(FirstChangeKind).safeParse(getAppSetting(db, askedForKey(chatId)));
-  return stored.success ? stored.data : FirstChangeKind.Edit;
+  return readAppSetting(db, askedForKey(chatId), z.enum(FirstChangeKind), FirstChangeKind.Edit);
 }
 
 const askedBothKey = (chatId: ChatId): string => `chat-work-asked-both:${chatId}`;

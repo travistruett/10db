@@ -5,7 +5,7 @@ import {
   type RunningApp,
   type TaskId,
 } from '@10db/contracts';
-import { CardTier, type NoticeInput } from '../inbox';
+import type { NoticeInput } from '../inbox';
 
 // A copy app no one has looked at stops. Its copy stays and a notice, not a card, says so: starting it again is
 // Open Preview. Looking is a lease, a Preview window the shell reports once a minute, or the builder opening it.
@@ -34,7 +34,6 @@ export function idleStopNotice(input: {
   readonly label: string;
 }): NoticeInput {
   return {
-    tier: CardTier.Notice,
     projectId: input.projectId,
     taskId: input.taskId,
     key: `app-idle:${input.copyId}`,

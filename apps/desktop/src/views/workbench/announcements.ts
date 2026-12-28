@@ -26,9 +26,13 @@ export function announcements(
   before: readonly AnnouncedPage[],
   now: readonly AnnouncedPage[],
 ): string[] {
-  const was = new Map(before.map((page) => [page.taskId, page.status]));
+  const was = new Map(before.map((page) => [page.taskId, page]));
   return now.flatMap((page) => {
     const say = SAID[page.status];
-    return say === undefined || was.get(page.taskId) === page.status ? [] : [say(page)];
+    const past = was.get(page.taskId);
+    // A page that stays asking asks something new when its line changes: a question to a permission.
+    const same =
+      past?.status === page.status && (page.status !== PageStatus.Asks || past.line === page.line);
+    return say === undefined || same ? [] : [say(page)];
   });
 }

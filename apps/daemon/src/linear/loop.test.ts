@@ -71,7 +71,6 @@ function land(taskId: TaskId, read: 'met' | 'product_call'): void {
     unasked: null,
     sentBack: false,
     reviewFollows: true,
-    tryIt: false,
   };
   store.write((ctx) => {
     insertEvidence(ctx, {

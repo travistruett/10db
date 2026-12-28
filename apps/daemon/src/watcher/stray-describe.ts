@@ -3,7 +3,6 @@ import { isEnvSecretName } from './strays';
 
 /** What a stray-write card tells the builder about a file, in plain words. */
 export interface StrayDescription {
-  /** What the file is for. */
   readonly purpose: string;
   /** What probably wrote it. */
   readonly writer: string;
@@ -90,7 +89,6 @@ const ROWS: readonly StrayRow[] = [
   },
 ];
 
-/** What the card says about `rel`. */
 export function describeStray(rel: string): StrayDescription {
   return ROWS.find((candidate) => candidate.matches(rel))?.description ?? FALLBACK;
 }

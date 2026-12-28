@@ -1,9 +1,7 @@
 import {
   ConflictError,
-  ConversationItemKind,
   DeniedBy,
   LinearVia,
-  parseItemBody,
   ReporterToolName,
   TaskId,
   TrustSurface,
@@ -11,10 +9,14 @@ import {
   type Effort,
   type Provider,
   type ProjectId,
-  type SessionId,
 } from '@10db/contracts';
 import { getProject, listPrecedents, type ConversationRow } from '@10db/db';
-import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
+import {
+  pictureLimitsFor,
+  type ExploreOwnerHooks,
+  type ExploreStart,
+  runOwnerHooks,
+} from '../conversation';
 import { usesClaudeAiConnectors, type AccountExpectation } from '../environment';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -98,7 +100,6 @@ export interface ReporterHooksDeps {
   launch(projectId: ProjectId, accountId: AccountId): ReporterLaunch;
   prepare(input: {
     readonly projectId: ProjectId;
-    readonly sessionId: SessionId;
     readonly harness: Provider;
     readonly env: Readonly<Record<string, string>>;
   }): Promise<ReporterPrepared>;
@@ -155,7 +156,6 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
     const harness = launch.account.harness;
     const prepared = await deps.prepare({
       projectId: conv.projectId,
-      sessionId: start.sessionId,
       harness,
       env: launch.env,
     });
@@ -288,6 +288,9 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
   return {
     freshAtContextPct: FRESH_AT_CONTEXT_PCT,
 
+    ...runOwnerHooks({ runs: deps.runs, describe, build }),
+
+    // A refused key is told to the run apart from any other reason.
     async spec(conv, start) {
       try {
         return await build(conv, start);
@@ -302,35 +305,11 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
       }
     },
 
-    describeModel(conv) {
-      try {
-        return describe(conv).view;
-      } catch (error) {
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
-
     // A run on a stand-in is that account's session: its usage, its limit, and its Linear answers.
     account: (conv) => deps.runs.accountOf(conv.id),
 
     // A run is told what is owed in its first message, so there is nothing to carry over.
     digest: () => '',
     keepsResume: () => false,
-
-    outgoing(_conv, item) {
-      const text =
-        item.kind === ConversationItemKind.Message ? parseItemBody(item.kind, item.body).text : '';
-      return { text, images: [], blocks: [], sent: () => undefined };
-    },
-
-    onTurnEnded(conv, end) {
-      deps.runs.turnEnded(conv, end);
-      return Promise.resolve();
-    },
-
-    onState(conv, to) {
-      deps.runs.stateChanged(conv, to);
-    },
   };
 }

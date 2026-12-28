@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { LinkedTaskView } from './api-views';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
-import { read } from './detail-commands';
+import { read } from './checked-call';
 import { TendbError } from './errors';
 import { parkedOf } from './parked';
 import { onlyProjectByRef } from './project-ref';
@@ -11,7 +11,6 @@ import { onlyProjectByRef } from './project-ref';
 const LINKED_USAGE = usageOf('linked');
 /** The shape `linked` prints; it goes up when a field is renamed or removed. */
 const LINKED_FORMAT = 1;
-/** The most keys one call takes. */
 const MAX_KEYS = 100;
 /** A Linear issue key: the team's key, a dash and the issue's number. */
 const ISSUE_KEY = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;

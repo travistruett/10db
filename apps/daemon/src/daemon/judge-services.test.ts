@@ -17,8 +17,6 @@ import { createJudge } from '../judge';
 import { silentLogger } from '../log';
 import { createJudgeCredentialReader, createJudgeServices } from './judge-services';
 
-// Value: protects=who answers crosses_limit: Decisions move to another account only once its default model answers a test decision, and then every decision runs on that model; fails_when=a switch saves an account whose model can't answer, or leaves a decision on the old account's model; why_new=core: it changes who answers crosses_limit; no_claim=a live Anthropic or Bedrock call answers
-
 const ANTHROPIC_VALUE = 'stand-in-one';
 const ROUTER_VALUE = 'stand-in-two';
 
@@ -174,7 +172,6 @@ it('a switch whose default model fails the test is refused and changes nothing; 
   ]);
 });
 
-// Value: protects=the limits decisions run on a model that answers yes/no questions; fails_when=PATCH /judge tests crosses_limit's model with a choice, so a model that can't answer a noul is saved and every limits call falls to the rules floor; why_new=core: it decides who answers crosses_limit; no_claim=OpenRouter's decisions endpoint answers a noul
 it('a model that answers choices but not yes/no questions is refused for crosses_limit and saved for task_rigor', async () => {
   const anthropic = anthropicWithModels();
   state.write((ctx) => patchJudgeConfig(ctx, { accountId: anthropic.id }));

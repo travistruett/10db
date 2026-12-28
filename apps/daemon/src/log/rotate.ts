@@ -18,7 +18,6 @@ const ROTATION_CHECK_MS = 60 * 60 * 1000;
 
 /** The daemon's log file: a write after it ended or failed is dropped, never thrown. */
 export interface LogFile {
-  /** What the logger writes to. */
   readonly destination: DestinationStream;
   /** Checks the log's size every hour on `clock`, rotating it and reopening the stream when it is over. */
   keepRotated(clock: { setTimeout(fn: () => void, ms: number): { cancel(): void } }): void;

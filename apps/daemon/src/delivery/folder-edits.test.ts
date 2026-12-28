@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { CopyWait, EventType } from '@10db/contracts';
 import { insertSession, insertWorkstream } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { opened } from '../../test/delivery-worlds';
 import { createInboxService } from '../inbox';
@@ -15,10 +15,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A cancelled run of Your folder whose session logged these tool calls (`[tool, target]`). */
 function cancelledRun(title: string, calls: readonly (readonly [string, string])[]) {
   const task = h.addTask(title);

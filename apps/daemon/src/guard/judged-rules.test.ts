@@ -40,7 +40,7 @@ const EVERY_HAZARD = [
 ];
 const UNCLAIMED = { claims: AREA_CLAIM };
 
-function judgeAs(judge: JudgeKind, row: Row): Answer {
+function verdictAs(judge: JudgeKind, row: Pick<Row, 'tool' | 'input' | 'extra'>) {
   return judgePreToolUse({
     judge,
     coveredByAllowRule: false,
@@ -57,8 +57,10 @@ function judgeAs(judge: JudgeKind, row: Row): Answer {
       loginConfigDir: login.path,
     }),
     ...row.extra,
-  }).decision;
+  });
 }
+
+const judgeAs = (judge: JudgeKind, row: Row): Answer => verdictAs(judge, row).decision;
 
 const bash = (
   name: string,
@@ -250,11 +252,7 @@ const OTHER_ROWS: readonly Row[] = [
     name: "an edit of a page the lane doesn't hold",
     tool: 'Write',
     input: { file_path: 'src/settings/page.tsx', content: 'x' },
-    extra: {
-      areas: PASS_AREAS,
-      claims: [{ kind: ClaimKind.Area, name: 'src' }],
-      inPass: { pages: ['settings'], baseBranch: 'main' },
-    },
+    extra: PASS,
     rules: 'deny',
     judged: 'deny',
   },
@@ -299,11 +297,7 @@ const OTHER_ROWS: readonly Row[] = [
       ['a branch switch in a pass', 'git checkout -b side', 'deny'],
     ] as const
   ).map(([name, command, answer]) => bash(name, command, answer, answer, PASS)),
-  bash('a deploy in a pass', 'vercel deploy --prod', 'deny', 'allow', {
-    areas: PASS_AREAS,
-    claims: [{ kind: ClaimKind.Area, name: 'src' }],
-    inPass: { pages: ['settings'], baseBranch: 'main' },
-  }),
+  bash('a deploy in a pass', 'vercel deploy --prod', 'deny', 'allow', PASS),
 ];
 
 const ROWS: readonly Row[] = [...SHELL_ROWS, ...MATRIX_ROWS, ...OTHER_ROWS];
@@ -445,17 +439,10 @@ const TOOL_ROWS: readonly Row[] = [
 describe('a deploy under an allow rule', () => {
   it('the hook settles it under every judge, so no classifier or card follows', () => {
     for (const judge of Object.values(JudgeKind)) {
-      const verdict = judgePreToolUse({
-        judge,
-        coveredByAllowRule: true,
-        toolName: 'Bash',
-        toolInput: { command: 'vercel deploy --prod' },
-        repoPath: repo.path,
-        areas: AREAS,
-        hazards: DEFAULT_HAZARDS,
-        claims: EVERY_HAZARD,
-        readOnly: false,
-        protectedPaths: [],
+      const verdict = verdictAs(judge, {
+        tool: 'Bash',
+        input: { command: 'vercel deploy --prod' },
+        extra: { coveredByAllowRule: true, protectedPaths: [] },
       });
       expect
         .soft(verdict.decision === 'allow' ? verdict.settled : verdict.reason, judge)
@@ -476,18 +463,10 @@ describe('a read-only line under each judge', () => {
       for (const judge of Object.values(JudgeKind)) {
         const settled = judge !== JudgeKind.Tendb;
         const label = `${command} (${judge})`;
-        const verdict = judgePreToolUse({
-          judge,
-          coveredByAllowRule: false,
-          toolName: 'Bash',
-          toolInput: { command },
-          repoPath: repo.path,
-          areas: AREAS,
-          hazards: DEFAULT_HAZARDS,
-          claims: EVERY_HAZARD,
-          readOnly: false,
-          protectedPaths: [],
-          fileAccess: access,
+        const verdict = verdictAs(judge, {
+          tool: 'Bash',
+          input: { command },
+          extra: { fileAccess: access, protectedPaths: [] },
         });
         expect.soft(verdict.decision, label).toBe('allow');
         expect

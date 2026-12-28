@@ -18,8 +18,8 @@ export interface PreviewLoad {
 export interface PreviewState {
   /** How the pass's last judged load went; null before any. */
   readonly preview: PassPreview | null;
-  /** The task's open mark, with how many turns running its preview stayed broken. */
-  readonly mark: { readonly turns: number } | null;
+  /** Whether the task has an open mark: its preview was broken on an earlier turn. */
+  readonly mark: boolean;
   /** Whether another page the pass holds has an open mark. */
   readonly otherMarks: boolean;
   /** Whether the header says the preview is broken with no turn named. */
@@ -33,8 +33,6 @@ export interface PreviewStep {
   /** The pass's preview after the load. */
   readonly preview: PassPreview | null;
   readonly mark: MarkStep;
-  /** The task broke the preview on two turns running or more: offer it a separate copy. */
-  readonly offerMove: boolean;
   /** The header's notice that the preview is broken with no turn named. */
   readonly unnamed: 'set' | 'clear' | 'keep';
 }
@@ -42,15 +40,14 @@ export interface PreviewStep {
 const keep = (preview: PassPreview | null): PreviewStep => ({
   preview,
   mark: 'none',
-  offerMove: false,
   unnamed: 'keep',
 });
 
 /** The preview after a clean load: clean once no page the pass holds is marked. */
 function cleanStep(state: PreviewState, mark: MarkStep, marksLeft: boolean): PreviewStep {
   return marksLeft
-    ? { preview: state.preview, mark, offerMove: false, unnamed: 'keep' }
-    : { preview: PassPreview.Clean, mark, offerMove: false, unnamed: 'clear' };
+    ? { preview: state.preview, mark, unnamed: 'keep' }
+    : { preview: PassPreview.Clean, mark, unnamed: 'clear' };
 }
 
 /** What one load of a task's page route does to the pass's preview, the task's mark and the header. */
@@ -68,28 +65,16 @@ export function previewStep(state: PreviewState, load: PreviewLoad): PreviewStep
     load.outcome === ShotOutcome.NotFound;
   if (load.kind !== ScreenKind.Turn) {
     if (broken) return keep(PassPreview.Broken);
-    return state.mark === null && !state.otherMarks
-      ? cleanStep(state, 'none', false)
-      : keep(state.preview);
+    return !state.mark && !state.otherMarks ? cleanStep(state, 'none', false) : keep(state.preview);
   }
-  if (!broken)
-    return state.mark === null
-      ? cleanStep(state, 'none', state.otherMarks)
-      : cleanStep(state, 'mend', state.otherMarks);
-  if (state.mark !== null)
-    return {
-      preview: PassPreview.Broken,
-      mark: 'count',
-      offerMove: state.mark.turns + 1 >= 2,
-      unnamed: 'keep',
-    };
+  if (!broken) return cleanStep(state, state.mark ? 'mend' : 'none', state.otherMarks);
+  if (state.mark) return { preview: PassPreview.Broken, mark: 'count', unnamed: 'keep' };
   if (state.preview === PassPreview.Clean)
-    return { preview: PassPreview.Broken, mark: 'open', offerMove: false, unnamed: 'keep' };
+    return { preview: PassPreview.Broken, mark: 'open', unnamed: 'keep' };
   if (state.otherMarks) return keep(PassPreview.Broken);
   return {
     preview: PassPreview.Broken,
     mark: 'none',
-    offerMove: false,
     unnamed: state.unnamed ? 'keep' : 'set',
   };
 }

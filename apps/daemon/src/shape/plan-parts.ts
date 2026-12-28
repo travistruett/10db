@@ -3,12 +3,12 @@ import { join, resolve as resolvePath } from 'node:path';
 import type { Provider } from '@10db/contracts';
 import {
   ConversationItemKind,
-  EventType,
+  isFromAgent,
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeOrigin,
   parseItemBody,
-  isShapePictureType,
+  isShapeImage,
   ShapeFileKind,
   type ConversationFileId,
   type ShapeId,
@@ -16,6 +16,7 @@ import {
 import { HARNESS_TRAITS } from '../environment';
 import {
   getItem,
+  emitShapeChanged,
   getShape,
   insertShapeMessage,
   listQueuedTurnStarters,
@@ -23,8 +24,8 @@ import {
   listShapeFiles,
   listShapeMessages,
   listUntoldShapeFiles,
-  markShapeFilesTold,
-  markShapeFilesUnreadableTold,
+  markFilesTold,
+  markFilesUnreadableTold,
   markShapeLinksSizeTold,
   patchShape,
   type ConversationItemRow,
@@ -65,11 +66,11 @@ import type {
   ShapeToolResult,
   ShapeVerdict,
 } from '../sessions';
-import { PLAN_RESEARCHER, type ShapeAccess } from './confinement';
+import type { ShapeAccess } from './confinement';
 import { convertedStateNote } from './converted-state';
 import { buildDigest } from './digest';
 import { asImage } from './dropped-files';
-import { shapeSystemPrompt, shapeToolset } from './policy';
+import { shapeSystemPrompt, shapeAgents } from './policy';
 import {
   carriedNotice,
   countRefusal,
@@ -266,7 +267,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
             ? ''
             : ` — ${pathReasonText(reason, budget.limits)}${reason === 'too-many' ? '' : '; Read it'}`;
         // An image's id is what `attach` takes to pin it as a mock-up.
-        const pin = isShapePictureType(file.mediaType) ? ` — file id ${file.id}` : '';
+        const pin = isShapeImage(file.mediaType) ? ` — file id ${file.id}` : '';
         return `[file] ${file.storedPath} (${file.name})${asked}${pin}`;
       }),
     ].join('\n');
@@ -356,7 +357,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           unreadable.limits,
         ),
       );
-      markShapeFilesUnreadableTold(
+      markFilesUnreadableTold(
         ctx,
         unreadable.files.map((f) => f.id),
       );
@@ -377,7 +378,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     if (file?.unreadableToldAt !== null) return;
     state.write((ctx) => {
       notice(ctx, shapeId, refusedImageNotice(noticeName(file), limits));
-      markShapeFilesUnreadableTold(ctx, [file.id]);
+      markFilesUnreadableTold(ctx, [file.id]);
     });
   };
 
@@ -466,11 +467,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     systemPrompt: shapeSystemPrompt,
 
     agents(sandboxed, subagents) {
-      if (!subagents) return {};
-      const { agents } = shapeToolset(sandboxed);
-      return Object.fromEntries(
-        Object.entries(agents).filter(([name]) => name !== PLAN_RESEARCHER),
-      );
+      return subagents ? shapeAgents(sandboxed) : {};
     },
 
     filesDir(shapeId) {
@@ -500,7 +497,8 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         // charged to this one. This line marks it instead.
         say(shapeId, ShapeMessageKind.Tool, FRESH_START_LINE, ShapeMessageAuthor.Claude);
       // A session that never heard the conversation is told what the builder has said so far: the
-      // builder's messages before the first one it is sent, by their place in the transcript.
+      // builder's messages before the first one it is sent, by their place in the transcript. An agent's is
+      // left out: it never shares a turn with the builder's.
       if (start.resume === null && !spoken) {
         const first = listQueuedTurnStarters(state.db, conv.id)[0];
         const at = first === undefined ? -1 : transcript.findIndex((m) => m.id === first.id);
@@ -508,7 +506,10 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           ...transcript
             .slice(0, at < 0 ? transcript.length : at)
             .filter(
-              (m) => m.author === ShapeMessageAuthor.Builder && m.kind === ShapeMessageKind.Text,
+              (m) =>
+                m.author === ShapeMessageAuthor.Builder &&
+                m.kind === ShapeMessageKind.Text &&
+                !isFromAgent(m.body),
             )
             .map((m) => `[m:${m.id}] ${m.body}`),
         );
@@ -542,7 +543,11 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         converted: convertedStateNote(state.db, shapeId),
       };
       const budget: Budget = {
-        limits: session.limits,
+        // The message's own pictures have used their share of what one message carries.
+        limits: {
+          ...session.limits,
+          messageMaxBytes: session.limits.messageMaxBytes - (session.carrying ?? 0),
+        },
         spent:
           (session.fresh ? 0 : inlineBytesSpent(state, deps.filesDir, shapeId, session.limits)) +
           (session.carrying ?? 0),
@@ -572,7 +577,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         sent(ctx) {
           // Marked told in the write that marks the starter pushed, so a restart neither loses nor
           // repeats what it carried.
-          markShapeFilesTold(
+          markFilesTold(
             ctx,
             shown.map((f) => f.id),
           );
@@ -580,12 +585,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           turn.notes.splice(0, intake.notes.length);
           warnUnreadable(ctx, shapeId, unreadable);
           // The screen reads the view again: a turn has begun.
-          ctx.emit({
-            type: EventType.ShapeChanged,
-            entityType: 'shape',
-            entityId: shapeId,
-            data: { projectId: getShape(ctx.tx, shapeId).projectId },
-          });
+          emitShapeChanged(ctx, shapeId);
         },
       };
     },

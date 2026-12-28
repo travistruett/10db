@@ -97,19 +97,17 @@ export function RunRowMenu({
             hint="Checks the same thing now and files a new report."
           />
         </Menu.Item>
-        {run.topicId === null ? (
-          <Menu.Item
-            onClick={() => {
-              onPicked();
-              void navigate({ to: '/radar/topics/new', search: { from: run.id } });
-            }}
-          >
-            <MenuItemText
-              label="Check This Regularly"
-              hint="Makes a topic from this check, so Radar repeats it on a schedule and reports only what changed."
-            />
-          </Menu.Item>
-        ) : null}
+        <Menu.Item
+          onClick={() => {
+            onPicked();
+            void navigate({ to: '/radar/topics/new', search: { from: run.id } });
+          }}
+        >
+          <MenuItemText
+            label="Check This Regularly"
+            hint="Makes a topic from this check, so Radar repeats it on a schedule and reports only what changed."
+          />
+        </Menu.Item>
         {run.topicId === null && settled(run) ? (
           <Menu.Item
             disabled={archive.isPending}

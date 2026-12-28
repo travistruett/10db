@@ -1,6 +1,6 @@
 import {
+  ANSWERED_STATES,
   BuilderOwns,
-  InboxState,
   PASS_MOVE_TO_COPY_CHOICE,
   PASS_NOT_NOW_CHOICE,
   PassMoveToCopyDetail,
@@ -13,6 +13,7 @@ import {
   type TaskId,
   type WorkstreamId,
   Urgency,
+  errorText,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -43,9 +44,8 @@ const moveToCopyKey = (taskId: TaskId): string => `pass-move-copy:${taskId}`;
 function notNowAnswered(db: DbReader, pass: PassDto, taskId: TaskId): InboxItemDto | undefined {
   return listInbox(db, {
     projectId: pass.projectId,
-    states: [InboxState.Answered, InboxState.Delivering, InboxState.Resolved],
+    states: [...ANSWERED_STATES],
   }).find((item) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const detail = PassMoveToCopyDetail.safeParse(item.detail);
     return (
       detail.success &&
@@ -93,21 +93,12 @@ export function askMoveToCopy(
 ): {
   readonly inboxId: InboxItemId;
   readonly notNow: boolean;
-  /** A broken preview met the task's open hazard card, one an earlier version raised, and left it as it is. */
-  readonly hazardCard: boolean;
 } {
   const answered = notNowAnswered(ctx.tx, input.pass, input.taskId);
-  if (answered !== undefined) return { inboxId: answered.id, notNow: true, hazardCard: false };
+  if (answered !== undefined) return { inboxId: answered.id, notNow: true };
   const task = getTask(ctx.tx, input.taskId);
   const key = moveToCopyKey(input.taskId);
   const open = findOpenByFoldKey(ctx.tx, input.pass.projectId, key);
-  // A hazard's card says what the agent waits on: a broken preview never words it over.
-  if (open !== undefined) {
-    // The detail is JSON read back from the database: a boundary, so parse it.
-    const held = PassMoveToCopyDetail.safeParse(open.detail);
-    if (held.success && held.data.hazard !== null)
-      return { inboxId: open.id, notNow: false, hazardCard: true };
-  }
   const raised = open === undefined;
   const detail: PassMoveToCopyDetail = {
     kind: 'pass_move_to_copy',
@@ -146,7 +137,7 @@ export function askMoveToCopy(
     ],
   });
   if (raised) insertSystemNotice(ctx, input.taskId, words.line);
-  return { inboxId: card.id, notNow: false, hazardCard: false };
+  return { inboxId: card.id, notNow: false };
 }
 
 /** What the move needs: a take-out's, and the start of a task in a separate copy. */
@@ -154,9 +145,6 @@ export type MoveToCopyDeps = TakeOutDeps & {
   /** Starts the task, placed in a separate copy, as the Board's Start does. */
   readonly startInCopy: (taskId: TaskId) => void;
 };
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * The card's answer. Move takes the task out of its pass, places it in a separate copy and starts
@@ -168,7 +156,6 @@ export async function answerMoveToCopy(
   item: InboxItemDto,
   answer: InboxAnswer,
 ): Promise<void> {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const detail = PassMoveToCopyDetail.safeParse(item.detail);
   if (!detail.success || answer.choice !== PASS_MOVE_TO_COPY_CHOICE) return;
   const { taskId, workstreamId, hazard, route } = detail.data;

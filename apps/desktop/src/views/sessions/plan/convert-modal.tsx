@@ -304,9 +304,11 @@ export function ConvertModal({
         after !== null ||
         (counts.forLane + counts.forOthers === 0 && counts.stay.length === 0) ? null : (
           <Stack gap={2}>
-            <Text size="sm" c="dimmed" role="status">
-              {`Accept and Start: ${startCountsLine(counts)}`}
-            </Text>
+            {counts.now + counts.forLane + counts.forOthers === 0 ? null : (
+              <Text size="sm" c="dimmed" role="status">
+                {`Accept and Start: ${startCountsLine(counts)}`}
+              </Text>
+            )}
             {counts.stay.map((t, i) => (
               <Text key={`${String(i)}-${t.title}`} size="xs" c="dimmed">
                 {`${t.title} stays on the Board: ${t.why}`}

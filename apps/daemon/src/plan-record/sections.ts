@@ -139,10 +139,3 @@ export function indexSections(body: string): SectionIndexEntry[] {
 export function sectionText(body: string, entry: SectionIndexEntry): string {
   return body.slice(entry.start, entry.end);
 }
-
-export function findSection(
-  index: readonly SectionIndexEntry[],
-  slug: string,
-): SectionIndexEntry | undefined {
-  return index.find((entry) => entry.slug === slug);
-}

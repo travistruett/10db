@@ -20,7 +20,7 @@ import {
 import { useComputedColorScheme } from '@mantine/core';
 import { CancelledError, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { chatKeys, useOpenChats } from '../daemon/chat-queries';
 import { conversationQueryOptions, readConversationItems } from '../daemon/conversation-queries';
 import { useEventStream } from '../daemon/events';
@@ -108,39 +108,33 @@ export function useDesktopSync(): void {
 
   // A click on a ready notification selects its project and page and brings the window forward. The
   // listener is registered once, at mount: a notification sent before it would never report a click.
-  const openPage = useRef<(target: PassPageTarget) => void>(() => undefined);
-  useEffect(() => {
-    openPage.current = (target) => {
-      select(target.projectId);
-      void navigate({ to: '/workbench', search: { task: target.taskId } });
-      bringWindowForward().catch((error: unknown) => {
-        console.warn('10db: could not bring the window forward', error);
-      });
-    };
+  const openPage = useEffectEvent((target: PassPageTarget) => {
+    select(target.projectId);
+    void navigate({ to: '/workbench', search: { task: target.taskId } });
+    bringWindowForward().catch((error: unknown) => {
+      console.warn('10db: could not bring the window forward', error);
+    });
   });
   useEffect(
     () =>
       listenForPassClicks((target) => {
-        openPage.current(target);
+        openPage(target);
       }),
     [],
   );
 
   // A click on an onboarding notification or toast opens the project's start page at its checklist.
-  const openChecklist = useRef<(projectId: ProjectId) => void>(() => undefined);
-  useEffect(() => {
-    openChecklist.current = (projectId) => {
-      select(projectId);
-      void navigate({ to: '/workbench', search: { workItOut: true } });
-      bringWindowForward().catch((error: unknown) => {
-        console.warn('10db: could not bring the window forward', error);
-      });
-    };
+  const openChecklist = useEffectEvent((projectId: ProjectId) => {
+    select(projectId);
+    void navigate({ to: '/workbench', search: { workItOut: true } });
+    bringWindowForward().catch((error: unknown) => {
+      console.warn('10db: could not bring the window forward', error);
+    });
   });
   useEffect(
     () =>
       listenForOnboardingClicks((projectId) => {
-        openChecklist.current(projectId);
+        openChecklist(projectId);
       }),
     [],
   );
@@ -189,21 +183,18 @@ export function useDesktopSync(): void {
 
   // A click on a chat's notification opens its tab and brings the window forward.
   const openSession = useOpenSession();
-  const openChat = useRef<(target: ChatTarget) => void>(() => undefined);
-  useEffect(() => {
-    openChat.current = (target) => {
-      openSession(target.chatId).catch((error: unknown) => {
-        console.warn('10db: could not open the session', error);
-      });
-      bringWindowForward().catch((error: unknown) => {
-        console.warn('10db: could not bring the window forward', error);
-      });
-    };
+  const openChat = useEffectEvent((target: ChatTarget) => {
+    openSession(target.chatId).catch((error: unknown) => {
+      console.warn('10db: could not open the session', error);
+    });
+    bringWindowForward().catch((error: unknown) => {
+      console.warn('10db: could not bring the window forward', error);
+    });
   });
   useEffect(
     () =>
       listenForChatClicks((target) => {
-        openChat.current(target);
+        openChat(target);
       }),
     [],
   );

@@ -19,7 +19,6 @@ import type {
   InboxAnswer,
   InboxItemDto,
   ProjectDto,
-  ProjectId,
   ProjectInput,
   TaskDto,
   WorkstreamDto,
@@ -89,6 +88,7 @@ import {
 } from '../src/events';
 import { createLiveRegistry, type LiveRegistry } from '../src/conversation';
 import {
+  applyBaseRedAnswer,
   applySkippedChoice,
   createDeliveryJobs,
   createKeptWorkGate,
@@ -100,15 +100,13 @@ import {
 } from '../src/delivery';
 import { createFolderHold } from '../src/folder-hold';
 import { createGit, resolveGit } from '../src/git';
+import { recoverOnStartup, systemProcesses } from '../src/recovery';
 import { resolveGh } from '../src/github';
 import { putBackKeptWork, startSignOff } from '../src/pass';
 import { createJudge, type Judge } from '../src/judge';
 import type { AnswerWriter } from '../src/stakeholders';
 import {
-  createReplyWatches,
-  createSlackConnections,
   createStakeholderSends,
-  createTimerWatch,
   boundTeam,
   createTriage,
   draftOnOpen,
@@ -116,10 +114,7 @@ import {
   routedAway,
   saveSlackWorkspace,
   setProjectSlack,
-  type ReplyWatches,
   type SlackClients,
-  type StakeholderSends,
-  type TimerWatch,
 } from '../src/stakeholders';
 import type { SlackClient } from '../src/slack';
 import { createInboxService, createParkAnswers, type InboxService } from '../src/inbox';
@@ -250,10 +245,6 @@ export interface TestEngine {
   readonly frames: LiveFrames;
   /** What each task conversation streams now, as `GET /conversations/:id/live` reads it. */
   readonly laneLive: LiveRegistry;
-  /** The stakeholder sends, over the fake Slack the engine was given (none: every draft stays). */
-  readonly sends: StakeholderSends;
-  readonly replyWatches: ReplyWatches;
-  readonly timerWatch: TimerWatch;
   /** The delivery jobs, where a failed Your-folder run's take-out runs. */
   readonly jobs: DeliveryJobs;
   /** The scheduler's last check before a launch: a run's saved work is back in its checkout. */
@@ -270,25 +261,20 @@ export interface TestEngine {
   /** The daily ceiling of 10db's own work, as the daemon gives the runner and the scheduler. */
   readonly autoCeiling: AutoCeiling;
   readonly keychain: Keychain;
-  readonly rateLimited: { accountId: AccountId; resetsAt: Date | null }[];
   /** Every usage report the runner passed on, before the limits acted on it. */
   readonly usageReports: { accountId: AccountId; report: UsageReport }[];
   readonly startGate: StartGate;
-  /** The account each ended session reported to the account runtime. */
-  readonly sessionsEnded: { accountId: AccountId; projectId: ProjectId }[];
-  /** What the runner asked the preparer; the engine has no scheduler. */
-  readonly prepared: { accountId: AccountId; projectId: ProjectId }[];
   addTask(
     title: string,
     areas?: string[],
     dependsOn?: TaskDto['id'][],
-    /** `riskTags` shape the steps a scripted `full` flow runs; `kinds` are the keys the task is filed with. */
+    /** `riskTags` shape the steps a scripted Critical task runs; `kinds` are the keys the task is filed with. */
     plan?: {
-      flow: string;
+      rigor: Rigor;
       riskTags?: string[];
       kinds?: string[];
       criteria?: number;
-      /** A scripted `full` flow runs without the builder's plan approval unless it asks for it. */
+      /** A scripted Critical task runs without the builder's plan approval unless it asks for it. */
       approvesPlan?: boolean;
     },
     batchId?: BatchId,
@@ -300,24 +286,8 @@ export interface TestEngine {
   close(): Promise<void>;
 }
 
-/** The rigor a test's old flow name stands for. */
-function rigorOfFlow(flow: string): Rigor {
-  switch (flow) {
-    case 'quick':
-      return Rigor.Light;
-    case 'standard':
-      return Rigor.Standard;
-    case 'careful':
-      return Rigor.Careful;
-    case 'full':
-      return Rigor.Critical;
-    default:
-      throw new Error(`no rigor stands for the flow ${flow}`);
-  }
-}
-
-/** What the old full flow ran: a plan and QA for more than three criteria, a plan review for risky ones. */
-function fullFlowSteps(riskTags: readonly string[], criteria: number): StepRole[] {
+/** A test's Critical steps: a plan and QA for more than three criteria, a plan review for risky ones. */
+function criticalSteps(riskTags: readonly string[], criteria: number): StepRole[] {
   const long = criteria > 3;
   return [
     ...(long ? [StepRole.Plan] : []),
@@ -333,11 +303,11 @@ function fullFlowSteps(riskTags: readonly string[], criteria: number): StepRole[
 /** The workspace the engine's fake Slack stands for; people with a contact in it are reachable. */
 const FAKE_TEAM = 'T1';
 
-/** A judge that is off: every decision keeps today's rule. */
 /** An answer writer that always declines: the reply watch sends every question to the builder. */
 export const decliningWriter: AnswerWriter = () =>
   Promise.resolve({ kind: 'declined', reason: 'no_account' });
 
+/** A judge that is off: every decision keeps today's rule. */
 export const offJudge: Judge = {
   off: true,
   ready: () => Promise.resolve(false),
@@ -357,6 +327,24 @@ export const offJudge: Judge = {
     }),
 };
 
+/** Recovery as a daemon starting over `engine`'s database runs it. */
+export function recoverEngine(
+  engine: TestEngine,
+  over: { readonly cleanShutdown?: boolean } = {},
+): ReturnType<typeof recoverOnStartup> {
+  return recoverOnStartup({
+    state: engine.state,
+    inbox: engine.inbox,
+    git: createGit(),
+    processes: systemProcesses,
+    jobs: createDeliveryJobs(silentLogger),
+    clock: engine.clock,
+    maxRecoveryAttempts: 3,
+    logger: silentLogger,
+    ...over,
+  });
+}
+
 export async function createTestEngine(
   book: FakeScriptBook,
   project: Partial<ProjectInput> = {},
@@ -364,9 +352,7 @@ export async function createTestEngine(
     Pick<
       RunnerOptions,
       | 'afterSession'
-      | 'modelWait'
       | 'logger'
-      | 'skillBody'
       | 'launcher'
       | 'laneSandbox'
       | 'identifyProcess'
@@ -423,10 +409,7 @@ export async function createTestEngine(
   const git = createGit();
   const jobs = createDeliveryJobs(silentLogger);
   const keychain = createMemoryKeychain();
-  const rateLimited: { accountId: AccountId; resetsAt: Date | null }[] = [];
   const usageReports: { accountId: AccountId; report: UsageReport }[] = [];
-  const prepared: { accountId: AccountId; projectId: ProjectId }[] = [];
-  const sessionsEnded: { accountId: AccountId; projectId: ProjectId }[] = [];
   const startGate = createStartGate();
   let runner: Runner | null = null;
   let answerAccountCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
@@ -533,8 +516,10 @@ export async function createTestEngine(
   const inbox = createInboxService({
     state,
     judgeOff: triageJudge.off,
-    onFlagAnswerInWrite: (ctx, item, answer) =>
-      applySkippedChoice(ctx, item, answer) ? startFollowUps : undefined,
+    onFlagAnswerInWrite: (ctx, item, answer) => {
+      applyBaseRedAnswer(ctx, item, answer);
+      return applySkippedChoice(ctx, item, answer) ? startFollowUps : undefined;
+    },
     parkWaiting: (id) => {
       runner?.parkFor(id);
     },
@@ -580,19 +565,6 @@ export async function createTestEngine(
       stallAnswers(item, answer);
     },
   });
-  const slackConnections = createSlackConnections({ state, off: !setup.slack });
-  const replyWatches = createReplyWatches({
-    state,
-    slack: fakeClients,
-    inbox,
-    judge: triageJudge,
-    sends,
-    clock,
-    log: silentLogger,
-    connections: slackConnections,
-    answerWriter: decliningWriter,
-  });
-  const timerWatch = createTimerWatch({ state, clock, log: silentLogger });
   const pauses = createAccountPauses({
     state,
     clock,
@@ -771,19 +743,11 @@ export async function createTestEngine(
     mcpUrl: () => mcpUrl,
     skillBody: (name) => readSkillBody(name),
     launcher,
-    // A usage limit is recorded but pauses nothing, so a test sees the lane's own outcome.
+    // A usage limit pauses nothing, so a test sees the lane’s own outcome.
     accounts: {
       ...accounts,
-      rateLimited: (accountId, resetsAt) => {
-        rateLimited.push({ accountId, resetsAt });
-      },
-      sessionEnded: (account, projectId) => {
-        sessionsEnded.push({ accountId: account.id, projectId });
-        accounts.sessionEnded(account, projectId);
-      },
-      prepare: (account, projectId) => {
-        prepared.push({ accountId: account.id, projectId });
-      },
+      rateLimited: () => undefined,
+      prepare: () => undefined,
       usageReported: (accountId, report) => {
         usageReports.push({ accountId, report });
         limits.usageReported(accountId, report);
@@ -847,9 +811,6 @@ export async function createTestEngine(
     live,
     frames,
     laneLive,
-    sends,
-    replyWatches,
-    timerWatch,
     jobs,
     keptWork,
     runner: created,
@@ -862,24 +823,20 @@ export async function createTestEngine(
     moves,
     autoCeiling,
     keychain,
-    rateLimited,
     usageReports,
     startGate,
-    prepared,
-    sessionsEnded,
     addTask(title, areas = ['api'], dependsOn = [], plan, batchId) {
       const criteria = Array.from({ length: plan?.criteria ?? 1 }, (_, i) =>
         i === 0 ? 'it works' : `criterion ${String(i + 1)}`,
       );
-      const rigor = plan ? rigorOfFlow(plan.flow) : null;
-      // The old full flow's steps, as a project override of Critical's row, for the tests that script them.
-      if (plan?.flow === 'full')
+      // The steps the tests script, as a project override of Critical's row.
+      if (plan?.rigor === Rigor.Critical)
         state.write((ctx) =>
           setPlaybook(ctx, seeded.id, {
             rows: [
               {
                 rigor: Rigor.Critical,
-                steps: fullFlowSteps(plan.riskTags ?? [], criteria.length),
+                steps: criticalSteps(plan.riskTags ?? [], criteria.length),
                 approvesPlan: plan.approvesPlan ?? false,
               },
             ],
@@ -891,7 +848,7 @@ export async function createTestEngine(
           acceptanceCriteria: criteria,
           areas,
           dependsOn,
-          rigor,
+          rigor: plan?.rigor ?? null,
           kinds: (plan?.kinds ?? []).map((key) => ({ key, source: TaskKindSource.Builder })),
         }),
       );
@@ -916,7 +873,6 @@ export async function createTestEngine(
           projectId: row.projectId,
           workstreamId: id,
           requests: claimRequestsForTask(task, getProject(ctx.tx, row.projectId)),
-          leaseExpiresAt: lease,
         });
         if (!claims.ok) throw new Error(`claim conflict on ${claims.conflict.name}`);
         const f = acquireLease(ctx, id, 'test-daemon', lease);

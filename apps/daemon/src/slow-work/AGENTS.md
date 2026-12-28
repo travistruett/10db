@@ -15,7 +15,7 @@
   line says whether a read was filtered and who asked), timers (`systemClock.setTimeout`
   in `clock`, and the scheduler's tick, whose body awaits the branch reads, so its two synchronous runs are units, and the picture retry interval in `daemon/start.ts`), bus subscribers (`events/bus.ts`), the runner's
   session events (`meteredItems` over `handle.events`; `started` and `turn_complete` await in their handlers and
-  are left out) and explore sessions' events, and MCP tool calls (`mcp/server.ts`, `builder/server.ts`).
+  are left out) and explore sessions' events, and MCP tool calls (`mcp/server.ts`).
 - A timer or subscriber is an inline function, so `meteredCallback` names it by the code that set it
   (`callSite`: `function file.ts:line < caller file.ts:line`). To time a new kind of work, wrap it in
   `measureWork(kind, name, run)` and add a `WorkKind`. With no meter installed (a test) work runs unmeasured.

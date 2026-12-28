@@ -4,11 +4,18 @@ import type { ReactNode } from 'react';
 // What the conversation kit draws: a view model each screen maps its own messages to, so the kit
 // reads no wire type and no harness. Who denied a tool call is the call's own `deniedBy`.
 
+/** Who else a message to the agent can be from. */
+export const MessageSender = { Agent: 'An agent', TenDb: '10db' } as const;
+export type MessageSender = (typeof MessageSender)[keyof typeof MessageSender];
+
 export type ConversationEntry =
   | {
       readonly kind: 'builder';
       readonly id: string;
+      /** The words, without the mark of who wrote them. */
       readonly text: string;
+      /** Who wrote it when the builder did not, which the panel says above the words. */
+      readonly sender?: MessageSender | undefined;
       /** Pictures or mention chips the screen draws under the text. */
       readonly extra: ReactNode | null;
     }
@@ -40,6 +47,8 @@ export type ConversationEntry =
       readonly tone: 'info' | 'error' | 'allowed' | 'refused';
       /** A button after the line, such as Continue on a stopped session. */
       readonly action?: { readonly label: string; readonly onClick: () => void };
+      /** What the line stands over, such as the picture it names. */
+      readonly extra?: ReactNode;
     }
   /** A dim line closing an agent's turn: "Worked for 1m 12s". */
   | { readonly kind: 'turn_length'; readonly id: string; readonly text: string }

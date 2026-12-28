@@ -1,27 +1,23 @@
-import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { claudeIsInstalled } from './claude-is-installed';
 import { openBriefRow } from './open-brief-row';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
-import { E2E_DIR } from './paths';
-import { FILES, Workstreams } from './session-fixtures';
+import { FILES } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // Radar on the real daemon: a question in Check files a report, its findings become a task, a decision or a
 // set-aside, and a topic runs on a rhythm. It adds its own projects and ends with no run left going. The flow is
 // four stages in one serial block, each inside the default limit: a stage gets a fresh page, and what the
 // daemon holds (projects, the report, its findings, the topics) carries from one to the next.
 
-// The page of a stage: the Claude Code check answered, the project and the dark scheme chosen, a desktop window.
+// The page of a stage: the Claude Code check answered, the project chosen, a desktop window.
 async function openStage(page: Page, projectId: string): Promise<void> {
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
@@ -164,8 +160,6 @@ test.describe.serial('Radar', () => {
     expect(second.ok()).toBe(true);
     const secondId = ((await second.json()) as { account: { id: string } }).account.id;
     // The way Settings confirms a signed-in account: read what the agent reports, then record it.
-    const signin = await request.get(`${daemonUrl}/accounts/${secondId}/signin`, { headers: auth });
-    expect(signin.status(), await signin.text()).toBe(200);
     const seen = (await (
       await request.get(`${daemonUrl}/accounts/${secondId}/identity`, { headers: auth })
     ).json()) as { email: string | null; refusal: { seenIdentity: string | null } | null };
@@ -386,7 +380,6 @@ test.describe.serial('Radar', () => {
     await expect(
       page.getByRole('article', { name: /Drop the lane profile's disallowed list/ }),
     ).toBeVisible();
-    await page.screenshot({ path: join(E2E_DIR, 'updates-radar.png') });
     await page.getByRole('button', { name: 'Open in Radar' }).click();
     await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
   });
@@ -549,7 +542,9 @@ test.describe.serial('Radar', () => {
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Schedule' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Options' })).toBeVisible();
-    await expect(page.getByText(/Leave empty to use Radar’s cap of \d+k tokens/)).toBeVisible();
+    await expect(
+      page.getByText(/Leave empty to use Radar’s cap of [\d.]+[KM] tokens/),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByRole('button', { name: 'Add Measure' }).click();
     await page.getByRole('textbox', { name: 'Measure 1' }).fill('Prompts stay under 40 lines');
@@ -726,14 +721,5 @@ test.describe.serial('Radar', () => {
     await expect(
       page.getByText(/^(Web search|Live web search|No web search)$/).first(),
     ).toBeVisible();
-
-    // Later specs read Factory across projects: the task the report made is not left running.
-    const streams = Workstreams.parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams?active=true`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    ).filter((w) => w.projectId === projectId);
-    for (const stream of streams)
-      await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
   });
 });

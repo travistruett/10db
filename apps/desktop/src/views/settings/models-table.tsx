@@ -2,7 +2,8 @@ import { ModelStatus, type ModelRowDto } from '@10db/contracts';
 import { Anchor, Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
+import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState, type ReactNode } from 'react';
 import { pagerProps, TABLE_PAGE_SIZES, type TablePage } from '../../shell/table-pager';
 import { withColumnHeader } from '../../shell/column-header';
@@ -278,7 +279,7 @@ export function ModelsTable({
   ];
   return (
     <RaisedPanel>
-      <DataTable<ModelRowDto>
+      <RecordTable<ModelRowDto>
         aria-label="Models"
         records={families.flatMap((f) =>
           expanded.includes(f.lead.model) ? [f.lead, ...f.older] : [f.lead],

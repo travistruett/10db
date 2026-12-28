@@ -37,11 +37,11 @@ import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { BriefRow } from '../board/brief-row';
 import { gist } from '../board/gist';
-import { formatTokens } from '../factory/format-tokens';
 import { TaskGroup, teamLine, type TaskRow } from '../factory/task-rows';
 import { useDecisions } from '../inbox/open-rows';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
+import { formatTokens } from '../settings/accounts/usage-text';
 import { WorkOnThis } from '../workbench/work-on-this';
 import { DiscussButton } from './discuss-button';
 import { GoalEditForm } from './goal-edit-form';
@@ -63,7 +63,6 @@ export interface GoalPageProps {
   readonly onStart: () => void;
 }
 
-/** How a criterion is proven, in words. */
 const CHECK_LABEL: Readonly<Record<CriterionCheck, string>> = {
   [CriterionCheck.Task]: 'Its task is done',
   [CriterionCheck.Merged]: 'Its pull request merges',
@@ -375,12 +374,12 @@ function More({
     <Section title="More">
       <div>
         {goal.caresMost === null ? null : (
-          <BriefRow label="Matters most" value={goal.caresMost}>
+          <BriefRow label="Matters most" value={goal.caresMost} opening>
             <Text size="sm">{goal.caresMost}</Text>
           </BriefRow>
         )}
         {notes === '' ? null : (
-          <BriefRow label="Notes" value={gist(notes)}>
+          <BriefRow label="Notes" value={gist(notes)} opening>
             <Box fz="sm">
               <Markdown text={notes} />
             </Box>
@@ -410,7 +409,7 @@ function More({
           />
         )}
         {team === '' ? null : (
-          <BriefRow label="Team" value={team}>
+          <BriefRow label="Team" value={team} opening>
             <Text size="sm">{team}</Text>
           </BriefRow>
         )}

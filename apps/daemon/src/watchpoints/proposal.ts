@@ -28,9 +28,6 @@ import {
 import { proposalBrief, proposalOptions } from '../inbox';
 import { quotedWords } from '../knowledge';
 
-/** The most characters a proposal card's title takes. */
-const MAX_TITLE = 80;
-
 /** The most characters of one agent-written field the card quotes. */
 const MAX_FIELD = 400;
 
@@ -40,9 +37,6 @@ const LOUDNESS_WORDS: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Review]: 'Review',
   [WatchpointLoudness.Hold]: 'Hold',
 };
-
-const clipped = (text: string): string =>
-  text.length <= MAX_TITLE ? text : `${text.slice(0, MAX_TITLE - 1).trimEnd()}…`;
 
 /** Agent text on one line, quoted, so it can never pass for a line of 10db's own. */
 const quoted = (text: string, max = MAX_FIELD): string =>
@@ -74,14 +68,11 @@ function titleOf(proposal: WatchpointProposal, was: Before): string {
   const entry = proposal.entry;
   // The label is cut to 30 so the scope words always fit in the title.
   const name = (label: string): string => quoted(label, 30);
-  if (isWatchpointOff(entry))
-    return clipped(`Stop watching ${name(was.applies?.label ?? entry.key)} here?`);
-  if (was.turnedOff) return clipped(`Watch ${name(entry.label)} here again?`);
-  return clipped(
-    was.applies === null
-      ? `Add the watchpoint ${name(entry.label)}${where}?`
-      : `Change the watchpoint ${name(was.applies.label)}${where}?`,
-  );
+  if (isWatchpointOff(entry)) return `Stop watching ${name(was.applies?.label ?? entry.key)} here?`;
+  if (was.turnedOff) return `Watch ${name(entry.label)} here again?`;
+  return was.applies === null
+    ? `Add the watchpoint ${name(entry.label)}${where}?`
+    : `Change the watchpoint ${name(was.applies.label)}${where}?`;
 }
 
 /** Every field Accept writes, one line each; the agent's words are quoted. */

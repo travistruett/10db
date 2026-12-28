@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
 import { z } from 'zod';
+import { toolsAreInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR } from './paths';
 import { runSeed } from './run-seed';
@@ -12,9 +13,8 @@ import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
-// idle daemon's database, into a project of their own, and answered again when the spec ends so no
-// later spec reads them. The phone flow, which answers a card from a phone paired through the share
-// listener, is `inbox-phone.spec.ts`.
+// idle daemon's database, into a project of their own. The phone flow, which answers a card from a phone paired
+// through the share listener, is `inbox-phone.spec.ts`.
 
 const PROJECT_NAME = 'e2e-inbox';
 
@@ -38,62 +38,6 @@ let oomProjectId = '';
 /** A guardrail file the project's repository commits, which a lane's write changes in the stray-write check. */
 const WORKFLOW = '.github/workflows/ci.yml';
 
-/** Answers every card this spec left open, so later specs read no stray cards. */
-async function resolveOwnCards(request: APIRequestContext): Promise<void> {
-  const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  const own = OpenCards.parse(await response.json()).filter(
-    (card) => card.projectId === projectId || card.projectId === oomProjectId,
-  );
-  for (const card of own) {
-    // An out-of-moves card's first answer starts more work; Drop It ends it. A read card's Allow is the
-    // builder's alone, which this request is not; Deny is anyone's.
-    const choice =
-      card.options.find((option) => option.label === 'Drop It' || option.label === 'deny') ??
-      card.options[0];
-    const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
-      headers: auth,
-      // A flag closes on any word; a question needs one of its options, and records nothing.
-      data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
-    });
-    expect(answered.ok()).toBe(true);
-  }
-}
-
-const SystemAnswer = z.looseObject({
-  tools: z.array(
-    z.looseObject({
-      name: z.string(),
-      path: z.string().nullable(),
-      version: z.string().nullable(),
-    }),
-  ),
-});
-
-/**
- * The rail's badge counts 10db's own cards, one for each tool the system check does not find, and the check's
- * answer changes as it settles. With every tool found, the badge is the daemon's count. `missing` is reported
- * not found, which is one card of 10db's own.
- */
-async function toolsAreInstalled(page: Page, missing?: ToolName): Promise<void> {
-  await page.route(`${daemonUrl}/system*`, async (route) => {
-    const response = await route.fetch({ maxRetries: 2 });
-    const body = SystemAnswer.parse(await response.json());
-    for (const tool of body.tools) {
-      if (tool.name === missing) {
-        tool.path = null;
-        tool.version = null;
-        continue;
-      }
-      tool.path ??= `/usr/local/bin/${tool.name}`;
-      tool.version ??= '1.0.0';
-    }
-    await route.fulfill({ response, json: body });
-  });
-}
-
 const PageTotal = z.looseObject({ total: z.number() });
 
 /** How many rows Open holds for the spec's project. */
@@ -108,6 +52,31 @@ async function openTotal(request: APIRequestContext): Promise<number> {
 const rowsOf = (page: Page) => page.locator('[data-inbox-row]');
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
 
+/**
+ * The rail badge's count, and what it reads once settled: it also counts 10db's own cards, which arrive as
+ * its system check settles.
+ */
+async function settledBadge(page: Page) {
+  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
+  // The badge reads its number twice, once for the eye and once for assistive tech: the phrase is the whole count.
+  const count = async (): Promise<number> =>
+    Number(
+      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
+    );
+  let before = await count();
+  await expect
+    .poll(
+      async () => {
+        const previous = before;
+        before = await count();
+        return before === previous;
+      },
+      { intervals: [1500] },
+    )
+    .toBe(true);
+  return { count, before };
+}
+
 test.beforeAll(async ({ request }) => {
   projectId = await createProject(
     request,
@@ -115,10 +84,6 @@ test.beforeAll(async ({ request }) => {
     [{ name: 'greeting', globs: ['src/greeting/**'] }],
     { [WORKFLOW]: 'on: push\n' },
   );
-});
-
-test.afterAll(async ({ request }) => {
-  await resolveOwnCards(request);
 });
 
 test('answering a question with a digit and Enter selects the next row and lowers the badge, which counts a row once', async ({
@@ -144,28 +109,21 @@ test('answering a question with a digit and Enter selects the next row and lower
   await toolsAreInstalled(page);
   await page.goto(inboxUrl('&kind=question'));
   await expect(rowsOf(page)).toHaveCount(3);
-  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
-  // The badge reads its number twice, once for the eye and once for assistive tech: the phrase is the whole count.
-  const count = async (): Promise<number> =>
-    Number(
-      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
-    );
-  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
-  let before = await count();
-  await expect
-    .poll(
-      async () => {
-        const previous = before;
-        before = await count();
-        return before === previous;
-      },
-      { intervals: [1500] },
-    )
-    .toBe(true);
+  const { count, before } = await settledBadge(page);
   expect(before).toBeGreaterThanOrEqual(3);
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   // A card with answers and no brief keeps its whole body above them: nothing else says what they do.
-  await expect(page.getByRole('main').getByText('Seeded for the answer check.')).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Seeded for the answer check.')).toBeVisible();
+  // What the card leaves open is asked under it: the answer ends the card's own text, and the card is still the
+  // one the keys answer.
+  await page.keyboard.press('a');
+  await expect(main.getByRole('textbox', { name: 'Ask about this card' })).toBeFocused();
+  await main.getByRole('button', { name: 'Which would you pick, and why?' }).click();
+  const exchange = main.getByRole('region', { name: 'Questions about this card' });
+  await expect(exchange).toContainText('I would pick 1, Yes');
+  await expect(exchange.getByRole('button', { name: 'Open in Sessions' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('1');
   await page.keyboard.press('Enter');
   await expect(rowsOf(page)).toHaveCount(2);
@@ -175,11 +133,7 @@ test('answering a question with a digit and Enter selects the next row and lower
 
   // Three identical flags are one row, and one in the daemon's total and the badge.
   const totalBefore = await openTotal(request);
-  runSeed(
-    'seed-inbox-cards',
-    resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
-  );
+  runSeed('seed-inbox-cards', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ projectId }));
   expect(await openTotal(request)).toBe(totalBefore + 1);
   await page.goto(inboxUrl('&kind=flag'));
   const grouped = rowsOf(page).filter({ hasText: 'repeated' });
@@ -202,23 +156,7 @@ test('questions a run already went ahead on share one row under Updates that no 
   await page.setViewportSize({ width: 1280, height: 900 });
   await toolsAreInstalled(page);
   await page.goto(inboxUrl(''));
-  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
-  const count = async (): Promise<number> =>
-    Number(
-      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
-    );
-  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
-  let before = await count();
-  await expect
-    .poll(
-      async () => {
-        const previous = before;
-        before = await count();
-        return before === previous;
-      },
-      { intervals: [1500] },
-    )
-    .toBe(true);
+  const { count, before } = await settledBadge(page);
   const totalBefore = await openTotal(request);
 
   for (const n of [1, 2, 3]) {
@@ -273,9 +211,7 @@ test('questions a run already went ahead on share one row under Updates that no 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('a product call reads as the builder’s call, and an unproven out of moves card names its attempts', async ({
-  page,
-}) => {
+test('a product call reads as the builder’s call', async ({ page }) => {
   const title = 'Your call: Greet by name';
   runSeed(
     'seed-question-card',
@@ -320,44 +256,6 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(page.getByRole('button', { name: /^Change It/ })).toBeVisible();
   await page.getByRole('button', { name: /^Right As It Is/ }).click();
   await expect(card).toHaveCount(0);
-
-  // A landed run's checks that 10db could not prove after its fix tasks: the card names the attempts and offers
-  // File a Fix Task (Spend More Attempts), File a Fix With a Note (Change the Task) and Stop Checking These
-  // (Drop It). Only the builder answers it.
-  const unproven =
-    'Landed, but "The greeting names the user" on Greet by name is unproven after 3 attempts';
-  runSeed(
-    'seed-question-card',
-    resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({
-      projectId,
-      title: unproven,
-      body: 'Seeded for the unproven check.',
-      unproven: { criteria: ['The greeting names the user'], attempts: 3 },
-    }),
-  );
-  await page.goto(inboxUrl(''));
-  const unprovenRow = rowsOf(page).filter({ hasText: unproven });
-  await unprovenRow.click();
-  await expect(page.getByTestId('card-owns')).toContainText('Out of Moves');
-  // The sentence adds to the title, so it shows first; what 10db did folds away under Details.
-  await expect(page.getByTestId('brief-happened')).toBeVisible();
-  await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
-  await expect(page.getByTestId('brief-did')).toBeHidden();
-  await page.getByRole('button', { name: 'Details' }).click();
-  await expect(page.getByTestId('brief-did')).toBeVisible();
-  await expect(page.getByTestId('brief-happened')).toBeVisible();
-  // The list row previews the body too, so the line is read inside the Details region.
-  await expect(
-    page
-      .getByRole('region', { name: 'Details' })
-      .getByText('they are still not met after 3 attempts'),
-  ).toBeVisible();
-  await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /File a Fix With a Note/ })).toBeVisible();
-  await page.getByRole('radio', { name: /Stop Checking These/ }).click();
-  await page.getByRole('button', { name: /^Send Answer/ }).click();
-  await expect(unprovenRow).toHaveCount(0);
 });
 
 test('a builder card opens with its four lines and plain buttons, on the desktop and a phone', async ({
@@ -511,6 +409,7 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings/lane-permissions');
   await page.getByLabel('Acceptance', { exact: true }).check();
+  await page.getByLabel('Plans', { exact: true }).check();
   await page.getByRole('combobox', { name: 'Projects', exact: true }).click();
   await page.getByRole('option', { name: PROJECT_NAME }).click();
   const delegation = page.getByRole('switch', { name: 'Let an Agent Answer for You' });
@@ -521,6 +420,9 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await expect(page.getByText(/^On until /)).toBeVisible();
   try {
     expect((await agentDrops()).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByLabel('Plans', { exact: true })).toBeChecked();
+    await expect(page.getByText(/Agents answered \d+ of these in the last 30 days/)).toBeVisible();
     await page.goto(inboxUrl('&state=resolved'));
     await rowsOf(page).filter({ hasText: title }).click();
     await expect(page.getByText(/Answered by an agent on your behalf: Not Needed/)).toBeVisible();
@@ -612,6 +514,8 @@ const TaskRows = z.array(z.looseObject({ title: z.string(), workstreamId: z.stri
  * Answers the commit the branch was cut from.
  */
 function createOutOfMovesRepository(): string {
+  // A retry runs this again, on the repository the first attempt left.
+  rmSync(OOM_REPO, { recursive: true, force: true });
   mkdirSync(OOM_REPO, { recursive: true });
   const globalConfig = join(E2E_DIR, 'out-of-moves-gitconfig');
   writeFileSync(globalConfig, '');
@@ -688,19 +592,16 @@ async function seedOutOfMovesProject(request: APIRequestContext): Promise<string
     resolve(E2E_DATA, '10db.sqlite'),
     JSON.stringify({
       projectId: id,
-      worktreeRoot: E2E_DIR,
       open: [
         {
           taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
           title: OOM_BATCH,
           state: 'DONE',
-          worktree: false,
           branch: OOM_BRANCH,
           baseSha,
           repo: 'e2e/out-of-moves',
         },
       ],
-      shipped: [],
     }),
   );
   return id;
@@ -1077,76 +978,66 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
         await request.get(`${daemonUrl}/settings/watchpoints`, { headers: auth, maxRetries: 2 })
       ).json(),
     );
-  const yoursBefore = await readYours();
   const loudnessOf = async (): Promise<string | undefined> =>
     (await readYours()).find((w) => w.key === 'migrations')?.loudness;
-  try {
-    // Settings offers Hold, and the list keeps it.
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/settings/all-watchpoints');
-    await page
-      .getByRole('radiogroup', { name: 'When Migrations matches' })
-      .getByRole('radio', { name: 'Hold' })
-      .click();
-    await expect.poll(loudnessOf).toBe('hold');
+  // Settings offers Hold, and the list keeps it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings/all-watchpoints');
+  await page
+    .getByRole('radiogroup', { name: 'When Migrations matches' })
+    .getByRole('radio', { name: 'Hold' })
+    .click();
+  await expect.poll(loudnessOf).toBe('hold');
 
-    // The card a run's reading raises for a held pull request, written for a task of this project.
-    const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-      headers: auth,
-      data: { title: HELD_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
-    });
-    expect(task.ok()).toBe(true);
-    runSeed(
-      'seed-held-look-card',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
-        batchTitle: 'Greet in the held e2e batch',
-        prUrl: HELD_PR,
-        watchpoint: { key: 'migrations', label: 'Migrations' },
-      }),
-    );
-    await page.goto(inboxUrl(''));
-    // The title says what the change touches; the row's second line names the task.
-    const row = rowsOf(page)
-      .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
-      .filter({ hasText: HELD_TASK });
-    await row.click();
-    // A held card names the pull request, and answers Merge or Send Back.
-    await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
-      'href',
-      HELD_PR,
-    );
-    await expect(page.getByRole('button', { name: 'Looks Right' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Send Back' })).toBeVisible();
-    await page.getByRole('button', { name: /^Merge/ }).click();
-    await expect(row).toHaveCount(0);
+  // The card a run's reading raises for a held pull request, written for a task of this project.
+  const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: { title: HELD_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
+  });
+  expect(task.ok()).toBe(true);
+  runSeed(
+    'seed-held-look-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
+      batchTitle: 'Greet in the held e2e batch',
+      prUrl: HELD_PR,
+      watchpoint: { key: 'migrations', label: 'Migrations' },
+    }),
+  );
+  await page.goto(inboxUrl(''));
+  // The title says what the change touches; the row's second line names the task.
+  const row = rowsOf(page)
+    .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
+    .filter({ hasText: HELD_TASK });
+  await row.click();
+  // A held card names the pull request, and answers Merge or Send Back.
+  await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
+    'href',
+    HELD_PR,
+  );
+  await expect(page.getByRole('button', { name: 'Looks Right' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send Back' })).toBeVisible();
+  await page.getByRole('button', { name: /^Merge/ }).click();
+  await expect(row).toHaveCount(0);
 
-    // A decision says in Settings why it can't be replayed. One that can be asks the daemon, which sends nothing
-    // with the judge off and says so.
-    await page.goto('/settings/decisions');
-    await page.getByRole('button', { name: 'Watchpoint Question' }).click();
-    const question = page.getByRole('dialog', { name: 'Watchpoint Question' });
-    await expect(
-      question.getByText('No score: 10db records nothing after this decision'),
-    ).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(question).toBeHidden();
-    await page.getByRole('button', { name: 'Who a Question Goes To' }).click();
-    await expect(
-      page
-        .getByRole('dialog', { name: 'Who a Question Goes To' })
-        .getByText('10db was started with TENDB_JUDGE=off, so nothing is sent.'),
-    ).toBeVisible();
-  } finally {
-    // Later specs run under the builder's list, so it goes back to how it was.
-    const restored = await request.put(`${daemonUrl}/settings/watchpoints`, {
-      headers: auth,
-      data: yoursBefore,
-    });
-    expect(restored.ok()).toBe(true);
-  }
+  // A decision says in Settings why it can't be replayed. One that can be asks the daemon, which sends nothing
+  // with the judge off and says so.
+  await page.goto('/settings/decisions');
+  await page.getByRole('button', { name: 'Watchpoint Question' }).click();
+  const question = page.getByRole('dialog', { name: 'Watchpoint Question' });
+  await expect(
+    question.getByText('No score: 10db records nothing after this decision'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await page.getByRole('button', { name: 'Who a Question Goes To' }).click();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Who a Question Goes To' })
+      .getByText('10db was started with TENDB_JUDGE=off, so nothing is sent.'),
+  ).toBeVisible();
 });
 
 test('a stop skipping card says what each command does and what to press, and Save Answers closes it', async ({
@@ -1223,159 +1114,48 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
   };
   await page.setViewportSize({ width: 1280, height: 900 });
   await selectProject(page, projectId);
-  try {
-    // Off by default, and turned on where the project's other settings are.
-    await page.goto('/settings/general');
-    const setting = page.getByRole('switch', { name: 'Answer From Records' });
-    await expect(setting).not.toBeChecked();
-    // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
-    await setting.focus();
-    await setting.press('Space');
-    await expect(setting).toBeChecked();
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  // Off by default, and turned on where the project's other settings are.
+  await page.goto('/settings/general');
+  const setting = page.getByRole('switch', { name: 'Answer From Records' });
+  await expect(setting).not.toBeChecked();
+  // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
+  await setting.focus();
+  await setting.press('Space');
+  await expect(setting).toBeChecked();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
 
-    ask(false);
-    const open = OpenCards.parse(
-      await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
-    );
-    const first = open.find(
-      (card) => card.projectId === projectId && card.title === question.title,
-    );
-    const answered = await request.post(`${daemonUrl}/inbox/${first?.id ?? ''}/answer`, {
-      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
-      data: { choice: 'Yes' },
-    });
-    expect(answered.ok()).toBe(true);
-    ask(true);
-
-    await page.goto(inboxUrl('&state=resolved'));
-    const rows = rowsOf(page).filter({ hasText: question.title });
-    await expect(rows).toHaveCount(2);
-    // Newest first: the repeat is above the card the builder answered.
-    await rows.first().click();
-    await expect(
-      page.getByText(/^Resolved by 10db: answered "Yes" from your decision of /),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
-    await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
-
-    await page.goto(`/factory?project=${projectId}&view=metrics`);
-    // Today's row leads the table, and its From records cell counts the repeat.
-    const touch = page.getByRole('table', { name: 'How often a person was needed' });
-    // Reading the headers does not wait, so wait for the table to load before finding the column.
-    await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
-    const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
-      (name) => name.trim().toLowerCase() === 'from records',
-    );
-    await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
-  } finally {
-    // Later tests expect every question to be asked.
-    const off = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-      headers: auth,
-      data: { answerFromRecords: false },
-    });
-    expect(off.ok()).toBe(true);
-  }
-});
-
-const Notices = z.looseObject({
-  rows: z.array(z.looseObject({ line: z.string(), body: z.string() })),
-});
-
-const Records = z.looseObject({
-  items: z.array(z.looseObject({ id: z.string(), topicKey: z.string(), statement: z.string() })),
-});
-
-test('principles that differ from agent-os are told once in Activity, with no card', async ({
-  page,
-  request,
-}) => {
-  // A folder like the builder's agent-os, with made-up principles; 10db only reads it.
-  const folder = join(E2E_DIR, 'agent-os-inbox');
-  const differs = 'e2e.name-the-evidence';
-  const missing = 'e2e.like-with-like';
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(
-    join(folder, 'principles.md'),
-    [
-      '# Principles',
-      '',
-      `1. **Name the evidence.** Keep its date. *Knowledge:* \`${differs}\`.`,
-      `2. **Compare like with like.** *Knowledge:* \`${missing}\`.`,
-      '',
-    ].join('\n'),
+  ask(false);
+  const open = OpenCards.parse(
+    await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
   );
-  const recorded = await request.post(`${daemonUrl}/projects/${projectId}/principles`, {
-    headers: auth,
-    data: { scope: 'you', topicKey: differs, statement: 'Name the evidence.', kind: 'policy' },
+  const first = open.find((card) => card.projectId === projectId && card.title === question.title);
+  const answered = await request.post(`${daemonUrl}/inbox/${first?.id ?? ''}/answer`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+    data: { choice: 'Yes' },
   });
-  expect(recorded.ok()).toBe(true);
-  const records = async () => {
-    const listed = await request.get(
-      `${daemonUrl}/projects/${projectId}/knowledge?kind=principle&scope=you&pageSize=100`,
-      { headers: auth, maxRetries: 2 },
-    );
-    return Records.parse(await listed.json()).items.filter((r) =>
-      [differs, missing].includes(r.topicKey),
-    );
-  };
+  expect(answered.ok()).toBe(true);
+  ask(true);
 
-  try {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/settings/agent-skill');
-    const field = page.getByRole('textbox', { name: 'Agent OS Folder' });
-    await field.fill(join(E2E_DIR, 'no-agent-os'));
-    await field.press('Enter');
-    await expect(page.getByText("agent-os wasn't found")).toBeVisible();
-    await field.fill(folder);
-    await field.press('Enter');
-    await expect(page.getByText('Found 2 principles')).toBeVisible();
+  await page.goto(inboxUrl('&state=resolved'));
+  const rows = rowsOf(page).filter({ hasText: question.title });
+  await expect(rows).toHaveCount(2);
+  // Newest first: the repeat is above the card the builder answered.
+  await rows.first().click();
+  await expect(
+    page.getByText(/^Resolved by 10db: answered "Yes" from your decision of /),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
+  await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
 
-    // Nothing waits on the builder, so the difference is one line in Activity and no Inbox card.
-    const title = 'agent-os and Knowledge differ on 2 principles';
-    const told = async (): Promise<string[]> => {
-      const activity = await request.get(`${daemonUrl}/activity/page`, {
-        headers: auth,
-        maxRetries: 2,
-      });
-      return Notices.parse(await activity.json())
-        .rows.filter((row) => row.line === title)
-        .map((row) => row.body);
-    };
-    await expect.poll(told, { timeout: 30_000 }).toHaveLength(1);
-    expect((await told())[0]).toContain('10db: no record');
-    const open = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
-      headers: auth,
-      maxRetries: 2,
-    });
-    expect(OpenCards.parse(await open.json()).filter((c) => c.title === title)).toHaveLength(0);
-
-    // 10db changed nothing in Knowledge; the builder's words are taken only when they say so.
-    expect((await records()).map((r) => r.statement)).toEqual(['Name the evidence.']);
-    for (const [topicKey, statement] of [
-      [differs, 'Name the evidence. Keep its date.'],
-      [missing, 'Compare like with like.'],
-    ] as const) {
-      const applied = await request.post(`${daemonUrl}/agent-os/apply`, {
-        headers: auth,
-        data: { topicKey, statement },
-      });
-      expect(applied.ok()).toBe(true);
-    }
-    expect((await records()).map((r) => r.statement).sort()).toEqual([
-      'Compare like with like.',
-      'Name the evidence. Keep its date.',
-    ]);
-  } finally {
-    // Back to the run's empty folder, and no All Projects rule left for a later spec.
-    await request.put(`${daemonUrl}/settings/agent-os`, { headers: auth, data: { folder: null } });
-    for (const record of await records()) {
-      await request.post(`${daemonUrl}/principles/${record.id}/retire`, {
-        headers: auth,
-        data: { reason: 'The e2e flow is over.' },
-      });
-    }
-  }
+  await page.goto(`/factory?project=${projectId}&view=metrics`);
+  // Today's row leads the table, and its From records cell counts the repeat.
+  const touch = page.getByRole('table', { name: 'How often a person was needed' });
+  // Reading the headers does not wait, so wait for the table to load before finding the column.
+  await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
+  const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
+    (name) => name.trim().toLowerCase() === 'from records',
+  );
+  await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
 });

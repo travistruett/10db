@@ -1,29 +1,11 @@
-import {
-  AreaRole,
-  setupAreasProblem,
-  type ProjectDto,
-  type SettingField,
-  type WorkbenchSetupDto,
-} from '@10db/contracts';
+import { AreaRole, setupAreasProblem, type ProjectDto, type SettingField } from '@10db/contracts';
 import { EmptyState } from '../../../shell/empty-state';
 import { TitleRow } from '../../../shell/title-row';
-import {
-  Anchor,
-  Button,
-  Checkbox,
-  Group,
-  Loader,
-  ScrollArea,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
-import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Button, Checkbox, Group, Loader, ScrollArea, Stack, Text, Title } from '@mantine/core';
+import { useNavigate } from '@tanstack/react-router';
 import { IconMap2, IconTools } from '@tabler/icons-react';
 import { useState } from 'react';
-import { passKeys, setupKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
-import { usePatchProject } from '../../../daemon/queries';
+import { useWorkbenchSetup } from '../../../daemon/pass-queries';
 import { SettingsSectionKey } from '../../settings/sections';
 import { AreasSection, RenameList } from './areas-section';
 import {
@@ -34,30 +16,12 @@ import {
 } from './setting-drafts';
 import { SettingRows, type SettingChange } from './setting-rows';
 import { applyLabel, changeSentence, renamesOf } from './setup-groups';
-import {
-  areasAfter,
-  areasChanged,
-  newPagesOf,
-  relabelOf,
-  settledSetup,
-  setupPatch,
-} from './setup-rules';
+import { areasAfter, areasChanged, newPagesOf, relabelOf, setupPatch } from './setup-rules';
+import { useSetupSave } from './use-setup-save';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
 import { LineGrid } from '../../../shell/line-grid';
 import { PrerequisiteLines } from '../prerequisite-lines';
-
-function SettingsLink() {
-  return (
-    <Anchor
-      size="sm"
-      renderRoot={(props) => (
-        <Link {...props} to="/settings/$section" params={{ section: SettingsSectionKey.Areas }} />
-      )}
-    >
-      Settings › Areas and Hazards
-    </Anchor>
-  );
-}
+import { SettingsLink } from '../../settings/settings-link';
 
 export interface WorkbenchSetupProps {
   readonly project: ProjectDto;
@@ -75,8 +39,7 @@ export interface WorkbenchSetupProps {
 export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupProps) {
   const read = useWorkbenchSetup(project.id);
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const apply = usePatchProject(project.id);
+  const apply = useSetupSave(project.id);
   // The builder's ticks on the new pages, over the default that a page left out before starts unticked.
   const [tickEdits, setTickEdits] = useState<Readonly<Record<string, boolean>>>({});
   // The builder's ticks and edits by field, over the suggestions as the daemon gave them.
@@ -139,7 +102,9 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
           >
             Try Again
           </Button>
-          <SettingsLink />
+          <SettingsLink section={SettingsSectionKey.Areas}>
+            Settings › Areas and Hazards
+          </SettingsLink>
           {back}
         </Group>
       </Stack>
@@ -333,22 +298,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
             loading={apply.isPending}
             onClick={() => {
               if (body === null) return;
-              apply.mutate(body, {
-                onSuccess: (saved) => {
-                  // The start page's new-pages line goes at once; the repository is read again behind it.
-                  queryClient.setQueryData<WorkbenchSetupDto>(setupKeys.of(project.id), (old) =>
-                    old === undefined ? old : settledSetup(old, saved),
-                  );
-                  void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
-                  // The start page's Pages list is the project's pages: the ones just added join it.
-                  void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
-                  onApplied?.();
-                },
-                onError: () => {
-                  // Keep the builder's ticks and edits, but replace the proposal they were based on.
-                  void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
-                },
-              });
+              apply.save(body, onApplied);
             }}
           >
             {reading

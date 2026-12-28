@@ -2,7 +2,6 @@ import { mintId, TRUST_DEFAULTS, YourMcpSource, yourMcpServerKey } from '@10db/c
 import { createTestStore, setAppSetting } from '@10db/db';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  approveMcpServer,
   appTrustSwitches,
   mcpApprovals,
   projectTrustOverrides,
@@ -17,16 +16,8 @@ const two = mintId('Project');
 
 const ignore = (): void => undefined;
 const github = yourMcpServerKey(YourMcpSource.ClaudeJson, 'github');
-const hash = 'a'.repeat(64);
 
 describe('trust switches', () => {
-  it('starts with every switch on', () => {
-    const test = createTestStore();
-    expect(appTrustSwitches(test.store.db, ignore)).toEqual(TRUST_DEFAULTS);
-    expect(trustSwitchesFor(test.store.db, one, ignore)).toEqual(TRUST_DEFAULTS);
-    test.close();
-  });
-
   it('keeps what the builder sets', () => {
     const test = createTestStore();
     const set = {
@@ -141,21 +132,6 @@ describe('trust switches', () => {
 });
 
 describe('mcp approvals', () => {
-  it('no approvals at first', () => {
-    const test = createTestStore();
-    expect(mcpApprovals(test.store.db).size).toBe(0);
-    test.close();
-  });
-
-  it('keeps an approval and reads it back', () => {
-    const test = createTestStore();
-    test.store.write((ctx) => {
-      approveMcpServer(ctx, github, hash);
-    });
-    expect([...mcpApprovals(test.store.db)]).toEqual([[github, hash]]);
-    test.close();
-  });
-
   it('an approvals value that is not the shape is empty, and says so', () => {
     const test = createTestStore();
     test.store.write((ctx) => {

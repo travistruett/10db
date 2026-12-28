@@ -6,7 +6,6 @@ import {
   type BaseChecks,
   type BaseJob,
   type BaseStatus,
-  type CiJob,
   type GhCall,
 } from '../github';
 import { ciFailureCause, ciFailureReason } from './ci-failure-cause';
@@ -62,7 +61,11 @@ export function createBaseComparison(ctx: DeliveryContext, onWork: () => void): 
     }
   }
 
-  const failedJobs = (repo: string, runId: string, call: GhCall): Promise<CiJob[] | null> =>
+  const failedJobs = (
+    repo: string,
+    runId: string,
+    call: GhCall,
+  ): Promise<RequiredCheckJobDto[] | null> =>
     readable(() => ctx.gh.runFailedJobs({ repo, runId }, call));
 
   async function logOf(repo: string, jobId: string | null, call: GhCall): Promise<string | null> {

@@ -41,7 +41,7 @@ function touchedName(kind: Pick<KindDto, 'key' | 'label'>): string {
 
 /**
  * Where a task is proposed to work when it is made (task placement spec, P2). Every entry point that
- * builds a task asks here, so the same input gets the same answer: the builder MCP's `create_task`, an
+ * builds a task asks here, so the same input gets the same answer: a chat's `create_task`, an
  * accepted proposal and the task API.
  *
  * A task whose areas name an entry in the project's `isolate` list, or that has a kind whose work

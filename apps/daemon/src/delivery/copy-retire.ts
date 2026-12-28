@@ -7,7 +7,6 @@ import {
   type CopyId,
   Urgency,
   type BatchDto,
-  type LocalCopyDto,
   type ProjectDto,
 } from '@10db/contracts';
 import {
@@ -27,7 +26,7 @@ import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 import { copyAppPort, removeCopyStack } from '../sandbox';
 import { askBrief, worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
-import { post, withdraw, raise, type DeliveryContext } from './context';
+import { stopped, post, withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { forgetParked, stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
@@ -39,14 +38,8 @@ import { worktreeLockReason } from './worktree-cut';
 import { withTeardownLock } from './worktree-lock';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
-/** The ref that keeps a copy's teardown commit reachable (see `copy-refs.ts`). */
-export { teardownRef };
-
 /** The fold key of the card for a copy whose retirement failed at its teardown or after it. */
 export const teardownFoldKey = (batchId: BatchId): string => `copy-teardown:${batchId}`;
-
-/** Read through a call so a stop that came during a run isn't narrowed away. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /** The card for a teardown that did not succeed: what went wrong, a Retry, and Remove anyway. */
 function teardownFailed(batch: BatchDto, what: string): Card {
@@ -95,7 +88,6 @@ export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Prom
     if (getProject(db, batch.projectId).repoFile?.copy != null) {
       const name = (copyId === null ? null : getCopyName(db, copyId)) ?? batch.title;
       post(ctx.inbox, batch.projectId, {
-        tier: CardTier.Notice,
         taskId: null,
         key: `copy-left-running:${batchId}`,
         tone: 'warning',
@@ -159,7 +151,7 @@ async function retire(
     if (copy !== null && copy.step !== CopyStep.Retired) {
       if (copy.step !== CopyStep.Retiring)
         ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retiring }));
-      if (!(await tearDown(ctx, batch, copy, signal))) return 'failed';
+      if (!(await runPinnedTeardown(ctx, batch, copy, signal))) return 'failed';
     }
     const outcome = await retireWorktree(ctx, batchId);
     if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
@@ -301,15 +293,6 @@ export interface PinnedTeardown {
   readonly appPort?: number | null;
 }
 
-async function tearDown(
-  ctx: DeliveryContext,
-  batch: BatchDto,
-  copy: LocalCopyDto,
-  signal: AbortSignal,
-): Promise<boolean> {
-  return runPinnedTeardown(ctx, batch, copy, signal);
-}
-
 /**
  * Runs the pinned teardown in a scratch worktree of its commit; true when it exited 0 or there is nothing
  * to run. A failure raises the teardown card with its Retry. Throws what stopped it. One runs at a time
@@ -356,7 +339,6 @@ async function removeStack(
     case 'engine_down':
       recordOrphanStack(ctx.state, { copyId: copy.copyId, project: stackProject });
       post(ctx.inbox, batch.projectId, {
-        tier: CardTier.Notice,
         taskId: null,
         key: `copy-stack-engine-down:${batch.id}`,
         tone: 'warning',

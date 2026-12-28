@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, realpath, rename, stat } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
 import {
@@ -6,15 +6,17 @@ import {
   DomainError,
   OffsiteCopyResult,
   type OffsiteBackupStatus,
+  errorText,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   copyWithoutSecrets,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { isDirectory } from '../guard';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -88,9 +90,6 @@ const realpathOrSelf = (path: string): string => {
 const within = (a: string, b: string): boolean =>
   a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 export function createOffsiteBackup(deps: {
   readonly state: StateStore;
   readonly builderHome: string;
@@ -108,13 +107,11 @@ export function createOffsiteBackup(deps: {
   let queue: Promise<void> = Promise.resolve();
 
   const folder = (): string | null => {
-    const parsed = StoredFolder.safeParse(getAppSetting(deps.state.db, OffsiteSetting.Folder));
-    return parsed.success ? parsed.data : null;
+    return readAppSetting(deps.state.db, OffsiteSetting.Folder, StoredFolder, null);
   };
 
   const last = (): OffsiteCopyResult | null => {
-    const parsed = OffsiteCopyResult.safeParse(getAppSetting(deps.state.db, OffsiteSetting.Last));
-    return parsed.success ? parsed.data : null;
+    return readAppSetting(deps.state.db, OffsiteSetting.Last, OffsiteCopyResult, null);
   };
 
   const status = (): OffsiteBackupStatus => ({
@@ -134,12 +131,12 @@ export function createOffsiteBackup(deps: {
   };
 
   const failures = (): number => {
-    const parsed = z
-      .number()
-      .int()
-      .nonnegative()
-      .safeParse(getAppSetting(deps.state.db, OffsiteSetting.Failures));
-    return parsed.success ? parsed.data : 0;
+    return readAppSetting(
+      deps.state.db,
+      OffsiteSetting.Failures,
+      z.number().int().nonnegative(),
+      0,
+    );
   };
 
   const record = (result: OffsiteCopyResult): void => {
@@ -161,14 +158,8 @@ export function createOffsiteBackup(deps: {
 
   const refuseUnless = (chosen: string): void => {
     if (!isAbsolute(chosen)) throw new OffsiteFolderRefused(`${chosen} is not a full path.`);
-    const isDir = ((): boolean => {
-      try {
-        return statSync(chosen).isDirectory();
-      } catch {
-        return false;
-      }
-    })();
-    if (!isDir) throw new OffsiteFolderRefused(`${chosen} is not a folder on this Mac.`);
+    if (!isDirectory(chosen))
+      throw new OffsiteFolderRefused(`${chosen} is not a folder on this Mac.`);
     const real = realpathOrSelf(chosen);
     if (!findGoogleDriveFolders(deps.builderHome).some((f) => realpathOrSelf(f.path) === real))
       throw new OffsiteFolderRefused(`${chosen} is not a Google Drive folder found on this Mac.`);
@@ -183,7 +174,7 @@ export function createOffsiteBackup(deps: {
       writeFileSync(probe, '');
       rmSync(probe, { force: true });
     } catch (error) {
-      throw new OffsiteFolderRefused(`10db can't write in ${chosen}: ${messageOf(error)}`);
+      throw new OffsiteFolderRefused(`10db can't write in ${chosen}: ${errorText(error)}`);
     }
   };
 
@@ -237,7 +228,7 @@ export function createOffsiteBackup(deps: {
       record({ at: at.toISOString(), ok: true, message: note, database });
     } catch (error) {
       deps.logger.warn({ err: error, folder: chosen }, 'the off-Mac backup copy failed');
-      record({ at: at.toISOString(), ok: false, message: messageOf(error), database });
+      record({ at: at.toISOString(), ok: false, message: errorText(error), database });
     } finally {
       rmSync(scrubbed, { force: true });
     }

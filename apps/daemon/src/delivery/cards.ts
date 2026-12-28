@@ -17,9 +17,12 @@ import {
   type ProjectId,
   type RequiredCheckJobDto,
   type TaskDto,
-  type TaskId,
+  TaskId,
   Urgency,
   WorkstreamId,
+  andList,
+  firstFew,
+  firstLines,
 } from '@10db/contracts';
 import type { Json } from '@10db/db';
 import { z } from 'zod';
@@ -44,6 +47,7 @@ import { StartRefusalCause, startRefusedKey } from './start-refusal-key';
 import { maxCiFixes } from './ci-failure-action';
 import type { BlockedTask, UnmergedDependency } from './deps';
 import { gateTailLines, type GateStepFailure } from './gate-failures';
+import { keyWords } from './gate-failure-keys';
 import { OutOfMovesReason } from './gate-failure-action';
 import type { GateFix } from './gate-fix';
 import {
@@ -112,7 +116,6 @@ export interface Card {
   readonly tier: StoredTier;
   /** How soon the builder should look: work stopped is high, a choice is normal, an undo offer is low. */
   readonly urgency: Urgency;
-  /** How the open card closes. */
   readonly closesWhen: CardClosesWhen;
   /** Who decides the card; a builder card names which of the seven things only the builder owns. */
   readonly decision: CardDecision;
@@ -366,9 +369,7 @@ const commitsOf = (count: number): string => `${String(count)} commit${count ===
 export const MAX_LISTED_PATHS = 20;
 
 export function listPaths(paths: readonly string[]): string {
-  const shown = paths.slice(0, MAX_LISTED_PATHS).map((p) => `- ${p}`);
-  const extra = paths.length - MAX_LISTED_PATHS;
-  return [...shown, ...(extra > 0 ? [`- and ${String(extra)} more`] : [])].join('\n');
+  return firstLines(paths, MAX_LISTED_PATHS).join('\n');
 }
 
 /**
@@ -417,8 +418,7 @@ const MAX_NAMED_REFS = 3;
 export function refsNamed(refs: readonly string[]): string {
   const ownBranch = (ref: string): boolean => /^(heads|origin)\/10db\//.test(ref);
   const ordered = [...refs.filter((r) => !ownBranch(r)), ...refs.filter(ownBranch)];
-  const extra = ordered.length - MAX_NAMED_REFS;
-  return `${ordered.slice(0, MAX_NAMED_REFS).join(', ')}${extra > 0 ? ` and ${String(extra)} more` : ''}`;
+  return firstFew(ordered, MAX_NAMED_REFS);
 }
 
 /** The commits as a list, newest last as git gave them, capped like a list of paths. */
@@ -635,6 +635,17 @@ export const startCards = {
     body: `${detailOf(error)}\n\nStart the task again once "${batch.title}" is open for more tasks, or after it ships.`,
     detail: { batchId: batch.id },
   }),
+  folderElsewhere: (batch: BatchDto, current: string | null, repoPath: string): CardText => {
+    const on = current ?? 'a detached HEAD';
+    const branch = batch.branch ?? '(not cut)';
+    return {
+      cause: StartRefusalCause.NotJoined,
+      title: "Task not started: the project's folder is on another branch",
+      happened: `The project's folder is on ${on}, and the work's branch is ${batch.branch ?? 'not cut yet'}.`,
+      body: `The project's folder is on ${on}, and the work's branch is ${branch}. Start the task again once the project's folder is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
+      detail: { batchId: batch.id },
+    };
+  },
   joinInterrupted: (batch: BatchDto): CardText => ({
     cause: StartRefusalCause.JoinInterrupted,
     title: 'Tasks not started: 10db stopped first',
@@ -874,7 +885,6 @@ export const worktreeCards = {
   }),
   /** A removal answer on an orphan's card found the path no longer an orphan, so 10db left it. */
   orphanNotRemoved: (path: string, why: string): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: keptWorktreeKey.removeFailed(path),
     tone: 'warning',
@@ -945,22 +955,6 @@ export const worktreeCards = {
     };
   },
 };
-
-/**
- * The fold keys of the cards an earlier build raised for a batch's conflict with its base and for files
- * in its way. Now a notice on the batch's tasks shows both (`notices.ts`); the keys stay so that the
- * removal of the batch's worktree can still close a card such a build left open.
- */
-export const baseConflictKey = (batchId: BatchId): string => `base-conflict:${batchId}`;
-export const baseKeptKey = (batchId: BatchId): string => `base-kept:${batchId}`;
-
-/**
- * The fold keys of the cards an earlier build raised for a pull request that waits to be merged by hand:
- * the project's repository doesn't allow auto-merge, and GitHub refused it for one batch. The batch's
- * `pull-request-merge` notice says both now; a ship that writes or clears it closes such a card.
- */
-export const autoMergeOffKey = (projectId: ProjectId): string => `auto-merge-off:${projectId}`;
-export const autoMergeRefusedKey = (batchId: BatchId): string => `auto-merge-refused:${batchId}`;
 
 /** The fold key of a batch's lost-unreadable card, which a gate that finds the migrations carried withdraws. */
 export const baseRegenerateKey = (batchId: BatchId): string => `base-regenerate:${batchId}`;
@@ -1139,7 +1133,7 @@ function deferredAsk(card: Card, escalates: boolean): Card {
 }
 
 /** Where a wrong-branch card comes from, which decides what it tells the builder to do. */
-export type WrongBranchOutcome = 'waits' | 'failed' | 'not_joined' | 'not_shipped';
+export type WrongBranchOutcome = 'waits' | 'failed' | 'not_shipped';
 
 /** The spec's wrong-branch card: "checkout is on X, the batch branch is Y". */
 export function wrongBranchCard(
@@ -1211,22 +1205,6 @@ export function wrongBranchCard(
         // Retry ship and Abandon, as every other ship failure offers.
         detail: answers(batch),
       };
-    case 'not_joined':
-      return {
-        tier: CardTier.Ask,
-        urgency: Urgency.High,
-        // forTasks sets the closer
-        closesWhen: BY_ANSWER,
-        decision: decidedByBuilder(BuilderOwns.YourHands),
-        brief: askBrief(
-          "The project's folder is on another branch, so the task didn't start.",
-          'The folder is yours, so 10db never switches it while you might be using it.',
-          'The task stays unstarted until you start it again.',
-        ),
-        title: "Task not started: the project's folder is on another branch",
-        body: `${where} Start the task again once the project's folder is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
-        detail,
-      };
   }
 }
 
@@ -1244,13 +1222,6 @@ export function duration(ms: number): string {
 /** What ran before the push, as a failed ship's card names it. */
 export type ShipCheckName = 'gate' | 'pre-check';
 
-/**
- * The fold key of the card an earlier build raised for a pull request left open because only the
- * pre-check checked it. A `pull-request-merge` notice says it now; a ship that writes the notice closes
- * such a card.
- */
-export const preCheckOnlyKey = (batchId: BatchId): string => `pre-check-only:${batchId}`;
-
 const RETRY = "Press Try Again in a task's drawer on the Board to ship again; nothing was merged.";
 
 /** Checks that read a pull request's title, commits or labels and run no tests. */
@@ -1259,15 +1230,13 @@ const NO_TEST_CHECK = /^(?:pr[-_ ]?title|semantic[-_ ]?pr|commitlint|labeler|lic
 /** How much of a gate's output its card reads lines from. */
 const GATE_TAIL_CHARS = 6000;
 
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** What failed, as a sentence opens: "3 tests fail in test and lint", or the checks by name when no test is named. */
 function checksFailSentence(steps: readonly GateStepFailure[]): string {
   const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
   const names = steps.map((s) => s.name);
-  const last = names.pop();
-  const where =
-    last === undefined
-      ? ''
-      : ` in ${names.length === 0 ? last : `${names.join(', ')} and ${last}`}`;
+  const where = names.length === 0 ? '' : ` in ${andList(names)}`;
   if (tests === 0) return `the checks failed${where}`;
   return `${String(tests)} test${tests === 1 ? ' fails' : 's fail'}${where}`;
 }
@@ -1275,14 +1244,10 @@ function checksFailSentence(steps: readonly GateStepFailure[]): string {
 /** What still fails after the fixes, said as one sentence that names what is known: tests, else checks. */
 function stillFailSentence(steps: readonly GateStepFailure[]): string {
   const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
-  const names = steps.map((s) => s.name);
-  const last = names.pop();
-  const list =
-    last === undefined ? '' : names.length === 0 ? last : `${names.join(', ')} and ${last}`;
-  const checks = `${list} check${steps.length === 1 ? '' : 's'}`;
+  const checks = `${andList(steps.map((s) => s.name))} check${steps.length === 1 ? '' : 's'}`;
   if (tests > 0)
     return `${String(tests)} test${tests === 1 ? ' still fails' : 's still fail'} in the ${checks}.`;
-  return last === undefined
+  return steps.length === 0
     ? 'The checks still fail.'
     : `The ${checks} still fail${steps.length === 1 ? 's' : ''}.`;
 }
@@ -1301,14 +1266,10 @@ export function inSteps(steps: readonly GateStepFailure[]): string {
 /** Up to five failing tests across the steps, as list lines, then how many more there are. */
 export function testLines(steps: readonly GateStepFailure[]): string {
   const tests = steps.flatMap((s) => s.tests);
-  const shown = tests
-    .slice(0, MAX_LISTED_TESTS)
-    .map(
-      (t) =>
-        `- ${t.name === null ? `${t.file} (the file failed to run)` : `${t.file} > ${t.name}`}`,
-    );
-  const extra = tests.length - MAX_LISTED_TESTS;
-  return [...shown, ...(extra > 0 ? [`- and ${String(extra)} more`] : [])].join('\n');
+  const named = tests.map((t) =>
+    t.name === null ? `${t.file} (the file failed to run)` : `${t.file} > ${t.name}`,
+  );
+  return firstLines(named, MAX_LISTED_TESTS).join('\n');
 }
 
 /** Each failing step with its rerun command, its failing tests and its full log. */
@@ -1521,29 +1482,13 @@ export const shipCards = {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
         title: `${COULDNT_SHIP}: checks failed. Try again?`,
-        happened: `${checksFailSentence(steps)}, and no fix task could be filed.`,
+        // Capitalised here: `outOfMoves` needs the sentence's lower-case form after its own lead.
+        happened: `${capitalised(checksFailSentence(steps))}, and no fix task could be filed.`,
         body: `${note === null ? '' : `${note}\n\n`}${reran ? `${RERAN}, and it failed again.\n\n` : ''}${what}\n\nStart a fix task on this work (it reopens it), or ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)}`,
         detail: stepsDetail(batch, steps),
       }),
     };
   },
-  /**
-   * The branch still holds git's conflict markers from 10db's merge of the base, in `paths`: the
-   * shipping gate has no session to resolve them, so it didn't run. The batch records `GateFailed`,
-   * the nearest code it has: the check couldn't pass, and a retry runs it once the markers are gone.
-   */
-  baseMarkers: (batch: BatchDto, paths: readonly string[]): ShipFailure => ({
-    failure: BatchFailure.GateFailed,
-    card: shipCard(batch, {
-      title: `${COULDNT_SHIP}: merge conflicts are still in the branch`,
-      happened: `10db merged ${mainWords(batch)} into this work and git left conflicts in ${paths.length === 1 ? 'one file' : `${String(paths.length)} files`}; no checks ran.`,
-      body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task on this work to resolve them (it reopens it), or resolve them by hand in its worktree and commit, then press Try Again in a task's drawer on the Board to ship again.`,
-      detail: answers(
-        batch,
-        `First resolve the conflict markers in ${filesWords(paths)}. ${THEN_SHIPS}`,
-      ),
-    }),
-  }),
   gateTimedOut: (
     batch: BatchDto,
     timeoutMs: number,
@@ -1893,7 +1838,6 @@ export const CI_RERUN_DETAIL = 'ciRerun';
 /** The answer of a stop card that reruns the failed jobs on GitHub. */
 export const CI_RERUN_CHOICE = 'Retry';
 
-/** What the fold key of every base-red card starts with. */
 export const BASE_RED_KEY_PREFIX = 'local-base-red:';
 
 /** The fold key of the one card runs held on a red base branch share: one per project and branch. */
@@ -1901,12 +1845,16 @@ export const baseRedKey = (projectId: ProjectId, branch: string): string =>
   `${BASE_RED_KEY_PREFIX}${projectId}:${branch}`;
 
 /** The `detail` key of a base-red card; it holds the project and branch its answer files a fix task for. */
-const BASE_RED_DETAIL = 'baseRed';
+export const BASE_RED_DETAIL = 'baseRed';
 
 const BaseRedDetail = z.object({
   projectId: z.string(),
   branch: z.string().min(1),
   keys: z.array(z.string()),
+  /** How many failures the card counts, when it names only some of them in `keys`. */
+  total: z.number().int().optional(),
+  /** The task File Fix Task filed from the card. */
+  fixTaskId: TaskId.optional(),
 });
 
 /** The branch and keys a base-red card was raised for, read from its stored detail; null for any other card. */
@@ -1933,11 +1881,13 @@ export function localBaseRedCard(input: {
   readonly branch: string;
   readonly commit: string;
   readonly keys: readonly string[];
-  readonly logLink: string | null;
+  /** Every failure there is, when `keys` holds only some of them. */
+  readonly total?: number;
   readonly waiting: number;
 }): Card {
   const keys = input.keys.slice(0, BASE_RED_CARD_KEYS);
-  const more = input.keys.length - keys.length;
+  const total = input.total ?? input.keys.length;
+  const more = total - keys.length;
   const runs = `${String(input.waiting)} ${input.waiting === 1 ? 'task waits' : 'tasks wait'}`;
   return {
     tier: CardTier.Ask,
@@ -1960,9 +1910,8 @@ export function localBaseRedCard(input: {
     },
     title: 'Waiting tasks fail only on checks the branch already fails',
     body: [
-      `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the checks of each waiting task fail only on those failures.`,
+      `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.map(keyWords).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the checks of each waiting task fail only on those failures.`,
       `10db starts no fix for those tasks: the failure is not in their changes. When ${input.branch} changes, one waiting task at a time runs its checks again, and the rest follow once it passes. A branch that never changes holds them until you act: File Fix Task adds a task to fix ${input.branch}.`,
-      ...(input.logLink === null ? [] : [input.logLink]),
     ].join('\n\n'),
     foldKey: baseRedKey(input.projectId, input.branch),
     options: [
@@ -1972,8 +1921,12 @@ export function localBaseRedCard(input: {
       },
     ],
     detail: {
-      [BASE_RED_DETAIL]: { projectId: input.projectId, branch: input.branch, keys },
-      ...(input.logLink === null ? {} : { link: input.logLink }),
+      [BASE_RED_DETAIL]: {
+        projectId: input.projectId,
+        branch: input.branch,
+        keys,
+        ...(more > 0 ? { total } : {}),
+      },
     },
   };
 }
@@ -1988,8 +1941,7 @@ const CI_STOP_REASON: Record<
   CiStopped,
   (fixes: number, note: string | null, base: string | null) => string
 > = {
-  limit: (fixes) =>
-    `10db tried ${fixesOf(fixes)} on this pull request. Automatic fixes are paused while the checks still fail.`,
+  limit: (fixes) => `10db ran ${fixesOf(fixes)} on this pull request, and its checks still fail.`,
   no_change: (fixes, _note, base) =>
     base === null
       ? `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`
@@ -2004,7 +1956,7 @@ const CI_STOP_REASON: Record<
 function stopSentence(reason: CiStopped, fixes: number): string {
   switch (reason) {
     case 'limit':
-      return `10db tried ${fixesOf(fixes)} and the required checks on the pull request still fail.`;
+      return `The required checks on the pull request still fail after ${fixesOf(fixes)}.`;
     case 'no_change':
       return 'The last fix changed nothing, so 10db stopped fixing the required checks.';
     case 'no_log':
@@ -2127,88 +2079,51 @@ export const prCards = {
     const prUrl = batch.prUrl ?? '(no pull request)';
     const base = batch.baseBranch;
     const resolveOnGitHub = `Resolve it on GitHub (Update branch, then Resolve conflicts), or merge ${base} into ${batch.branch ?? 'the branch'} yourself and push it. 10db merges the pull request once GitHub says it can be merged.`;
-    switch (stop.kind) {
-      case 'conflict':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request conflicts with ${targetWords(base)}`,
-          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'resolve':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request conflicts with ${targetWords(base)}`,
-          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'held':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request conflicts with ${targetWords(base)}`,
-          body: `${prUrl}\n\n${stop.paths.length === 0 ? '' : `${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\n`}${stop.why}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'gate':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request wasn't updated: ${stop.name === 'gate' ? 'checks' : 'the pre-check'} failed after the merge`,
-          body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into its branch, and ${stop.name === 'gate' ? 'the checks' : `the ${stop.name}`} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'other':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `10db couldn't bring ${targetWords(base)} into a conflicting pull request`,
-          body: `${prUrl}\n\n${stop.why}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-    }
+    const words = (): { title: string; body: string } => {
+      switch (stop.kind) {
+        case 'conflict':
+          return {
+            title: `A pull request conflicts with ${targetWords(base)}`,
+            body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
+          };
+        case 'resolve':
+          return {
+            title: `A pull request conflicts with ${targetWords(base)}`,
+            body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
+          };
+        case 'held':
+          return {
+            title: `A pull request conflicts with ${targetWords(base)}`,
+            body: `${prUrl}\n\n${stop.paths.length === 0 ? '' : `${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\n`}${stop.why}\n\n${resolveOnGitHub}`,
+          };
+        case 'gate':
+          return {
+            title: `A pull request wasn't updated: ${stop.name === 'gate' ? 'checks' : 'the pre-check'} failed after the merge`,
+            body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into its branch, and ${stop.name === 'gate' ? 'the checks' : `the ${stop.name}`} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
+          };
+        case 'other':
+          return {
+            title: `10db couldn't bring ${targetWords(base)} into a conflicting pull request`,
+            body: `${prUrl}\n\n${stop.why}\n\n${resolveOnGitHub}`,
+          };
+      }
+    };
+    const { title, body } = words();
+    return {
+      tier: CardTier.Status,
+      urgency: Urgency.High,
+      closesWhen: {
+        by: 'withdrawn',
+        when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
+      },
+      decision: decidedByRule(),
+      title,
+      body,
+      foldKey: prCardKey.catchUp(batch.id),
+      refresh: true,
+      escalation: catchUpEscalation,
+      detail: prDetail(batch, prUrl),
+    };
   },
 
   /**
@@ -2222,7 +2137,6 @@ export const prCards = {
     failing: readonly RequiredCheckJobDto[],
     fixes: number,
     note: string | null = null,
-    baseBrought = false,
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
@@ -2244,7 +2158,7 @@ export const prCards = {
       body: [
         link,
         `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
-        CI_STOP_REASON[reason](fixes, note, baseBrought ? root.baseBranch : null),
+        CI_STOP_REASON[reason](fixes, note, null),
         `Pull request: ${prUrl}`,
         `${rerun ? 'Try Again reruns the failed jobs on GitHub. ' : ''}Or push a commit to ${root.branch ?? 'the branch'}. The task is Blocked on the Board until the required checks pass or start again, or the pull request merges or closes; 10db then closes this card.`,
       ].join('\n\n'),
@@ -2303,7 +2217,7 @@ export const prCards = {
         ...fields.brief,
         happened: stopSentence(reason, fixes),
         did: [
-          `10db tried ${fixesOf(fixes)}${baseBrought ? ' and merged the target branch in for a fresh run' : ''}.`,
+          `Ran ${fixesOf(fixes)}${baseBrought ? ' and merged the target branch in for a fresh run' : ''}.`,
         ],
         yours:
           'Whether 10db tries again, with a note or without, or the pull request closes is your call.',
@@ -2327,7 +2241,6 @@ export const prCards = {
    * comes back beside this notice and holds the answers, so this only says why.
    */
   closeFailed: (root: BatchDto, error: unknown): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `${prCardKey.ciStopped(root.id)}:close`,
     tone: 'warning',
@@ -2347,7 +2260,7 @@ export const prCards = {
       closesWhen: { by: 'withdrawn', when: 'a new head, a merge or a close (pr-watch)' },
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
       brief: askBrief(
-        `GitHub cancelled a required job for lack of a runner, and 10db's ${String(attempts)} reruns are used up.`,
+        `GitHub cancelled a required job for lack of a runner, and again each of the ${String(attempts)} times 10db reran it.`,
         'The cause is on GitHub, not in the code, so only you can rerun the job there or push a fresh commit.',
         'The task stays Blocked on the Board until the job runs, the pull request gets a new commit, or it ends.',
       ),
@@ -2406,7 +2319,6 @@ export const prCards = {
     const noTests = NO_TEST_CHECK.test(name);
     const where = `${seen.head} of ${seen.prUrl ?? 'its pull request'}`;
     return {
-      tier: CardTier.Notice,
       taskId: null,
       key: prCardKey.flakyCheck(name),
       tone: 'info',
@@ -2518,7 +2430,6 @@ export const prCards = {
    * notice and holds the answers, so this only says why.
    */
   rerunFailed: (root: BatchDto, error: unknown): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `${prCardKey.ciStopped(root.id)}:rerun`,
     tone: 'warning',
@@ -2668,7 +2579,6 @@ export const branchCards = {
     const deleted = `deleted it${withWorktree ? " along with the task's copy" : ''}`;
     const also = tip.heldBy.length > 0 ? ` Its commits are also on ${refsNamed(tip.heldBy)}.` : '';
     return {
-      tier: CardTier.Notice,
       taskId: null,
       key: branchCardKey.deleted(batch.id),
       tone: 'info',
@@ -2686,7 +2596,6 @@ export const branchCards = {
   mergedBranchDeleted: (batch: BatchDto, kept: string): DeliveryNotice => {
     const branch = batch.branch ?? '(none)';
     return {
-      tier: CardTier.Notice,
       taskId: null,
       key: branchCardKey.deleted(batch.id),
       tone: 'info',
@@ -2699,7 +2608,6 @@ export const branchCards = {
    * branch or origin.
    */
   strayBranchDeleted: (branch: string, tip: string, heldBy: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: branchCardKey.strayDeleted(branch, tip),
     tone: 'info',
@@ -2805,7 +2713,6 @@ export interface LeftOutAttempt {
  */
 export const LEFT_OUT_KEPT_DETAIL = 'leftOutKept';
 
-/** What `LEFT_OUT_KEPT_DETAIL` holds. */
 export const LeftOutKept = z.object({
   workstreamId: WorkstreamId,
   titles: z.array(z.string()),

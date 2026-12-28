@@ -9,15 +9,19 @@ import {
   type ChatDto,
   type ConversationItemDto,
   type ShapeFileDto,
+  type ShapeProposalDto,
   type Effort,
   type ProjectViewDto,
   type SecondOpinionId,
   type ToolCallView,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { Alert, Box, Button, Group, Text } from '@mantine/core';
 import { useClipboard, useElementSize } from '@mantine/hooks';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
+import { clockTime } from '../../shell/relative';
 import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { sentHistory } from '../../conversation/composer-history';
@@ -49,7 +53,7 @@ import {
   useShowPlan,
 } from '../../daemon/chat-queries';
 import { useChatChanges } from '../../daemon/chat-changes-queries';
-import { useChatWork, useChooseWork, type ChoseWork } from '../../daemon/chat-work-queries';
+import { useChatWork, useChooseWork } from '../../daemon/chat-work-queries';
 import {
   useConversation,
   useConversationItemsState,
@@ -83,15 +87,17 @@ import { sessionAnnouncement, type SessionEvent } from './session-announcements'
 import { JudgeLine } from '../../conversation';
 import { SessionTitle } from './session-title';
 import { useSendNested } from './use-send-nested';
+import { useWorkChoiceBar } from './use-work-choice-bar';
 import { settledWords, WorkBar } from './work-bar';
 import { ChangesDrawer, BESIDE_PX, DRAWER_WIDTH } from './changes-drawer';
-import { barHidden } from './bar-hidden';
 import { changesChoice } from './changes-choice';
 import { ChangesPanel } from './changes-panel';
 import { dropNotes } from './plan/drop-notes';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import { DROP_AREA, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { planEventEntry } from './plan/plan-entries';
+import { NoPlanYet } from './plan/no-plan-yet';
+import { PlanPanel } from './plan/plan-panel';
 import { PlanSide, planBeside } from './plan/plan-side';
 import { addFiles } from '../../conversation/dropped-files';
 import {
@@ -106,6 +112,7 @@ import { changesTotals, withQuote } from './changes-files';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
 import { sessionMeta } from './session-meta';
+import { SessionPage, SessionPages } from './session-pages';
 import { SessionStrip } from './session-strip';
 import type { SessionActions } from './session-menu';
 import { TerminalBanner } from './terminal-banner';
@@ -115,21 +122,12 @@ import { draftKey, sessionDrafts, useSessionDraft } from './session-drafts';
 const NARROW_PX = 640;
 const CONTEXT_TIP = 'Past 70%, the next turn continues in a fresh session with a summary.';
 
-/** A turn is under way in these states. */
-const WORKING_STATES: ReadonlySet<string> = new Set([
-  'starting',
-  'running',
-  'waiting_card',
-  'stopping',
-]);
-
 export interface ChatTabProps {
   readonly chat: ChatDto;
   /** The chat's project; undefined once the project was removed from 10db. */
   readonly project: ProjectViewDto | undefined;
   /** Says something to the screen's one polite live region. */
   readonly onAnnounce?: (message: string) => void;
-  /** The ⌄ beside the title. */
   /** The title row's title, which is also the session switcher. */
   readonly switcherFor: (label: string) => ReactNode;
   /** What the title row's ⋯ menu does besides renaming, Show Plan Tasks and Open in Terminal. */
@@ -265,6 +263,10 @@ export function ChatTab({
     if (planHasRows) planChoice.firstRow(chat.id);
   }, [chat.id, planHasRows]);
   const besidePlan = planBeside(width);
+  // On the phone the Plan and the Changes are pages of the session, and looking at the plan is not Planning: only
+  // the chip under the composer switches that.
+  const { listFirst } = useFrameSlots();
+  const [page, setPage] = useState<SessionPage>(SessionPage.Chat);
   const showPlan = useShowPlan();
   const setPlanning = useSetPlanning();
   // The one way the panel opens or closes for a session with a plan: the daemon's Planning switch first, so the
@@ -340,22 +342,11 @@ export function ChatTab({
     toggleChanges();
     return true;
   });
-  // Esc hides the bar until a refused change asks again, which changes `askedAt`.
-  const [hiddenFor, setHiddenFor] = useState<string | null | undefined>(() =>
-    barHidden.get(chat.id),
-  );
-  const [settled, setSettled] = useState<{
-    readonly work: ChoseWork['work'];
-    readonly askedAt: string | null;
-  } | null>(null);
+  const workChoice = useWorkChoiceBar(chat);
+  const { askedAt, asking, shownSettled } = workChoice;
   const place = chat.work?.place ?? null;
-  const askedAt = chat.work?.askedAt ?? null;
-  const asking = place === WorkPlace.Choosing && hiddenFor !== askedAt;
   // The branch the checkout is on, as the work state read it; Your folder's read stands in until it arrives.
   const checkoutBranch = work.data?.branch ?? folder?.branch ?? null;
-  // What a lost choice said is kept until the next question is asked, which the bar's own line cannot do.
-  const shownSettled =
-    settled !== null && (askedAt === null || settled.askedAt === askedAt) ? settled.work : null;
   const movingTo = place === WorkPlace.Moving ? (chat.work?.branch ?? null) : null;
   // Holders that keep this chat's turn from writing: Send asks before a message runs.
   const keeping = keepingHolders(chat, folder);
@@ -369,19 +360,14 @@ export function ChatTab({
   const offered = models.data?.offered ?? [];
   const named = conversation.model ?? models.data?.default ?? null;
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
-  const asked = useRef(asking);
-  useEffect(() => {
-    asked.current = asking;
-  });
   const caps = conversation.capabilities;
-  const working = WORKING_STATES.has(conversation.state);
+  const working = IN_TURN_STATES.has(conversation.state);
   const removed = project === undefined;
   // A session with a plan always has the Planning switch, since its plan can still be read; one without gets it unless its conversation is sealed, its project was removed or the daemon is out of reach.
   const offersPlan =
     planId !== null ||
     (conversation.state !== 'sealed' && !removed && daemon.kind !== 'reconnecting');
 
-  // A plan session's dropped, picked and pasted files are the plan's files, which the agent reads.
   // Files dropped, picked or pasted into the session are kept in its plan's folder, with no plan made; they
   // wait beside the composer and go with the next message, which shows a chip for each.
   const uploadChatFile = useUploadChatFile();
@@ -407,7 +393,6 @@ export function ChatTab({
   const bringFiles = async (files: File[]): Promise<void> => {
     const kept: ShapeFileDto[] = [];
     const reasons = await addFiles(files, planView.data?.files.length ?? attached.length, {
-      ensureConversation: () => Promise.resolve(),
       upload: async (file) => {
         const made = await uploadChatFile.mutateAsync({ chatId: chat.id, file });
         kept.push(made);
@@ -435,13 +420,18 @@ export function ChatTab({
     deliver: (files: readonly ShapeFileDto[]) => Promise<unknown>,
   ): Promise<void> => attachedFiles.sendWith(chat.id, deliver);
 
+  // On the phone focus in the composer opens the keyboard over the conversation, so only a tap on it does.
+  const focusComposer = (): void => {
+    if (!listFirst) input.current?.focus();
+  };
+
   // The composer takes the cursor when the tab is shown (a chat made from a fresh tab keeps typing).
   // The caret goes to the end of what was typed before the tab was a chat, which WebKit leaves at the start.
   useEffect(() => {
     const field = input.current;
     // A chat in the terminal puts the focus on Hand Back, the likely next act; a bar asking where the work
     // happens takes it, so 1, 2 and Esc work at once.
-    if (field === null || inTerminal || asked.current) return;
+    if (field === null || inTerminal || asking || listFirst) return;
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
     // The focus moves when the tab is shown, not each time the chat changes state.
@@ -469,47 +459,43 @@ export function ChatTab({
     changesChoice.set(chat.id, false);
     setChangesOpen(false);
   };
+  const quoteChange = (text: string): void => {
+    setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
+    setPage(SessionPage.Chat);
+  };
   // Esc lets go of the highlight Why? left in the conversation, and that is all it does.
   const highlighted = why !== null;
   const clearWhy = (): void => {
     setWhy(null);
   };
-  const latest = useRef({ working, stopNow, changesOpen, closeChanges, highlighted, clearWhy });
-  useEffect(() => {
-    latest.current = { working, stopNow, changesOpen, closeChanges, highlighted, clearWhy };
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    if (highlighted && !event.defaultPrevented && !escapeIsTaken(event) && !escapeHasOwner(event)) {
+      event.preventDefault();
+      clearWhy();
+      return;
+    }
+    // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
+    // read as a layer that owns the key or as a Stop.
+    if (changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
+      const others = [...document.querySelectorAll('[role="dialog"]')].some(
+        (d) => d.getAttribute('aria-modal') !== 'false',
+      );
+      const popup = document.querySelector('[role="menu"], [aria-expanded="true"][aria-haspopup]');
+      if (!others && popup === null) {
+        event.preventDefault();
+        closeChanges();
+        return;
+      }
+    }
+    if (!working) return;
+    if (escapeIsTaken(event) || escapeHasOwner(event)) return;
+    event.preventDefault();
+    stopNow();
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      if (
-        latest.current.highlighted &&
-        !event.defaultPrevented &&
-        !escapeIsTaken(event) &&
-        !escapeHasOwner(event)
-      ) {
-        event.preventDefault();
-        latest.current.clearWhy();
-        return;
-      }
-      // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
-      // read as a layer that owns the key or as a Stop.
-      if (latest.current.changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
-        const others = [...document.querySelectorAll('[role="dialog"]')].some(
-          (d) => d.getAttribute('aria-modal') !== 'false',
-        );
-        const popup = document.querySelector(
-          '[role="menu"], [aria-expanded="true"][aria-haspopup]',
-        );
-        if (!others && popup === null) {
-          event.preventDefault();
-          latest.current.closeChanges();
-          return;
-        }
-      }
-      if (!latest.current.working) return;
-      if (escapeIsTaken(event) || escapeHasOwner(event)) return;
-      event.preventDefault();
-      latest.current.stopNow();
+      onEscape(event);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
@@ -520,8 +506,7 @@ export function ChatTab({
   // What the builder acts on is said once, in the screen's polite region, without the focus moving: a
   // card that has just arrived, a reply that finished, a stop and a pause. Streaming text never is.
   const say = (event: SessionEvent): void => {
-    const message = sessionAnnouncement(event);
-    if (message !== null) onAnnounce?.(message);
+    onAnnounce?.(sessionAnnouncement(event));
   };
   const seenCards = useRef(open.length);
   useEffect(() => {
@@ -540,12 +525,9 @@ export function ChatTab({
     else if (now === 'paused_account')
       say({
         kind: 'paused',
-        resumes:
-          conversation.pausedUntil === null
-            ? null
-            : dayjs(conversation.pausedUntil).format('HH:mm'),
+        resumes: conversation.pausedUntil === null ? null : clockTime(conversation.pausedUntil),
       });
-    else if (WORKING_STATES.has(was) && (now === 'idle_warm' || now === 'idle_cold')) {
+    else if (IN_TURN_STATES.has(was) && (now === 'idle_warm' || now === 'idle_cold')) {
       const reply = items.findLast((item) => item.kind === 'agent_message');
       say({
         kind: 'replied',
@@ -683,7 +665,6 @@ export function ChatTab({
     project: project?.name ?? '',
     fresh: false,
     narrow,
-    slashCommands: caps.slashCommands,
     movingTo,
   });
   const reconnecting = daemon.kind === 'reconnecting';
@@ -701,6 +682,17 @@ export function ChatTab({
     );
   };
 
+  const gitStep =
+    work.data === undefined || removed ? null : (
+      <GitStepButton
+        chatId={chat.id}
+        state={work.data}
+        title={chat.title}
+        turnRunning={working}
+        onError={setGitError}
+      />
+    );
+
   // Under the composer, or under the line that stands in for it, so a sealed or removed session keeps it too.
   const strip = (
     <SessionStrip
@@ -717,6 +709,8 @@ export function ChatTab({
       context={
         <ContextRing
           percent={conversation.contextPct}
+          makeup={conversation.contextMakeup}
+          agent={caps.label}
           more={[
             CONTEXT_TIP,
             ...(conversation.costUsd === null
@@ -740,7 +734,306 @@ export function ChatTab({
       {...(canAskOpinion
         ? { secondOpinion: { onOpen: askSecondOpinion, pending: openOpinion.isPending } }
         : {})}
+      {...(listFirst ? { step: gitStep } : {})}
     />
+  );
+
+  const askForChanges = (text: string): void => {
+    // A drawer or the phone's Plan page would cover the composer the draft lands in.
+    if (listFirst) setPage(SessionPage.Chat);
+    else if (!besidePlan) setPlanOpen(false);
+    setDraft((now) => ({ ...now, text: now.text === '' ? text : `${now.text}\n${text}` }));
+    // A closing drawer gives focus back to the Plan toggle as it unmounts; the composer takes it after.
+    if (besidePlan && !listFirst) input.current?.focus();
+    else
+      requestAnimationFrame(() => {
+        input.current?.focus();
+      });
+  };
+  const showWhy = (row: ShapeProposalDto): void => {
+    // A drawer or the phone's Plan page would cover the messages it points at.
+    if (listFirst) setPage(SessionPage.Chat);
+    else if (!besidePlan) setPlanOpen(false);
+    setWhy((previous) => ({
+      ids: row.sourceMessageIds,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+  };
+  const changesBody = (
+    <ChangesPanel
+      changes={changes}
+      pullRequest={work.data?.pullRequest?.url ?? null}
+      onQuote={quoteChange}
+    />
+  );
+  const panelFiles = offersPlan ? { onFiles: bringFiles } : {};
+
+  // The measured box keeps its width; this one gives the drawer's share of the surface up.
+  const column = (
+    <Box
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        paddingRight: changesOpen && !planOpen && width >= BESIDE_PX ? DRAWER_WIDTH : 0,
+      }}
+    >
+      <SessionTitle
+        chat={chat}
+        conversation={conversation}
+        steps={listFirst ? null : gitStep}
+        switcherFor={switcherFor}
+        projectPath={project?.repoPath ?? null}
+        actions={{
+          ...actions,
+          // The phone has a page for the plan, and its switch is under the composer.
+          ...(offersPlan && !listFirst ? { onTogglePlan: togglePlan, planOpen } : {}),
+          ...(canAskOpinion ? { onSecondOpinion: askSecondOpinion } : {}),
+        }}
+        {...(renaming === undefined ? {} : { renaming })}
+        {...(onRenamed === undefined ? {} : { onRenamed })}
+        {...(openingTerminal === undefined ? {} : { openingTerminal })}
+        {...(onTerminalAsked === undefined ? {} : { onTerminalAsked })}
+        onTerminalUncopied={setUncopied}
+      />
+      {gitError === null ? null : (
+        <Alert
+          role="alert"
+          color="red"
+          mx="md"
+          mt="md"
+          py={6}
+          withCloseButton
+          closeButtonLabel="Dismiss"
+          onClose={() => {
+            setGitError(null);
+          }}
+        >
+          {gitError}
+        </Alert>
+      )}
+      <ConversationLayout
+        label="Conversation"
+        header={
+          <>
+            <JudgeLine judge={caps.judge} />
+            {find.bar}
+          </>
+        }
+        footer={
+          <>
+            {caps.plan ? (
+              <TodoList
+                steps={latestTodos(items)}
+                working={working}
+                cardWaiting={open.length > 0}
+              />
+            ) : null}
+            <WorkingLine
+              conversation={conversation}
+              streaming={streaming}
+              agentLabel={caps.label}
+              // Esc stops the turn only when nothing before it takes the key (see the listener above).
+              {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
+              background={
+                inBackground.length === 0 || open.length > 0 ? null : (
+                  <BackgroundToggle
+                    count={inBackground.length}
+                    open={backgroundOpen}
+                    onToggle={() => {
+                      setBackgroundOpen(!backgroundOpen);
+                    }}
+                  />
+                )
+              }
+            />
+            {/* A card that waits on the builder keeps the room. */}
+            <BackgroundTasks tasks={inBackground} open={backgroundOpen && open.length === 0} />
+            <PermissionRequest items={open} />
+            {inTerminal ? (
+              <TerminalBanner
+                label={caps.label}
+                since={takeover.data?.since ?? null}
+                notes={takeover.data?.notes ?? []}
+                onHandBack={() => {
+                  setUncopied(null);
+                  setLastCommand(null);
+                  handBack.mutate(chat.conversationId);
+                }}
+                handingBack={handBack.isPending}
+                onCopyCommand={() => {
+                  takeoverCommand.mutate(chat.conversationId, {
+                    onSuccess: ({ line }) => {
+                      setLastCommand(line);
+                      clipboard.copy(line);
+                    },
+                  });
+                }}
+                copied={clipboard.copied}
+                line={uncopied ?? (clipboard.error === null ? null : lastCommand)}
+                error={handBack.error?.message ?? takeoverCommand.error?.message ?? null}
+              />
+            ) : null}
+            {waiting ? (
+              <FolderWait holders={keeping} branch={checkoutBranch} onStop={stopNow} />
+            ) : null}
+            {asking && !removed && conversation.state !== 'sealed' ? (
+              <WorkBar
+                key={askedAt ?? 'asked'}
+                agentLabel={caps.label}
+                branch={checkoutBranch}
+                state={work.data}
+                pending={choose.isPending}
+                settled={shownSettled}
+                error={choose.error?.message ?? null}
+                onHide={() => {
+                  workChoice.hide();
+                  focusComposer();
+                }}
+                onChoose={(next) => {
+                  choose.mutate(
+                    { chatId: chat.id, place: next },
+                    {
+                      onSuccess: (answer) => {
+                        workChoice.settle(answer);
+                        // The bar goes with the answer, and the focus it held goes to the composer.
+                        focusComposer();
+                      },
+                    },
+                  );
+                }}
+              />
+            ) : null}
+            {!asking && shownSettled !== null ? (
+              <Text size="xs" c="dimmed" px="md" role="status">
+                {settledWords(shownSettled)}
+              </Text>
+            ) : null}
+            {conversation.state === 'sealed' ? (
+              <>
+                <HandedOffLine chat={chat} />
+                <Box px="md">{strip}</Box>
+              </>
+            ) : removed ? (
+              <>
+                <Text size="sm" c="dimmed" px="md" py="md">
+                  This project was removed from 10db.
+                </Text>
+                <Box px="md">{strip}</Box>
+              </>
+            ) : asks.length > 0 ? (
+              <>
+                <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
+                <Box px="md">{strip}</Box>
+              </>
+            ) : (
+              <Composer
+                draft={draft}
+                onDraft={(next) => {
+                  setSendError(null);
+                  setDraft(next);
+                }}
+                capabilities={caps}
+                mentions={{
+                  files: (q, signal) =>
+                    fetchConversationFiles(client, chat.conversationId, q, signal),
+                  commands: conversation.commands,
+                }}
+                phase={
+                  planOpen && !planHasRows ? { ...phase, placeholder: PLANNING_PLACEHOLDER } : phase
+                }
+                disabledReason={disabledReason}
+                error={sendError}
+                inputRef={input}
+                history={sentHistory(items)}
+                modelControl={
+                  <Group gap={4} wrap="nowrap">
+                    {caps.modelSwitch === 'none' || offered.length === 0 ? (
+                      named === null ? null : (
+                        <Text size="xs" c="dimmed">
+                          {nameOf(named, new Map((modelRows.data ?? []).map((r) => [r.model, r])))}
+                        </Text>
+                      )
+                    ) : (
+                      <ModelMenu
+                        offered={offered}
+                        default={models.data?.default ?? null}
+                        picked={conversation.model}
+                        effort={conversation.effort}
+                        busy={working}
+                        pending={patch.isPending}
+                        error={modelRefusal}
+                        onPick={changeModel}
+                      />
+                    )}
+                  </Group>
+                }
+                {...(!offersPlan
+                  ? {}
+                  : {
+                      uploads: {
+                        onFiles: bringFiles,
+                        pictures: planId === null ? 'message' : 'plan',
+                        area: DROP_AREA,
+                        refused: refusedFiles,
+                        onDismiss: () => {
+                          setRefusedFiles([]);
+                        },
+                      },
+                    })}
+                onSend={(d) => withWaitingFiles((files) => post(d, files))}
+                {...(canNest(chat)
+                  ? {
+                      onSendNested: async (d: Draft) => {
+                        const failure = await sendNested(d);
+                        if (failure === null) onAnnounce?.('Sent to a new nested session.');
+                        else setSendError(failure);
+                      },
+                    }
+                  : {})}
+                onStop={stopNow}
+                onRedo={(d) =>
+                  withWaitingFiles((files) =>
+                    redo.mutateAsync({
+                      conversationId: chat.conversationId,
+                      text: d.text,
+                      mentions: d.mentions,
+                      pictures: d.pictures,
+                      fileIds: files.map((file) => file.id),
+                    }),
+                  )
+                }
+                {...(offersPlan ? { onShiftTab: togglePlan } : {})}
+                notes={
+                  <>
+                    <AttachedChips files={attached} onDetach={detach} />
+                    {strip}
+                  </>
+                }
+              />
+            )}
+          </>
+        }
+      >
+        {loading ? (
+          <Box px="md" pt="md">
+            <PageLoading shape={PageLoadingShape.Lines} label="Loading the conversation" />
+          </Box>
+        ) : null}
+        <ConversationList
+          entries={shown}
+          highlight={why}
+          loadFull={loadFull}
+          onAllow={allow}
+          agentLabel={caps.label}
+          busy={streaming !== null}
+          find={find.target}
+          working={working}
+        />
+      </ConversationLayout>
+    </Box>
   );
 
   return (
@@ -748,330 +1041,50 @@ export function ChatTab({
       ref={sizeRef}
       style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'row' }}
     >
-      <PlanSide
-        open={planOpen}
-        width={width}
-        shapeId={planId}
-        onClose={() => {
-          setPlanOpen(false);
-        }}
-        {...(offersPlan ? { onFiles: bringFiles } : {})}
-        onAskForChanges={(text) => {
-          // A drawer would cover the composer the draft lands in.
-          if (!besidePlan) setPlanOpen(false);
-          setDraft((now) => ({ ...now, text: now.text === '' ? text : `${now.text}\n${text}` }));
-          // A closing drawer gives focus back to the Plan toggle as it unmounts; the composer takes it after.
-          if (besidePlan) input.current?.focus();
-          else
-            requestAnimationFrame(() => {
-              input.current?.focus();
-            });
-        }}
-        onWhy={(row) => {
-          // A drawer would cover the messages it points at.
-          if (!besidePlan) setPlanOpen(false);
-          setWhy((previous) => ({
-            ids: row.sourceMessageIds,
-            nonce: (previous?.nonce ?? 0) + 1,
-          }));
-        }}
-        {...(changesOpen
-          ? {
-              changes: (
-                <ChangesPanel
-                  changes={changes}
-                  pullRequest={work.data?.pullRequest?.url ?? null}
-                  onQuote={(text) => {
-                    setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
-                  }}
-                />
-              ),
-            }
-          : {})}
-      >
-        {/* The measured box keeps its width; this one gives the drawer's share of the surface up. */}
-        <Box
-          style={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            paddingRight: changesOpen && !planOpen && width >= BESIDE_PX ? DRAWER_WIDTH : 0,
-          }}
+      {listFirst ? (
+        <SessionPages
+          page={page}
+          onPage={setPage}
+          planRows={offersPlan ? (planView.data?.proposals.length ?? 0) : null}
+          plan={
+            planId === null ? (
+              <NoPlanYet
+                pending={showPlan.isPending}
+                onStart={() => {
+                  togglePlan();
+                  setPage(SessionPage.Chat);
+                }}
+              />
+            ) : (
+              <PlanPanel
+                shapeId={planId}
+                onWhy={showWhy}
+                onAskForChanges={askForChanges}
+                {...panelFiles}
+              />
+            )
+          }
+          changed={offersChanges ? (totals ?? { added: 0, removed: 0 }) : null}
+          changes={changesBody}
         >
-          <SessionTitle
-            chat={chat}
-            conversation={conversation}
-            steps={
-              <>
-                {work.data === undefined || removed ? null : (
-                  <GitStepButton
-                    chatId={chat.id}
-                    state={work.data}
-                    title={chat.title}
-                    turnRunning={working}
-                    onError={setGitError}
-                  />
-                )}
-              </>
-            }
-            switcherFor={switcherFor}
-            projectPath={project?.repoPath ?? null}
-            actions={{
-              ...actions,
-              ...(offersPlan ? { onTogglePlan: togglePlan, planOpen } : {}),
-              ...(canAskOpinion ? { onSecondOpinion: askSecondOpinion } : {}),
-            }}
-            {...(renaming === undefined ? {} : { renaming })}
-            {...(onRenamed === undefined ? {} : { onRenamed })}
-            {...(openingTerminal === undefined ? {} : { openingTerminal })}
-            {...(onTerminalAsked === undefined ? {} : { onTerminalAsked })}
-            onTerminalUncopied={setUncopied}
-          />
-          {gitError === null ? null : (
-            <Alert
-              role="alert"
-              color="red"
-              mx="md"
-              mt="md"
-              py={6}
-              withCloseButton
-              closeButtonLabel="Dismiss"
-              onClose={() => {
-                setGitError(null);
-              }}
-            >
-              {gitError}
-            </Alert>
-          )}
-          <ConversationLayout
-            label="Conversation"
-            header={
-              <>
-                <JudgeLine judge={caps.judge} />
-                {find.bar}
-              </>
-            }
-            footer={
-              <>
-                {caps.plan ? (
-                  <TodoList
-                    steps={latestTodos(items)}
-                    working={working}
-                    cardWaiting={open.length > 0}
-                  />
-                ) : null}
-                <WorkingLine
-                  conversation={conversation}
-                  streaming={streaming}
-                  agentLabel={caps.label}
-                  // Esc stops the turn only when nothing before it takes the key (see the listener above).
-                  {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
-                  background={
-                    inBackground.length === 0 || open.length > 0 ? null : (
-                      <BackgroundToggle
-                        count={inBackground.length}
-                        open={backgroundOpen}
-                        onToggle={() => {
-                          setBackgroundOpen(!backgroundOpen);
-                        }}
-                      />
-                    )
-                  }
-                />
-                {/* A card that waits on the builder keeps the room. */}
-                <BackgroundTasks tasks={inBackground} open={backgroundOpen && open.length === 0} />
-                <PermissionRequest items={open} />
-                {inTerminal ? (
-                  <TerminalBanner
-                    label={caps.label}
-                    since={takeover.data?.since ?? null}
-                    notes={takeover.data?.notes ?? []}
-                    onHandBack={() => {
-                      setUncopied(null);
-                      setLastCommand(null);
-                      handBack.mutate(chat.conversationId);
-                    }}
-                    handingBack={handBack.isPending}
-                    onCopyCommand={() => {
-                      takeoverCommand.mutate(chat.conversationId, {
-                        onSuccess: ({ line }) => {
-                          setLastCommand(line);
-                          clipboard.copy(line);
-                        },
-                      });
-                    }}
-                    copied={clipboard.copied}
-                    line={uncopied ?? (clipboard.error === null ? null : lastCommand)}
-                    error={handBack.error?.message ?? takeoverCommand.error?.message ?? null}
-                  />
-                ) : null}
-                {waiting ? (
-                  <FolderWait holders={keeping} branch={checkoutBranch} onStop={stopNow} />
-                ) : null}
-                {asking && !removed && conversation.state !== 'sealed' ? (
-                  <WorkBar
-                    key={askedAt ?? 'asked'}
-                    agentLabel={caps.label}
-                    branch={checkoutBranch}
-                    state={work.data}
-                    pending={choose.isPending}
-                    settled={shownSettled}
-                    error={choose.error?.message ?? null}
-                    onHide={() => {
-                      barHidden.set(chat.id, askedAt);
-                      setHiddenFor(askedAt);
-                      input.current?.focus();
-                    }}
-                    onChoose={(next) => {
-                      choose.mutate(
-                        { chatId: chat.id, place: next },
-                        {
-                          onSuccess: (answer) => {
-                            setSettled(answer.chosen ? null : { work: answer.work, askedAt });
-                            // The bar goes with the answer, and the focus it held goes to the composer.
-                            input.current?.focus();
-                          },
-                        },
-                      );
-                    }}
-                  />
-                ) : null}
-                {!asking && shownSettled !== null ? (
-                  <Text size="xs" c="dimmed" px="md" role="status">
-                    {settledWords(shownSettled)}
-                  </Text>
-                ) : null}
-                {conversation.state === 'sealed' ? (
-                  <>
-                    <HandedOffLine chat={chat} />
-                    <Box px="md">{strip}</Box>
-                  </>
-                ) : removed ? (
-                  <>
-                    <Text size="sm" c="dimmed" px="md" py="md">
-                      This project was removed from 10db.
-                    </Text>
-                    <Box px="md">{strip}</Box>
-                  </>
-                ) : asks.length > 0 ? (
-                  <>
-                    <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
-                    <Box px="md">{strip}</Box>
-                  </>
-                ) : (
-                  <Composer
-                    draft={draft}
-                    onDraft={(next) => {
-                      setSendError(null);
-                      setDraft(next);
-                    }}
-                    capabilities={caps}
-                    mentions={{
-                      files: (q, signal) =>
-                        fetchConversationFiles(client, chat.conversationId, q, signal),
-                      commands: conversation.commands,
-                    }}
-                    phase={
-                      planOpen && !planHasRows
-                        ? { ...phase, placeholder: PLANNING_PLACEHOLDER }
-                        : phase
-                    }
-                    disabledReason={disabledReason}
-                    error={sendError}
-                    inputRef={input}
-                    history={sentHistory(items)}
-                    modelControl={
-                      <Group gap={4} wrap="nowrap">
-                        {caps.modelSwitch === 'none' || offered.length === 0 ? (
-                          named === null ? null : (
-                            <Text size="xs" c="dimmed">
-                              {nameOf(
-                                named,
-                                new Map((modelRows.data ?? []).map((r) => [r.model, r])),
-                              )}
-                            </Text>
-                          )
-                        ) : (
-                          <ModelMenu
-                            offered={offered}
-                            default={models.data?.default ?? null}
-                            picked={conversation.model}
-                            effort={conversation.effort}
-                            busy={working}
-                            pending={patch.isPending}
-                            error={modelRefusal}
-                            onPick={changeModel}
-                          />
-                        )}
-                      </Group>
-                    }
-                    {...(!offersPlan
-                      ? {}
-                      : {
-                          uploads: {
-                            onFiles: bringFiles,
-                            pictures: planId === null ? 'message' : 'plan',
-                            area: DROP_AREA,
-                            refused: refusedFiles,
-                            onDismiss: () => {
-                              setRefusedFiles([]);
-                            },
-                          },
-                        })}
-                    onSend={(d) => withWaitingFiles((files) => post(d, files))}
-                    {...(canNest(chat)
-                      ? {
-                          onSendNested: async (d: Draft) => {
-                            const failure = await sendNested(d);
-                            if (failure === null) onAnnounce?.('Sent to a new nested session.');
-                            else setSendError(failure);
-                          },
-                        }
-                      : {})}
-                    onStop={stopNow}
-                    onRedo={(d) =>
-                      withWaitingFiles((files) =>
-                        redo.mutateAsync({
-                          conversationId: chat.conversationId,
-                          text: d.text,
-                          mentions: d.mentions,
-                          pictures: d.pictures,
-                          fileIds: files.map((file) => file.id),
-                        }),
-                      )
-                    }
-                    {...(offersPlan ? { onShiftTab: togglePlan } : {})}
-                    notes={
-                      <>
-                        <AttachedChips files={attached} onDetach={detach} />
-                        {strip}
-                      </>
-                    }
-                  />
-                )}
-              </>
-            }
-          >
-            {loading ? (
-              <Box px="md" pt="md">
-                <PageLoading shape={PageLoadingShape.Lines} label="Loading the conversation" />
-              </Box>
-            ) : null}
-            <ConversationList
-              entries={shown}
-              highlight={why}
-              loadFull={loadFull}
-              onAllow={allow}
-              agentLabel={caps.label}
-              busy={streaming !== null}
-              find={find.target}
-              working={working}
-            />
-          </ConversationLayout>
-        </Box>
-      </PlanSide>
+          {column}
+        </SessionPages>
+      ) : (
+        <PlanSide
+          open={planOpen}
+          width={width}
+          shapeId={planId}
+          onClose={() => {
+            setPlanOpen(false);
+          }}
+          {...panelFiles}
+          onAskForChanges={askForChanges}
+          onWhy={showWhy}
+          {...(changesOpen ? { changes: changesBody } : {})}
+        >
+          {column}
+        </PlanSide>
+      )}
       {shownOpinion === null || project === undefined ? null : (
         <SecondOpinionDialog
           key={shownOpinion.id}
@@ -1085,16 +1098,11 @@ export function ChatTab({
         />
       )}
       <ChangesDrawer
-        opened={changesOpen && !planOpen}
-        onClose={() => {
-          changesChoice.set(chat.id, false);
-          setChangesOpen(false);
-        }}
+        opened={changesOpen && !planOpen && !listFirst}
+        onClose={closeChanges}
         changes={changes}
         pullRequest={work.data?.pullRequest?.url ?? null}
-        onQuote={(text) => {
-          setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
-        }}
+        onQuote={quoteChange}
       />
     </Box>
   );

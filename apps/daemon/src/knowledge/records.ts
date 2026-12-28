@@ -1,9 +1,11 @@
 import {
+  Answerer,
   ConflictError,
   InvalidError,
   isSearch,
   KnowledgeItemKind,
   KnowledgeScope,
+  partsOfArea,
   PRINCIPLE_KIND_ORDER,
   PrincipleKind,
   PrincipleStatus,
@@ -47,7 +49,11 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { decisionItem, principleItem } from './items';
+import { areasWithin, checkTags } from './tags';
 import { checkTarget } from './targets';
+
+/** Who a write is recorded as made by: the builder's handle, or the word an agent's answer is stored with too. */
+const madeBy = (by: Answerer): string => (by === Answerer.Builder ? BUILDER_HANDLE : by);
 
 /** The builder source a write names, or a bare one when it names none. */
 function sourceFor(ctx: WriteContext, source: KnowledgeSource | undefined): SourceId {
@@ -99,6 +105,10 @@ export function resolveTarget(
   if (scope === KnowledgeScope.You) {
     if (body.area !== undefined)
       throw new InvalidError('area: only a record with scope area has one');
+    if (body.projectId !== undefined)
+      throw new InvalidError(
+        'projectId: a record with scope you has no project; send scope "project" or "area" too',
+      );
     return { scope };
   }
   if (projectId === null)
@@ -148,6 +158,12 @@ export function knowledgeList(
     projectId,
     scopes: q.scope,
     areas: q.area,
+    within:
+      q.part.length === 0 ? null : { parts: q.part, areas: areasWithin(project.areas, q.part) },
+    everywhere:
+      q.everywhere === undefined
+        ? null
+        : { whole: project.areas.filter((a) => partsOfArea(a).length === 0).map((a) => a.name) },
     ...listedKinds(q.kind),
     shelf: q.shelf,
     search: searching ? { text, match: q.match ?? SearchMatch.AllPrefixes } : null,
@@ -169,75 +185,85 @@ export function knowledgeList(
 }
 
 /**
- * The builder records a decision. The project in the URL must exist at any scope: a `you` target names
- * none, so checking the target alone would write a builder-wide record through an unknown project.
+ * Records a decision. The project in the URL must exist at any scope: a `you` target names none, so
+ * checking the target alone would write a builder-wide record through an unknown project.
  */
 export function recordDecision(
   ctx: WriteContext,
   projectId: ProjectId,
   body: DecisionWrite,
+  by: Answerer,
 ): DecisionItem {
   getProject(ctx.tx, projectId);
   const target = resolveTarget(body, projectId, null);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   const id = insertDecision(ctx, {
     ...targetColumns(target),
+    tags: body.tags,
     question: body.question,
     choice: body.choice,
     rationale: body.rationale,
-    decidedBy: BUILDER_HANDLE,
+    decidedBy: madeBy(by),
     sourceId: sourceFor(ctx, body.source),
   });
   return decisionItem(getDecisionDto(ctx.tx, id));
 }
 
-/** The builder edits a decision: the successor keeps what the body does not change. */
+/** Edits a decision: the successor keeps what the body does not change. */
 export function supersedeDecisionRecord(
   ctx: WriteContext,
   id: DecisionId,
   body: Omit<DecisionEdit, 'dryRun'>,
+  by: Answerer,
 ): DecisionItem {
   const old = getDecisionDto(ctx.tx, id);
   const target = resolveTarget(body, null, old);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   const next = supersedeDecision(ctx, id, {
     ...targetColumns(target),
+    tags: body.tags,
     question: body.question ?? old.question,
     choice: body.choice ?? old.choice,
     rationale: body.rationale ?? old.rationale,
-    decidedBy: BUILDER_HANDLE,
+    decidedBy: madeBy(by),
     sourceId: sourceFor(ctx, body.source),
   });
   return decisionItem(getDecisionDto(ctx.tx, next));
 }
 
-/** The builder withdraws a decision; the row stays as a tombstone. */
+/** Withdraws a decision; the row stays as a tombstone. */
 export function withdrawDecisionRecord(
   ctx: WriteContext,
   id: DecisionId,
   reason: string,
   source: KnowledgeSource | undefined,
+  by: Answerer,
 ): DecisionItem {
   withdrawDecision(ctx, id, {
-    by: BUILDER_HANDLE,
+    by: madeBy(by),
     reason,
     sourceId: actionSourceFor(ctx, source),
   });
   return decisionItem(getDecisionDto(ctx.tx, id));
 }
 
-/** The builder states a principle; it is confirmed at once and replaces the current one with its key and target. */
+/** Records a principle; it is confirmed at once and replaces the current one with its key and target. */
 export function createPrinciple(
   ctx: WriteContext,
   projectId: ProjectId,
   body: PrincipleWrite,
+  by: Answerer,
 ): PrincipleItem {
   getProject(ctx.tx, projectId);
   const target = resolveTarget(body, projectId, null);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   return principleItem(
     insertPrinciple(ctx, {
       target,
+      tags: body.tags,
       statement: body.statement,
       kind: body.kind ?? PrincipleKind.Heuristic,
       topicKey: body.topicKey ?? topicKeyFrom(body.statement),
@@ -245,53 +271,54 @@ export function createPrinciple(
       status: PrincipleStatus.Confirmed,
       sourceId: sourceFor(ctx, body.source),
       sourceQuote: body.quote ?? body.source?.quote ?? null,
-      speaker: BUILDER_HANDLE,
-      confirmedBy: BUILDER_HANDLE,
+      speaker: madeBy(by),
+      confirmedBy: madeBy(by),
     }),
   );
 }
 
 /**
- * The builder edits a principle by the store's explicit link; the 409 for a taken key names its holder.
+ * Edits a principle by the store's explicit link; the 409 for a taken key names its holder.
  * A quote is the words of one write, so it isn't carried over: the old one stays on the record replaced.
  */
 export function supersedePrincipleRecord(
   ctx: WriteContext,
   id: PrincipleId,
   body: Omit<PrincipleEdit, 'dryRun'>,
+  by: Answerer,
 ): PrincipleItem {
   const old = getPrinciple(ctx.tx, id);
   const target = resolveTarget(body, null, old);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   return principleItem(
     supersedePrinciple(ctx, id, {
       target,
+      tags: body.tags,
       statement: body.statement,
       kind: body.kind,
       topicKey: body.topicKey,
       rationale: body.rationale,
       sourceId: sourceFor(ctx, body.source),
       sourceQuote: body.quote ?? body.source?.quote ?? null,
-      speaker: BUILDER_HANDLE,
-      confirmedBy: BUILDER_HANDLE,
+      speaker: madeBy(by),
+      confirmedBy: madeBy(by),
     }),
   );
 }
 
-/** The builder retires a principle. */
 export function retirePrincipleRecord(
   ctx: WriteContext,
   id: PrincipleId,
   reason: string,
   source: KnowledgeSource | undefined,
+  by: Answerer,
 ): PrincipleItem {
-  return principleItem(
-    retirePrinciple(ctx, id, BUILDER_HANDLE, reason, actionSourceFor(ctx, source)),
-  );
+  return principleItem(retirePrinciple(ctx, id, madeBy(by), reason, actionSourceFor(ctx, source)));
 }
 
 /**
- * The builder withdraws a principle. A proposed one is decided through its proposal: withdrawing it
+ * Withdraws a principle. A proposed one is decided through its proposal: withdrawing it
  * here would leave the proposal pending with no way to accept or reject it, and its card open for good.
  */
 export function withdrawPrincipleRecord(
@@ -299,11 +326,12 @@ export function withdrawPrincipleRecord(
   id: PrincipleId,
   reason: string,
   source: KnowledgeSource | undefined,
+  by: Answerer,
 ): PrincipleItem {
   const proposal = pendingProposalOf(ctx.tx, id);
   if (proposal !== null)
     throw new ConflictError(`Principle ${id} is proposed; reject proposal ${proposal} instead`);
   return principleItem(
-    withdrawPrinciple(ctx, id, BUILDER_HANDLE, reason, actionSourceFor(ctx, source)),
+    withdrawPrinciple(ctx, id, madeBy(by), reason, actionSourceFor(ctx, source)),
   );
 }

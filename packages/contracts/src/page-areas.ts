@@ -195,7 +195,6 @@ export const WHOLE_PROJECT_PAGE: {
   label: 'Whole project',
 };
 
-/** What `areaLabel` reads of an area. */
 interface LabelledArea {
   readonly name: string;
   readonly label?: string | undefined;

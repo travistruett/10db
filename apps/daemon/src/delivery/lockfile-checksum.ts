@@ -10,7 +10,6 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
-  writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readRepoFileBytesIn } from '../sessions';
@@ -71,9 +70,19 @@ function replaceFile(path: string, bytes: Buffer): boolean {
     0o644,
   );
   try {
-    writeSync(fd, bytes);
-  } finally {
-    closeSync(fd);
+    try {
+      // Writes every byte: one `writeSync` may write only some.
+      writeFileSync(fd, bytes);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      // The first error is the one to report.
+    }
+    throw error;
   }
   try {
     renameSync(temp, path);

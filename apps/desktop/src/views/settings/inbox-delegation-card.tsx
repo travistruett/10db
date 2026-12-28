@@ -1,4 +1,5 @@
 import {
+  ANSWERED_BY_AGENTS_DAYS,
   DELEGATION_HOURS,
   DelegableCard,
   type DelegationHours,
@@ -23,17 +24,40 @@ const KINDS: readonly { kind: DelegableCard; label: string; cantUndo: string }[]
     cantUndo: 'Looks Done accepts a criterion without proof; Not Needed drops it from the task.',
   },
   {
-    kind: DelegableCard.TryIt,
-    label: 'Try It',
-    cantUndo: 'Works closes the check you were asked to try, untried; Skip stops asking.',
-  },
-  {
     kind: DelegableCard.ReadPermission,
     label: 'Read Access',
     cantUndo:
       'Allow for Project opens the folder to every later session. Judged reads and the checkout’s secret stay yours.',
   },
+  {
+    kind: DelegableCard.Plan,
+    label: 'Plans',
+    cantUndo: 'Approve starts the build on a plan you asked to see first.',
+  },
+  {
+    kind: DelegableCard.Checks,
+    label: 'Checks and Looks',
+    cantUndo:
+      'Approve and Looks Right pass work you asked to look at, and it can ship. A held merge stays yours.',
+  },
+  {
+    kind: DelegableCard.AllowOnce,
+    label: 'Allow a Command Once',
+    cantUndo:
+      'The command or edit runs, and what it changes isn’t put back. A call at a limit, or outside the sandbox, stays yours.',
+  },
 ];
+
+/** How many cards of a kind agents answered lately; nothing when none. */
+function AnsweredByAgents({ count }: { readonly count: number }) {
+  if (count === 0) return null;
+  return (
+    <>
+      <br />
+      Agents answered {count} of these in the last {ANSWERED_BY_AGENTS_DAYS} days.
+    </>
+  );
+}
 
 interface Draft {
   readonly kinds: readonly DelegableCard[];
@@ -50,7 +74,9 @@ function draftOf(on: InboxDelegation): Draft {
       : (DELEGATION_HOURS.find(
           (h) => h * 3_600_000 === Date.parse(on.until ?? '') - Date.parse(on.since),
         ) ?? 4);
-  return { kinds: on.kinds, projectId: on.projectId, hours };
+  // A stored kind with no box here is left out, so the last one shown can't be unticked while on.
+  const kinds = on.kinds.filter((kind) => KINDS.some((offered) => offered.kind === kind));
+  return { kinds, projectId: on.projectId, hours };
 }
 
 /**
@@ -61,7 +87,9 @@ export function InboxDelegationCard() {
   const status = useInboxDelegation();
   const projects = useProjects();
   const set = useSetInboxDelegation();
-  const current = status.data?.delegation ?? null;
+  const stored = status.data?.delegation ?? null;
+  // With no kind left to show it reads as Off, so turning it on writes what the form holds.
+  const current = stored !== null && draftOf(stored).kinds.length > 0 ? stored : null;
   const [edited, setEdited] = useState<Draft | null>(null);
   const draft = edited ?? (current === null ? DEFAULT_DRAFT : draftOf(current));
   const on = current !== null;
@@ -91,7 +119,10 @@ export function InboxDelegationCard() {
               While this is on, an agent you are working with can answer the kinds you pick. Each
               answer is recorded as the agent's, on your behalf.
             </HelpText>
-            <HelpText>Feedback, held merges and other permission cards stay yours.</HelpText>
+            <HelpText>
+              Every other answer that approves something, opens this Mac or loosens a limit stays
+              yours.
+            </HelpText>
           </Stack>
         }
       >
@@ -115,7 +146,12 @@ export function InboxDelegationCard() {
           <Checkbox
             key={kind}
             label={label}
-            description={cantUndo}
+            description={
+              <>
+                {cantUndo}
+                <AnsweredByAgents count={status.data?.answeredByAgents[kind] ?? 0} />
+              </>
+            }
             checked={draft.kinds.includes(kind)}
             // While on, at least one kind stays: turning the last one off is the switch's job.
             disabled={on && draft.kinds.length === 1 && draft.kinds.includes(kind)}

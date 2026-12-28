@@ -35,11 +35,6 @@ export function pickTurn<T extends HeldRun>(due: readonly T[]): T | null {
   return oldest;
 }
 
-/** The runs a passing turn releases to gate: all the others on the card. */
-export function onTurnPassed<T extends HeldRun>(others: readonly T[]): T[] {
-  return [...others];
-}
-
 /** The runs a turn held again moves on without a gate: those whose keys are all among the new ones. */
 export function onTurnHeldAgain<T extends HeldRun>(
   others: readonly T[],

@@ -13,7 +13,6 @@ import { flagCard, withdrawCard } from './service';
 /** A task has one card for a run held because it was starting when 10db went down. */
 const startHoldKey = (taskId: TaskId): string => `start-hold:${taskId}`;
 
-/** The run that was held, as the card needs it. */
 interface StartHeldRun {
   readonly id: WorkstreamId;
   readonly taskId: TaskId;

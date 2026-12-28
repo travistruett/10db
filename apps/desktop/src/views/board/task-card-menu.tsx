@@ -12,7 +12,7 @@ import { IconDots } from '@tabler/icons-react';
 import type { DropTarget, MenuMove } from './drop-rules';
 import type { HoldOption } from './task-hold';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
-import { useTryIt } from './task-preview-link';
+import { useTryIt } from './use-try-it';
 
 const STARTABLE: readonly BoardStatus[] = [BoardStatus.Ready, BoardStatus.Backlog];
 /**
@@ -24,7 +24,8 @@ const RESTARTABLE: readonly WorkstreamState[] = [WorkstreamState.Cancelled, Work
 /**
  * A Backlog task queues until its dependencies finish; a parked task never starts; a held one
  * queues again. A failed run shipped anyway whose pull request then closed without merging
- * (`shippedAnywayClosed`) sits in Blocked with nothing to retry, so it starts afresh from there.
+ * (`shippedAnywayClosed`) sits in Blocked with nothing to retry, so it starts afresh from there, as
+ * does one the daemon says is started again (`blocked.startAgain`).
  */
 export function canStart(
   task: TaskDto,
@@ -36,7 +37,8 @@ export function canStart(
   // A run that ended holding only its branch goes on by its card's answer, never by Start.
   if (onItsCard) return false;
   if (latest === WorkstreamState.Held) return true;
-  if (shippedAnywayClosed && latest === WorkstreamState.Failed)
+  const startsAfresh = shippedAnywayClosed || task.blocked?.startAgain === true;
+  if (startsAfresh && latest === WorkstreamState.Failed)
     return task.boardStatus === BoardStatus.Blocked;
   if (!STARTABLE.includes(task.boardStatus)) return false;
   return task.workstreamId === null || (latest !== undefined && RESTARTABLE.includes(latest));

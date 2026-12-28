@@ -1,8 +1,12 @@
+import { AccountKind, Answerer, BrowserToolName } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createJudge } from '../src/judge';
+import { silentLogger } from '../src/log';
 import { chatWorld, type ChatWorld } from './chat-world';
 
 // Full access switched during a turn is stored at once and takes effect with the next turn, on a real store,
-// the explore engine and the fake adapter.
+// the explore engine and the fake adapter. And what a session opened with it lets the browser do when 10db's
+// judge can't answer.
 
 let w: ChatWorld;
 afterEach(async () => {
@@ -13,18 +17,8 @@ describe('Full access switched during a turn', () => {
   it('leaves the running turn as it was and opens the next turn with the last choice', async () => {
     w = chatWorld();
     const chat = w.open();
-    let release: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => {
-      w.adapter.shapeBehaviour = async () => {
-        resolve();
-        await new Promise<void>((r) => {
-          release = r;
-        });
-        w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
-        return { text: 'Understood.' };
-      };
-    });
-    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    const { started, release } = w.holdNextTurn();
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
     await started;
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess ?? false).toBe(false);
 
@@ -39,7 +33,7 @@ describe('Full access switched during a turn', () => {
     expect((await w.chat.patch(chat.id, { fullAccess: true })).fullAccessPending).toBe(true);
 
     // The next message, queued behind the running turn, starts the turn that has the new access.
-    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] }, Answerer.Builder);
     release();
     await w.engine.settled(chat.conversationId);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
@@ -52,7 +46,7 @@ describe('Full access switched during a turn', () => {
     w = chatWorld();
     const chat = w.open();
     // The turn is `starting` the moment the message is sent: its session is not launched yet.
-    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
     expect(w.engine.openLaunch(chat.conversationId)).toBeNull();
 
     const on = await w.chat.patch(chat.id, { fullAccess: true });
@@ -64,9 +58,67 @@ describe('Full access switched during a turn', () => {
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess ?? false).toBe(false);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(true);
 
-    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] }, Answerer.Builder);
     await w.engine.settled(chat.conversationId);
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess).toBe(true);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
+  });
+});
+
+describe("a Codex chat's browser while 10db's judge can't answer", () => {
+  it.each([
+    { fullAccess: true, judged: 'ask' },
+    { fullAccess: false, judged: 'allow' },
+  ])('with Full access $fullAccess, opening and acting $judged', async ({ fullAccess, judged }) => {
+    let asked = 0;
+    w = chatWorld({
+      judge: ({ state, clock }) =>
+        createJudge({
+          state,
+          clock,
+          fetch: () => {
+            asked += 1;
+            return Promise.reject(new Error('the judge is down'));
+          },
+          readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'router-key-0123' }),
+          decisionModelIds: () => new Set(['typesafe/jev-1.13']),
+          off: false,
+          logger: silentLogger,
+        }),
+    });
+    w.launchOn(AccountKind.CodexSignin);
+    const chat = w.open();
+    if (fullAccess) await w.chat.patch(chat.id, { fullAccess });
+    const { started, release } = w.holdNextTurn();
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
+    await started;
+
+    const spec = w.adapter.shapeSessions[0]?.spec;
+    const decided: Record<string, string | undefined> = {};
+    for (const name of Object.values(BrowserToolName)) {
+      const call = { toolName: `mcp__10db__${name}`, input: {} };
+      // The guard leaves the call open, so the session's judge is what answers it.
+      expect(spec?.preToolUse(call)).toEqual({ decision: 'allow' });
+      const verdict = await spec?.judgeCall?.({
+        ...call,
+        toolUseId: null,
+        signal: new AbortController().signal,
+        hunk: null,
+      });
+      decided[name] = verdict?.decision;
+    }
+    release();
+    await w.engine.settled(chat.conversationId);
+
+    expect(decided).toEqual(
+      Object.fromEntries(
+        Object.values(BrowserToolName).map((name) => [
+          name,
+          name === BrowserToolName.Open || name === BrowserToolName.Act ? judged : 'allow',
+        ]),
+      ),
+    );
+    // Only a Full access chat's call is put to a model at all.
+    expect(asked > 0).toBe(fullAccess);
   });
 });

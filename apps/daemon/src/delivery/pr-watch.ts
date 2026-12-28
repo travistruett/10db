@@ -170,6 +170,9 @@ const GH_DOWN: ReadonlySet<GhFailure> = new Set([
   GhFailure.Aborted,
 ]);
 
+/** The failed required check a removal from the merge queue reads as. */
+const QUEUE_REMOVAL = 'Merge queue';
+
 export const ghDown = (error: unknown): boolean =>
   error instanceof GhError && GH_DOWN.has(error.kind);
 
@@ -198,24 +201,35 @@ export interface RetryMergeOptions {
 
 /** What the watch asks of the shipper for a pull request that merges by itself (`Shipper`). */
 export interface PullRequestLanding {
-  /** The open pull request conflicts with its base. */
+  /**
+   * The open pull request of a shipped batch that merges by itself conflicts with its base: merges the
+   * base into its branch in a worktree made for it, checks the result as shipping does, pushes it onto
+   * the pull request and retires the worktree. A conflict 10db can't settle, or a check that fails,
+   * is one card that names the files. Queued in the ship queue; a call for a pull request already
+   * queued, or not one 10db lands, does nothing.
+   */
   catchUp(batchId: BatchId): void;
   /**
    * The open pull request's head has had minutes to get its required checks and has none at all:
    * merges the base into the pull request and pushes it, so GitHub starts its workflows on a new head.
-   * Pushes nothing when checks have appeared since. Returns false when the shipper holds the ask (a
-   * drain for an update is on) and did nothing: the watch counts it as not asked and asks again.
+   * Pushes nothing when the head has any check by the time the job runs, when the branch already holds
+   * the base, or when the merge or its check fails; none of those raises a card, since the watch's
+   * notice says the checks never started. Returns false when the shipper holds the ask (a drain for an
+   * update is on) and did nothing: the watch counts it as not asked and asks again.
    */
   restartCi(batchId: BatchId): boolean;
   /**
    * The open pull request failed required checks the base failed too, and the base passes them
-   * again: merges the base into it and pushes it, so its checks run on a new head. Returns false
-   * when the shipper holds the ask (a drain is on): the watch asks again next round.
+   * again: merges the base into it and pushes it, so its checks run on a head that holds the base's
+   * fix. Pushes nothing when the branch already holds the base, and, as for a conflict, when the pull
+   * request is in the merge queue, a running CI fix holds the branch, or it does not merge by itself.
+   * Returns false when the shipper holds the ask (a drain is on): the watch asks again next round.
    */
   catchUpToBase(batchId: BatchId): boolean;
   /**
-   * The open pull request is clean: a merge GitHub refused, or one 10db just pushed to, is asked again.
-   * `catchUpCardWasOpen`: this round withdrew the card for a catch-up that stopped, so a merge is due.
+   * The open pull request merges cleanly: merges it again, or turns auto-merge on again, when GitHub
+   * refused that earlier, 10db just pushed to it, or the watch just withdrew the card of a catch-up
+   * that stopped (`catchUpCardWasOpen`). Does nothing when no merge is due.
    */
   retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
   /**
@@ -344,11 +358,6 @@ export function createPrWatch(input: {
    */
   readonly afterRound?: (signal: AbortSignal) => Promise<void>;
   /**
-   * Starts a fix when a pull request's required check fails, putting the failing job's full log in
-   * the fix batch's copy for its lane to read. Without it the watch only reads and records.
-   */
-  readonly ciFix?: true;
-  /**
    * Starts the fix task of a base branch that stays red (`fileBaseFix`). Without it no such task is
    * filed, and a failure that outlives the wait on the base is each pull request's own.
    */
@@ -379,14 +388,8 @@ export function createPrWatch(input: {
    * the builder is not asked. Without it no project is.
    */
   readonly atCeiling?: AtCeiling;
-  /**
-   * How long after its last check a clean pull request with auto-merge on and every required check
-   * passed may stay open before 10db merges it itself. Defaults to ten minutes.
-   */
-  readonly stalledAutoMergeMs?: number;
 }): PrWatch {
-  const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing, landingLine } =
-    input;
+  const { ctx, clock, budget, afterRound, startTask, endFixes, landing, landingLine } = input;
   const queueStalled: QueueStalled = input.queueStalled ?? (() => false);
   const atCeiling: AtCeiling = input.atCeiling ?? (() => false);
   /**
@@ -403,7 +406,6 @@ export function createPrWatch(input: {
     clock,
     isDown: ghDown,
     onWork: noteWork,
-    ...(input.stalledAutoMergeMs === undefined ? {} : { afterMs: input.stalledAutoMergeMs }),
   });
   const intervalMs = input.intervalMs ?? PR_WATCH_INTERVAL_MS;
   const logger = ctx.logger.child({ module: 'pr-watch' });
@@ -778,6 +780,13 @@ export function createPrWatch(input: {
       return required;
     }
     if (queue === null) return required;
+    // A removal is remembered in what was stored of the head, so a restart reads it again.
+    const known = root.prRequired;
+    if (
+      known?.head === read.headSha &&
+      known.failing.some((job) => job.name === QUEUE_REMOVAL && job.jobId === null)
+    )
+      removedAt.set(root.id, read.headSha);
     if (queue) {
       queuedAt.set(root.id, read.headSha);
       removedAt.delete(root.id);
@@ -792,7 +801,7 @@ export function createPrWatch(input: {
     if (required === null || required.state === 'failing' || !removedAt.has(root.id))
       return required;
     const removal: RequiredChecks['failing'][number] = {
-      name: 'Merge queue',
+      name: QUEUE_REMOVAL,
       link: root.prUrl,
       jobId: null,
       runId: null,
@@ -959,17 +968,21 @@ export function createPrWatch(input: {
   }
 
   /**
-   * Takes off the batch the notices that say 10db ran a cancelled check again, except the one for
-   * `keepHead`. They are the stored record of a rerun, read back after a restart.
+   * Takes off the batch the notices `headOf` names a head for, except `keepHead`'s. A new commit starts
+   * over. They are a stored record, read back after a restart.
    */
-  function clearRerunNotices(rootId: BatchId, keepHead: string | null): void {
-    const stale = getBatch(ctx.state.db, rootId).notices.filter((n) => {
-      const head = rerunNoticeHead(n.key);
+  function clearOtherHeads(
+    root: BatchDto,
+    headOf: (key: string) => string | null,
+    keepHead: string | null,
+  ): void {
+    const stale = root.notices.filter((n) => {
+      const head = headOf(n.key);
       return head !== null && head !== keepHead;
     });
     if (stale.length === 0) return;
     ctx.state.write((write) => {
-      for (const n of stale) clearBatchNotice(write, rootId, n.key);
+      for (const n of stale) clearBatchNotice(write, root.id, n.key);
     });
   }
 
@@ -1026,7 +1039,7 @@ export function createPrWatch(input: {
     ) {
       cancelledRuns.delete(root.id);
       clearCancelledNotice(root.id);
-      clearRerunNotices(root.id, null);
+      clearOtherHeads(getBatch(ctx.state.db, root.id), rerunNoticeHead, null);
       return;
     }
     // A pull request in the merge queue (or one whose queue read gave no answer) is left as it is: a
@@ -1049,7 +1062,7 @@ export function createPrWatch(input: {
     if (storedFor !== null && storedFor !== read.headSha) clearCancelledNotice(root.id);
     const storedNotices = getBatch(ctx.state.db, root.id).notices;
     // The rerun is stored on the batch, so a daemon that restarted after it reads the head as asked.
-    clearRerunNotices(root.id, read.headSha);
+    clearOtherHeads(getBatch(ctx.state.db, root.id), rerunNoticeHead, read.headSha);
     let seen = cancelledRuns.get(root.id);
     const storedRerun =
       seen === undefined && read.headSha !== null
@@ -1323,6 +1336,12 @@ export function createPrWatch(input: {
     };
     for (const runId of runs) {
       const ofRun = fresh.filter((job) => job.runId === runId);
+      const next = {
+        ...done,
+        attempts: record.attempts + 1,
+        jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
+        names,
+      };
       try {
         await rerun(repo, runId, signal);
       } catch (error) {
@@ -1334,21 +1353,11 @@ export function createPrWatch(input: {
           'could not rerun a job with no runner',
         );
         // Counted and never asked for again: a refusal that repeated would otherwise ask every round.
-        done = {
-          ...done,
-          attempts: record.attempts + 1,
-          jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
-          names,
-        };
+        done = next;
         store('refused', detailOf(error));
         continue;
       }
-      done = {
-        ...done,
-        attempts: record.attempts + 1,
-        jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
-        names,
-      };
+      done = next;
       store('ran');
     }
     noRunnerSince.set(root.id, { head, at: nowMs });
@@ -1457,18 +1466,6 @@ export function createPrWatch(input: {
     if (step.kind === 'flaked') storeFlaked(root, head, record, step.names);
   }
 
-  /** Takes off the failed-check rerun notices for any head but `keepHead`: a new commit starts over. */
-  function clearFailedRerun(rootId: BatchId, keepHead: string): void {
-    const stale = getBatch(ctx.state.db, rootId).notices.filter((n) => {
-      const head = failedRerunHead(n.key);
-      return head !== null && head !== keepHead;
-    });
-    if (stale.length === 0) return;
-    ctx.state.write((write) => {
-      for (const n of stale) clearBatchNotice(write, rootId, n.key);
-    });
-  }
-
   /**
    * Runs a head's failing required checks again once, before a fix starts or the checks card is
    * raised, when the base does not fail them the same way: a flaky test fails one run and passes the next. A check
@@ -1491,7 +1488,6 @@ export function createPrWatch(input: {
     const held = byName([]);
     const repo = root.repo;
     if (
-      ciFix === undefined ||
       read?.state !== PrState.Open ||
       root.ciFixOf !== null ||
       required === null ||
@@ -1504,7 +1500,7 @@ export function createPrWatch(input: {
     const head = read.headSha;
     const branch = read.baseRef;
     if (head === null || branch == null) return held;
-    clearFailedRerun(root.id, head);
+    clearOtherHeads(getBatch(ctx.state.db, root.id), failedRerunHead, head);
     const notices = getBatch(ctx.state.db, root.id).notices;
     const stored = notices.find((n) => failedRerunHead(n.key) === head);
     const record = stored === undefined ? null : failedRerunRecord(stored);
@@ -1668,7 +1664,7 @@ export function createPrWatch(input: {
     // The fix of the base never waits on it: the checks it fails are its own to fix.
     if (repo === null || branch === null || head === '' || isBaseFix(ctx.state.db, root))
       return required;
-    clearWaitingNotices(root, head);
+    clearOtherHeads(root, waitingOnBaseHead, head);
     const stored = getBatch(ctx.state.db, root.id).notices.find(
       (n) => waitingOnBaseHead(n.key) === head,
     );
@@ -1752,7 +1748,7 @@ export function createPrWatch(input: {
     }
     // The base fails a check this head waited on another way: merging the base in would not help it.
     if (names.length === 0 && was?.checks.some((name) => differs.has(name)) === true) {
-      clearWaitingNotices(getBatch(ctx.state.db, root.id), null);
+      clearOtherHeads(getBatch(ctx.state.db, root.id), waitingOnBaseHead, null);
       return own();
     }
     // A wait that outlived the bound with no fix of the base is over.
@@ -1786,22 +1782,11 @@ export function createPrWatch(input: {
     return own();
   }
 
-  /** Takes the waiting-on-base notices off the batch, except the one for `keepHead`. */
-  function clearWaitingNotices(root: BatchDto, keepHead: string | null): void {
-    const stale = root.notices.filter((n) => {
-      const head = waitingOnBaseHead(n.key);
-      return head !== null && head !== keepHead;
-    });
-    if (stale.length === 0) return;
-    ctx.state.write((write) => {
-      for (const n of stale) clearBatchNotice(write, root.id, n.key);
-    });
-  }
-
   /**
    * Asks for the checks to run on a head that holds the base: the shipper merges the base in and
    * pushes when the batch lands itself; a batch the builder merges has its failed jobs run again.
-   * False when nothing was asked (a drain holds the shipper), so the next round asks again.
+   * False when something was not asked (a drain holds the shipper, or a run is still going), so the next
+   * round asks again.
    */
   async function askNewHead(
     root: BatchDto,
@@ -1817,15 +1802,19 @@ export function createPrWatch(input: {
     const runs = new Set(
       required.failing.flatMap((job) => (job.runId === null ? [] : [job.runId])),
     );
+    let stillRunning = false;
     for (const runId of runs) {
       try {
         await rerun(repo, runId, signal);
       } catch (error) {
         if (controller.signal.aborted || ghDown(error)) throw error;
-        logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not rerun after the base');
+        // GitHub reruns nothing of a run that is still going: the next round asks again.
+        if (RUN_STILL_RUNNING.test(detailOf(error))) stillRunning = true;
+        else
+          logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not rerun after the base');
       }
     }
-    return true;
+    return !stillRunning;
   }
 
   /**
@@ -2179,9 +2168,8 @@ export function createPrWatch(input: {
             const { failingChecks } = read.report ?? read;
             const own = failingChecks.filter((c) => !base.has(c.name));
             // The base's card covers a failure all the base's only when 10db follows the base for this
-            // pull request: a fix-capable watch, a required check, no queue, no conflict.
+            // pull request: a required check, no queue, no conflict.
             const covered =
-              ciFix !== undefined &&
               root.ciFixOf === null &&
               queue === false &&
               read.mergeBlocked !== MergeBlocked.Conflicts &&
@@ -2199,7 +2187,6 @@ export function createPrWatch(input: {
       // Whether this round may start a correction of the failing checks, or wait on another's. A pull
       // request that conflicts runs no workflow, so its failing checks are stale.
       const mayCorrect =
-        ciFix !== undefined &&
         root.ciFixOf === null &&
         read?.state === PrState.Open &&
         queue === false &&
@@ -2359,7 +2346,7 @@ export function createPrWatch(input: {
         }
       } else {
         waitingOnBase.delete(root.id);
-        clearWaitingNotices(root, null);
+        clearOtherHeads(root, waitingOnBaseHead, null);
         // Pending checks keep a wait on a shared fix: they may be the run with the base in it.
         if ((read !== null && read.state !== PrState.Open) || required?.state === 'passing')
           endSharedFixWaits(ctx, root);

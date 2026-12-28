@@ -30,7 +30,6 @@ export type EvalLiveRunInput = Pick<
   /** Who the run bills and how; absent is none, as for a sweep's step. */
   Partial<Pick<EvalLiveRunRow, 'accountId' | 'spendMode' | 'capUsd' | 'spentUsd'>>;
 
-/** What ends a run. */
 export interface EvalLiveRunEnd {
   readonly state: EvalLiveRunState;
   readonly exitCode: number | null;
@@ -47,7 +46,6 @@ export function evalLiveRunStateOf(row: EvalLiveRunRow): EvalLiveRunState {
     : row.state;
 }
 
-/** The project's `running` row, if any. */
 export function runningEvalLiveRun(db: DbReader, projectId: ProjectId): EvalLiveRunRow | null {
   return (
     db

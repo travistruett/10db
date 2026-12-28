@@ -4,7 +4,6 @@ import {
   mintId,
   NotFoundError,
   PersonaInput,
-  PersonaPatch,
   SendMode,
   type PersonaDto,
   type PersonaId,
@@ -12,7 +11,7 @@ import {
   type PersonId,
   type PersonInput,
 } from '@10db/contracts';
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -50,26 +49,6 @@ export function insertPersona(ctx: WriteContext, input: PersonaInput): PersonaDt
   ctx.tx.insert(schema.personas).values(row).run();
   ctx.emit({ type: EventType.PersonaSaved, entityType: 'persona', entityId: row.id });
   return personaDto(row);
-}
-
-/** Every save is an event; a changed prompt keeps its previous text there, as the prompt's history. */
-export function patchPersona(ctx: WriteContext, id: PersonaId, patch: PersonaPatch): PersonaDto {
-  const changes = PersonaPatch.parse(patch);
-  const before = getPersona(ctx.tx, id);
-  ctx.tx
-    .update(schema.personas)
-    .set({ ...changes, updatedAt: ctx.now })
-    .where(eq(schema.personas.id, id))
-    .run();
-  const promptChanged =
-    changes.instructions !== undefined && changes.instructions !== before.instructions;
-  ctx.emit({
-    type: EventType.PersonaSaved,
-    entityType: 'persona',
-    entityId: id,
-    data: promptChanged ? { previousInstructions: before.instructions } : {},
-  });
-  return getPersona(ctx.tx, id);
 }
 
 export function getPersona(db: DbReader, id: PersonaId): PersonaDto {
@@ -131,21 +110,6 @@ function contactOf(db: DbReader, personId: PersonId, teamId: string): ContactRow
     .get();
 }
 
-/** Deletes the Slack contact of every person whose workspace is not in `teamIds`; returns how many went. */
-export function deleteContactsOutsideWorkspaces(
-  ctx: WriteContext,
-  teamIds: readonly string[],
-): number {
-  const rows =
-    teamIds.length === 0
-      ? ctx.tx.delete(schema.personContacts).returning({ id: schema.personContacts.id })
-      : ctx.tx
-          .delete(schema.personContacts)
-          .where(notInArray(schema.personContacts.teamId, [...teamIds]))
-          .returning({ id: schema.personContacts.id });
-  return rows.all().length;
-}
-
 /**
  * Writes the person's Slack contacts: a workspace left out is deleted, a new one inserted, and an
  * existing one keeps its row; a changed Slack user there forgets the DM channel and cursor.
@@ -180,11 +144,7 @@ function writeContacts(ctx: WriteContext, personId: PersonId, list: PersonInput[
     }
     ctx.tx
       .update(schema.personContacts)
-      .set(
-        existing.userId === fields.userId
-          ? fields
-          : { ...fields, dmChannelId: null, dmCursor: null },
-      )
+      .set(existing.userId === fields.userId ? fields : { ...fields, dmChannelId: null })
       .where(eq(schema.personContacts.id, existing.id))
       .run();
   }
@@ -326,25 +286,11 @@ export function setDmChannel(
   touchContact(ctx, personId, teamId, { dmChannelId: channelId });
 }
 
-/** The newest `ts` of the person's DM in a workspace the reply watch has read; null before the first read. */
-export function getDmCursor(db: DbReader, personId: PersonId, teamId: string): string | null {
-  return requireContact(db, personId, teamId).dmCursor;
-}
-
-export function setDmCursor(
-  ctx: WriteContext,
-  personId: PersonId,
-  teamId: string,
-  ts: string,
-): void {
-  touchContact(ctx, personId, teamId, { dmCursor: ts });
-}
-
 /** Forgets the DM channel and cursor of every contact in a workspace; returns how many changed. */
 export function clearTeamDmChannels(ctx: WriteContext, teamId: string): number {
   return ctx.tx
     .update(schema.personContacts)
-    .set({ dmChannelId: null, dmCursor: null, updatedAt: ctx.now })
+    .set({ dmChannelId: null, updatedAt: ctx.now })
     .where(eq(schema.personContacts.teamId, teamId))
     .returning({ id: schema.personContacts.id })
     .all().length;

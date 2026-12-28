@@ -7,8 +7,9 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { Button, Group, Table, Text, TextInput } from '@mantine/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useReadLinearConvention } from '../../daemon/sign-in-queries';
+import { StackingTable } from '../../shell/record-table';
 import { SettingsCard } from './setting-row';
 
 const NO_CHANGE = 'No change';
@@ -53,8 +54,9 @@ function withCell(
   return next;
 }
 
-/** Where the table's values come from, in one line. */
-function readWords(read: LinearConventionRead | null, confirmed: boolean): string {
+/** Where the table's values come from, in one line, or that the read the builder just asked for failed. */
+function readWords(read: LinearConventionRead | null, confirmed: boolean, failed: boolean): string {
+  if (failed) return "Couldn't read the docs just now, so nothing changed. Try again in a moment.";
   if (read?.kind === LinearConventionReadKind.Found)
     return confirmed
       ? `Last read from ${read.source}.`
@@ -89,8 +91,10 @@ export function ProjectLinearConvention({
 }) {
   const reader = useReadLinearConvention(projectId);
   const asked = useRef(false);
+  const [pressed, setPressed] = useState(false);
   const { mutate } = reader;
-  // The first visit with Linear on and nothing read or set reads the docs once.
+  // The first visit with Linear on and nothing read or set reads the docs once. The builder didn't ask for that
+  // read, so its failure is not told: the defaults stand and Read From Docs is there.
   useEffect(() => {
     if (asked.current || !on || read !== null || convention !== undefined) return;
     asked.current = true;
@@ -102,7 +106,7 @@ export function ProjectLinearConvention({
   return (
     <SettingsCard
       title="Issue Status"
-      description={readWords(read, convention !== undefined)}
+      description={readWords(read, convention !== undefined, pressed && reader.isError)}
       help={
         read?.kind === LinearConventionReadKind.None
           ? `${HELP} The last look found none: ${read.why}`
@@ -120,6 +124,7 @@ export function ProjectLinearConvention({
             size="compact-sm"
             loading={reader.isPending}
             onClick={() => {
+              setPressed(true);
               reader.mutate();
             }}
           >
@@ -128,49 +133,46 @@ export function ProjectLinearConvention({
         </Group>
       }
     >
-      {reader.isError ? (
-        <Text size="xs" c="red">
-          {reader.error.message}
-        </Text>
-      ) : null}
-      <Table aria-label="Issue Status" verticalSpacing="sm" horizontalSpacing="md">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Moment</Table.Th>
-            <Table.Th>Status</Table.Th>
-            <Table.Th>Label</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {ROWS.map(({ transition, label, usual }) => (
-            <Table.Tr key={transition}>
-              <Table.Td w={1} style={{ whiteSpace: 'nowrap' }}>
-                <Text size="sm">{label}</Text>
-              </Table.Td>
-              {(['state', 'label'] as const).map((part) => (
-                <Table.Td key={part}>
-                  <TextInput
-                    size="sm"
-                    aria-label={`${label} ${part === 'state' ? 'Status' : 'Label'}`}
-                    placeholder={
-                      part === 'label'
-                        ? 'None'
-                        : // A label alone leaves the status where it is.
-                          (shown[transition]?.label ?? null) === null
-                          ? usual
-                          : NO_CHANGE
-                    }
-                    value={shown[transition]?.[part] ?? ''}
-                    onChange={(event) => {
-                      onEdit(withCell(shown, transition, part, event.currentTarget.value));
-                    }}
-                  />
-                </Table.Td>
-              ))}
+      <StackingTable minWidth={420}>
+        <Table aria-label="Issue Status" verticalSpacing="sm" horizontalSpacing="md">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Moment</Table.Th>
+              <Table.Th>Status</Table.Th>
+              <Table.Th>Label</Table.Th>
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {ROWS.map(({ transition, label, usual }) => (
+              <Table.Tr key={transition}>
+                <Table.Td data-lead w={1} style={{ whiteSpace: 'nowrap' }}>
+                  <Text size="sm">{label}</Text>
+                </Table.Td>
+                {(['state', 'label'] as const).map((part) => (
+                  <Table.Td key={part} data-label={part === 'state' ? 'Status' : 'Label'}>
+                    <TextInput
+                      size="sm"
+                      aria-label={`${label} ${part === 'state' ? 'Status' : 'Label'}`}
+                      placeholder={
+                        part === 'label'
+                          ? 'None'
+                          : // A label alone leaves the status where it is.
+                            (shown[transition]?.label ?? null) === null
+                            ? usual
+                            : NO_CHANGE
+                      }
+                      value={shown[transition]?.[part] ?? ''}
+                      onChange={(event) => {
+                        onEdit(withCell(shown, transition, part, event.currentTarget.value));
+                      }}
+                    />
+                  </Table.Td>
+                ))}
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </StackingTable>
     </SettingsCard>
   );
 }

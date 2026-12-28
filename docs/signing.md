@@ -27,8 +27,8 @@ In `release.yml` two more follow. `check` starts the signed app's runtime, which
 with no secrets. `publish` runs only for a pushed tag.
 
 `sign` runs on an Intel Mac, which GitHub has more free of; the other jobs need an arm64 one. GitHub cancels a job
-that gets no macOS runner within 15 minutes. A build of `main` is then tried up to three more
-times; a release is rerun by hand (`gh run rerun <id> --failed`).
+that gets no macOS runner within 15 minutes. A build of `main` or a release is then tried up to three more
+times by itself. A release whose `sign` is tried again waits for approval again.
 
 An installed app that is signed takes only builds its own team signed (`install-app.sh`, step `verify-signature`).
 

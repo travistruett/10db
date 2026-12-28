@@ -1,6 +1,7 @@
-import { Box, Button, Group, Text, Transition } from '@mantine/core';
+import { Button, Group, Text, Transition } from '@mantine/core';
 import { IconCircleCheck } from '@tabler/icons-react';
 import { useState } from 'react';
+import { StatusDot } from './status-dot';
 
 /** What the bar says: edits waiting, a save under way, or a save that just landed. */
 export const SaveBarState = {
@@ -63,12 +64,7 @@ export function SaveBar({
             </Text>
           ) : waiting ? (
             <Group gap="xs" wrap="nowrap" role="status">
-              <Box
-                w={8}
-                h={8}
-                style={{ borderRadius: '50%', background: 'var(--mantine-color-yellow-filled)' }}
-                aria-hidden
-              />
+              <StatusDot color="yellow" />
               <Text size="sm" fw={500}>
                 Unsaved changes
               </Text>

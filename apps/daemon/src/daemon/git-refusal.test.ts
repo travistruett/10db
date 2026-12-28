@@ -67,8 +67,6 @@ describe('a refusal of the daemon git', () => {
       error: () =>
         new GitTrustError(real, {
           kind: 'moved',
-          pinned: `${real}/.git`,
-          found: '/elsewhere/.git',
           pin: candidate(`${real}/.git`),
           candidate: candidate('/elsewhere/.git'),
         }),
@@ -81,8 +79,6 @@ describe('a refusal of the daemon git', () => {
       error: () =>
         new GitTrustError(real, {
           kind: 'moved',
-          pinned: `${real}/.git`,
-          found: `${real}/.git`,
           pin: candidate(`${real}/.git`, '9:100/9:100'),
           candidate: candidate(`${real}/.git`, '9:200/9:200'),
         }),
@@ -95,8 +91,6 @@ describe('a refusal of the daemon git', () => {
       error: () =>
         new GitTrustError(real, {
           kind: 'moved',
-          pinned: `${real}/.git/worktrees/wt`,
-          found: `${real}/.git/worktrees/wt`,
           pin: {
             ...candidate(`${real}/.git/worktrees/wt`, '9:300/9:100'),
             commonDir: `${real}/.git`,
@@ -186,8 +180,6 @@ describe('a refusal of the daemon git', () => {
       handle(
         new GitTrustError(real, {
           kind: 'moved',
-          pinned: `${real}/.git`,
-          found: `${real}/.git`,
           pin: candidate(`${real}/.git`, '0:0/0:0'),
           candidate: candidate(`${real}/.git`, id),
         }),
@@ -200,8 +192,6 @@ describe('a refusal of the daemon git', () => {
       handle(
         new GitTrustError(real, {
           kind: 'moved',
-          pinned: `${real}/.git`,
-          found: `${real}/.git`,
           pin: candidate(`${real}/.git`, '1:100/1:100'),
           candidate: candidate(`${real}/.git`, id),
         }),
@@ -213,8 +203,6 @@ describe('a refusal of the daemon git', () => {
     const moved = (id: string) =>
       new GitTrustError(real, {
         kind: 'moved',
-        pinned: `${real}/.git`,
-        found: `${real}/.git`,
         pin: candidate(`${real}/.git`, '0:0/0:0'),
         candidate: candidate(`${real}/.git`, id),
       });
@@ -261,8 +249,6 @@ describe('a refusal of the daemon git', () => {
     handle(
       new GitTrustError('/elsewhere', {
         kind: 'moved',
-        pinned: '/a',
-        found: '/b',
         pin: candidate('/a'),
         candidate: candidate('/b'),
       }),

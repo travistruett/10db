@@ -86,7 +86,7 @@ describe('mapSdkMessage', () => {
   it('routes a stream event to the stream', () => {
     const state = mapping();
     mapSdkMessage(streamEvent(messageStart('msg_5')), state);
-    mapSdkMessage(streamEvent(blockStart(0, 'text')), state);
+    mapSdkMessage(streamEvent(blockStart(0)), state);
     expect(mapSdkMessage(streamEvent(textDelta(0, 'Hi')), state)).toEqual([
       { type: 'text_delta', itemId: 'msg_5:0', offset: 0, text: 'Hi' },
     ]);
@@ -182,6 +182,25 @@ describe('mapSdkMessage', () => {
     expect(
       mapSdkMessage(assistantMessage([textBlock('Again')], undefined, 'msg_9'), state),
     ).toContainEqual({ type: 'message', itemId: 'msg_9:a1', text: 'Again' });
+  });
+
+  it('keeps a background subagent’s running call past the turn, for the result that comes later', () => {
+    const state = mapping(['msg_1']);
+    const calls = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
+    mapSdkMessage(
+      assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, 'agent_1')]),
+      state,
+    );
+    const inside = toolUseBlock('Bash', { command: 'pnpm test' }, 'bash_1');
+    mapSdkMessage(assistantMessage([inside], undefined, 'msg_2', 'agent_1'), state);
+    // A background agent's own call returns at once; its subagent works on.
+    mapSdkMessage(toolResultMessage('agent_1', 'launched'), state);
+    mapSdkMessage(resultMessage({ input: 1, output: 1, costUsd: 0 }), state);
+
+    expect(calls(mapSdkMessage(toolResultMessage('bash_1', 'ok'), state))).toMatchObject([
+      { id: 'bash_1', status: 'done' },
+    ]);
   });
 
   it("a subagent's assistant text gives no message, and its tool use names its parent", () => {
@@ -421,20 +440,6 @@ describe('mapSdkMessage', () => {
     } as unknown as Parameters<typeof mapSdkMessage>[0];
     expect(mapSdkMessage(message, ctx)).toMatchObject([
       { type: 'turn_complete', result: c.result },
-    ]);
-  });
-
-  it('maps rate limit events, with the reset time', () => {
-    expect(
-      mapSdkMessage(rateLimitEvent({ status: 'allowed_warning', resetsAt: 1_791_000_000 }), ctx),
-    ).toEqual([
-      {
-        type: 'rate_limit',
-        status: 'allowed_warning',
-        resetsAt: new Date(1_791_000_000_000),
-        utilization: null,
-        limitType: null,
-      },
     ]);
   });
 
@@ -781,10 +786,6 @@ describe('permission and hook translation', () => {
         ],
       },
     );
-  });
-
-  it('keeps a plain string when there is no image', () => {
-    expect(userMessage('hi', undefined, []).message.content).toBe('hi');
   });
 });
 

@@ -121,7 +121,6 @@ function revealFor(articles: readonly ConversationArticle[], find: FindTarget): 
   };
 }
 
-/** The entry ids a row draws. */
 function idsOf(row: ConversationRow): readonly string[] {
   switch (row.kind) {
     case 'entry':
@@ -175,7 +174,8 @@ export function ConversationList({
 }: ConversationListProps) {
   const rows = conversationRows(entries);
   // The builder's newest message: a new one is theirs just sent, which brings the list to its end.
-  const lastSent = entries.findLast((entry) => entry.kind === 'builder')?.id ?? null;
+  const lastSent =
+    entries.findLast((entry) => entry.kind === 'builder' && entry.sender === undefined)?.id ?? null;
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows, working));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
@@ -200,6 +200,41 @@ export function ConversationList({
     </RowStateProvider>
   );
 }
+
+/**
+ * The same messages drawn whole, in the scroll of the page they are part of: for a short exchange under what it is
+ * about. Each question carries `data-question`, so its page can bring it into view.
+ */
+export function ConversationFlow({
+  entries,
+  agentLabel,
+  busy,
+}: Pick<ConversationListProps, 'entries' | 'agentLabel'> & { readonly busy: boolean }) {
+  const articles = conversationArticles(conversationRows(entries));
+  return (
+    <RowStateProvider>
+      <Box role="group" aria-label="Messages" aria-busy={busy}>
+        {articles.map((article, index) => (
+          <Box
+            key={article.id}
+            pt={index === 0 ? 0 : article.speaker === 'builder' ? 'lg' : 'sm'}
+            {...(article.speaker === 'builder' ? { 'data-question': true } : {})}
+          >
+            <Article
+              article={article}
+              marked={NONE_MARKED}
+              loadFull={undefined}
+              onAllow={undefined}
+              agentLabel={agentLabel}
+            />
+          </Box>
+        ))}
+      </Box>
+    </RowStateProvider>
+  );
+}
+
+const NONE_MARKED: ReadonlySet<string> = new Set();
 
 interface WindowedArticlesProps {
   readonly articles: readonly ConversationArticle[];
@@ -520,12 +555,18 @@ interface ArticleProps {
 /** One message: a hidden heading saying who speaks, then its rows. */
 function Article({ article, marked, loadFull, onAllow, agentLabel }: ArticleProps) {
   const heading = useId();
+  const asker =
+    article.rows
+      .map((row) =>
+        row.kind === 'entry' && row.entry.kind === 'builder' ? row.entry.sender : undefined,
+      )
+      .find((sender) => sender !== undefined) ?? 'You';
   return (
     <article aria-labelledby={heading}>
       <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: true }}>
         <h2 id={heading}>
           {article.speaker === 'builder'
-            ? 'You'
+            ? asker
             : article.continued
               ? `${agentLabel}, continued`
               : agentLabel}

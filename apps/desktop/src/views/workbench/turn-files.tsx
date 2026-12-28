@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { HunkDiff } from '../../conversation';
 import { useOpenInEditor, useTurnFileDiff } from '../../daemon/pass-queries';
 import classes from './turn-files.module.css';
+import { toggled } from '../../shell/toggled';
 
 // Workbench spec §4.3: a turn's files under its reply. Each opens in the builder's editor at the first
 // line the turn changed, with the pass's copy as the workspace; ⌥-click shows its diff in place. A hand
@@ -64,7 +65,7 @@ function FileDiff({
   readonly turnId: PassTurnId;
   readonly path: string;
 }) {
-  const diff = useTurnFileDiff(taskId, turnId, path, true);
+  const diff = useTurnFileDiff(taskId, turnId, path);
   if (diff.isPending)
     return (
       <Text size="xs" c="dimmed" pl={6}>
@@ -111,12 +112,7 @@ export function TurnFiles({
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   if (files.length === 0) return null;
   const toggle = (path: string): void => {
-    setShown((was) => {
-      const next = new Set(was);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
+    setShown((was) => toggled(was, path));
   };
   return (
     <Stack gap={2}>

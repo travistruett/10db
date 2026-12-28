@@ -1,7 +1,5 @@
 import { StatusKind, type AccountId } from '@10db/contracts';
-import { findOpenByFoldKey, listAccounts, listProjects, type DbReader } from '@10db/db';
 import type { Clock } from '../clock';
-import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { StatusService } from '../status';
 
@@ -32,23 +30,13 @@ interface Waiting {
 const statusKey = (id: AccountId): string => `model-list-wait:${id}`;
 
 export function createModelListWait(deps: {
-  /** Read once, at creation, for the cards an earlier version left open. */
-  readonly db: DbReader;
   readonly clock: Clock;
-  readonly inbox: Pick<InboxService, 'withdraw'>;
   readonly status: Pick<StatusService, 'hold' | 'release'>;
   readonly logger: Pick<Logger, 'info'>;
   /** A hold ended: the scheduler looks again. */
   readonly onReleased: () => void;
 }): ModelListWait {
   const waiting = new Map<AccountId, Waiting>();
-  // A card an earlier version raised for this wait and left open would say for good that an account waits.
-  for (const project of listProjects(deps.db)) {
-    for (const account of listAccounts(deps.db, { includeArchived: true })) {
-      const card = findOpenByFoldKey(deps.db, project.id, statusKey(account.id));
-      if (card !== undefined) deps.inbox.withdraw(card.id);
-    }
-  }
   const logged = new Set<AccountId>();
   return {
     hold(account) {

@@ -74,7 +74,6 @@ export function Fader({
   unavailable = {},
   risky = false,
   disabled = false,
-  ground,
   width = FADER_WIDTH,
 }: {
   readonly level: FaderLevel;
@@ -87,8 +86,6 @@ export function Fader({
   readonly risky?: boolean;
   /** While a save is on its way: a second change would be built from the list before it. */
   readonly disabled?: boolean;
-  /** The colour the rail sits on, so the knob's ring blends in; the page's body when not given. */
-  readonly ground?: string;
   /** The rail's width in px. */
   readonly width?: number;
 }) {
@@ -124,7 +121,6 @@ export function Fader({
         '--i': at,
         '--reach': Math.max(0, at - 1),
         '--tone': tone,
-        ...(ground === undefined ? {} : { '--fader-ground': ground }),
         maxWidth: width,
       }}
     >

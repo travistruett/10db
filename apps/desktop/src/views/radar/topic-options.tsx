@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { useRadarSettings } from '../../daemon/radar-topic-queries';
 import { AccountSelect } from '../settings/account-select';
+import { formatTokens } from '../settings/accounts/usage-text';
 import { RadarModelChip } from './radar-model-chip';
 import { useRunAccount } from './run-account';
 import { Field } from './topic-field';
@@ -13,7 +14,7 @@ import type { TopicForm } from './use-topic-form';
 function capDescription(capTokens: number | undefined): string {
   return capTokens === undefined
     ? 'Leave empty to use Radar’s cap.'
-    : `Leave empty to use Radar’s cap of ${String(Math.round(capTokens / 1000))}k tokens.`;
+    : `Leave empty to use Radar’s cap of ${formatTokens(capTokens)} tokens.`;
 }
 
 /** The account a topic runs on, what a run may spend and who is told: one bordered block, never folded. */

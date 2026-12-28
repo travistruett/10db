@@ -118,7 +118,6 @@ function OptionList({ options }: { readonly options: readonly HelpOption[] }) {
   );
 }
 
-/** One paragraph of a help note. */
 export function HelpText({ children }: { readonly children: ReactNode }) {
   return <Text size="xs">{children}</Text>;
 }

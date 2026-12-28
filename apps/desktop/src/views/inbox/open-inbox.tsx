@@ -19,6 +19,7 @@ import { queryKeys, useAnswerInbox } from '../../daemon/queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
 import type { NoteHandle } from './card-actions';
+import type { AskHandle } from './card-ask';
 import { cardAnswer, recommended } from './card-answer';
 import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
 import { useDecisionRows } from './decision-rows';
@@ -35,6 +36,7 @@ import {
 } from './inbox-search';
 import { OpenContent } from './open-content';
 import { useOpenPassWorkbench } from './pass-ready-row';
+import { isPrecedentCard } from './precedent-card';
 import { usePrefetchNextRow } from './prefetch-next-row';
 import { defaultRecording } from './record-decision';
 import { stakeholderMode, StakeholderMode } from './route-line';
@@ -45,6 +47,18 @@ import { useInboxSelection } from './use-inbox-selection';
 export const DISMISS_CHOICE = 'dismissed';
 
 const ANSWERED_ELSEWHERE = 'This card was already answered.';
+
+/** Cards such as a check, answered by their own buttons and never by a key. */
+function answeredByOwnButtons(item: InboxItemDto): boolean {
+  return (
+    item.kind === InboxKind.Check ||
+    item.kind === InboxKind.Plan ||
+    item.kind === InboxKind.Acceptance ||
+    item.kind === InboxKind.Watchpoint ||
+    item.kind === InboxKind.Feedback ||
+    isPrecedentCard(item)
+  );
+}
 
 /** What the builder has typed or picked on one row's card. */
 interface Draft {
@@ -94,6 +108,7 @@ export function OpenInbox({
   // A check card's Send Back note, by card, so deselecting the card does not lose it.
   const [sendBackNotes, setSendBackNotes] = useState<Readonly<Record<string, string>>>({});
   const noteRef = useRef<NoteHandle>(null);
+  const askRef = useRef<AskHandle>(null);
   // Cards the builder chose to answer themselves instead of sending the drafted message.
   const [myself, setMyself] = useState<ReadonlySet<string>>(new Set());
 
@@ -186,18 +201,7 @@ export function OpenInbox({
       openWorkbench(selected.projectId);
       return;
     }
-    if (
-      !selectedInbox ||
-      !selected ||
-      // A check card is answered by its own buttons, never by a key.
-      selected.kind === InboxKind.Check ||
-      selected.kind === InboxKind.Plan ||
-      selected.kind === InboxKind.Acceptance ||
-      selected.kind === InboxKind.Watchpoint ||
-      selected.kind === InboxKind.Feedback ||
-      answer.isPending
-    )
-      return;
+    if (!selectedInbox || !selected || answeredByOwnButtons(selected) || answer.isPending) return;
     if (previewing) return;
     if (isDismissable(selected)) {
       dismiss(selectedInbox);
@@ -239,12 +243,7 @@ export function OpenInbox({
   useInboxKeys({
     count: shown.length,
     optionCount:
-      selected?.kind === InboxKind.Check ||
-      selected?.kind === InboxKind.Plan ||
-      selected?.kind === InboxKind.Acceptance ||
-      selected?.kind === InboxKind.Watchpoint ||
-      selected?.kind === InboxKind.Feedback ||
-      previewing
+      (selected !== null && answeredByOwnButtons(selected)) || previewing
         ? 0
         : (selected?.options.length ?? 0),
     onMove: selection.move,
@@ -254,6 +253,9 @@ export function OpenInbox({
     },
     onNote: () => {
       noteRef.current?.open();
+    },
+    onAsk: () => {
+      askRef.current?.focus();
     },
     onSubmit: submit,
     onDismiss: () => {
@@ -283,7 +285,6 @@ export function OpenInbox({
       onScrollTop={(scrollTop) => {
         rememberScroll(InboxTab.Decisions, scrollTop);
       }}
-      focusOnArrival
       onPick={(row) => {
         selection.select(row.key);
         // Where the panel is a sheet the pick has been made: show the card it chose.
@@ -300,7 +301,6 @@ export function OpenInbox({
       renderAction={(row) => (
         <InboxRowDismiss
           row={row}
-          state={InboxListState.Open}
           pending={
             row.kind === OpenRowKind.Inbox && row.row.items.some((item) => item.id === pendingId)
           }
@@ -332,6 +332,7 @@ export function OpenInbox({
         empty={listEmpty && !panelOverContent}
         narrowed={narrowed(search)}
         onClearFilters={onClearFilters}
+        askRef={askRef}
         card={{
           choice: effectiveChoice,
           note,
@@ -355,8 +356,6 @@ export function OpenInbox({
           onAnsweredElsewhere: () => {
             setNotice(ANSWERED_ELSEWHERE);
           },
-          // The shown card is already the selected one, so focusing its note changes nothing.
-          onNoteFocus: () => undefined,
           onSubmit: submit,
           answeringMyself: selected !== null && myself.has(selected.id),
           onAnswerMyself: (value) => {

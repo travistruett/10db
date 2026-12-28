@@ -1,6 +1,8 @@
 import type { ProjectId } from '@10db/contracts';
 import { getProject, type DbReader } from '@10db/db';
 import { mcpApprovals, trustSwitchesFor } from '../permissions';
+import type { LaneSession } from '../sandbox';
+import type { YourSessionServer } from '../sessions';
 import type { LeftOut } from './left-out';
 import { readYourMcpConfig } from './your-mcp-config';
 import { planYourMcp, type YourMcpPlan } from './your-mcp-plan';
@@ -46,4 +48,32 @@ export function yourMcpForSession(args: {
   });
   const problems: LeftOut[] = switches.yourMcpServers ? fileProblems : [];
   return { ...planned, leftOut: [...problems, ...planned.leftOut] };
+}
+
+/** The builder's servers a session is given: the stdio ones as they were launched, and every remote one. */
+export function yourSessionServers(
+  plan: YourMcpPlan,
+  launched: LaneSession['yourMcpServers'] | undefined,
+): Record<string, YourSessionServer> {
+  return {
+    ...Object.fromEntries(
+      Object.entries(launched ?? {}).flatMap(([name, connect]) => {
+        const planned = plan.stdio[name];
+        return planned === undefined
+          ? []
+          : [[name, { connect, claudeName: null, claudeOAuth: null, codex: planned.codex }]];
+      }),
+    ),
+    ...Object.fromEntries(
+      Object.entries(plan.remote).map(([name, remote]) => [
+        name,
+        {
+          connect: { type: remote.type, url: remote.url, headers: remote.headers },
+          claudeName: remote.claudeName,
+          claudeOAuth: remote.oauth,
+          codex: remote.codex,
+        },
+      ]),
+    ),
+  };
 }

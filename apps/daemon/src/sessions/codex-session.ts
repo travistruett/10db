@@ -42,6 +42,8 @@ import {
   hasKnownShape,
   mapCodexNotification,
   rateLimitEvents,
+  reachedLimit,
+  type RateLimitEvent,
 } from './codex-mapping';
 import { CODEX_COMMANDS, codexCommandOf, type CodexCommandCall } from './codex-commands';
 import { answerCommandApproval, type EscalationAnswer } from './codex-escalation';
@@ -70,10 +72,13 @@ import {
 } from './codex-protocol';
 import { CLIENT_ERROR_CODE, StdioRpcError, type StdioRpc, type ServerRequest } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer } from './codex-app-server';
+import { codexAccountKey, codexProcessEnv } from './codex-key-delivery';
+import { hideSecrets } from './hide-secrets';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { codexLoginStatus } from './codex-sign-in-check';
 import { isFullAccess } from './full-access';
 import type { SignInCheck } from './sign-in-check';
+import { StartStep } from './start-steps';
 import {
   AccountProbeError,
   SessionEndReason,
@@ -82,6 +87,7 @@ import {
   type AgentSessionSpec,
   type ShapeImage,
 } from './types';
+import { expiresAfter } from './login-stop';
 
 export interface CodexSessionDeps extends CodexAdapterOptions {
   /** The home for an account's `CODEX_HOME`. */
@@ -316,7 +322,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   /** Turns that have completed, so a `turn/start` reply is not taken for a turn that already ended. */
   let turnsCompleted = 0;
   const state = createTurnState();
-  const graceMs = deps.stopGraceMs ?? STOP_GRACE_MS;
+  /**
+   * Codex holds MCP tools back only on a model its catalog lists. An OpenRouter model of another maker is
+   * not listed, so it loads them all at the start
+   * (`docs/architecture/decisions/2026-12-07-10db-keeps-every-tool-on-a-model-codex-does-not-list.md`).
+   */
+  const toolsUpFront = (): boolean =>
+    spec.account.kind === AccountKind.OpenRouter && !model.startsWith('openai/');
   let sends: Promise<void> = Promise.resolve();
   /** Commands sent while a turn runs: each waits for the turn to end, apart from the steers behind it. */
   let heldCommands: Promise<void> = Promise.resolve();
@@ -361,7 +373,14 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   let stderrTail = '';
   /** What the process runs with beyond the spec's env; set once the home is known. */
   let homeEnv: Record<string, string> = {};
-  const childEnv = (): Record<string, string> => ({ ...spec.env, ...homeEnv });
+  // The key and the token reach Codex in the thread config, never in the env. A Full access chat's shell is
+  // the builder's own, so it keeps the login's tokens.
+  const childEnv = (): Record<string, string> => ({
+    ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: fullAccess }),
+    ...homeEnv,
+  });
+  /** What Codex may quote back from the thread config, so none of it is kept or logged. */
+  const secrets = [codexAccountKey(spec.account.kind, spec.env) ?? '', spec.mcp.token];
   let endSession: (error: Error) => void = () => undefined;
   const over = new Promise<never>((_, reject) => {
     endSession = reject;
@@ -403,23 +422,17 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     if (rpc === null || done) throw new SessionOver();
     lastAsked = method;
     const call = rpc.call(method, params, schema);
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const deadline = new Promise<never>((_, reject) => {
-      timer = clock.setTimeout(() => {
-        reject(
-          new CallTimeout(
-            `Codex did not answer ${method} within ${String(START_CALL_MS / 1_000)} s`,
-          ),
-        );
-      }, START_CALL_MS);
-    });
+    const deadline = expiresAfter(
+      clock,
+      START_CALL_MS,
+      new CallTimeout(`Codex did not answer ${method} within ${String(START_CALL_MS / 1_000)} s`),
+    );
     try {
-      return await Promise.race([call, deadline, over]);
+      return await Promise.race([call, deadline.expired, over]);
     } finally {
-      timer.cancel();
-      // Whichever lost the race must not become an unhandled rejection.
+      deadline.done();
+      // A call that lost the race must not become an unhandled rejection.
       call.catch(() => undefined);
-      deadline.catch(() => undefined);
     }
   };
 
@@ -800,12 +813,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       state.turnId = reply.turn.id;
   };
 
-  /** The limit a hard stop reports: the last window seen, else what Codex reports now. */
-  const currentLimit = async (): Promise<typeof state.lastLimit> => {
-    if (state.lastLimit !== null) return state.lastLimit;
+  /** The limit a hard stop reports: the one last seen reached, else what Codex reports now. */
+  const currentLimit = async (): Promise<RateLimitEvent | null> => {
+    const seen = reachedLimit(state.limitWindows.values(), clock.now());
+    if (seen !== null) return seen;
     try {
       const read = await ask('account/rateLimits/read', undefined, RateLimitsReadResponse);
-      return rateLimitEvents(read.rateLimits).at(-1) ?? null;
+      return reachedLimit(rateLimitEvents(read.rateLimits), clock.now());
     } catch {
       return null;
     }
@@ -938,7 +952,10 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         if (event.type === 'turn_complete' && ended !== null) {
           const dropped = droppedBy(ended);
           if (started) events.push(dropped.length > 0 ? { ...event, dropped } : event);
-        } else if (started) events.push(event);
+        } else if (started)
+          events.push(
+            event.type === 'context' && toolsUpFront() ? { ...event, toolsUpFront: true } : event,
+          );
       }
       // A command held for the turn to end goes now.
       if (state.turnId === null) for (const wake of idleWaiters.splice(0)) wake();
@@ -1067,26 +1084,34 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** Asks the active turn to stop, waiting `graceMs` for the acknowledgement. */
+  /** Waits for `work`, up to `STOP_GRACE_MS`; a session that ends meanwhile ends the wait. */
+  const withinGrace = async (work: Promise<unknown>): Promise<void> => {
+    let timer: { cancel(): void } = { cancel: () => undefined };
+    const grace = new Promise<void>((resolve) => {
+      timer = clock.setTimeout(resolve, STOP_GRACE_MS);
+    });
+    try {
+      await Promise.race([work, grace, over.catch(() => undefined)]);
+    } finally {
+      timer.cancel();
+    }
+  };
+
+  /** Asks the active turn to stop, waiting `STOP_GRACE_MS` for the acknowledgement. */
   const interruptTurn = async (thread: string, turnId: string): Promise<void> => {
     if (rpc === null) return;
     const interrupt = rpc.call('turn/interrupt', { threadId: thread, turnId }, Acknowledged);
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, graceMs);
-    });
     try {
-      await Promise.race([interrupt, grace, over]);
+      await withinGrace(interrupt);
     } catch {
-      // A refused interrupt, or a session that ended meanwhile, is the end of the wait.
+      // A refused interrupt is the end of the wait.
     } finally {
-      timer.cancel();
       interrupt.catch(() => undefined);
     }
   };
 
   /**
-   * Interrupts the active turn and waits, up to `graceMs`, for Codex to report it ended, so a message
+   * Interrupts the active turn and waits, up to `STOP_GRACE_MS`, for Codex to report it ended, so a message
    * sent after it starts a turn of its own. A turn Codex has not reported ended by then may still be
    * running, and nothing may be steered into it: the session ends, and what it held goes to the next.
    */
@@ -1098,41 +1123,24 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         resolve();
       });
     });
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, graceMs);
-    });
     try {
-      await Promise.race([
-        Promise.all([interruptTurn(thread, turnId), ended]),
-        grace,
-        over.catch(() => undefined),
-      ]);
+      await withinGrace(Promise.all([interruptTurn(thread, turnId), ended]));
     } finally {
-      timer.cancel();
       turnEnds.delete(turnId);
     }
     if (!turn.ended && !done) {
       closing = true;
       finish(
         SessionEndReason.Error,
-        `Codex did not end the interrupted turn within ${String(graceMs / 1_000)} s, so the session was closed; its messages go to the next one.`,
+        `Codex did not end the interrupted turn within ${String(STOP_GRACE_MS / 1_000)} s, so the session was closed; its messages go to the next one.`,
       );
     }
   };
 
-  /** The turn a `turn/start` in flight begins, waited for up to `graceMs`; null when none is named. */
+  /** The turn a `turn/start` in flight begins, waited for up to `STOP_GRACE_MS`; null when none is named. */
   const turnStarting = async (): Promise<string | null> => {
     if (startInFlight === null) return state.turnId;
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, graceMs);
-    });
-    try {
-      await Promise.race([startInFlight, grace, over.catch(() => undefined)]);
-    } finally {
-      timer.cancel();
-    }
+    await withinGrace(startInFlight);
     return state.turnId;
   };
 
@@ -1146,7 +1154,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** Hands a message to the open turn only, in order with every other message sent. */
+  /** Queues a message for Codex, in order with every other message sent. */
   const enqueue = (message: Outgoing): void => {
     waiting.add(message);
     // One at a time, so messages reach Codex in the order they were sent. A command sent
@@ -1300,7 +1308,6 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     const socketPath = await openGuard();
     homeEnv = {
       HOME: codexChildHome(spec.env).home,
-      TENDB_MCP_TOKEN: spec.mcp.token,
       TENDB_GUARD_SOCKET: socketPath,
       // A card the hook raises waits on the builder, so the hook's own wait bounds it, not a tool's.
       TENDB_GUARD_MAX_SECONDS: String(
@@ -1309,9 +1316,9 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     };
     const child = (deps.spawn ?? spawnAppServer)(deps.codexPath, childEnv());
     child.stderr.on('data', (chunk: Buffer | string) => {
-      stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_KEPT_CHARS);
+      stderrTail = hideSecrets(stderrTail + chunk.toString(), secrets).slice(-STDERR_KEPT_CHARS);
     });
-    rpc = createCodexRpc(child, log);
+    rpc = createCodexRpc(child, log, secrets);
     rpc.onNotification(onNotification);
     // Any other session leaves the request unanswered (-32601), which Codex reads as declined.
     if (escalates) rpc.onRequest(COMMAND_APPROVAL_METHOD, answerEscalation);
@@ -1326,6 +1333,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
 
     const init = await ask('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
+    spec.onStartStep?.(StartStep.Agent);
     const version = versionOf(init.userAgent);
     if (version !== CODEX_VERIFIED_ON)
       log.warn(
@@ -1334,13 +1342,17 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       );
 
     await verifyAccount();
+    spec.onStartStep?.(StartStep.Account);
     // The guard checks fail for a reason that a retry does not change, so an end there is never transient.
     inGuardChecks = true;
     await checkProjectLayer();
     await checkGuardHook(home);
     inGuardChecks = false;
+    spec.onStartStep?.(StartStep.Checks);
     await setSkillRoots();
+    spec.onStartStep?.(StartStep.Skills);
     const thread = await startThread();
+    spec.onStartStep?.(StartStep.Thread);
 
     threadId = thread.thread.id;
     started = true;
@@ -1355,6 +1367,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       ...(repeated.note === null ? [] : [repeated.note]),
       ...(await signedOutNotes(thread.thread.id)),
     ];
+    spec.onStartStep?.(StartStep.Prompt);
     // Set before the call: a prompt that may have gone out is never a start failure.
     firstTurnSent = true;
     try {

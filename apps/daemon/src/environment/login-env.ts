@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { systemClock, type Clock, type Timer } from '../clock';
 import { withoutGitRepoEnv } from '../git';
+import { killGroup } from '../kill-group';
 
 /** Printed by the capture command just before `env -0`; everything before it is profile noise. */
 export const LOGIN_ENV_MARKER = '__10DB_ENV_BEGIN__';
@@ -34,15 +35,6 @@ function definedOnly(source: Readonly<Record<string, string | undefined>>): Reco
   return Object.fromEntries(
     Object.entries(source).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
-}
-
-function killGroup(pid: number | undefined): void {
-  if (pid === undefined) return;
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch {
-    // The group already exited.
-  }
 }
 
 /**

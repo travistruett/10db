@@ -8,7 +8,7 @@ import {
   type KeychainItem,
 } from '../environment';
 import type { StateStore } from '../events';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import { readSlackWorkspaces } from '../stakeholders';
 
 /** The leftover items already reported, so each is named in Activity once. */
@@ -82,7 +82,6 @@ function reportLeftovers(
     }
     const one = fresh.length === 1;
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: null,
       taskId: null,
       key: `keychain-leftovers:${ctx.now}`,

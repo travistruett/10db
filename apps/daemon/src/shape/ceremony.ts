@@ -18,7 +18,6 @@ export const GOAL_XL_HOURS = 8;
 /** A goal with more tasks than this is forced to spec. */
 export const GOAL_MAX_DIRECT_TASKS = 5;
 
-/** What the rule reads about one effort. */
 export interface EffortFacts {
   readonly kind: 'goal' | 'task';
   /** What Claude wrote (or the builder pinned). */

@@ -14,8 +14,6 @@ export {
   execFileAsync,
   KeychainError,
   keychainWith,
-  OPENROUTER_KEY_ACCOUNT,
-  LEGACY_SLACK_BOT_ACCOUNT,
   /** @public */
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
@@ -29,7 +27,6 @@ export {
   type KeychainItem,
 } from './keychain';
 export {
-  ACCOUNT_NAMES_VERIFIED_ON,
   AccountLaunchError,
   claudeMcpSignInCommand,
   connectorProbeEnv,
@@ -85,10 +82,10 @@ export {
   extractWithTar,
   extractZipWithTar,
   pinnedToolsRoot,
+  sweepPinnedStaging,
 } from './pinned-install';
 export {
   AUTOUPDATE_OFF,
-  AgentState,
   CopyVerdict,
   ensureAgent,
   ensureLiveAgent,
@@ -100,6 +97,7 @@ export {
   type RunningAgentTools,
 } from './pinned-tools';
 export { SECRET_VARIABLES } from './secret-variables';
+export { OPENROUTER_KEY_VAR } from './launch-vars';
 export {
   AwsCredentialsError,
   exportAwsCredentials,

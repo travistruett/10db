@@ -26,11 +26,6 @@ export function areasChanged(next: readonly AreaDef[], current: readonly AreaDef
   return next.length !== current.length || next.some((a) => !current.some((b) => sameArea(a, b)));
 }
 
-/** The rows the builder can tick: the new pages, the splits and the suggested settings. */
-export function suggestionCount(setup: WorkbenchSetupDto): number {
-  return setup.areas.pages.length + setup.areas.splits.length + setup.settings.length;
-}
-
 /** The pages the repository has that the project lacks, less those the builder left out before. */
 export function newPagesOf(setup: WorkbenchSetupDto, leftOut: readonly string[]): PageRow[] {
   return setup.areas.pages.filter((page) => !leftOut.includes(page.name));
@@ -156,34 +151,6 @@ export function setupPatch(
   if (next.length !== leftOut.length || next.some((name) => !leftOut.includes(name)))
     patch.leftOutPages = next;
   return Object.keys(patch).length === 0 ? null : { ...patch, workbenchRevision: setup.revision };
-}
-
-const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
-
-/** "22 areas → 21: 17 pages, 2 shared, 2 other; backend, root and 3 more keep their names". */
-export function areasSummary(current: readonly AreaDef[], next: readonly AreaDef[]): string {
-  const pages = next.filter((a) => a.role === AreaRole.Page).length;
-  const shared = next.filter((a) => a.role === AreaRole.Shared).length;
-  const head =
-    `${plural(current.length, 'area', 'areas')} → ${String(next.length)}: ` +
-    `${plural(pages, 'page', 'pages')}, ${String(shared)} shared, ${String(next.length - pages - shared)} other`;
-  const labelled = next.filter(
-    (a) =>
-      a.role === AreaRole.Page &&
-      a.label !== undefined &&
-      current.some((c) => c.name === a.name) &&
-      current.find((c) => c.name === a.name)?.label !== a.label,
-  ).length;
-  const staying = current.map((a) => a.name).filter((name) => next.some((a) => a.name === name));
-  const labels = labelled === 0 ? '' : `; ${plural(labelled, 'page label', 'page labels')} set`;
-  if (staying.length === 0) return `${head}${labels}`;
-  const named =
-    staying.length <= 3
-      ? staying.length === 1
-        ? (staying[0] ?? '')
-        : `${staying.slice(0, -1).join(', ')} and ${staying.at(-1) ?? ''}`
-      : `${staying.slice(0, 3).join(', ')} and ${String(staying.length - 3)} more`;
-  return `${head}; ${named} ${staying.length === 1 ? 'keeps its name' : 'keep their names'}${labels}`;
 }
 
 /**

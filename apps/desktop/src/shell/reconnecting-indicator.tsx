@@ -1,10 +1,12 @@
-import { Badge, Box, Button, Group, HoverCard, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, HoverCard, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import type { HostRef } from '../daemon/connection';
 import { useDaemonStatus } from '../daemon/provider';
 import { useRemoteHost } from '../hosts/remote-host';
+import { hostsAvailable } from '../hosts/host-store';
 import { UseThisMac } from '../hosts/use-this-mac';
 import { absoluteTime, fromNow, useNow } from './relative';
+import { StatusDot } from './status-dot';
 
 /** How long the connection is lost before the pill shows, so a daemon restart doesn't flash it. */
 const SHOW_AFTER_MS = 5_000;
@@ -65,15 +67,7 @@ function ReconnectingPill({
           tabIndex={0}
           // After the title row's spacer and before the view's actions (`app-frame.module.css`).
           style={{ flex: 'none', order: 1, cursor: 'default' }}
-          leftSection={
-            <Box
-              aria-hidden
-              w={8}
-              h={8}
-              bg="var(--mantine-color-yellow-filled)"
-              style={{ borderRadius: '50%' }}
-            />
-          }
+          leftSection={<StatusDot color="yellow" />}
         >
           {label}
         </Badge>
@@ -93,7 +87,8 @@ function ReconnectingPill({
                 <Button size="xs" onClick={retry}>
                   Retry
                 </Button>
-                <UseThisMac size="xs" onError={setReason} />
+                {/* Only the app has a Mac of its own to go back to. */}
+                {hostsAvailable() ? <UseThisMac size="xs" onError={setReason} /> : null}
               </Group>
               {reason === null ? null : (
                 <Text size="xs" c="red">

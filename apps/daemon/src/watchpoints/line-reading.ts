@@ -15,13 +15,10 @@ const workerUrl = (): URL =>
   );
 
 /**
- * The verdicts of `checks`, computed in a worker thread killed at `deadlineMs`. Null when the worker dies, answers
+ * The verdicts of `checks`, computed in a worker thread killed at `LINE_DEADLINE_MS`. Null when the worker dies, answers
  * badly or runs out of time: no line is then cleared.
  */
-export function readLineVerdicts(
-  checks: readonly LineCheck[],
-  deadlineMs: number = LINE_DEADLINE_MS,
-): Promise<LineVerdicts | null> {
+export function readLineVerdicts(checks: readonly LineCheck[]): Promise<LineVerdicts | null> {
   if (checks.length === 0) return Promise.resolve(new Map());
   return new Promise((resolve) => {
     const worker = new Worker(workerUrl());
@@ -35,7 +32,7 @@ export function readLineVerdicts(
     };
     const timer = setTimeout(() => {
       finish(null);
-    }, deadlineMs);
+    }, LINE_DEADLINE_MS);
     worker.once('message', (raw: unknown) => {
       const answer = Answer.safeParse(raw);
       finish(answer.success ? new Map(answer.data) : null);

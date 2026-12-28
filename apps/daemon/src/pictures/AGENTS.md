@@ -164,7 +164,7 @@
   copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` uses the active local or PR worktree
   (`copyOfTask`, including befores). `runCopyApp` starts there under the gate with the copy id and a
   20-minute template rebuild allowance. It logs like dev login and reports the last line on timeout.
-  `copyAppAddress` reads that line as a loopback origin distinct from the daemon and shared app.
+  `printedAddress` reads that line as a loopback origin, refused when it is the daemon's or the shared app's.
   Passes get a free `PORT`. Other copies get `copyAppPort` from their id
   (`sandbox/command-env.ts`, `decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`).
   The dev login
@@ -172,7 +172,7 @@
   `browser/<project id>/copy-<copy id>.json`. A capture bound to a Compose publisher exchanges a fresh login
   in memory and leaves the folder's sign-in diagnosis alone. Explicit desktop Preview alone writes that
   fresh session after rechecking its lease. For stored profiles, `forgetStorageState` drops every copy's state with the project's,
-  since every port shares a localhost cookie, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
+  since every port shares a localhost cookie, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a failing command logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;
@@ -183,7 +183,10 @@
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
 - Try It (`copy-preview.ts`, `/tasks/:taskId/preview`; `POST` takes `{answer?, how?}`): the sign-in address it returns
-  carries a token, is never logged, and both routes stay refused to the dev UI and the agent skill.
+  carries a token, is never logged, and its routes stay refused to the dev UI and the agent skill. `GET`'s `url` is the
+  app's plain address. How far a start is and why the last one failed are kept in memory here, so a restart forgets
+  them; the line a start printed last and a failure's output are masked before they leave. `DELETE` ends a start under
+  way through its own signal (one another holder also waits for goes on), then stops the app.
 - `PicturesDeps.ensureApp` (`app-start/`, `decisions/2026-11-26-10db-brings-the-dev-stack-up-before-a-picture-or-a-sign-in.md`)
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the

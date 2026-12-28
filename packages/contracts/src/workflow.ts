@@ -27,10 +27,11 @@ export function canTransition(from: WorkstreamState, to: WorkstreamState): boole
   return WORKSTREAM_TRANSITIONS[from].includes(to);
 }
 
-const TERMINAL: readonly WorkstreamState[] = [S.Done, S.Failed, S.Cancelled];
+/** The states no run leaves by itself. */
+export const TERMINAL_STATES: readonly WorkstreamState[] = [S.Done, S.Failed, S.Cancelled];
 
 export function isTerminal(state: WorkstreamState): boolean {
-  return TERMINAL.includes(state);
+  return TERMINAL_STATES.includes(state);
 }
 
 /**
@@ -41,5 +42,5 @@ export const LANE_STATES: readonly WorkstreamState[] = [S.Starting, S.Running, S
 
 /** Every state except the three terminal ones. */
 export const ACTIVE_STATES: readonly WorkstreamState[] = Object.values(S).filter(
-  (s) => !TERMINAL.includes(s),
+  (s) => !TERMINAL_STATES.includes(s),
 );

@@ -7,6 +7,12 @@ export const LIMIT_DETAIL = 'limit';
 export const GRANT_CALL_DETAIL = 'grantCall';
 /** Set on a limit card whose call is too long to keep as a grant: Always in this project needs a note. */
 export const NOTE_NEEDED_DETAIL = 'noteNeeded';
+/**
+ * Set on a card for a sandboxed command, or an edit in the session's own copy, that no judge, limit or hazard is
+ * behind. Only such a card's Allow once can be handed to an agent, so a call the broker doesn't mark stays the
+ * builder's.
+ */
+export const PLAIN_CALL_DETAIL = 'plainCall';
 
 const ALWAYS =
   'Calls like this never ask again in this project. Your note can say what to allow, such as "deploys to staging"; with none, only this exact call is allowed.';

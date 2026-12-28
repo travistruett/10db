@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import {
+  Answerer,
   ConflictError,
   EXPORT_LEAVES_OUT,
   InvalidError,
@@ -16,6 +17,7 @@ import {
   deleteAppSetting,
   getProject,
   listActiveProjects,
+  listProjects,
   setProjectRepoPath,
   type TendbDatabase,
 } from '@10db/db';
@@ -24,6 +26,7 @@ import type { Clock } from '../clock';
 import { repoThere } from '../delivery';
 import type { StateStore } from '../events';
 import { projectPinKey } from '../git';
+import { exportFolderOf } from '../plan-record';
 import { checkoutConflictsWithRoot } from './worktree-root';
 
 /** How long after answering a restore 10db restarts, so the answer reaches the app. */
@@ -31,7 +34,8 @@ const RESTART_DELAY_MS = 250;
 
 /** Export and Restore From Export, and pointing a restored project at its repository. */
 export interface DataTransfer {
-  exportData(dir: string): Promise<ExportResultDto>;
+  /** An agent's export goes only where a Plan's may (`exportFolderOf`); the builder picks any folder. */
+  exportData(dir: string, by: Answerer): Promise<ExportResultDto>;
   restoreData(input: RestoreInput): RestoreResultDto;
   missingRepos(): MissingRepoDto[];
   setRepoPath(projectId: ProjectId, repoPath: string): ProjectDto;
@@ -43,6 +47,7 @@ export function createDataTransfer(deps: {
   readonly dataDir: string;
   readonly backupsDir: string;
   readonly worktreeRoot: string;
+  readonly sandboxRoots: readonly string[];
   readonly migrationsDir: string;
   readonly nativeBinding?: string;
   readonly clock: Clock;
@@ -57,11 +62,18 @@ export function createDataTransfer(deps: {
   // One export at a time: each uses the same scratch file.
   let exporting: Promise<unknown> = Promise.resolve();
   return {
-    exportData(dir) {
+    exportData(dir, by) {
       const run = async (): Promise<ExportResultDto> => ({
         file: await exportDatabase(
           { db: deps.db, backupsDir: deps.backupsDir, now: deps.clock.now(), ...sqlite },
-          dir,
+          by === Answerer.Builder
+            ? dir
+            : await exportFolderOf(dir, {
+                checkouts: listProjects(deps.db).map((project) => project.repoPath),
+                worktreeRoot: deps.worktreeRoot,
+                dataDir: deps.dataDir,
+                sandboxRoots: deps.sandboxRoots,
+              }),
         ),
         leftOut: [...EXPORT_LEAVES_OUT],
       });

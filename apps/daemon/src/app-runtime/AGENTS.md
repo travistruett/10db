@@ -21,14 +21,24 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
   - An onboarding target carries `file`, a draft 10db.json laid over the project's for that copy (`onboardingProject`):
     its setup, app, sign-in and teardown. Its commands are not recorded as the project's runs, and an earlier copy
     never serves it (`placeMade` retires one first). No compose project name is set for its commands: a copy-aware
-    start may rely on the file's own `name:`; Notice's guard and the takeover check are what protect the builder's stack.
+    start may rely on the file's own `name:`; Notice's guard and `copy-docker.ts` are what protect the builder's stack.
   - A made copy runs `repoFile.actions.setup` once per cut, before its app first starts (`AppPhase.Setup`); a failed
     setup fails the hold at that phase. `HoldOptions.onLog` is told the log of the setup and of the start, and
     `onPlaced` the made copy as soon as it exists, so a caller can look at it when the hold fails.
   - `retire` answers the `RetiredCopy` it removed (null when none, or when its removal was cut short): what a
-    check of what it left behind needs. `{ teardown: false }` removes the copy without its teardown. A copy counts
-    as started from the moment its setup runs, so a failed or stopped setup is torn down too.
-  - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`), except a
+    check of what it left behind needs. A copy counts as started from the moment its setup runs, so a failed or
+    stopped setup is torn down too.
+  - **A proof's teardown is held to what stood before its copy** (`copy-docker.ts`). The project's teardown can name a
+    stack that is not the copy's, and `compose up` may reuse one without a trace, so the copy's journal notes every
+    container and compose project there is before its first command, and stacks that came up outside it before its
+    start. `retireCut` reads the engine against that note, so a stop, an archive and the next daemon's sweep all get
+    the same answer: a stack that stood before and now runs from the copy means the teardown is not run; no container
+    provably the copy's own, or an engine that can't be read, means it runs without Docker, and may leave the copy's
+    stack up for `leftovers.ts` to name. That run names no project, since a run that does is given the project's own
+    Docker switch (`daemon/auto-docker.ts`). Not covered: a start that both reuses a standing stack as it was and
+    runs a container of its own, a copy that proves nothing, and a daemon whose gate has no sandbox, where nothing
+    keeps a command from Docker.
+  - `sweep` retires every journal a dead daemon left (`app-copy:`), except a
     share's that `isKeptShare` (`share-copy.ts`).
   - A share's copy holds what its reviewers did in the app, so it is the one made copy that outlives a daemon: its
     journal names the link and generation, and `ready` once its app came up. The next hold runs the app in it again,
@@ -41,6 +51,13 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
 - `port-held.ts` says whether all that listens at a lease's address is the app the runtime started. A share asks it
   before its door opens and while it is open; every doubt is a no. The ledger samples once a second, so a start
   ends with one `look()`: a server its command left running is in the ledger before anyone asks.
+- `left-server.ts` says when a listener on the app's port is one the start command left in a session of its own, which
+  no sample ties to it. The runtime asks once the app is up and again as it ends, and only for a copy it cut: what it
+  names joins the ledger, so a stop ends it and `holdsPort` and a lane's browser count it as the app. In a standing
+  copy it is never asked and nothing is signalled. `left(target)` then says what answers where the app last ran,
+  asked afresh each time, and the Try It panel shows it
+  (`decisions/2026-12-24-a-detached-server-is-ended-only-when-it-is-proved-the-copys.md`). It stays silent about an
+  app a container serves: a standing copy's containers are its batch's and keep running.
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.
 - `budget-rule.ts` is the pure admission rule (`decisions/2026-12-08-copy-apps-share-a-memory-budget-from-the-mac.md`):
@@ -74,13 +91,13 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
   An action that prints a different port must also have no Compose publisher on that port before
   it can use the host process path. Explicit Preview clears its last copy session and writes a fresh
   one for the desktop only after checking the publisher and cancellation again.
-- `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
-  (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
-  App say it under their buttons.
+- `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`) and the measured
+  time (`coldMs`/`warmMs`). Try It and Open the App say it beside their buttons.
 - `open(..., how)`: for `preview` the runtime runs `signIn` with the copy as the site (the Preview window reads that
   copy's cookie file) and answers the plain address; for `browser` it answers the dev login's address.
 - A task with no standing copy is cut at its branch's tip, else `refs/remotes/origin/<branch>`, else the commit it
-  landed as, else its base. A scratch copy (`project-app.ts`, Open the App; `GET`/`POST /projects/:projectId/app`) is
+  landed as, else its base, unless a pull request still waits to merge: the base has none of its work then, so the
+  start is refused. A scratch copy (`project-app.ts`, Open the App; `GET`/`POST /projects/:projectId/app`) is
   cut at the base branch's tip, falling back to HEAD; the pass that its first note opens does not take it over, so it
   stops by idleness or Stop.
 - `resources()` lists a pass's app too (`refusesStop: pass`, its reserved bytes). `POST /app-runtime/stop` stops one

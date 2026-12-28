@@ -22,22 +22,10 @@ function topLevelAlternatives(text: string): string[] {
 }
 
 function expandGroups(pattern: string): string[] | null {
-  const open = pattern.indexOf('{');
-  if (open === -1) return pattern.includes('}') ? null : [pattern];
-  let depth = 0;
-  let close = -1;
-  for (let index = open; index < pattern.length && close === -1; index += 1) {
-    if (pattern[index] === '{') depth += 1;
-    else if (pattern[index] === '}') {
-      depth -= 1;
-      if (depth === 0) close = index;
-    }
-  }
-  if (close === -1) return null;
-  const body = pattern.slice(open + 1, close);
+  const group = firstGroup(pattern);
+  if (group === null) return /[{}]/.test(pattern) ? null : [pattern];
+  const { before, body, after } = group;
   if (body.includes('..')) return null;
-  const before = pattern.slice(0, open);
-  const after = pattern.slice(close + 1);
   const expanded: string[] = [];
   for (const alternative of topLevelAlternatives(body)) {
     const rest = expandGroups(`${before}${alternative}${after}`);

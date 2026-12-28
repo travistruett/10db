@@ -19,6 +19,35 @@ export class UnknownCommandError extends TendbError {
   override readonly name = 'UnknownCommandError';
 }
 
+/**
+ * Fixed words for each way the app can turn a read down, so a server's body or message is never shown: only
+ * what the skill read on this Mac passes through, when the app could not be reached at all.
+ */
+export function fixedRefusal(
+  e: TendbError,
+  words: {
+    readonly unreadable: string;
+    readonly failed: string;
+    readonly byStatus?: Readonly<Record<number, string>>;
+  },
+): TendbError {
+  if (e instanceof AppUnreachableError) return e;
+  if (e.status === null) return new TendbError(words.unreadable);
+  const own = words.byStatus?.[e.status];
+  if (own !== undefined) return new TendbError(own, e.status);
+  switch (e.status) {
+    case 401:
+      return new TendbError('10db refused the token (401). Restart the app or rerun.', 401);
+    case 409:
+      return new TendbError(
+        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
+        409,
+      );
+    default:
+      return new TendbError(words.failed, e.status);
+  }
+}
+
 /** What whoever ran a command reads when it failed. */
 export const failureText = (error: unknown): string =>
   error instanceof TendbError

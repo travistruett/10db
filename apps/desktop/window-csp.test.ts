@@ -1,34 +1,22 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MOCKUP_KEY_SCRIPT, MOCKUP_KEY_SCRIPT_HASH, SHARE_PORT_DEFAULT } from '@10db/contracts';
-import { z } from 'zod';
 import config from './vite.config';
 import {
   CspDirectiveMissingError,
   IMG_SRC_DIRECTIVE,
   windowConnectSrc,
+  WINDOW_CSP,
   windowImgSrc,
 } from './window-csp';
 
-const TauriConf = z.object({ app: z.object({ security: z.object({ csp: z.string() }) }) });
-
-function shellCsp(): string {
-  const raw: unknown = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, 'src-tauri/tauri.conf.json'), 'utf8'),
-  );
-  return TauriConf.parse(raw).app.security.csp;
-}
-
 describe('the window CSP', () => {
   it("is the shell's own img-src directive", () => {
-    expect(windowImgSrc(shellCsp())).toBe("img-src 'self' data:");
-    expect(IMG_SRC_DIRECTIVE).toBe(windowImgSrc(shellCsp()));
+    expect(IMG_SRC_DIRECTIVE).toBe("img-src 'self' data:");
   });
 
   it('reaches IPC, loopback and tailnet names on the share port, and no other origin', () => {
-    expect(windowConnectSrc(shellCsp()).split(/\s+/)).toEqual([
+    expect(windowConnectSrc(WINDOW_CSP).split(/\s+/)).toEqual([
       'connect-src',
       "'self'",
       'ipc:',
@@ -44,8 +32,7 @@ describe('the window CSP', () => {
   it("runs the app's own script files and one other script, the mock-up viewer's, by its hash", () => {
     const hash = `sha256-${createHash('sha256').update(MOCKUP_KEY_SCRIPT).digest('base64')}`;
     expect(MOCKUP_KEY_SCRIPT_HASH).toBe(hash);
-    const scripts = shellCsp()
-      .split(';')
+    const scripts = WINDOW_CSP.split(';')
       .map((entry) => entry.trim())
       .filter((entry) => entry.startsWith('script-src'));
     expect(scripts).toEqual([`script-src 'self' '${hash}'`]);

@@ -1,6 +1,6 @@
 # packages/agent-skill
 
-The `10db-task` agent skill 10db ships: `skill/SKILL.md` and `skill/README.md` are what Claude Code and Codex
+The `10db-task` agent skill 10db ships: `skill/SKILL.md` is what Claude Code and Codex
 follow, and `src/` is its command line (`main.ts` is the bundle's entry), which talks to the running app's local
 API.
 
@@ -17,21 +17,18 @@ API.
   (`src/sent-action.ts`), which returns nothing when the JSON answer's shape is wrong; the command then prints
   `Sent: ...` with the check to run, never an error or advice to retry. Reads and dry runs throw on a wrong
   shape. `report --save` is a GET and counts as a read here.
-- `src/build.ts` bundles `main.ts` with esbuild into `tendb.mjs` beside the two skill files and a `VERSION`
-  (a digest of all three). The daemon's build script calls it; the daemon itself never imports this package.
+- `src/build.ts` bundles `main.ts` with esbuild into `tendb.mjs` beside `SKILL.md` and a `VERSION`
+  (a digest of both). The daemon's build script calls it; the daemon itself never imports this package.
 - The builder's MCP bridge does: `src/mcp-tools.ts` runs a command as the `tendb_read` or `tendb_run` tool, in a
   process whose stdout is the protocol and whose folder is not the caller's. So a command prints and reaches files
-  only through `CommandDeps` (no `console`, `process.cwd()` or `fs`), and a relative path resolves against
-  `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
+  only through `CommandDeps` (no `console`, `process.cwd()`, `process.stdin` or `fs`), and a relative path resolves
+  against `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
 - The bundle runs on the builder's own `node` (22+), so its esbuild target is `node22`, not the daemon's.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
-- The CLI reads the skill's own `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never the window's `ui-token`, and
-  never prints it.
-- A command that calls a route the skill has not called before adds it to `AGENT_SKILL_ALLOWED` in
-  `apps/daemon/src/api/agent-skill-access.ts`, naming the command, in the same pull request: the daemon refuses the
-  skill's token every route not named there
-  (`docs/architecture/decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`).
+- The CLI reads the agents' `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never `ui-token`, and never prints it.
+- Which routes a command may call is the table's to say (`apps/daemon/src/api/actions/`): the daemon refuses the
+  skill's token every one the table keeps for the builder.
 - `httpApi` calls the port, and only when that connect fails sends the call through the daemon's file mailbox
   (`src/mailbox-fetch.ts`, named by `daemon.json`'s `mailbox`)
   (`docs/architecture/decisions/2026-12-14-the-skill-reaches-10db-through-a-file-mailbox-when-the-port-is-blocked.md`).
@@ -73,6 +70,14 @@ API.
   contracts' `planOf`, never a rule of the CLI's. A plan or a verdict is never printed as a report, and no plan
   text is printed. The summary is a model's words: paths are replaced and it is never read for its meaning. Same
   on every provider.
+- `actions`, `action` (`src/actions-command.ts`) and `do` (`src/do-command.ts`) read the app's own table (`GET
+  /actions`), so a route added to the app needs no change here. The daemon judges every field and who may send it:
+  `do` only puts each where it goes, by the names in the action's schemas, and refuses a field with no place, so
+  `--dry-run` is never dropped from a call that would then run. `tendb_read` holds it to actions that read, by
+  the table's `reads` and never the method, through `CommandDeps.beforeChange`. It refuses `--out` too: a client may run
+  a read-only tool unasked, and that file is written outside the client's sandbox. Same on every provider.
+- `do` calls `deps.exchange`, not `deps.api`: its answer may be a picture or an action that asks first. The mailbox
+  passes no headers back, so whether an answer is JSON is told from its bytes alone, never its content type.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
@@ -105,8 +110,7 @@ API.
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
   `--task` reads that one task's areas (`readOwnTask`) into the same preview, and every refusal of its two
   reads is fixed words: no server text, and nothing of a task or another project.
-- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
-  skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
+- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`. It takes one exact `TaskId`, calls
   `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the
   strict `TaskPictureSummary` contract parses for the task asked about. Every refusal is fixed words by HTTP
   status; only `AppUnreachableError`'s own words (what the skill read on this Mac) pass through.
@@ -126,11 +130,9 @@ API.
   `src/api-views.ts` name, and never a card's `detail`: a field taken from it is named in `cardOf` and parsed. The
   answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
   misses it.
-- A card's `outOfMoves` (`src/out-of-moves-summary.ts`) repeats the daemon's `OutOfMovesDetail` and its one
-  builder-only kind (`apps/daemon/src/inbox/service.ts`, `answer`): a change to either changes both.
+- A card's `outOfMoves` (`src/out-of-moves-summary.ts`) is read with contracts' `OutOfMovesDetail` and repeats the
+  daemon's one builder-only kind (`apps/daemon/src/inbox/agent-answers.ts`): a change to either changes both.
   `apps/daemon/test/agent-skill-details.test.ts` compares them. Its `decider` is never permission to answer.
-- A card's `principleDifferences` (`src/principle-differences.ts`) repeats which button the app's rows show and
-  when it is off (`apps/desktop/src/views/inbox/agent-os-rows.tsx`): a change there changes it.
 - `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
   latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
@@ -147,7 +149,11 @@ API.
   only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
   keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no
   output. It behaves the same on every provider.
-- `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
+- `SKILL.md` is the guide: when to use a command, how to draft a task, what to leave to the builder. Keep it under
+  200 lines, since a session reads all of it at once. What one command takes and answers with, its example and what its
+  answer doesn't prove go in `src/notes/`, which `help <command>` prints below the options; the MCP bridge serves the
+  same text. `help --json` leaves the notes out: a program needs only signatures. `SKILL.md` still names every key of
+  `COMMANDS`, and `src/skill-doc.test.ts` fails when one is missing.
 - Every command has an entry in `src/command-specs.ts` (`COMMANDS` is typed by its names): signature, effect,
   summary and options. A usage error takes its signature from `usageOf`, never its own string; a new flag goes
   there too. A command with a trailing free-text note sets `noteFrom`.

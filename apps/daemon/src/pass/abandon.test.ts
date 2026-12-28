@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   AbandonStep,
   InboxState,
   PassCopyState,
@@ -214,7 +215,7 @@ describe('abandonPass', () => {
     const opened = await openPass(
       w.h.ctx,
       { projectId: w.h.project.id, name: 'Again', taskIds: [next.id] },
-      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }) },
+      { putBack: () => Promise.resolve({ applied: [], left: [] }) },
     );
     expect(opened.pass.state).toBe(PassState.Open);
   });
@@ -376,6 +377,13 @@ describe('abandonPass', () => {
         return done;
       };
     };
+    /** Runs the Abandon over the git `fault` changes, until the daemon dies inside it. */
+    const diesIn = (fault: (git: Git) => Partial<Git>) => async (world: PassWorld) => {
+      const git = world.deps.git;
+      await expect(
+        abandonPassSteps(deps(world.deps, { ...git, ...fault(git) }), world.opened.pass.id),
+      ).rejects.toThrow('the daemon died');
+    };
     const kills: {
       readonly name: string;
       readonly step: AbandonStep;
@@ -406,111 +414,51 @@ describe('abandonPass', () => {
       {
         name: 'while it dropped a shared change',
         step: AbandonStep.SessionsStopped,
-        kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                restoreFiles: dying(1, (...a: Parameters<Git['restoreFiles']>) =>
-                  git.restoreFiles(...a),
-                ),
-              }),
-              world.opened.pass.id,
-            ),
-          ).rejects.toThrow('the daemon died');
-        },
+        kill: diesIn((git) => ({
+          restoreFiles: dying(1, (...a: Parameters<Git['restoreFiles']>) => git.restoreFiles(...a)),
+        })),
       },
       {
         name: "between a shared drop's files and its row",
         step: AbandonStep.SessionsStopped,
-        kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                chainCommit: dying(1, (...a: Parameters<Git['chainCommit']>) =>
-                  git.chainCommit(...a),
-                ),
-              }),
-              world.opened.pass.id,
-            ),
-          ).rejects.toThrow('the daemon died');
-        },
+        kill: diesIn((git) => ({
+          chainCommit: dying(1, (...a: Parameters<Git['chainCommit']>) => git.chainCommit(...a)),
+        })),
       },
       {
         name: "during the first page's take-out",
         step: AbandonStep.SharedDropped,
-        kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                pageChanges: dying(1, (...a: Parameters<Git['pageChanges']>) =>
-                  git.pageChanges(...a),
-                ),
-              }),
-              world.opened.pass.id,
-            ),
-          ).rejects.toThrow('the daemon died');
-        },
+        kill: diesIn((git) => ({
+          pageChanges: dying(1, (...a: Parameters<Git['pageChanges']>) => git.pageChanges(...a)),
+        })),
       },
       {
         name: "during the second page's put-back",
         step: AbandonStep.SharedDropped,
-        kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                // The first call puts the shared change back, the second the first page.
-                restoreFiles: dying(3, (...a: Parameters<Git['restoreFiles']>) =>
-                  git.restoreFiles(...a),
-                ),
-              }),
-              world.opened.pass.id,
-            ),
-          ).rejects.toThrow('the daemon died');
-        },
+        kill: diesIn((git) => ({
+          // The first call puts the shared change back, the second the first page.
+          restoreFiles: dying(3, (...a: Parameters<Git['restoreFiles']>) => git.restoreFiles(...a)),
+        })),
       },
       {
         name: "at a page's first kept-ref delete, before anything of it is deleted",
         step: AbandonStep.SharedDropped,
-        kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                deleteKeptRef: dying(1, (...a: Parameters<Git['deleteKeptRef']>) =>
-                  git.deleteKeptRef(...a),
-                ),
-              }),
-              world.opened.pass.id,
-            ),
-          ).rejects.toThrow('the daemon died');
-        },
+        kill: diesIn((git) => ({
+          deleteKeptRef: dying(1, (...a: Parameters<Git['deleteKeptRef']>) =>
+            git.deleteKeptRef(...a),
+          ),
+        })),
       },
       {
         name: "after a page's kept refs were deleted and their commit pruned, before its row was written",
         step: AbandonStep.SharedDropped,
         kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                // The pass's ref and then the Board's go, and the daemon dies with the row unwritten.
-                deleteKeptRef: dyingAfter(2, (...a: Parameters<Git['deleteKeptRef']>) =>
-                  git.deleteKeptRef(...a),
-                ),
-              }),
-              world.opened.pass.id,
+          await diesIn((git) => ({
+            // The pass's ref and then the Board's go, and the daemon dies with the row unwritten.
+            deleteKeptRef: dyingAfter(2, (...a: Parameters<Git['deleteKeptRef']>) =>
+              git.deleteKeptRef(...a),
             ),
-          ).rejects.toThrow('the daemon died');
+          }))(world);
           // Nothing names the deleted commit any more, so git may drop it before the restart.
           const kept = lastTakeOut(world.h.store.db, world.settings.id)?.keptSha;
           if (kept == null) throw new Error('the take-out kept nothing');
@@ -573,9 +521,6 @@ describe('abandonPass', () => {
           await restarted.jobs.idle();
 
           expectAbandoned(w, name);
-          expect
-            .soft(getPass(w.h.store.db, w.opened.pass.id), name)
-            .toMatchObject({ state: PassState.Abandoned });
         }
       },
     );
@@ -635,7 +580,8 @@ describe('abandonPass', () => {
           w.h.ctx,
           w.opened.pass.id,
           { pages: [], taskIds: [w.settings.id], firstMessage: null },
-          { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
+          Answerer.Builder,
+          { putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read('src/settings/page.tsx'), name).toBe('settings, the turn\n');
 

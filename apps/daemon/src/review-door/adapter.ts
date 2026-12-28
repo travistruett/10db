@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { Framing, PickerRule, ServiceWorkerRule, type DoorLink } from './table';
+import type { DoorLink } from './table';
 
 // The preview adapter on the door's side (spec §3.4): the framing headers, the service-worker refusal,
 // the browser policy and the request headers the picker's tag needs.
@@ -16,14 +16,14 @@ const FIXED_NAMES = new Set(FIXED_HEADERS.map(([name]) => name.toLowerCase()));
 
 /** A request for a service-worker script, which the project hasn't allowed. */
 export function refusesServiceWorker(headers: IncomingHttpHeaders, link: DoorLink): boolean {
-  if (link.adapter.serviceWorker === ServiceWorkerRule.Allow) return false;
+  if (link.adapter.serviceWorker === 'allow') return false;
   const value = headers['service-worker'];
   return typeof value === 'string' && value.trim().toLowerCase() === 'script';
 }
 
 /** Whether the script on this link's pages lets the reviewer pick an element. */
 export function injectsPicker(link: DoorLink): boolean {
-  return link.adapter.picker === PickerRule.Inject;
+  return link.adapter.picker === 'inject';
 }
 
 /** A request for a page: a navigation or a frame, or one that names `text/html` and says no more. */
@@ -82,7 +82,7 @@ export function adaptAnswerHeaders(
   guest = false,
 ): string[] {
   const out: string[] = [];
-  const rewrite = link.adapter.framing === Framing.Rewrite;
+  const rewrite = link.adapter.framing === 'rewrite';
   let framed = false;
   for (let i = 0; i + 1 < headers.length; i += 2) {
     const name = headers[i] ?? '';

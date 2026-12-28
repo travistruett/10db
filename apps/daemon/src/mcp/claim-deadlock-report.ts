@@ -1,4 +1,4 @@
-import { TITLE_MAX, type WorkstreamId } from '@10db/contracts';
+import { TITLE_MAX, type WorkstreamId, clipText } from '@10db/contracts';
 import {
   getProject,
   getTask,
@@ -23,7 +23,7 @@ function didAt(n: number): string {
 }
 
 function fit(title: string): string {
-  return title.length <= TITLE_MAX ? title : `${title.slice(0, TITLE_MAX - 1)}…`;
+  return clipText(title, TITLE_MAX);
 }
 
 /**

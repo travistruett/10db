@@ -303,7 +303,7 @@ export function AppCommandsCard({
       description="One command each to start your app, sign in and tear a copy down."
     >
       <Box px="md" py="sm">
-        <WorkItOut projectId={project.id} place="settings" />
+        <WorkItOut projectId={project.id} />
       </Box>
       <Box px="md" py="sm">
         <AppPreviewHealthLine projectId={project.id} />

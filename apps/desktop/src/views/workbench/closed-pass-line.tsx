@@ -1,5 +1,5 @@
-import { PullRequestState, type PassViewDto } from '@10db/contracts';
-import { Group, Text } from '@mantine/core';
+import { PullRequestState, type PassAbandonedDto, type PassViewDto } from '@10db/contracts';
+import { Alert, Group, Text } from '@mantine/core';
 import { CodeSpans } from '../../shell/code-spans';
 import { passTitle } from './pass-title';
 import { PullRequestLink } from '../board/pull-request-link';
@@ -36,5 +36,37 @@ export function ClosedPassLine({ view }: ClosedPassLineProps) {
       </Text>
       {url === null ? null : <PullRequestLink url={url} />}
     </Group>
+  );
+}
+
+export interface DiscardedPassLinesProps {
+  /** What the Abandon answered. */
+  readonly discarded: PassAbandonedDto;
+  readonly onClose: () => void;
+}
+
+/**
+ * What a Discard Pass left behind (Workbench spec §5.4): the files that kept changing, and the pull
+ * request that stays open. Nothing when it left neither.
+ */
+export function DiscardedPassLines({ discarded, onClose }: DiscardedPassLinesProps) {
+  const { left, pullRequestLeftOpen } = discarded;
+  if (left.length === 0 && pullRequestLeftOpen === null) return null;
+  return (
+    <Alert color="yellow" role="status" withCloseButton onClose={onClose}>
+      {left.length === 0 ? null : (
+        <Text size="sm">
+          {`Left as they are, because they kept changing: ${left
+            .map((file) => `${file.path} (${file.page})`)
+            .join(', ')}.`}
+        </Text>
+      )}
+      {pullRequestLeftOpen === null ? null : (
+        <Group gap="sm" wrap="wrap">
+          <Text size="sm">The pass's pull request stays open and is no longer watched.</Text>
+          <PullRequestLink url={pullRequestLeftOpen} />
+        </Group>
+      )}
+    </Alert>
   );
 }

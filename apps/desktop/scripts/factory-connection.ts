@@ -34,8 +34,9 @@ function readText(path: string): string | null {
 }
 
 /**
- * The port and UI token the running daemon in `dataDir` announced. The token changes every time that
- * daemon starts, so a caller reads it again after a restart.
+ * The port and `ui-token` the running daemon in `dataDir` announced. The installed app's window keeps its own
+ * token in memory, so its daemon's file holds the agents': the dev UI then reads and acts as an agent, never as the
+ * builder. The token changes every time that daemon starts, so a caller reads it again after a restart.
  */
 export function readFactoryConnection(dataDir: string): FactoryConnection {
   const infoPath = join(dataDir, 'daemon.json');

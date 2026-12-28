@@ -6,26 +6,11 @@ import {
   type CellSetting,
   type KindInput,
 } from '@10db/contracts';
-import { getAppSetting, insertKind, listKinds, patchKind, setAppSetting } from '@10db/db';
+import { getAppSetting, insertKind, listKinds, setAppSetting } from '@10db/db';
 import type { WriteContext } from '@10db/db';
 
 /** The app setting that records the kinds were offered, so a kind the builder deletes or edits stays so. */
 export const KINDS_SEEDED_KEY = 'kinds.seeded';
-
-/** The app setting that records the seeded kinds were given what implies them, so the builder's change to it stays. */
-export const KINDS_IMPLIED_SEEDED_KEY = 'kinds.implied-seeded';
-
-/** The app setting that records the UI kind was given its QA step, so the builder's change to it stays. */
-export const KINDS_UI_QA_SEEDED_KEY = 'kinds.ui-qa-seeded';
-
-/** The key of the seeded kind for work on a screen. */
-const UI_KIND_KEY = 'ui';
-
-/** The hazards whose presence on a task gives it a seeded kind, by the kind's key. */
-const SEEDED_IMPLIED_BY: Readonly<Record<string, readonly string[]>> = {
-  migration: ['migrations'],
-  dependency: [DEPS_HAZARD],
-};
 
 const tier = (name: ModelTier): CellSetting => ({
   personaId: null,
@@ -122,33 +107,4 @@ export function seedKinds(ctx: WriteContext): void {
     for (const kind of SEEDED_KINDS) if (!have.has(kind.key)) insertKind(ctx, kind);
     setAppSetting(ctx, KINDS_SEEDED_KEY, true);
   }
-  seedImpliedBy(ctx);
-  seedUiQa(ctx);
-}
-
-/**
- * Gives the UI kind its QA step, once, for an install that seeded the kind without one: browser QA is the
- * default for work on a screen. A UI kind that already adds steps keeps them, and a builder who clears
- * them afterwards is not overruled.
- */
-function seedUiQa(ctx: WriteContext): void {
-  if (getAppSetting(ctx.tx, KINDS_UI_QA_SEEDED_KEY) === true) return;
-  for (const kind of listKinds(ctx.tx))
-    if (kind.key === UI_KIND_KEY && kind.addsSteps.length === 0)
-      patchKind(ctx, kind.id, { addsSteps: [StepRole.Qa] });
-  setAppSetting(ctx, KINDS_UI_QA_SEEDED_KEY, true);
-}
-
-/**
- * Gives the migration and dependency kinds what implies them, once, for an install that seeded them before
- * the field existed. A kind that already names something keeps it, and nothing is put back afterwards.
- */
-function seedImpliedBy(ctx: WriteContext): void {
-  if (getAppSetting(ctx.tx, KINDS_IMPLIED_SEEDED_KEY) === true) return;
-  for (const kind of listKinds(ctx.tx)) {
-    const implied = SEEDED_IMPLIED_BY[kind.key];
-    if (implied !== undefined && kind.impliedBy.length === 0)
-      patchKind(ctx, kind.id, { impliedBy: [...implied] });
-  }
-  setAppSetting(ctx, KINDS_IMPLIED_SEEDED_KEY, true);
 }

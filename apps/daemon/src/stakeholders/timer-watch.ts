@@ -11,7 +11,6 @@ export interface TimerWatchDeps {
   readonly state: StateStore;
   readonly clock: Clock;
   readonly log: Logger;
-  readonly intervalMs?: number;
 }
 
 export interface TimerWatch {
@@ -28,7 +27,6 @@ export interface TimerWatch {
  * return it once.
  */
 export function createTimerWatch(deps: TimerWatchDeps): TimerWatch {
-  const interval = deps.intervalMs ?? TIMER_INTERVAL_MS;
   let timer: Timer | null = null;
   let running = false;
   let inFlight: Promise<void> = Promise.resolve();
@@ -59,7 +57,7 @@ export function createTimerWatch(deps: TimerWatchDeps): TimerWatch {
     if (!running) return;
     timer = deps.clock.setTimeout(() => {
       inFlight = tick().finally(schedule);
-    }, interval);
+    }, TIMER_INTERVAL_MS);
   }
 
   return {

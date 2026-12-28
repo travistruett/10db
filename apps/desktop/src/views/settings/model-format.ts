@@ -1,10 +1,10 @@
 import {
-  CatalogueAttempt,
-  CatalogueSource,
-  AccountKind,
   type AccountDto,
   type AccountModelDto,
+  CatalogueAttempt,
+  CatalogueSource,
   type CatalogueStatusDto,
+  isMetered,
 } from '@10db/contracts';
 import { fromNow } from '../../shell/relative';
 
@@ -27,9 +27,6 @@ export function formatCost(value: number | null): string {
   return value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`;
 }
 
-/** The kinds that pay per token, whose own prices come with the account's list. */
-const METERED_KINDS: readonly AccountKind[] = [AccountKind.AnthropicApiKey, AccountKind.Bedrock];
-
 /**
  * What a cost per task is at. Without an account it is the maker's API list price; an account that lists its own
  * per-token price scales it, a plan or a list without prices keeps the maker's, and a metered account whose list
@@ -44,7 +41,7 @@ export function costNote(
   const own = offers.filter((o) => o.accountId === account.id);
   if (own.some((o) => o.outputPrice !== null))
     return `${base}, scaled to this account's own output price`;
-  if (own.length === 0 && METERED_KINDS.includes(account.kind))
+  if (own.length === 0 && isMetered(account.kind))
     return `${base}; this account's own price is unknown until its list is read`;
   return `${base}; this account has no per-token price`;
 }

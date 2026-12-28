@@ -4,7 +4,7 @@
 import type { PagePickInput } from '@10db/contracts';
 
 export interface TabConfig {
-  /** `device` posts a `PagePickBatch` from the builder's own device; `guest` posts `GuestFeedback`. */
+  /** `device` posts a `PagePickBatch` from the builder's own device; `guest` posts the picks with a version. */
   readonly mode: 'device' | 'guest';
   readonly sendLabel: string;
   readonly limit: number;

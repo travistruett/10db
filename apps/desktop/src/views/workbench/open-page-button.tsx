@@ -34,15 +34,14 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
   const { preview, previewOff, share, sharing, setSharing } = control;
   const host = useRemoteHost();
   // ⌘L in a window showing another Mac always asks which reviewer and snapshot to share.
-  const shareDialog =
-    sharing && share !== null ? (
-      <ShareForReview
-        target={share}
-        onClose={() => {
-          setSharing(false);
-        }}
-      />
-    ) : null;
+  const shareDialog = sharing ? (
+    <ShareForReview
+      target={share}
+      onClose={() => {
+        setSharing(false);
+      }}
+    />
+  ) : null;
   const startSharing = () => {
     setSharing(true);
   };
@@ -52,11 +51,9 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
         <Text size="sm" c="dimmed">
           {`This page runs on ${host.name}. Open it there.`}
         </Text>
-        {share === null ? null : (
-          <Button variant="default" size="xs" onClick={startSharing}>
-            Share for Review
-          </Button>
-        )}
+        <Button variant="default" size="xs" onClick={startSharing}>
+          Share for Review
+        </Button>
         {shareDialog}
       </Group>
     );
@@ -101,15 +98,13 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
               if (preview !== null) void preview();
             }}
           />
-          {share === null ? null : (
-            <MenuAction
-              label="Share for Review"
-              strong
-              icon={<IconUsers size={18} stroke={1.5} />}
-              byline="Send someone one link: they click the page and leave notes, which come back here. No 10db needed."
-              onClick={startSharing}
-            />
-          )}
+          <MenuAction
+            label="Share for Review"
+            strong
+            icon={<IconUsers size={18} stroke={1.5} />}
+            byline="Send someone one link: they click the page and leave notes, which come back here. No 10db needed."
+            onClick={startSharing}
+          />
           <Menu.Divider />
           <MenuAction
             label="Open in Browser"

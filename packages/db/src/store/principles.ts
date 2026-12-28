@@ -10,6 +10,9 @@ import {
   PrincipleStatus,
   ProposalStatus,
   targetColumns,
+  TOPIC_KEY_MAX,
+  hasTags,
+  type KnowledgeTags,
   type KnowledgeTarget,
   type PrincipleId,
   type PrincipleKind,
@@ -21,6 +24,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
 import { composed } from './compose';
+import { checkedAt, StoredTags, tagsFor } from './knowledge-tags';
 import type { DbReader, WriteContext } from './store';
 
 /** A confirmed successor of `p`: it names `p`, isn't withdrawn and was confirmed (spec §4). */
@@ -38,7 +42,7 @@ export const principleStateSql = sql`CASE WHEN p.withdrawn_at IS NOT NULL THEN $
 
 // Column aliases match PrincipleDto, so each row parses as one; the state is derived here, never stored.
 const SELECT_PRINCIPLE = sql`
-  SELECT p.id AS id, p.project_id AS projectId, p.scope AS scope, p.area AS area,
+  SELECT p.id AS id, p.project_id AS projectId, p.scope AS scope, p.area AS area, p.tags AS tags,
     p.statement AS statement, p.rationale AS rationale, p.kind AS kind, p.topic_key AS topicKey,
     p.status AS status,
     ${principleStateSql} AS state,
@@ -50,10 +54,10 @@ const SELECT_PRINCIPLE = sql`
     p.created_at AS createdAt, p.updated_at AS updatedAt
   FROM principles p`;
 
+const PrincipleRows = PrincipleDto.extend({ tags: StoredTags }).array();
+
 function select(db: DbReader, where: SQL): PrincipleDto[] {
-  return PrincipleDto.array().parse(
-    db.all(sql`${SELECT_PRINCIPLE} WHERE ${where} ORDER BY p.id DESC`),
-  );
+  return PrincipleRows.parse(db.all(sql`${SELECT_PRINCIPLE} WHERE ${where} ORDER BY p.id DESC`));
 }
 
 function saved(ctx: WriteContext, id: PrincipleId, data: Record<string, Json>): void {
@@ -131,7 +135,6 @@ function currentOne(db: DbReader, p: PrincipleDto): string {
   return current === null ? ' (none is current)' : ` (the current one is ${current})`;
 }
 
-/** The target a stored principle applies to. */
 function targetOf(p: PrincipleDto): KnowledgeTarget {
   switch (p.scope) {
     case KnowledgeScope.You:
@@ -148,7 +151,7 @@ function targetOf(p: PrincipleDto): KnowledgeTarget {
 }
 
 /** The current principle with this key at exactly this target, if any. */
-export function currentPrincipleFor(
+function currentPrincipleFor(
   db: DbReader,
   topicKey: string,
   target: KnowledgeTarget,
@@ -160,8 +163,22 @@ export function currentPrincipleFor(
   )[0];
 }
 
+/** `topicKey`, or it with the first free number after it (`-2`, `-3`), cut to fit TOPIC_KEY_MAX and still a TopicKey. */
+export function freeKey(db: DbReader, projectId: ProjectId, topicKey: string): string {
+  const target = { scope: KnowledgeScope.Project, projectId };
+  let key = topicKey;
+  for (let n = 2; currentPrincipleFor(db, key, target) !== undefined; n += 1) {
+    const suffix = `-${String(n)}`;
+    // A cut that ends on a joiner would leave two in a row.
+    key = `${topicKey.slice(0, TOPIC_KEY_MAX - suffix.length).replace(/[.-]+$/, '')}${suffix}`;
+  }
+  return key;
+}
+
 export interface NewPrinciple {
   readonly target: KnowledgeTarget;
+  /** What it applies to inside its scope; absent keeps the tags of the principle it replaces. */
+  readonly tags?: KnowledgeTags | undefined;
   readonly statement: string;
   readonly kind: PrincipleKind;
   readonly topicKey: string;
@@ -175,25 +192,38 @@ export interface NewPrinciple {
   readonly confirmedBy: string | null;
 }
 
+const placeRow = (db: DbReader, id: PrincipleId) =>
+  db
+    .select({
+      projectId: schema.principles.projectId,
+      tagsCheckedAt: schema.principles.tagsCheckedAt,
+    })
+    .from(schema.principles)
+    .where(eq(schema.principles.id, id))
+    .get();
+
 function insertRow(
   ctx: WriteContext,
   input: NewPrinciple,
-  supersedesId: PrincipleId | null,
+  replaced: PrincipleDto | undefined,
 ): PrincipleId {
   const id = mintId('Principle');
   const confirmed = input.status === PrincipleStatus.Confirmed;
   const topicKey = composed(input.topicKey);
+  const at = targetColumns(input.target);
   ctx.tx
     .insert(schema.principles)
     .values({
       id,
-      ...targetColumns(input.target),
+      ...at,
+      tags: tagsFor(at, input.tags, replaced),
+      tagsCheckedAt: checkedAt(ctx, at, input.tags, replaced && placeRow(ctx.tx, replaced.id)),
       statement: composed(input.statement),
       rationale: input.rationale ?? null,
       kind: input.kind,
       topicKey,
       status: input.status,
-      supersedesId,
+      supersedesId: replaced?.id ?? null,
       sourceId: input.sourceId,
       sourceQuote: composed(input.sourceQuote),
       speaker: input.speaker,
@@ -213,13 +243,15 @@ export function insertPrinciple(ctx: WriteContext, input: NewPrinciple): Princip
     input.status === PrincipleStatus.Confirmed
       ? currentPrincipleFor(ctx.tx, composed(input.topicKey), input.target)
       : undefined;
-  const id = insertRow(ctx, input, previous?.id ?? null);
+  const id = insertRow(ctx, input, previous);
   if (previous) saved(ctx, previous.id, { supersededBy: id });
   return getPrinciple(ctx.tx, id);
 }
 
 export interface ConfirmPrinciple {
   readonly target: KnowledgeTarget;
+  /** What it applies to inside its scope; absent keeps the tags of the principle it replaces. */
+  readonly tags?: KnowledgeTags | undefined;
   readonly statement?: string | undefined;
   readonly kind?: PrincipleKind | undefined;
   readonly topicKey?: string | undefined;
@@ -241,10 +273,19 @@ export function confirmPrinciple(
     );
   const topicKey = composed(input.topicKey ?? current.topicKey);
   const previous = currentPrincipleFor(ctx.tx, topicKey, input.target);
+  const at = targetColumns(input.target);
+  // The places the proposal named stand when the accept names none; they are folders of its own project only.
+  const proposed =
+    at.scope === KnowledgeScope.Project && at.projectId === current.projectId
+      ? current.tags
+      : { ...current.tags, parts: [] };
+  const tags = input.tags ?? (hasTags(proposed) ? proposed : undefined);
   ctx.tx
     .update(schema.principles)
     .set({
-      ...targetColumns(input.target),
+      ...at,
+      tags: tagsFor(at, tags, previous),
+      tagsCheckedAt: checkedAt(ctx, at, tags, previous && placeRow(ctx.tx, previous.id)),
       statement: composed(input.statement ?? current.statement),
       kind: input.kind ?? current.kind,
       topicKey,
@@ -265,6 +306,7 @@ export function confirmPrinciple(
 export interface SupersedePrinciple {
   /** Where the successor applies; the predecessor's target when absent. */
   readonly target?: KnowledgeTarget | undefined;
+  readonly tags?: KnowledgeTags | undefined;
   readonly statement?: string | undefined;
   readonly kind?: PrincipleKind | undefined;
   readonly topicKey?: string | undefined;
@@ -302,6 +344,7 @@ export function supersedePrinciple(
     ctx,
     {
       target,
+      tags: input.tags,
       statement: input.statement ?? old.statement,
       kind: input.kind ?? old.kind,
       topicKey,
@@ -312,7 +355,7 @@ export function supersedePrinciple(
       speaker: input.speaker ?? null,
       confirmedBy: input.confirmedBy,
     },
-    id,
+    old,
   );
   saved(ctx, id, { supersededBy: next });
   return getPrinciple(ctx.tx, next);
@@ -406,9 +449,6 @@ export function withdrawPrinciple(
 
 export interface PrincipleFilter {
   readonly projectId: ProjectId;
-  readonly scope?: KnowledgeScope;
-  readonly area?: string;
-  readonly kind?: PrincipleKind;
   /** Also proposed, superseded, retired and withdrawn principles. */
   readonly history?: boolean;
   /** Only these, in this order. */
@@ -419,9 +459,6 @@ export interface PrincipleFilter {
 export function listPrinciples(db: DbReader, filter: PrincipleFilter): PrincipleDto[] {
   if (filter.ids?.length === 0) return [];
   const where: SQL[] = [sql`(p.project_id = ${filter.projectId} OR p.project_id IS NULL)`];
-  if (filter.scope) where.push(sql`p.scope = ${filter.scope}`);
-  if (filter.area) where.push(sql`p.area = ${filter.area}`);
-  if (filter.kind) where.push(sql`p.kind = ${filter.kind}`);
   if (!filter.history) where.push(currentPrincipleSql);
   if (filter.ids)
     where.push(

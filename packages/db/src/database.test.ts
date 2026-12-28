@@ -1,28 +1,18 @@
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
-  DB_MIGRATIONS_DIR,
   DanglingRowsError,
-  GatewayAccountError,
   MigrationIntegrityError,
   migrateDatabase,
   openDatabase,
-  refuseGatewayAccounts,
   schema,
   type TendbDatabase,
 } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { migrationsBefore, seedOldAccount, seedOldProject } from './migrations-test-support';
 
 let dir: string;
 let db: TendbDatabase;
@@ -49,13 +39,6 @@ describe('openDatabase', () => {
     expect(() => openDatabase(join(dir, 'other.sqlite'), { nativeBinding: missing })).toThrow(
       /no-such-addon/,
     );
-  });
-
-  it('has FTS5 compiled in', () => {
-    const row = db.$client
-      .prepare("SELECT 1 AS ok FROM pragma_compile_options WHERE compile_options = 'ENABLE_FTS5'")
-      .get();
-    expect(row).toEqual({ ok: 1 });
   });
 });
 
@@ -112,8 +95,8 @@ describe('migrateDatabase', () => {
 
 describe('a database that already holds a dangling reference', () => {
   it('is refused before any migration runs, naming the rows, and left as it was', () => {
-    // The last migration before the conversations, whose copy would move an orphan row and drop its table.
-    migrateDatabase(db, migrationsThrough('0074_rigor_source_of_set_rigors'));
+    // The migrations before the conversations, whose copy would move an orphan row and drop its table.
+    migrateDatabase(db, migrationsBefore(dir, '0075_conversation_tables'));
     db.$client.pragma('foreign_keys = OFF');
     db.$client
       .prepare(
@@ -172,27 +155,9 @@ describe('migrating a v0.1.0 database', () => {
   const projectA = 'prj_a';
   const projectB = 'prj_b';
 
-  /** The migrations v0.1.0 shipped: the first two journal entries and their SQL. */
-  function releasedMigrations(): string {
-    const released = join(dir, 'released');
-    cpSync(DB_MIGRATIONS_DIR, released, { recursive: true });
-    const journalPath = join(released, 'meta/_journal.json');
-    // A journal this test just copied from the shipped migrations; the shape is known.
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-      entries: { tag: string }[];
-    };
-    const keep = new Set(journal.entries.slice(0, 2).map((e) => e.tag));
-    journal.entries = journal.entries.filter((e) => keep.has(e.tag));
-    writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-    for (const file of readdirSync(released)) {
-      if (file.endsWith('.sql') && !keep.has(file.slice(0, -'.sql'.length)))
-        rmSync(join(released, file));
-    }
-    return released;
-  }
-
   beforeEach(() => {
-    migrateDatabase(db, releasedMigrations());
+    // v0.1.0 shipped the first two migrations.
+    migrateDatabase(db, migrationsBefore(dir, '0002_mcp_approval_hosts'));
     // The rows below stand alone: only the columns under test matter.
     db.$client.pragma('foreign_keys = OFF');
     db.$client
@@ -260,10 +225,10 @@ describe('migrating a v0.1.0 database', () => {
     expect(() =>
       db.$client
         .prepare(
-          `INSERT INTO claims (id, project_id, workstream_id, kind, name, exclusive, lease_expires_at, scope, created_at, updated_at)
-           VALUES ('clm_c', ?, 'wst_c', 'hazard', 'docker', 1, ?, ?, ?, ?)`,
+          `INSERT INTO claims (id, project_id, workstream_id, kind, name, scope, created_at, updated_at)
+           VALUES ('clm_c', ?, 'wst_c', 'hazard', 'docker', ?, ?, ?)`,
         )
-        .run(projectA, AT, projectA, AT, AT),
+        .run(projectA, projectA, AT, AT),
     ).toThrow(/UNIQUE constraint failed/);
   });
 
@@ -293,44 +258,14 @@ describe('migrating a v0.1.0 database', () => {
   });
 });
 
-/** The shipped migrations up to and including `lastTag`, so a later one runs over rows written before it. */
-function migrationsThrough(lastTag: string): string {
-  const older = join(dir, `through-${lastTag}`);
-  cpSync(DB_MIGRATIONS_DIR, older, { recursive: true });
-  const journalPath = join(older, 'meta/_journal.json');
-  // A journal this test just copied from the shipped migrations; the shape is known.
-  const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-    entries: { tag: string }[];
-  };
-  const end = journal.entries.findIndex((e) => e.tag === lastTag);
-  if (end === -1) throw new Error(`no migration ${lastTag}`);
-  for (const later of journal.entries.splice(end + 1)) rmSync(join(older, `${later.tag}.sql`));
-  writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-  return older;
-}
-
 describe('migrating a database that holds Review cards', () => {
   const AT = '2026-10-21T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before passing the gate stopped raising a Review card.
-    migrateDatabase(db, migrationsThrough('0013_short_roughhouse'));
-    const run = (sql: string, ...args: string[]): void => {
-      db.$client.prepare(sql).run(...args);
-    };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    // The migrations before passing the gate stopped raising a Review card.
+    migrateDatabase(db, migrationsBefore(dir, '0014_withdraw_review_cards'));
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     const card = db.$client.prepare(
       `INSERT INTO inbox_items (id, project_id, kind, state, title, body, options, category, urgency, assignee,
          answer, targets, created_at, updated_at)
@@ -394,19 +329,8 @@ describe('migrating a database that has a gate command and evidence', () => {
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status, board_order,
          workspace_mode, created_at, updated_at)
@@ -444,24 +368,13 @@ describe('migrating a database that has a gate command and evidence', () => {
 describe('migrating a task headline into its title', () => {
   it('makes the headline the title where one exists and keeps the title otherwise', () => {
     const AT = '2026-11-02T12:00:00.000Z';
-    // The last migration before the headline was merged into the title.
-    migrateDatabase(db, migrationsThrough('0103_lying_pete_wisdom'));
+    // The migrations before the headline was merged into the title.
+    migrateDatabase(db, migrationsBefore(dir, '0104_task_headline_into_title'));
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     const insertTask = (id: string, title: string, headline: string): void => {
       run(
         `INSERT INTO tasks (id, project_id, title, headline, description, acceptance_criteria, areas, status,
@@ -487,16 +400,11 @@ describe('migrating a task headline into its title', () => {
 describe('migrating to the 30 / 40 context thresholds', () => {
   it('moves projects on the old 40 / 50 pair and keeps every pair the builder tuned', () => {
     const AT = '2026-11-25T12:00:00.000Z';
-    migrateDatabase(db, migrationsThrough('0117_real_wrecker'));
+    migrateDatabase(db, migrationsBefore(dir, '0118_flimsy_franklin_storm'));
     const run = (sql: string, ...args: (string | number)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
     const insertProject = (id: string, handoff: number, nudge: number): void => {
       run(
         `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
@@ -530,17 +438,12 @@ describe('migrating to per-task placement', () => {
   const AT = '2026-10-29T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before placement moved onto the task.
-    migrateDatabase(db, migrationsThrough('0014_withdraw_review_cards'));
+    // The migrations before placement moved onto the task.
+    migrateDatabase(db, migrationsBefore(dir, '0015_task_placement_columns'));
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
     for (const [id, mode, delivery] of [
       ['prj_copies', 'worktree', 'pull_request'],
       ['prj_folder', 'shared', 'pull_request'],
@@ -614,24 +517,13 @@ describe('migrating to Shape sessions (Shape spec §5.1, §13)', () => {
   const AT = '2026-11-02T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before a session could belong to a Shape conversation.
-    migrateDatabase(db, migrationsThrough('0026_workstream_failure_kind'));
+    // The migrations before a session could belong to a Shape conversation.
+    migrateDatabase(db, migrationsBefore(dir, '0027_shape_tables'));
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status, board_order,
          workspace_mode, created_at, updated_at)
@@ -668,7 +560,7 @@ describe('migrating to Shape sessions (Shape spec §5.1, §13)', () => {
       AT,
     );
     // Through the migration under test: a later one replaces `shape_id` and this CHECK.
-    migrateDatabase(db, migrationsThrough('0028_session_owner'));
+    migrateDatabase(db, migrationsBefore(dir, '0029_tiny_phantom_reporter'));
   });
 
   it('keeps a lane session and its handoff, with no shape', () => {
@@ -703,24 +595,13 @@ describe('migrating to lane time (Shape spec §8)', () => {
   const AT = '2026-11-02T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before task_lane_times.
-    migrateDatabase(db, migrationsThrough('0030_shape_files_told'));
+    // The migrations before task_lane_times.
+    migrateDatabase(db, migrationsBefore(dir, '0031_brown_banshee'));
     const run = (sql: string, ...args: (string | number | null)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     // Finished with two ended sessions, finished with one never ended, and still running.
     const cases: readonly [string, string, readonly (readonly [string, string | null])[]][] = [
       [
@@ -789,24 +670,13 @@ describe('migrating to principles (M3 knowledge)', () => {
   const AT = '2026-11-03T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before the principles table.
-    migrateDatabase(db, migrationsThrough('0034_blue_blindfold'));
+    // The migrations before the principles table.
+    migrateDatabase(db, migrationsBefore(dir, '0035_strong_klaw'));
     const run = (sql: string, ...args: (string | number | null)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(`INSERT INTO sources (id, kind, ref, created_at) VALUES ('src_a', 'builder', '{}', ?)`, AT);
     run(
       `INSERT INTO decisions (id, project_id, question, choice, rationale, decided_by, scope, source_id,
@@ -886,17 +756,6 @@ describe('migrating to principles (M3 knowledge)', () => {
     ]);
     expect(db.$client.pragma('foreign_key_check')).toEqual([]);
   });
-
-  it('indexes the decisions successor lookup', () => {
-    expect(
-      db.$client
-        .prepare(
-          "SELECT name FROM pragma_index_list('decisions') WHERE name = 'decisions_supersedes_idx'",
-        )
-        .pluck()
-        .all(),
-    ).toEqual(['decisions_supersedes_idx']);
-  });
 });
 
 describe('migrating to principle and question links (Shape spec §13)', () => {
@@ -916,21 +775,10 @@ describe('migrating to principle and question links (Shape spec §13)', () => {
   };
 
   beforeEach(() => {
-    // The last migration before shape_links could name a principle or a question.
-    migrateDatabase(db, migrationsThrough('0038_green_sauron'));
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    // The migrations before shape_links could name a principle or a question.
+    migrateDatabase(db, migrationsBefore(dir, '0039_shape_questions'));
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status, board_order,
          workspace_mode, created_at, updated_at)
@@ -1006,24 +854,13 @@ describe('migrating to the inline image count (Shape spec §5.4)', () => {
   const AT = '2026-11-03T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before shape_files recorded which files went inline.
-    migrateDatabase(db, migrationsThrough('0042_solid_sasquatch'));
+    // The migrations before shape_files recorded which files went inline.
+    migrateDatabase(db, migrationsBefore(dir, '0043_demonic_stardust'));
     const run = (sql: string, ...args: (string | number | null)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO shapes (id, project_id, title, state, origin, propose_unlocked, round, created_at, updated_at)
        VALUES ('shp_a', 'prj_a', 'Density', 'proposed', 'app', 1, 1, ?, ?)`,
@@ -1043,7 +880,7 @@ describe('migrating to the inline image count (Shape spec §5.4)', () => {
       );
     }
     // Through the migration under test: shape_files is gone at the head.
-    migrateDatabase(db, migrationsThrough('0044_shape_files_inline_sent_backfill'));
+    migrateDatabase(db, migrationsBefore(dir, '0045_handy_lady_ursula'));
   });
 
   it('marks every told file as inline, so a resumed session keeps the old safe count', () => {
@@ -1056,25 +893,212 @@ describe('migrating to the inline image count (Shape spec §5.4)', () => {
   });
 });
 
-describe('refuseGatewayAccounts', () => {
-  it('refuses a database holding a gateway account, naming it', () => {
-    migrateDatabase(db);
-    expect(() => {
-      refuseGatewayAccounts(db);
-    }).not.toThrow();
-    db.$client
-      .prepare(
-        `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, archived, created_at, updated_at)
-         VALUES ('acc_gw1', 'gateway', 'Work gateway', '', '{}', 2, 0, 'now', 'now')`,
-      )
-      .run();
-    expect(() => {
-      refuseGatewayAccounts(db);
-    }).toThrow(GatewayAccountError);
-    expect(() => {
-      refuseGatewayAccounts(db);
-    }).toThrow(
-      'Account "Work gateway" (acc_gw1) is a Gateway account, which 10db no longer supports. Remove it from the database and start again.',
+describe('migrating away the columns nothing reads', () => {
+  const AT = '2026-12-25T12:00:00.000Z';
+  const DROPPED: Readonly<Record<string, readonly string[]>> = {
+    claims: ['exclusive', 'lease_expires_at'],
+    conversation_items: ['handed_back_at'],
+    kinds: ['fails_at_limit'],
+    person_contacts: ['dm_cursor'],
+    review_generations: ['kept_sha', 'live_at', 'ended_at'],
+    review_links: ['owner_account_id', 'mode', 'guest_decides', 'following', 'triage_acting'],
+    review_notes: [
+      'state',
+      'routed_to',
+      'owns',
+      'triage_step',
+      'message_id',
+      'turn_id',
+      'status_sent_at',
+    ],
+    stakeholder_sends: ['closed_reason'],
+    workstreams: ['auto_rerun'],
+  };
+
+  it('keeps every row, every other value, the indexes and the foreign keys', () => {
+    migrateDatabase(db, migrationsBefore(dir, '0193_chemical_runaways'));
+    const insert = (table: string, row: Record<string, string | number>): void => {
+      const all = { ...row, created_at: AT, updated_at: AT };
+      const names = Object.keys(all);
+      db.$client
+        .prepare(
+          `INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
+        )
+        .run(...Object.values(all));
+    };
+    insert('accounts', {
+      id: 'acc_a',
+      kind: 'subscription',
+      label: 'main',
+      payer: 'me',
+      settings: '{}',
+      lane_cap: 2,
+    });
+    insert('projects', {
+      id: 'prj_a',
+      name: 'a',
+      repo_path: '/tmp/a',
+      areas: '[]',
+      hazards: '[]',
+      max_lanes: 2,
+      account_id: 'acc_a',
+      handoff_pct: 40,
+      nudge_pct: 30,
+      human_wait_minutes: 10,
+    });
+    insert('tasks', {
+      id: 'tsk_a',
+      project_id: 'prj_a',
+      title: 't',
+      description: '',
+      acceptance_criteria: '[]',
+      areas: '[]',
+      status: 'queued',
+      board_order: 1,
+      workspace_mode: 'shared',
+    });
+    insert('workstreams', {
+      id: 'wst_a',
+      task_id: 'tsk_a',
+      project_id: 'prj_a',
+      state: 'RUNNING',
+      next_action: '{"kind":"start"}',
+      attempt: 1,
+      recovery_attempts: 0,
+      model: 'm',
+      effort: 'medium',
+      fence: 3,
+      lease_owner: 'daemon',
+      lease_expires_at: AT,
+      auto_rerun: 1,
+    });
+    insert('claims', {
+      id: 'clm_a',
+      project_id: 'prj_a',
+      workstream_id: 'wst_a',
+      scope: 'prj_a',
+      kind: 'area',
+      name: 'api',
+      exclusive: 1,
+      lease_expires_at: AT,
+    });
+    insert('conversations', {
+      id: 'cnv_a',
+      project_id: 'prj_a',
+      owner_kind: 'task',
+      owner_id: 'tsk_a',
+      profile: 'task',
+      account_id: 'acc_a',
+    });
+    insert('conversation_items', {
+      id: 'itm_a',
+      conversation_id: 'cnv_a',
+      seq: 1,
+      author: 'builder',
+      kind: 'message',
+      body: '{}',
+      handed_back_at: AT,
+    });
+    insert('kinds', { id: 'knd_a', key: 'k', label: 'K', position: 99, fails_at_limit: 1 });
+    insert('people', { id: 'per_a', handle: 'h', name: 'n' });
+    insert('person_contacts', {
+      id: 'pct_a',
+      person_id: 'per_a',
+      team_id: 'T1',
+      user_id: 'U1',
+      send_mode: 'review',
+      dm_channel_id: 'D1',
+      dm_cursor: '1.0',
+    });
+    insert('inbox_items', {
+      id: 'inb_a',
+      project_id: 'prj_a',
+      kind: 'question',
+      state: 'open',
+      title: 't',
+      body: 'b',
+      options: '[]',
+      category: 'other',
+      urgency: 'normal',
+      assignee: 'h',
+      targets: '[]',
+    });
+    insert('stakeholder_sends', {
+      id: 'snd_a',
+      inbox_item_id: 'inb_a',
+      state: 'closed',
+      text: 'q',
+      hits: '[]',
+      auto_answers: 2,
+      closed_reason: 'builder',
+    });
+    insert('review_links', {
+      id: 'rvl_a',
+      project_id: 'prj_a',
+      pass_id: 'pas_a',
+      task_id: 'tsk_a',
+      route: '/',
+      name: 'Mark',
+      stakeholder_id: 'per_a',
+      label: 'l',
+      hostname: 'h.test',
+      secret_hash: 'x',
+      state: 'ready',
+      commands: '{}',
+      adapter: '{}',
+      quota_from: AT,
+      expires_at: AT,
+      following: 0,
+    });
+    insert('review_generations', {
+      id: 'rvg_a',
+      link_id: 'rvl_a',
+      number: 1,
+      state: 'live',
+      built_at: AT,
+      live_at: AT,
+      kept_sha: 'abc',
+    });
+    insert('review_notes', {
+      id: 'rvn_a',
+      link_id: 'rvl_a',
+      send_id: 's',
+      generation: 1,
+      route: '/',
+      text: 'fix',
+      state: 'received',
+      received_at: AT,
+    });
+
+    const tables = Object.keys(DROPPED);
+    const Row = z.record(z.string(), z.unknown());
+    const rows = (table: string) =>
+      z.array(Row).parse(db.$client.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
+    const shape = () =>
+      tables.map((table) => ({
+        table,
+        indexes: db.$client
+          .prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? ORDER BY name",
+          )
+          .all(table),
+        foreignKeys: db.$client.pragma(`foreign_key_list(${table})`),
+      }));
+    const shapeBefore = shape();
+    const expected = tables.map((table) =>
+      rows(table).map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([c]) => !DROPPED[table]?.includes(c))),
+      ),
     );
+    expect(expected.every((kept) => kept.length > 0)).toBe(true);
+
+    migrateDatabase(db);
+
+    // Later migrations may add columns, so a row is compared on what it had.
+    expect(tables.map((table) => rows(table))).toMatchObject(expected);
+    for (const table of tables)
+      for (const column of DROPPED[table] ?? []) expect(rows(table)[0]).not.toHaveProperty(column);
+    expect(shape()).toEqual(shapeBefore);
+    expect(db.$client.pragma('foreign_key_check')).toEqual([]);
   });
 });

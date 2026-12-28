@@ -1,10 +1,10 @@
 import { ProjectId } from '@10db/contracts';
-import { createStore, openDatabase } from '@10db/db';
 import { z } from 'zod';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../src/inbox';
 import { stallOutOfMovesCard, StallOutOfMovesReason } from '../src/stalls/card';
 import { StallFault } from '../src/stalls/restart-rule';
 import { StallKind } from '../src/stalls/rules';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds the Out of Moves card of a run that stalled again after its one restart, as the stall sweep
@@ -16,10 +16,7 @@ import { StallKind } from '../src/stalls/rules';
  */
 const Seed = z.object({ projectId: ProjectId, title: z.string().min(1) });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-stall-card.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-stall-card.ts', Seed);
 const since = new Date(Date.now() - 60 * 60_000).toISOString();
 store.write((ctx) => {
   const card = stallOutOfMovesCard(

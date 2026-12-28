@@ -10,6 +10,7 @@ import type { Logger } from '../log';
 import { toHookOutput, toPermissionResult } from './claude-mapping';
 import type { ClaudeDenial } from './claude-tool-calls';
 import type { AgentSessionCore, ToolDecision, ToolRequest } from './types';
+import { remember } from './bounded-map';
 
 /**
  * How long Claude Code waits on 10db's PreToolUse hook, in seconds: a call the hook settles waits
@@ -28,35 +29,36 @@ export interface ToolGate {
   refused(): boolean;
 }
 
-/** The hook's cwd for each call, read once by canUseTool for the same tool use id; the newest 256 are kept. */
-export interface HookCwds {
-  remember(toolUseId: string, cwd: string): void;
-  take(toolUseId: string): string | undefined;
+/** What the hook keeps of a call by its tool use id, read once; the newest 256 calls are kept. */
+export interface KeptByCall<V> {
+  remember(toolUseId: string, value: V): void;
+  take(toolUseId: string): V | undefined;
 }
 
-/** How many calls' hook directories are kept for `canUseTool`: a call the hook allowed never reaches it. */
-const HOOK_CWDS_KEPT = 256;
+/** How many calls are kept: one that ran, or that the hook allowed, is never read again. */
+const HOOK_CALLS_KEPT = 256;
+
+/** A `Map`, because the ids come from the SDK and an id such as `__proto__` must name nothing. */
+export function createKeptByCall<V>(): KeptByCall<V> {
+  const kept = new Map<string, V>();
+  return {
+    remember(toolUseId, value) {
+      remember(kept, toolUseId, value, HOOK_CALLS_KEPT);
+    },
+    take(toolUseId) {
+      const value = kept.get(toolUseId);
+      kept.delete(toolUseId);
+      return value;
+    },
+  };
+}
 
 /**
  * The PreToolUse hook is the only place Claude Code says where a call runs (its `cwd`, which an
  * earlier Bash call's `cd` moves); `canUseTool` for the same call gets it by the tool use id, so the
  * permission broker reads a relative path from the same directory the guard does.
  */
-export function createHookCwds(): HookCwds {
-  const cwds = new Map<string, string>();
-  return {
-    remember(toolUseId, cwd) {
-      cwds.set(toolUseId, cwd);
-      const oldest = cwds.keys().next();
-      if (cwds.size > HOOK_CWDS_KEPT && !oldest.done) cwds.delete(oldest.value);
-    },
-    take(toolUseId) {
-      const cwd = cwds.get(toolUseId);
-      cwds.delete(toolUseId);
-      return cwd;
-    },
-  };
-}
+export type HookCwds = KeptByCall<string>;
 
 /** A call as the PreToolUse hook saw it, which is all a later denial of the call can be shown with. */
 export interface HookCall {
@@ -65,30 +67,7 @@ export interface HookCall {
 }
 
 /** The hook's calls by tool use id, read once when Claude Code reports that call denied. */
-export interface HookCalls {
-  remember(toolUseId: string, call: HookCall): void;
-  take(toolUseId: string): HookCall | undefined;
-}
-
-/**
- * Keeps the newest 256 calls, since a call that ran is never read again. A `Map`, because the ids
- * come from the SDK and an id such as `__proto__` must name nothing.
- */
-export function createHookCalls(): HookCalls {
-  const calls = new Map<string, HookCall>();
-  return {
-    remember(toolUseId, call) {
-      calls.set(toolUseId, call);
-      const oldest = calls.keys().next();
-      if (calls.size > HOOK_CWDS_KEPT && !oldest.done) calls.delete(oldest.value);
-    },
-    take(toolUseId) {
-      const call = calls.get(toolUseId);
-      calls.delete(toolUseId);
-      return call;
-    },
-  };
-}
+export type HookCalls = KeptByCall<HookCall>;
 
 /**
  * What Claude Code adds to a permission request when it says the call needs a person. Its auto mode
@@ -126,9 +105,8 @@ const tenDb = (reason: string): ClaudeDenial => ({
   soft: null,
 });
 
-/** Who denied a call, told for its tool call; the default hears nothing. */
+/** Who denied a call, told for its tool call. */
 type OnDenied = (toolUseId: string, denial: ClaudeDenial) => void;
-const ignoreDenial: OnDenied = () => undefined;
 
 /** Claude Code's permission callback, held behind the billing gate and handed the hook's cwd. */
 export function canUseToolBridge(bridge: {
@@ -139,9 +117,9 @@ export function canUseToolBridge(bridge: {
   readonly escalated: (options: unknown) => boolean;
   /** Asked only for an mcp__ tool. */
   readonly listedTools: (() => Promise<readonly string[]>) | undefined;
-  readonly onDenied?: OnDenied;
+  readonly onDenied: OnDenied;
 }): NonNullable<Options['canUseTool']> {
-  const onDenied = bridge.onDenied ?? ignoreDenial;
+  const { onDenied } = bridge;
   return async (toolName, input, options) => {
     if (!(await bridge.gate.verified) || bridge.gate.refused()) {
       onDenied(options.toolUseID, tenDb(BILLING_UNVERIFIED));
@@ -206,8 +184,8 @@ export function preToolUseHook(hook: {
     input: PreToolUseHookInput,
     signal: AbortSignal,
   ) => HookJSONOutput | JudgedHookAnswer | Promise<HookJSONOutput | JudgedHookAnswer>;
-  readonly beforeCall?: (input: PreToolUseHookInput) => void;
-  readonly onDenied?: OnDenied;
+  readonly beforeCall: (input: PreToolUseHookInput) => void;
+  readonly onDenied: OnDenied;
   /**
    * The broker, for a call the judge asks about that a deny rule of Claude Code's would refuse
    * before it reached `canUseTool`: the hook settles it, on the input the broker gives. Null leaves
@@ -219,7 +197,7 @@ export function preToolUseHook(hook: {
     signal: AbortSignal,
   ) => Promise<ToolDecision> | null;
 }): HookCallbackMatcher {
-  const onDenied = hook.onDenied ?? ignoreDenial;
+  const { onDenied } = hook;
   const refuse = (reason: string): HookJSONOutput => toHookOutput({ decision: 'deny', reason });
   /** The hook's answer, and whether a denial in it was told already. */
   const answer = async (
@@ -240,7 +218,7 @@ export function preToolUseHook(hook: {
     const input = InputRecord.safeParse(hookInput.tool_input);
     try {
       hook.cwds.remember(hookInput.tool_use_id, hookInput.cwd);
-      hook.beforeCall?.(hookInput);
+      hook.beforeCall(hookInput);
       const answered = await hook.judge(hookInput, signal);
       if (isJudgedAnswer(answered)) {
         output = answered.output;

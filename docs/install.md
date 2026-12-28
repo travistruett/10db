@@ -1,7 +1,11 @@
 # Install and update 10db
 
-10db is built by GitHub Actions and installed from a checkout of this repository, so nothing compiles on your
-Mac. You need macOS on Apple Silicon and [`gh`](https://cli.github.com) signed in (`gh auth login`).
+You need macOS 15 or later on Apple Silicon. There are two ways to install 10db, and each updates from where it came:
+
+- **[Download the latest release](https://10db.app/download)**, open it and drag 10db to Applications. It is signed
+  and notarized, and needs nothing else.
+- **Follow main**, from a checkout of this repository, with [`gh`](https://cli.github.com) signed in
+  (`gh auth login`). GitHub Actions builds it, so nothing compiles on your Mac:
 
 ```bash
 git clone https://github.com/travistruett/10db && cd 10db && make install-app
@@ -24,10 +28,10 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
 - If macOS does not let an update replace the app, nothing changes and an Inbox card says so. Turn on 10db (or your
   terminal, for `make install-app`) in System Settings › Privacy & Security › App Management, then try again.
 - The database is backed up first, to `~/Library/Application Support/10db-backup-<stamp>/10db.sqlite`; the stamp
-  is the UTC time, such as `20261029T101500Z`. Each install keeps the newest 3 of the backups it made, plus any
-  from the last 7 days, and deletes older ones; a backup you named yourself (such as `10db-pre-<something>`)
-  is never deleted. Settings › Capacity › Cleanup lists the ones it deleted and the space they took, once 10db
-  has started again.
+  is the UTC time, such as `20261029T101500Z`. Each install keeps the newest 3 of the backups it made, plus the
+  newest one of each day (UTC) for the last 7 days, and deletes the rest; a backup you named yourself (such as
+  `10db-pre-<something>`) is never deleted. Settings › Capacity › Cleanup lists the ones it deleted and the space
+  they took, once 10db has started again.
 - The app it replaced is kept as one zip, `~/Library/Application Support/10db-previous/10db-<stamp>.zip`, with
   the same stamp. Nothing else is left in `/Applications`, so the Dock, Launchpad and Spotlight open the new
   app; the install warns about any other `10db.app.*` copy there, which the Dock icon may still open. Each

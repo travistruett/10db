@@ -13,6 +13,7 @@ import type {
   ExploreSessionSpec,
   SessionHandle,
   ShapeImage,
+  StartStep,
 } from '../sessions';
 import type { PictureLimits } from './picture-limits';
 
@@ -42,6 +43,8 @@ export interface ExploreStart {
   readonly first: Outgoing;
   /** Told when a card the session waits on is raised and settled. */
   readonly observer: WaitObserver;
+  /** Told as each step of the owner's preparation finishes. */
+  readonly onStartStep?: (step: StartStep) => void;
 }
 
 /** The owner's session, ready to open, and what it was prepared with. */
@@ -96,14 +99,6 @@ export interface ExploreModel {
   readonly effort: Effort;
 }
 
-/** The owner's words for what the engine tells the builder; the engine's own where none are given. */
-export interface ExploreWords {
-  /** The notice that the next start is fresh, past the context limit. */
-  readonly freshSession: string;
-  /** The notice of a start that could not open a session, from why. */
-  startFailed(reason: string): string;
-}
-
 /** How a first start was given its source: its agent session copied, what was said as a digest, or nothing said yet. */
 export const CopiedAs = { Copy: 'copy', Digest: 'digest', Nothing: 'nothing' } as const;
 export type CopiedAs = (typeof CopiedAs)[keyof typeof CopiedAs];
@@ -129,6 +124,8 @@ export interface ExploreOwnerHooks {
       readonly limits: PictureLimits;
       /** Pictures the starters ahead of this one send in the same message, which `limits.maxPictures` counts. */
       readonly picturesAhead: number;
+      /** Their bytes, which the same request holds against `messageMaxBytes` and `inlineMaxBytes`. */
+      readonly bytesAhead: number;
     },
   ): Outgoing;
   onTurnEnded(conv: ConversationRow, end: TurnEnd): Promise<void>;
@@ -178,7 +175,6 @@ export interface ExploreOwnerHooks {
     conv: ConversationRow,
     given: { readonly seq: number; readonly as: CopiedAs },
   ): void;
-  readonly words?: Partial<ExploreWords>;
   /**
    * Asked just before the engine reduces a builder message from a state outside a turn, when a starter waits
    * and no update hold parks it: the owner takes what the turn needs and says whether the turn writes. Not
@@ -196,6 +192,11 @@ export interface ExploreOwnerHooks {
    * open yet to say what the turn runs with.
    */
   turnAccess?(conv: ConversationRow): boolean | null;
+  /**
+   * Whether the conversation's next turn has Full access; it has none where absent. What agents wrote leaves the
+   * queue of one that does.
+   */
+  fullAccess?(conv: ConversationRow): boolean;
   /**
    * Told after every reduce, a transition or not. Outside a turn (`starting`, `running`, `waiting_card` and
    * `stopping`) the owner gives back what `turnStarting` took.

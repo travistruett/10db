@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cutWhole } from './entities';
 import { REVIEW_ROLES, StepRole, Verdict } from './states';
 import { FOLLOW_UPS_HEADING, StepFinding, type StepResult, type WorkstreamStep } from './steps';
 
@@ -53,7 +54,7 @@ function locationOf(text: string): string | null {
 function findingOf(lines: readonly string[]): Finding {
   const headline = (lines[0] ?? '').trim();
   const text =
-    headline.length > HEADLINE_CHARS ? `${headline.slice(0, HEADLINE_CHARS - 1)}…` : headline;
+    headline.length > HEADLINE_CHARS ? `${cutWhole(headline, HEADLINE_CHARS - 1)}…` : headline;
   return { severity: severityOf(headline), location: locationOf(lines.join('\n')), text };
 }
 
@@ -64,19 +65,6 @@ function findingOf(lines: readonly string[]): Finding {
 export function findingNotes(summary: string): string {
   const at = summary.indexOf(`\n${FOLLOW_UPS_HEADING}`);
   return at === -1 ? summary : summary.slice(0, at).trimEnd();
-}
-
-/**
- * The follow-up tasks 10db listed after a step's notes (one `- <taskId> <title>` line each), in the order
- * they were filed. A step that completes again carries these forward, so none is lost from its result.
- */
-export function filedFollowUpLines(summary: string): string[] {
-  const at = summary.indexOf(`\n${FOLLOW_UPS_HEADING}`);
-  if (at === -1) return [];
-  return summary
-    .slice(at + FOLLOW_UPS_HEADING.length + 1)
-    .split('\n')
-    .filter((line) => line.startsWith('- '));
 }
 
 /** The criterion a retry-limit follow-up carries for a finding, and a task that fixes it repeats. */

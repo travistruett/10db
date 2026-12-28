@@ -1,9 +1,10 @@
-import type { ChatDto, ConversationDto } from '@10db/contracts';
+import { CHAT_RENAME_MAX, type ChatDto, type ConversationDto } from '@10db/contracts';
 import { ActionIcon, Box, Menu, TextInput } from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { usePatchChat } from '../../daemon/chat-queries';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
 import { AccessRefusal, ChatAccessControl } from './full-access';
@@ -33,24 +34,16 @@ export interface SessionTitleProps {
   readonly steps?: ReactNode;
 }
 
-/** The title: the session switcher, or, while renaming, a field over it. */
-function Title({
+/** The title, edited in place: Enter saves through `usePatchChat`, Esc puts the old one back. */
+function TitleEditor({
   chat,
-  editing,
   onDone,
-  switcherFor,
+  onFailed,
 }: {
   readonly chat: ChatDto;
-  readonly editing: boolean;
   readonly onDone: () => void;
-  readonly switcherFor: (label: string) => ReactNode;
+  readonly onFailed: (message: string) => void;
 }) {
-  if (!editing) return switcherFor(chat.title);
-  return <TitleEditor chat={chat} onDone={onDone} />;
-}
-
-/** The title, edited in place: Enter saves through `usePatchChat`, Esc puts the old one back. */
-function TitleEditor({ chat, onDone }: { readonly chat: ChatDto; readonly onDone: () => void }) {
   const patch = usePatchChat();
   // Mounted each time a rename starts, so the field opens on the title as it is now.
   const [draft, setDraft] = useState(chat.title);
@@ -59,7 +52,11 @@ function TitleEditor({ chat, onDone }: { readonly chat: ChatDto; readonly onDone
     if (finished.current) return;
     finished.current = true;
     const title = draft.trim();
-    if (title !== '' && title !== chat.title) patch.mutate({ chatId: chat.id, title });
+    // Awaited, not a mutate callback: the field is gone by the time the daemon answers.
+    if (title !== '' && title !== chat.title)
+      patch.mutateAsync({ chatId: chat.id, title }).catch((error: unknown) => {
+        onFailed(error instanceof Error ? error.message : String(error));
+      });
     onDone();
   };
   return (
@@ -67,6 +64,7 @@ function TitleEditor({ chat, onDone }: { readonly chat: ChatDto; readonly onDone
       <TextInput
         size="xs"
         aria-label="Session name"
+        maxLength={CHAT_RENAME_MAX}
         value={draft}
         ref={(field) => {
           // The field opens for typing: renaming starts with the cursor in it.
@@ -112,12 +110,15 @@ export function SessionTitle({
 }: SessionTitleProps) {
   const [typing, setEditing] = useState(false);
   const [askedHere, setAskedHere] = useState(false);
-  const [accessError, setAccessError] = useState<string | null>(null);
+  // Why a change made from this row was refused: an access change or a rename.
+  const [refusal, setRefusal] = useState<string | null>(null);
   const editing = typing || renaming;
   const openOrigin = useOpenOrigin();
   const { from } = chat;
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
+  // A phone's bar has room for the title and one or two controls, so there the terminal starts from the ⋯ menu.
+  const { listFirst } = useFrameSlots();
   const terminalOpen = offersTerminal && (askedHere || openingTerminal);
   return (
     <TitleRow
@@ -126,34 +127,31 @@ export function SessionTitle({
           {chat.parent === null ? null : (
             <ParentLink chatId={chat.parent.chatId} title={chat.parent.title} />
           )}
-          <Title
-            chat={chat}
-            editing={editing}
-            switcherFor={switcherFor}
-            onDone={() => {
-              setEditing(false);
-              onRenamed?.();
-            }}
-          />
+          {editing ? (
+            <TitleEditor
+              chat={chat}
+              onFailed={setRefusal}
+              onDone={() => {
+                setEditing(false);
+                onRenamed?.();
+              }}
+            />
+          ) : (
+            switcherFor(chat.title)
+          )}
         </>
       }
       actions={
         <>
           <AccessRefusal
-            message={accessError}
+            message={refusal}
             onClose={() => {
-              setAccessError(null);
+              setRefusal(null);
             }}
           />
-          <ChatAccessControl
-            chat={chat}
-            conversation={conversation}
-            onFailed={(message) => {
-              setAccessError(message);
-            }}
-          />
+          <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefusal} />
           {steps}
-          {offersTerminal ? (
+          {offersTerminal && (!listFirst || terminalOpen) ? (
             <TerminalButton
               chat={chat}
               conversation={conversation}
@@ -189,7 +187,14 @@ export function SessionTitle({
                           },
                         },
                       }),
-                  // Open in Terminal is the terminal button beside this menu, so the menu leaves it out.
+                  // In the window Open in Terminal is the button beside this menu, so the menu leaves it out.
+                  ...(listFirst && offersTerminal
+                    ? {
+                        onOpenInTerminal: () => {
+                          setAskedHere(true);
+                        },
+                      }
+                    : {}),
                 }}
               />
             </Menu.Dropdown>

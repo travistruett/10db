@@ -2,7 +2,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { Clock, Timer } from '../clock';
 
 /** How often the lag is summarised. */
-export const LAG_WINDOW_MS = 60_000;
+const LAG_WINDOW_MS = 60_000;
 /** A window is reported when its p99 lag is over this... */
 const P99_LOGGED_ABOVE_MS = 50;
 /**
@@ -14,15 +14,6 @@ const MAX_LOGGED_ABOVE_MS = 250;
 const SAMPLE_INTERVAL_MS = 10;
 const NS_PER_MS = 1_000_000;
 
-/** The part of Node's event-loop histogram this module reads, in nanoseconds. */
-export interface LagHistogram {
-  enable(): boolean;
-  disable(): boolean;
-  reset(): void;
-  percentile(percentile: number): number;
-  readonly max: number;
-}
-
 export interface LagSummary {
   readonly p50Ms: number;
   readonly p99Ms: number;
@@ -32,7 +23,6 @@ export interface LagSummary {
 export interface LagMonitorOptions {
   readonly clock: Clock;
   readonly report: (summary: LagSummary) => void;
-  readonly histogram?: LagHistogram;
 }
 
 /** A lag in milliseconds from a histogram value, without the sampler's own interval. */
@@ -45,7 +35,7 @@ function lagMs(nanoseconds: number): number {
  * when its p99 is over 50 ms or its max over 250 ms. A quiet window writes nothing. Returns a stop.
  */
 export function startLagMonitor(options: LagMonitorOptions): () => void {
-  const histogram = options.histogram ?? monitorEventLoopDelay({ resolution: SAMPLE_INTERVAL_MS });
+  const histogram = monitorEventLoopDelay({ resolution: SAMPLE_INTERVAL_MS });
   histogram.enable();
   let timer: Timer | null = null;
   const tick = (): void => {

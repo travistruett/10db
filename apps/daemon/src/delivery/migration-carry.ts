@@ -81,10 +81,10 @@ export async function ownMigrations(
     const number = parseTag(tag)?.number;
     if (number === undefined) return false;
     const file = `${MIGRATIONS_DIR}${tag}.sql`;
-    return (
-      (await git.blobAt(repo, tip, file)) !== (await git.blobAt(repo, from, file)) ||
-      (await schemaAt(tip, number)) !== (await schemaAt(from, number))
-    );
+    if ((await git.blobAt(repo, tip, file)) !== (await git.blobAt(repo, from, file))) return true;
+    const [own, landed] = [await schemaAt(tip, number), await schemaAt(from, number)];
+    // An older snapshot may have been deleted on one side: the SQL alone decides then.
+    return own !== null && landed !== null && own !== landed;
   };
   const differing = new Set<string>();
   for (const tag of ours)

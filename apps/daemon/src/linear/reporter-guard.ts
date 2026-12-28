@@ -41,7 +41,6 @@ const MATCH_READS: ReadonlySet<string> = new Set(['list_issues', 'get_issue', 'l
 
 /** How the refusal of a write begins; what follows says which part of the call is wrong. */
 export const REFUSED_CALL = 'This call is refused: ';
-/** The refusal of a `save_comment` whose body is not the text 10db built. */
 export const COMMENT_NOT_BUILT = 'body is not a comment 10db built.';
 
 /** The comment 10db built for one owed update: the text `save_comment` must carry, and whether it went out. */

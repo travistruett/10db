@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   AccountKind,
   FindingLens,
   FindingSize,
@@ -12,6 +13,7 @@ import {
   type SupportedAccountKind,
 } from '@10db/contracts';
 import dayjs from 'dayjs';
+import { formatTokens } from '../settings/accounts/usage-text';
 
 /** The longest a run's name is before it is cut. */
 const NAME_MAX = 60;
@@ -23,7 +25,7 @@ const QUESTION_MAX_CHARS = 300;
 const QUESTION_MAX_LINES = 3;
 
 function cut(text: string): string {
-  return text.length > NAME_MAX ? `${text.slice(0, NAME_MAX - 1).trimEnd()}…` : text;
+  return text.length > NAME_MAX ? `${cutWhole(text, NAME_MAX - 1).trimEnd()}…` : text;
 }
 
 /**
@@ -56,16 +58,6 @@ export function isReadyToRead(run: ResearchRunDto): boolean {
   );
 }
 
-/** The open findings in words: "1 to act on · 2 to try". Empty when nothing is open. */
-export function openWords(run: Pick<ResearchRunDto, 'openAct' | 'openTry'>): string {
-  return [
-    run.openAct > 0 ? `${String(run.openAct)} to act on` : null,
-    run.openTry > 0 ? `${String(run.openTry)} to try` : null,
-  ]
-    .filter((part): part is string => part !== null)
-    .join(' · ');
-}
-
 /** A one-off's state at the end of its list row, in dim words. */
 export function stateWords(run: ResearchRunDto, now: number): string {
   switch (run.state) {
@@ -77,7 +69,6 @@ export function stateWords(run: ResearchRunDto, now: number): string {
       return 'Failed';
     case ResearchRunState.CutShort:
     case ResearchRunState.Filed:
-      if (openWords(run) !== '') return openWords(run);
       if (run.state === ResearchRunState.CutShort) return 'Cut short';
       return run.tally.act + run.tally.try + run.tally.watch === 0
         ? 'Nothing to act on'
@@ -101,16 +92,14 @@ export function took(run: Pick<ResearchRunDto, 'startedAt' | 'endedAt'>): string
   return seconds < 90 ? `${String(seconds)} s` : `${String(Math.round(seconds / 60))} min`;
 }
 
-/** "212k tokens", or "850 tokens". */
+/** "212.3K tokens", or "850 tokens". */
 export function tokenWords(tokens: number): string {
-  return tokens >= 1000
-    ? `${String(Math.round(tokens / 1000))}k tokens`
-    : `${String(tokens)} tokens`;
+  return `${formatTokens(tokens)} tokens`;
 }
 
-/** "Mon Dec 8, 7:04". */
+/** "Mon Dec 8, 19:04". */
 export function runWhen(at: string): string {
-  return dayjs(at).format('ddd MMM D, h:mm');
+  return dayjs(at).format('ddd MMM D, HH:mm');
 }
 
 /** "Dec 8". */

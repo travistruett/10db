@@ -5,9 +5,9 @@ import {
   WatchpointCoverageState,
   type Watchpoint,
   type WatchpointCoverage,
+  withWatchpointEntry,
 } from '@10db/contracts';
-import { Alert, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
-import { IconEye } from '@tabler/icons-react';
+import { Alert, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { useState } from 'react';
 import {
   useSetYourWatchpoints,
@@ -16,15 +16,14 @@ import {
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
 import { WatchpointDrawer } from './watchpoint-drawer';
-import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
-import { coverageLookup, withItem, withoutKey } from './watchpoint-lists';
+import { NothingWatched, useJustAdded, useRowEditing } from './watchpoint-editing';
+import { coverageLookup, withoutKey } from './watchpoint-lists';
 import { FaderLevel } from './watchpoint-fader';
 import {
   useSortByLoudness,
@@ -103,7 +102,9 @@ export function LibraryItems({
             {starter.label}
           </Text>
           {found === undefined ||
-          (found.state === WatchpointCoverageState.Counted && found.files === 0) ? null : (
+          (found.state === WatchpointCoverageState.Counted &&
+            found.files === 0 &&
+            !found.partial) ? null : (
             <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
               {countWords(found)}
             </Text>
@@ -175,7 +176,11 @@ export function AllWatchpointsSection() {
   const countFor = coverageLookup(useWatchpointCoverage(null));
   const costs = useWatchpointCost(null).data;
   const added = useJustAdded();
-  const edit = useWatchpointEditing<Watchpoint>((w) => w.label);
+  const edit = useRowEditing<Watchpoint>({
+    keyOf: (w) => w.key,
+    name: (w) => w.label,
+    noun: 'watchpoint',
+  });
   const [removing, setRemoving] = useState<Watchpoint | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
   const [sorted, setSorted] = useSortByLoudness();
@@ -185,9 +190,7 @@ export function AllWatchpointsSection() {
         <SettingsPageHeader
           sectionKey={SettingsSectionKey.AllWatchpoints}
           guide={guide.opener}
-          actions={
-            <SplitButtonLoading label="Add Watchpoint" menuLabel="More ways to add a watchpoint" />
-          }
+          actions={<SplitButtonLoading />}
         />
         {yours.isError ? (
           <Alert color="red" title="Couldn't read the watchpoints">
@@ -209,15 +212,7 @@ export function AllWatchpointsSection() {
       </Stack>
     );
   const list = yours.data;
-  const save = async (next: Watchpoint[], done: () => void) => {
-    edit.setProblem(null);
-    try {
-      await set.mutateAsync(next);
-      done();
-    } catch (error) {
-      edit.setProblem(refusal(error));
-    }
-  };
+  const save = edit.saver(set.mutateAsync);
   const rows = list.map((w): WatchpointTableRow => ({
     key: w.key,
     label: w.label,
@@ -256,20 +251,7 @@ export function AllWatchpointsSection() {
         {...(list.length === 0 ? {} : { guide: guide.opener, actions: addButton })}
       />
       {list.length === 0 ? (
-        <EmptyState
-          icon={IconEye}
-          title="Nothing watched yet"
-          extra={
-            <>
-              {addButton}
-              <Button variant="default" onClick={guide.opener.onOpen}>
-                {WATCHPOINTS_GUIDE}
-              </Button>
-            </>
-          }
-        >
-          Name the files you want to judge yourself, and 10db shows you every change to them.
-        </EmptyState>
+        <NothingWatched addButton={addButton} onGuide={guide.opener.onOpen} />
       ) : (
         <>
           {added.note}
@@ -281,7 +263,6 @@ export function AllWatchpointsSection() {
             addedKey={added.key}
             pending={set.isPending}
             offWhere={null}
-            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = list.find((w) => w.key === key);
               if (row !== undefined) edit.request(row);
@@ -289,7 +270,7 @@ export function AllWatchpointsSection() {
             onLevel={(key, level) => {
               const row = list.find((w) => w.key === key);
               if (row !== undefined && level !== FaderLevel.Off)
-                void save(withItem(list, { ...row, loudness: level }), () => undefined);
+                void save(withWatchpointEntry(list, { ...row, loudness: level }), () => undefined);
             }}
           />
         </>
@@ -309,7 +290,7 @@ export function AllWatchpointsSection() {
           problem={removing === null ? edit.problem : null}
           onDirty={edit.setDirty}
           onSave={(next) => {
-            void save(withItem(list, next), edit.close);
+            void save(withWatchpointEntry(list, next), edit.close);
           }}
           offUnavailable={OFF_ALL_PROJECTS}
           onClose={edit.close}

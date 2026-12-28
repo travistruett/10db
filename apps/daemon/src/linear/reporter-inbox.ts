@@ -36,7 +36,6 @@ import { linearLinkOf } from './task-link';
 /** The detail key that marks a card as the reporter's, holding the project id. */
 const REPORTER_DETAIL = 'linearReporter';
 
-/** The card's answers. */
 export const ReporterChoice = { Retry: 'Retry', Dismiss: 'Dismiss' } as const;
 export type ReporterChoice = (typeof ReporterChoice)[keyof typeof ReporterChoice];
 

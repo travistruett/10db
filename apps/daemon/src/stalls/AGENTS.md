@@ -29,8 +29,8 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   them out of the queued runs before `findStalls`, and lists each on that failure card in one write (`causeFor`:
   "Holding up: N tasks"). Each open failure card with lines then gets `pruneCause` with the runs still
   waiting, so a line goes when its task stops waiting. A repeat writes nothing. An open Stuck card of such a
-  run closes with `STALL_ATTACHED_REASON`. If the failure card closes, the next sweep raises the run's own
-  Stuck card if it still waits. On the failure card, `createStallCardAnswers` handles Retry Dependency (retries
+  run closes with `STALL_ATTACHED_REASON`. If the failure card closes, the next sweep raises one
+  ended-prerequisite card for what still waits on it (`settlePrerequisiteCards`). On the failure card, `createStallCardAnswers` handles Retry Dependency (retries
   its run; a failed card that has its own Retry offers only that one), Drop Dependency (`dropPrerequisite`, wired in `start.ts` with the `waits-on` cards withdrawn in the
   same write) and Cancel Waiting Tasks (`waitingChain`, deepest first).
 - A wait cycle through a batch is one card (`dependencyWaits` `cycle`, set on one run of the knot). Its Drop

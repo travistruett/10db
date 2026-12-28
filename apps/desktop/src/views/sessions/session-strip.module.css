@@ -19,6 +19,12 @@
   }
 }
 
+/* The phone's strip: finger-sized, its one toggle a labelled chip. */
+.strip[data-phone] {
+  min-height: 36px;
+  padding: 0;
+}
+
 .agent {
   flex: none;
   cursor: default;
@@ -41,6 +47,18 @@
 .toggle {
   align-items: center;
   font-family: inherit;
+}
+
+.toggle[data-phone] {
+  min-height: 32px;
+  margin-right: 0;
+  padding-inline: 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-xl);
+}
+
+.toggle[data-phone] .label {
+  display: inline;
 }
 
 .toggle:hover,

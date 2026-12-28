@@ -5,7 +5,6 @@ import type { ApiServices } from '../api';
 import {
   patchSessionsSettings,
   sessionsSettings,
-  setSessionsSettings,
   ChatArchiveWarning,
   ChatWorkConflict,
   type ChatService,
@@ -32,6 +31,8 @@ export type ChatApiServices = Pick<
   | 'discussGoal'
   | 'taskDiscussion'
   | 'discussTask'
+  | 'cardDiscussion'
+  | 'discussCard'
   | 'patchChat'
   | 'archiveChat'
   | 'unarchiveChat'
@@ -42,18 +43,15 @@ export type ChatApiServices = Pick<
   | 'chatCommit'
   | 'chatPullRequest'
   | 'chatMerge'
-  | 'stopChatWaiting'
   | 'projectFolder'
   | 'chatModels'
   | 'openSecondOpinion'
-  | 'getSecondOpinion'
   | 'patchSecondOpinion'
   | 'askSecondOpinion'
   | 'cancelSecondOpinion'
   | 'againSecondOpinion'
   | 'fullAccessPreview'
   | 'sessionsSettings'
-  | 'setSessionsSettings'
   | 'patchSessionsSettings'
   | 'openTakeover'
   | 'takeoverCommand'
@@ -73,7 +71,6 @@ export function createChatApiServices(deps: {
   readonly git: (repo: string, args: readonly string[]) => Promise<string>;
   /** What a session changed, read from its root. */
   readonly changes: ChatChanges;
-  /** The title row's git steps. */
   readonly titleRow: TitleRowGit;
   readonly now: () => Date;
   readonly log: Logger;
@@ -86,9 +83,11 @@ export function createChatApiServices(deps: {
     getChat: (id) => chat.get(id),
     searchChats: (query) => chat.search(query),
     createChat: (input) => chat.create(input),
-    discussGoal: (goalId) => startGoalDiscussion({ state, chat }, goalId),
+    discussGoal: (goalId, by) => startGoalDiscussion({ state, chat }, goalId, by),
     taskDiscussion: (taskId) => ({ chat: chat.taskDiscussion(taskId) }),
     discussTask: (taskId) => chat.discussTask(taskId),
+    cardDiscussion: (cardId) => ({ chat: chat.cardDiscussion(cardId) }),
+    discussCard: (cardId) => chat.discussCard(cardId),
     patchChat: (id, input) => chat.patch(id, input),
     async archiveChat(id, request) {
       try {
@@ -101,9 +100,9 @@ export function createChatApiServices(deps: {
     },
     unarchiveChat: (id) => chat.unarchive(id),
     showChatPlan: (id) => chat.showPlan(id),
-    async chooseChatWork(id, choice) {
+    async chooseChatWork(id, choice, by) {
       try {
-        return { settled: true, work: await deps.work.choose(id, choice.place) };
+        return { settled: true, work: await deps.work.choose(id, choice.place, by) };
       } catch (error) {
         // A choice that lost answers with the state that won, which the bar shows.
         if (error instanceof ChatWorkConflict && error.work !== null)
@@ -116,10 +115,6 @@ export function createChatApiServices(deps: {
     chatCommit: (id, request, signal) => deps.titleRow.commit(id, request, signal),
     chatPullRequest: (id, signal) => deps.titleRow.openPullRequest(id, signal),
     chatMerge: (id, signal) => deps.titleRow.merge(id, signal),
-    stopChatWaiting(id) {
-      chat.stopWaiting(id);
-      return chat.get(id);
-    },
     async projectFolder(projectId) {
       const project = getProject(state.db, projectId);
       let branch: string | null = null;
@@ -139,14 +134,12 @@ export function createChatApiServices(deps: {
     },
     chatModels: (projectId, accountId) => chat.models(projectId, accountId),
     openSecondOpinion: (chatId) => deps.secondOpinions.openDraft(chatId),
-    getSecondOpinion: (id) => deps.secondOpinions.get(id),
     patchSecondOpinion: (id, patch) => deps.secondOpinions.edit(id, patch),
     askSecondOpinion: (id) => deps.secondOpinions.ask(id),
     cancelSecondOpinion: (id) => deps.secondOpinions.cancel(id),
     againSecondOpinion: (id, question) => deps.secondOpinions.again(id, question),
     fullAccessPreview: (id) => chat.fullAccessPreview(id),
     sessionsSettings: () => sessionsSettings(state.db),
-    setSessionsSettings: (input) => setSessionsSettings(state, input),
     patchSessionsSettings: (input) => patchSessionsSettings(state, input),
     openTakeover: (id, ask) => deps.takeover.open(id, ask),
     takeoverCommand: (id) => deps.takeover.command(id),

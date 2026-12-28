@@ -1,4 +1,5 @@
-import type { LimitName } from '@10db/contracts';
+import { cutWhole, type LimitName } from '@10db/contracts';
+import { fenced } from '../judge';
 
 /** The call a go-ahead names: the tool and the whole of what it was asked to do. */
 export interface GoAheadCall {
@@ -24,16 +25,6 @@ export interface DeniedCall extends GoAheadCall {
 export const ALLOW_THIS_MAX_CHARS = 4000;
 
 /**
- * The text in a Markdown code fence one backtick longer than the longest run of backticks inside it
- * (three at least), so nothing in the text can end the fence early.
- */
-export function fenced(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = '`'.repeat(Math.max(3, longest + 1));
-  return `${fence}\n${text}\n${fence}`;
-}
-
-/**
  * The builder's go-ahead for one denied call. It names the exact action, as Claude Code's rule for a
  * user's explicit request for that action needs before a soft deny yields.
  */
@@ -45,7 +36,7 @@ export function goAheadText(call: GoAheadCall): string {
 export function deniedNoticeText(call: DeniedCall, offersAllowThis: boolean): string {
   const shown =
     call.summary.length > ALLOW_THIS_MAX_CHARS
-      ? `${call.summary.slice(0, ALLOW_THIS_MAX_CHARS)} (cut)`
+      ? `${cutWhole(call.summary, ALLOW_THIS_MAX_CHARS)} (cut)`
       : call.summary;
   const head = `Auto mode stopped this ${call.toolName} call:\n\n${fenced(shown)}\n\nIts reason: ${call.reason}`;
   if (offersAllowThis)

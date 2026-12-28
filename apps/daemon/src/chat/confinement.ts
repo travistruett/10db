@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
+  BrowserToolName,
   ChatToolName,
   FirstChangeKind,
   JudgeKind,
@@ -16,7 +17,7 @@ import {
 } from '../guard';
 import type { ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
-import { judgePlanTool, judgeShapeCall, type ShapeAccess } from '../shape';
+import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
 import { firstChangeOf } from './first-change';
 import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git-rule';
 
@@ -48,6 +49,28 @@ const HARNESS_TOOLS: ReadonlySet<string> = new Set([
 const OWN_PREFIX = 'mcp__10db__';
 const CHAT_TOOLS: ReadonlySet<string> = new Set(Object.values(ChatToolName));
 const PLAN_TOOLS: ReadonlySet<string> = new Set(Object.values(ShapeToolName));
+const BROWSER_TOOLS: ReadonlySet<string> = new Set(Object.values(BrowserToolName));
+
+/**
+ * The browser tools a Full access chat's judge reads: its browser reaches any server on this Mac, so loading
+ * a page and acting on one can change what the chat never started. A contained chat's reaches only its own.
+ */
+export const FULL_ACCESS_JUDGED_BROWSER_TOOLS: ReadonlySet<string> = new Set([
+  BrowserToolName.Open,
+  BrowserToolName.Act,
+]);
+
+/** Whether a call, by its full tool name, is one of them. */
+export const isJudgedBrowserTool = (toolName: string): boolean =>
+  toolName.startsWith(OWN_PREFIX) &&
+  FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(toolName.slice(OWN_PREFIX.length));
+
+/**
+ * Why a Full access chat's call to one of them is asked about when 10db's judge can't answer. It is the verdict's
+ * reason only: the builder sees the ordinary permission card for the tool, which does not carry it.
+ */
+export const FULL_ACCESS_BROWSER_ASK =
+  "This chat's browser can reach any server on this Mac, and 10db's judge can't read the call right now, so the builder decides.";
 
 const deny = (reason: string): ShapeVerdict => ({ decision: 'deny', reason });
 const ALLOW: ShapeVerdict = { decision: 'allow' };
@@ -175,6 +198,29 @@ export interface ChatCall {
 }
 
 /**
+ * A call to one of 10db's own tools. `asksForJudged` is whether the builder is asked before a tool that pushes,
+ * opens or merges a pull request.
+ */
+function judgeOwnTool(call: ChatCall, asksForJudged: boolean): ShapeVerdict {
+  const own = call.toolName.slice(OWN_PREFIX.length);
+  // Every session has Plan's tools; who calls which is Plan's judge's (`report_finding` only from a reviewer).
+  if (PLAN_TOOLS.has(own))
+    return judgePlanTool({
+      toolName: call.toolName,
+      toolInput: call.input,
+      agentId: call.agentId,
+      agentType: call.agentType,
+    });
+  // The browser reaches only this Mac's localhost, held by its own proxy. This allow is bare, so a tool a
+  // Full access chat leaves out of `allowedTools` still meets its judge.
+  if (BROWSER_TOOLS.has(own)) return ALLOW;
+  if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
+  if (JUDGED_CHAT_TOOLS.has(own) && asksForJudged)
+    return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
+  return ALLOW;
+}
+
+/**
  * The PreToolUse answer for a chat's call or its subagent's. A subagent of a chat is Claude Code's
  * own, so it reads and runs commands as the chat does.
  */
@@ -227,25 +273,14 @@ export function judgeChatCall(
       typeof call.input === 'object' &&
       call.input !== null &&
       stringField(call.input, 'isolation') !== null;
-    return isolated ? deny('A chat launches its agents in place, with no isolation set.') : ALLOW;
+    if (isolated) return deny('A chat launches its agents in place, with no isolation set.');
+    const unoffered = unofferedAgentModel(call.input, access);
+    return unoffered === null ? ALLOW : deny(unoffered);
   }
-  if (call.toolName.startsWith(OWN_PREFIX)) {
-    const own = call.toolName.slice(OWN_PREFIX.length);
-    // Every session has Plan's tools; who calls which is Plan's judge's (`report_finding` only from a reviewer).
-    if (PLAN_TOOLS.has(own))
-      return judgePlanTool({
-        toolName: call.toolName,
-        toolInput: call.input,
-        agentId: call.agentId,
-        agentType: call.agentType,
-      });
-    if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
-    // Only 10db's judge settles these. Claude's auto mode lets a push, a pull request and a merge through unasked,
-    // so on it, and on the rules floor, the builder is asked.
-    if (JUDGED_CHAT_TOOLS.has(own) && access.judge !== JudgeKind.Tendb)
-      return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
-    return ALLOW;
-  }
+  // Only 10db's judge settles a push, a pull request or a merge. Claude's auto mode lets them through unasked,
+  // so on it, and on the rules floor, the builder is asked.
+  if (call.toolName.startsWith(OWN_PREFIX))
+    return judgeOwnTool(call, access.judge !== JudgeKind.Tendb);
   // A tool of an MCP server the session runs goes to the session's judge, as Plan's do.
   if (call.toolName.startsWith('mcp__')) return judgeShapeCall(asSession, access);
   return deny(`${call.toolName} is not a tool this chat uses.`);
@@ -272,19 +307,8 @@ export function judgeFullAccessCall(call: ChatCall, root: string, folder: ChatPl
     }
     return deny(CHAT_TURN_ENDED);
   }
-  if (call.toolName.startsWith(OWN_PREFIX)) {
-    const own = call.toolName.slice(OWN_PREFIX.length);
-    if (PLAN_TOOLS.has(own))
-      return judgePlanTool({
-        toolName: call.toolName,
-        toolInput: call.input,
-        agentId: call.agentId,
-        agentType: call.agentType,
-      });
-    if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
-    // Pushing, opening and merging a pull request go through 10db's own tools, so the builder is asked as
-    // it is on a chat whose judge doesn't settle them.
-    if (JUDGED_CHAT_TOOLS.has(own)) return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
-  }
+  // Pushing, opening and merging a pull request go through 10db's own tools, so the builder is asked as
+  // it is on a chat whose judge doesn't settle them.
+  if (call.toolName.startsWith(OWN_PREFIX)) return judgeOwnTool(call, true);
   return ALLOW;
 }

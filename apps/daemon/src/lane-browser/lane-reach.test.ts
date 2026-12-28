@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
 import { AppUrl, StepRole, type CopyId } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ManualClock, systemClock } from '../clock';
@@ -24,6 +23,7 @@ import { join } from 'node:path';
 import { ledgerMemberKeys } from '../sandbox';
 import { createPortOwner, systemPortReaders, type PortReaders } from './port-owner';
 import type { LaneBrowserSession } from './session';
+import { freePort } from '../preview';
 
 const port = (p: number) => ({ kind: 'port', port: p });
 const refused = { kind: 'refused' };
@@ -425,6 +425,72 @@ describe('portVerdict: the builder app rule', () => {
   });
 });
 
+describe("portVerdict: a chat's browser", () => {
+  const listener = (address: string, c = others) => ({ address, chain: c });
+  const chat = (over: Partial<PortSession> = {}) => session({ chat: true, ...over });
+  const fullAccess = chat({ anyLoopback: true, members: new Set(), loopback: false });
+  it.each<[string, Readings, PortSession, number, object]>([
+    [
+      "Full access reaches a server it didn't start",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      fullAccess,
+      3000,
+      owned('127.0.0.1'),
+    ],
+    [
+      "Full access never reaches 10db's own port",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      fullAccess,
+      7433,
+      { kind: 'refused', why: "7433 is 10db's own port" },
+    ],
+    [
+      "Full access never reaches a browser's proxy",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      fullAccess,
+      4444,
+      refused,
+    ],
+    [
+      'Full access never leaves loopback',
+      { listeners: [listener('192.168.1.5')], compose: null },
+      fullAccess,
+      3000,
+      { kind: 'refused', why: '3000 is not bound to loopback' },
+    ],
+    [
+      'a contained chat is refused a server it did not start',
+      { listeners: [listener('127.0.0.1')], compose: null },
+      chat(),
+      3000,
+      { kind: 'refused', why: '3000 is not a server this chat started' },
+    ],
+    [
+      'a contained chat with localhost off is told the switch',
+      { listeners: [listener('127.0.0.1', mine)], compose: null },
+      chat({ loopback: false }),
+      3000,
+      {
+        kind: 'refused',
+        why: "3000 is out of reach while this project's Allow localhost is off (Settings › Sandbox)",
+      },
+    ],
+    [
+      // With localhost off its server cannot bind, so nothing listens is the usual case.
+      'a contained chat with localhost off and nothing listening is told the switch',
+      { listeners: [], compose: null },
+      chat({ loopback: false }),
+      3000,
+      {
+        kind: 'refused',
+        why: "3000 is out of reach while this project's Allow localhost is off (Settings › Sandbox)",
+      },
+    ],
+  ])('%s', (_name, readings, s, p, expected) => {
+    expect(judge(readings, s, p)).toMatchObject(expected);
+  });
+});
+
 describe('ledgerMemberKeys', () => {
   it("counts a session's and a browser's ledger and not a preview's", () => {
     const root = mkdtempSync(join(tmpdir(), 'ledgers-'));
@@ -459,6 +525,7 @@ describe('createPortOwner', () => {
   const lane = (runtimeApp: LaneBrowserSession['runtimeApp']): LaneBrowserSession => {
     const members: ProcessMember[] = [{ pid: 100, startedAt: 't0', pgid: 100 }];
     return {
+      owner: { kind: 'lane' },
       copy: '/work/copy',
       tempDir: '/work/tmp',
       registeredCheckouts: [],
@@ -617,15 +684,6 @@ describe.skipIf(process.platform !== 'darwin')(
       for (const child of children.splice(0)) child.kill('SIGKILL');
     });
 
-    async function freePort(): Promise<number> {
-      const server = createServer();
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const address = server.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      await new Promise((resolve) => server.close(resolve));
-      return port;
-    }
-
     async function serve(port: number): Promise<void> {
       const child = spawn(
         process.execPath,
@@ -638,6 +696,7 @@ describe.skipIf(process.platform !== 'darwin')(
 
     const ownerFor = (members: () => readonly ProcessMember[]) => {
       const lane = {
+        owner: { kind: 'lane' },
         copy: '/work/copy',
         tempDir: '/work/tmp',
         registeredCheckouts: [],
@@ -665,7 +724,7 @@ describe.skipIf(process.platform !== 'darwin')(
     };
 
     it("owns a listening server of the lane and refuses one that is not a member's descendant", async () => {
-      const port = await freePort();
+      const port = await freePort(null);
       await serve(port);
       const me = (await systemProcessTable()).find((row) => row.pid === process.pid);
       if (me === undefined) throw new Error('the test process is not in the process table');
@@ -771,13 +830,6 @@ describe('portVerdict: the runtime app rule', () => {
       'a Compose publication with a different lane answering its port',
       { listeners: [listener('127.0.0.1', others)], compose: null },
       withRuntime({ signedIn: true, runtimePublisher: true, laneMembers: new Set(['250:t9']) }),
-      8800,
-      refused,
-    ],
-    [
-      'a signed-in browser after the runtime loses the publisher',
-      { listeners: [listener('127.0.0.1', others)], compose: null },
-      withRuntime({ signedIn: true, runtimeMembers: new Set(), runtimePublisher: false }),
       8800,
       refused,
     ],

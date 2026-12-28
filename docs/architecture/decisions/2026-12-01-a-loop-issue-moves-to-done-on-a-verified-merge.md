@@ -1,6 +1,7 @@
 # A loop issue moves to Done in Linear only when its whole chain landed verified
 
 - **Date:** 2026-12-01
+- **Amended by:** `decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`, Drop on the unproven card
 
 ## Decision
 

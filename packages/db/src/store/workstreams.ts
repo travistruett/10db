@@ -7,6 +7,7 @@ import {
   drawArm,
   EvidenceKind,
   HandoffArm,
+  isTerminal,
   LANE_STATES,
   lastRevertTold,
   learnsBand,
@@ -71,10 +72,8 @@ import { getTask, mergedDespiteFailure } from './tasks';
 
 export class StaleFenceError extends Error {
   override readonly name = 'StaleFenceError';
-  readonly workstreamId: WorkstreamId;
   constructor(workstreamId: WorkstreamId) {
     super(`Workstream ${workstreamId} is owned by a newer runner`);
-    this.workstreamId = workstreamId;
   }
 }
 
@@ -109,6 +108,16 @@ export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow 
   const row = db.select().from(schema.workstreams).where(eq(schema.workstreams.id, id)).get();
   if (!row) throw new NotFoundError('workstream', id);
   return row;
+}
+
+/** A run whose row is gone, with its deleted project, has ended too. */
+export function runHasEnded(db: DbReader, id: WorkstreamId): boolean {
+  try {
+    return isTerminal(getWorkstreamRow(db, id).state);
+  } catch (error) {
+    if (error instanceof NotFoundError) return true;
+    throw error;
+  }
 }
 
 /**
@@ -354,6 +363,33 @@ export function listInPlaceDoneWorkstreamIdsSince(db: DbReader, sinceIso: string
     .map((r) => r.id);
 }
 
+/** The ids of the runs with evidence recorded, or whose task changed, at or after `sinceIso`. */
+export function listWorkstreamIdsTouchedSince(db: DbReader, sinceIso: string): WorkstreamId[] {
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(
+      or(
+        inArray(
+          schema.workstreams.id,
+          db
+            .select({ id: schema.evidence.workstreamId })
+            .from(schema.evidence)
+            .where(gte(schema.evidence.createdAt, sinceIso)),
+        ),
+        inArray(
+          schema.workstreams.taskId,
+          db
+            .select({ id: schema.tasks.id })
+            .from(schema.tasks)
+            .where(gte(schema.tasks.updatedAt, sinceIso)),
+        ),
+      ),
+    )
+    .all()
+    .map((r) => r.id);
+}
+
 /** How many runs are in any of `states`: one count, no rows read. */
 export function countWorkstreams(db: DbReader, states: readonly WorkstreamState[]): number {
   return (
@@ -582,7 +618,6 @@ export function insertWorkstream(
     runNextAt: null,
     notice: null,
     selfStarted: opts.selfStarted ?? false,
-    autoRerun: false,
     // A project that has tuned nothing runs a band, drawn at random under the trial's weights; its
     // sessions' windows decide whether they can, and mark the row `percent` when one can't. A pass
     // task is no part of the trial, so it keeps the control band.
@@ -760,13 +795,7 @@ export function runNext(
   taskId: TaskId,
 ): { readonly workstream: WorkstreamDto; readonly waitingOn: string[] } {
   const task = getTask(ctx.tx, taskId);
-  const latest = ctx.tx
-    .select()
-    .from(schema.workstreams)
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
+  const latest = latestWorkstreamOf(ctx.tx, taskId);
   if (latest?.state !== WorkstreamState.Queued)
     throw new ConflictError(`Task ${task.title} isn't waiting for a lane`);
   // A pass's page starts a turn when the builder writes to it, whatever its place in the line.

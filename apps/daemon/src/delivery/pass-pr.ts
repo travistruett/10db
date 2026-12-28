@@ -7,12 +7,12 @@ import {
   PassPullRequestGate,
   PassState,
   PullRequestState,
-  WorkstreamState,
   type PassDto,
   type PassId,
   type PassPullRequestDto,
   type PassPullRequestPreviewDto,
   type ProjectDto,
+  errorText,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -22,8 +22,6 @@ import {
   getPassProgress,
   getPassPullRequest,
   getProject,
-  getWorkstream,
-  listPassTasks,
   setPassNotice,
   setPassPullRequest,
   type DbReader,
@@ -62,7 +60,7 @@ import { pushBranch, runGate } from './ship';
 // Workbench spec §5.5, §8.3, W6, W8: a pass's pull request, on any delivery. Open Pull Request pushes
 // the pass's branch, which holds signed-off pages only, and opens a draft; its gate and its one review
 // then read the pushed commit outside the delivery key. The close (slice 7a) is handed the same steps
-// as `PassShipDeps`, injected by the composition root, since `pass/` never imports this module.
+// as `PassShipDeps`, injected by the composition root.
 
 /** What a pass's close needs of its pull request and its gate (slice 7a's seam). */
 export interface PassShipDeps {
@@ -78,7 +76,6 @@ export interface PassShipDeps {
     logPath: string;
     /** The end of the gate's log; empty when it did not run. */
     tail: string;
-    dirtyNamed: readonly string[];
   }>;
   pushPassBranch(passId: PassId, signal: AbortSignal): Promise<'pushed' | 'no_origin'>;
   /** Draft at Open Pull Request, ready at close; base = the stacked-on pass's branch while its PR is open. */
@@ -166,9 +163,6 @@ const PR_OPEN_NOTICE = 'pr-open';
 /** The header notice that says the review before the pull request found something, so it waits. */
 export const PR_HELD_NOTICE = 'pr-held';
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 export function createPassPullRequests(deps: PassPullRequestDeps): PassPullRequests {
   const db = deps.state.db;
   const slackPost = deps.slack ?? null;
@@ -211,19 +205,9 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     return { pass, batch, project };
   }
 
-  async function gatePassTip(i: {
-    passId: PassId;
-    sha: string;
-    where: 'scratch' | 'copy';
-    signal: AbortSignal;
-  }): Promise<{
-    passed: boolean;
-    aborted: boolean;
-    logPath: string;
-    /** The end of the gate's log; empty when it did not run. */
-    tail: string;
-    dirtyNamed: readonly string[];
-  }> {
+  async function gatePassTip(
+    i: Parameters<PassShipDeps['gatePassTip']>[0],
+  ): ReturnType<PassShipDeps['gatePassTip']> {
     const { pass, batch, project } = placeOf(i.passId);
     const command = shipCheck(project)?.command ?? '';
     const beforeStart = () => Promise.resolve(deps.holdShips?.() !== true);
@@ -241,11 +225,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
           i.signal,
           beforeStart,
         );
-        if (result === null)
-          return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
+        if (result === null) return { passed: false, aborted: true, logPath: '', tail: '' };
         if (await cleanAtTip()) {
           const passed = result.exitCode === 0;
-          checked.set(pass.id, { kind: 'folder', command, passed, dirty: [] });
+          checked.set(pass.id, { kind: 'folder', command, passed });
           // Only a close gates in the copy: its failure's notice is the close's to write, once the
           // pass has reopened.
           if (passed) deps.state.write((w) => clearPassNotice(w, pass.id, PASS_GATE_NOTICE));
@@ -254,7 +237,6 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
             aborted: false,
             logPath: result.logPath,
             tail: result.tail,
-            dirtyNamed: [],
           };
         }
       }
@@ -270,7 +252,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     if (ran.kind === 'aborted') {
       // Held back or stopped: the body says it did not run, not that it is running.
       checked.set(pass.id, { kind: 'scratch', command, sha: i.sha, state: 'not_run' });
-      return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
+      return { passed: false, aborted: true, logPath: '', tail: '' };
     }
     const passed = ran.kind === 'ran' && ran.result.exitCode === 0;
     const logPath = ran.kind === 'ran' ? ran.result.logPath : (ran.logPath ?? '');
@@ -298,7 +280,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       });
     });
     const tail = ran.kind === 'ran' ? ran.result.tail : '';
-    return { passed, aborted: false, logPath, tail, dirtyNamed: [] };
+    return { passed, aborted: false, logPath, tail };
   }
 
   async function pushPassBranch(
@@ -346,7 +328,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       return picturesSection(repo, sha, plan, notes, more);
     } catch (error) {
       deps.logger.warn(
-        { passId, error: message(error) },
+        { passId, error: errorText(error) },
         'the pass pull request goes without its pictures',
       );
       return '';
@@ -513,7 +495,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     await deps.gh
       .prEditBody({ repo: batch.repo, url: pr.url, bodyFile }, ghCall(deps, signal))
       .catch((error: unknown) => {
-        deps.logger.warn({ passId, err: message(error) }, 'pass pull request body not updated');
+        deps.logger.warn({ passId, err: errorText(error) }, 'pass pull request body not updated');
       });
   }
 
@@ -532,7 +514,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         // body that cannot be written is logged, so the gate's own error is the one that is told.
         if (!signal.aborted)
           await rewriteBody(passId, sha, signal).catch((error: unknown) => {
-            deps.logger.warn({ passId, err: message(error) }, 'pass pull request body not updated');
+            deps.logger.warn(
+              { passId, err: errorText(error) },
+              'pass pull request body not updated',
+            );
           });
       }
     },
@@ -580,13 +565,8 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     if (tip === null || tip === pass.startSha) {
       // A page signed off with no change of its own lands no commit, so the branch can stay where it
       // started with pages signed off.
-      const signedOff = listPassTasks(db, passId).some(
-        (task) =>
-          task.workstreamId !== null &&
-          getWorkstream(db, task.workstreamId).state === WorkstreamState.Done,
-      );
       return refuse(
-        signedOff
+        signedOffTasks(db, passId).length > 0
           ? 'The committed pages changed no file, so there is nothing to put in a pull request'
           : 'Commit a page first: the pull request holds committed pages',
         ahead,
@@ -606,7 +586,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       await deps.gh.authStatus(ghCall(deps, AbortSignal.timeout(deps.limits.networkTimeoutMs)));
     } catch (error) {
       return refuse(
-        error instanceof GhError ? `gh can't open it: ${error.message}` : message(error),
+        error instanceof GhError ? `gh can't open it: ${error.message}` : errorText(error),
         ahead,
       );
     }
@@ -638,7 +618,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       try {
         await open(passId, { ready: false });
       } catch (error) {
-        deps.logger.warn({ passId, err: message(error) }, 'committed page not pushed');
+        deps.logger.warn({ passId, err: errorText(error) }, 'committed page not pushed');
         pushFailed(passId, error);
       }
     },
@@ -654,7 +634,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       setPassNotice(w, passId, {
         id: PR_OPEN_NOTICE,
         kind: PassNoticeKind.PrNotOpened,
-        text: `Pushing to the pull request did not finish: ${message(error)}`,
+        text: `Pushing to the pull request did not finish: ${errorText(error)}`,
         sendable: false,
         cardId: null,
         at: w.now,
@@ -701,15 +681,19 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         // then reviewed, opens it anyway, and a fix committed since is reviewed in turn. A review that
         // can't run holds nothing: the pull request opens, and the checks after it ask once more and
         // say so if it still can't.
-        deps.state.write((w) => clearPassNotice(w, passId, PR_HELD_NOTICE));
-        if (reviews && !unchanged(sha) && getPassPullRequest(db, passId) === null && deps.review) {
+        const wasHeld = deps.state.write((w) => clearPassNotice(w, passId, PR_HELD_NOTICE));
+        // Open PR Anyway at the reviewed commit holds nothing, though a cut review left files the
+        // checks after the pull request are still to read.
+        const anyway = wasHeld && getPassProgress(db, passId).reviewedSha === sha;
+        const before = !anyway && getPassPullRequest(db, passId) === null;
+        if (reviews && before && !unchanged(sha) && deps.review) {
           const did = await reviewPassTip(
             { ...deps, ...deps.review },
             { passId, sha, baseRef: `refs/remotes/origin/${shown.base}`, signal },
           ).catch((error: unknown) => {
             if (signal.aborted) throw error;
             deps.logger.warn(
-              { passId, sha, err: message(error) },
+              { passId, sha, err: errorText(error) },
               'pass review before the pull request failed',
             );
             return 'failed' as const;
@@ -756,7 +740,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
           });
         }
       } catch (error) {
-        deps.logger.warn({ passId: pass.id, err: message(error) }, 'pass pull request not opened');
+        deps.logger.warn(
+          { passId: pass.id, err: errorText(error) },
+          'pass pull request not opened',
+        );
         // A function, so the check after the awaits is not narrowed away by the one before them.
         const stopped = (): boolean => signal.aborted;
         if (stopped()) return;

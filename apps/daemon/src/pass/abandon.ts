@@ -32,15 +32,9 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import {
-  jobKey,
-  JobQueue,
-  PassCopyMissingError,
-  passCheckout,
-  withdrawWaitCards,
-} from '../delivery';
+import { PassCopyMissingError, passCheckout, withdrawWaitCards, runCutJob } from '../delivery';
 import type { Git } from '../git';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import { switchRefusal, withdrawFolderCard } from './folder';
 import { passBranch, readKeptRef, type PassWorkDeps } from './kept-work';
 import { keepOrLetGo } from './shared-chain';
@@ -87,6 +81,11 @@ function signedOff(db: DbReader, task: TaskDto): boolean {
     task.workstreamId !== null &&
     getWorkstreamRow(db, task.workstreamId).state === WorkstreamState.Done
   );
+}
+
+/** The pages an Abandon takes out, their unlanded work with them: every one that isn't signed off. */
+export function pagesAbandoned(db: DbReader, passId: PassId): TaskDto[] {
+  return listPassTasks(db, passId).filter((task) => !signedOff(db, task));
 }
 
 /**
@@ -195,7 +194,6 @@ export async function moveBackWhenHeld(
       : `Your folder stays on ${branch}: every commit on it is already on ${held.heldBy}, so there is nothing to merge, but 10db could not move it: ${switchRefusal(outcome)}`;
   deps.state.write((ctx) => {
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: pass.projectId,
       taskId: null,
       key: `pass-abandon:${pass.id}`,
@@ -417,16 +415,5 @@ export async function startAbandon(deps: AbandonDeps, passId: PassId): Promise<P
  */
 export function abandonPass(deps: AbandonDeps, passId: PassId): Promise<PassAbandonedDto> {
   const pass = getPass(deps.state.db, passId);
-  return new Promise<PassAbandonedDto>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: pass.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await abandonPassSteps(deps, passId));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, pass.projectId, () => abandonPassSteps(deps, passId));
 }

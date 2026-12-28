@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { BlockList, isIP } from 'node:net';
-import { DEVICE_LABEL_MAX } from '@10db/contracts';
+import { cutWhole, DEVICE_LABEL_MAX } from '@10db/contracts';
 import { z } from 'zod';
 
 export interface CliResult {
@@ -65,7 +65,6 @@ export interface TailscaleSelf {
   readonly login: string | null;
   readonly tags: readonly string[];
   readonly certDomains: readonly string[];
-  readonly version: string;
 }
 
 export class TailscaleUnreadableError extends Error {
@@ -74,7 +73,6 @@ export class TailscaleUnreadableError extends Error {
 
 const StatusJson = z.object({
   BackendState: z.string(),
-  Version: z.string().optional(),
   CertDomains: z.array(z.string()).nullish(),
   Self: z
     .object({
@@ -94,7 +92,6 @@ const NOT_RUNNING_SELF: TailscaleSelf = {
   login: null,
   tags: [],
   certDomains: [],
-  version: '',
 };
 
 /** Reads `status --json`; a backend that is not running is `running: false`, output that doesn't parse throws. */
@@ -128,7 +125,6 @@ export async function readTailscaleSelf(run: TailscaleRun): Promise<TailscaleSel
     login: userId === undefined ? null : (status.User?.[String(userId)]?.LoginName ?? null),
     tags: status.Self?.Tags ?? [],
     certDomains: status.CertDomains ?? [],
-    version: status.Version ?? '',
   };
 }
 
@@ -162,10 +158,7 @@ const WhoisJson = z.object({
 
 /** Cut to `DEVICE_LABEL_MAX` UTF-16 units without leaving half a surrogate pair at the end; null when empty. */
 function cutLabel(name: string): string | null {
-  let cut = name.slice(0, DEVICE_LABEL_MAX);
-  const last = cut.charCodeAt(cut.length - 1);
-  if (cut.length < name.length && last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
-  return cut.trim() || null;
+  return cutWhole(name, DEVICE_LABEL_MAX).trim() || null;
 }
 
 function usableName(value: string | undefined): string | null {

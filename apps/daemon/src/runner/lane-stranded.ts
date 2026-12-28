@@ -15,7 +15,7 @@ import {
   pathsLanesCommitted,
   type LaneBranch,
 } from '../delivery';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import { recordKeptWork, type ParkContext } from './lane-park';
 
 /** The states a run that is not working can hold its lane's files in Your folder in. */
@@ -201,7 +201,6 @@ async function sweep(
       if (out.length === 0) continue;
       postNotice(w, {
         projectId,
-        tier: CardTier.Notice,
         taskId: row.taskId,
         key: `lane-stranded:${row.taskId}`,
         tone: 'info',

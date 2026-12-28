@@ -15,6 +15,7 @@ import {
   type MemoryHold,
   type MemoryReading,
   type OverloadEpisode,
+  diskFree,
 } from '../load';
 
 /** What the admission gate weighs, read once. */
@@ -41,15 +42,22 @@ function clockTime(at: Date): string {
 export function admissionHolds(facts: AdmissionFacts): AdmissionHoldDto[] {
   const holds: AdmissionHoldDto[] = [];
   const { overload, disk, memory, lanes } = facts;
-  if (overload !== null)
+  if (overload !== null) {
+    const limit = overload.factor * overload.cores;
+    const bar = `${String(limit)} (${String(overload.factor)}× the ${String(overload.cores)} cores)`;
     holds.push({
       kind: AdmissionHoldKind.Load,
-      line: `New lanes and gates wait: the load has stayed above ${String(overload.factor * overload.cores)} (${String(overload.factor)}× the ${String(overload.cores)} cores) since ${clockTime(overload.since)}.`,
+      // The hold ends lower than it starts, so the load can be under the limit while it lasts.
+      line:
+        overload.load > limit
+          ? `New lanes and gates wait: the load has stayed above ${bar} since ${clockTime(overload.since)}.`
+          : `New lanes and gates wait: the load went above ${bar} at ${clockTime(overload.since)} and has not settled yet.`,
     });
+  }
   if (disk !== null)
     holds.push({
       kind: AdmissionHoldKind.Disk,
-      line: `New lanes wait: ${gigabytes(disk.freeBytes)} GB free, below the ${gigabytes(disk.floorBytes)} GB floor. They start again above ${gigabytes(disk.clearBytes)} GB.`,
+      line: `New lanes wait: ${diskFree(disk)}. They start again above ${gigabytes(disk.clearBytes)} GB.`,
     });
   if (memory !== null)
     holds.push({

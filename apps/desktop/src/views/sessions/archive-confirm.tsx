@@ -1,5 +1,6 @@
 import type { ArchivePreviewDto } from '@10db/contracts';
-import { Button, Group, List, Modal, Text } from '@mantine/core';
+import { Button, List, Modal, Text } from '@mantine/core';
+import { ModalActions } from '../../shell/modal-actions';
 
 export interface ArchiveConfirmProps {
   /** What archiving would delete; null while nothing asks. */
@@ -33,7 +34,7 @@ export function ArchiveConfirm({ preview, pending, onCancel, onConfirm }: Archiv
               <List.Item key={path}>{path}</List.Item>
             ))}
           </List>
-          <Group justify="flex-end" gap="xs" mt="md">
+          <ModalActions>
             <Button variant="subtle" onClick={onCancel}>
               Cancel
             </Button>
@@ -47,7 +48,7 @@ export function ArchiveConfirm({ preview, pending, onCancel, onConfirm }: Archiv
             >
               Archive and Delete These Files
             </Button>
-          </Group>
+          </ModalActions>
         </>
       )}
     </Modal>

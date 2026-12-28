@@ -28,6 +28,7 @@ import {
 import type { StateStore } from '../events';
 import type { Judge } from '../judge';
 import type { Logger } from '../log';
+import { giveToBuilder } from './send-returns';
 import { NOBODY, triageOptions } from './triage-options';
 import { triageState } from './triage-state';
 
@@ -168,11 +169,7 @@ export function createTriage(deps: TriageDeps): Triage {
           recordJudgeOutcome(ctx, verdict.callId, JudgeOutcome.Acted);
           break;
         case 'builder':
-          setInboxRecipients(ctx, cardId, {
-            assignees: [BUILDER_HANDLE],
-            routedBy: RoutedBy.Builder,
-            suggestion: null,
-          });
+          giveToBuilder(ctx, cardId);
           recordJudgeOutcome(ctx, verdict.callId, JudgeOutcome.Acted);
           break;
         case 'suggest':

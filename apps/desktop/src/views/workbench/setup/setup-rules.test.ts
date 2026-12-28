@@ -10,14 +10,12 @@ import {
   addPagesPatch,
   dismissPagePatch,
   areasChanged,
-  areasSummary,
   leftOutAfter,
   newPagesOf,
   relabelOf,
   setUpCount,
   settledSetup,
   setupPatch,
-  suggestionCount,
 } from './setup-rules';
 
 const CURRENT: AreaDef[] = [
@@ -145,7 +143,6 @@ describe('setupPatch', () => {
 
 describe('areasChanged and suggestionCount', () => {
   it('counts the page and setting rows, and sees a list that differs only in order as the same', () => {
-    expect(suggestionCount(SETUP)).toBe(3);
     expect(areasChanged(PROPOSED, CURRENT)).toBe(true);
     expect(areasChanged([...CURRENT].reverse(), CURRENT)).toBe(false);
   });
@@ -263,31 +260,6 @@ describe('a label difference', () => {
   });
 });
 
-describe('areasSummary', () => {
-  it('says how many page labels the rebuild sets, whatever else it changes', () => {
-    const labelled = PROPOSED.map((a) => (a.role === AreaRole.Page ? { ...a, label: 'X' } : a));
-    expect(areasSummary(PROPOSED, labelled)).toBe(
-      '5 areas → 5: 2 pages, 1 shared, 2 other; repo, board, inbox and 2 more keep their names; 2 page labels set',
-    );
-    expect(areasSummary(PROPOSED, PROPOSED)).not.toContain('label');
-    const one = PROPOSED.map((a) => (a.name === 'board' ? { ...a, label: 'Work' } : a));
-    expect(areasSummary(PROPOSED, one)).toContain('; 1 page label set');
-  });
-
-  it('says how many areas become how many, of which kind, and which names stay', () => {
-    expect(areasSummary(CURRENT, PROPOSED)).toBe(
-      '2 areas → 5: 2 pages, 1 shared, 2 other; repo and backend keep their names',
-    );
-  });
-
-  it('names three that stay and counts the rest', () => {
-    const names = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, globs: [`${name}/**`] }));
-    expect(areasSummary(names, names)).toBe(
-      '5 areas → 5: 0 pages, 0 shared, 5 other; a, b, c and 2 more keep their names',
-    );
-  });
-});
-
 describe('settledSetup', () => {
   it('drops the pages an Apply made or left out at once, and keeps one only a non-page area shares a name with', () => {
     const made = settledSetup(SETUP, {
@@ -303,9 +275,6 @@ describe('settledSetup', () => {
   });
 });
 
-// Value: protects=Add on a found page changes only the project's areas by that page;
-// fails_when=Add sends the setup's whole rebuild (shared areas, other pages) with it;
-// why_new=escaped bug in a data write the builder can't see before it lands; no_claim=the setup dialog's rebuild.
 describe('addPagesPatch', () => {
   it('keeps the current areas and adds only the named page', () => {
     const patch = addPagesPatch(SETUP, CURRENT, ['board']);

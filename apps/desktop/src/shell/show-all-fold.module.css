@@ -1,0 +1,15 @@
+/* Show All stands clear of the text, and the fold makes the room it takes, so a box round the fold keeps its own
+   padding under it. */
+.fold[data-has-spoiler] {
+  margin-bottom: calc(1.5rem + var(--mantine-spacing-xs));
+}
+
+.control {
+  top: calc(100% + var(--mantine-spacing-xs));
+  font-size: var(--mantine-font-size-sm);
+}
+
+/* The cut text fades out, so its last line is never sliced through. */
+.fold:has(> .control[aria-expanded='false']) > .content {
+  mask-image: linear-gradient(to top, transparent, black min(48px, 60%));
+}

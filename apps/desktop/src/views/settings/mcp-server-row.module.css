@@ -1,0 +1,24 @@
+.frame {
+  container-type: inline-size;
+}
+
+/* Where the server came from goes under its name, and both are said whole. */
+@container (max-width: 520px) {
+  .name {
+    flex-wrap: wrap;
+    gap: 0 var(--mantine-spacing-xs);
+  }
+
+  .name > :nth-child(2) {
+    flex: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .source {
+    flex: 1 0 100%;
+    padding-left: 22px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

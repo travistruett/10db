@@ -37,10 +37,13 @@ export interface Delivery {
   pushUntaken(lead?: string | null): void;
   /** Marks delivered the messages among the uuids a turn took; answers those marked now. */
   consumed(uuids: readonly string[]): ConversationItemId[];
-  /** Interrupts the running turn, then pushes again each message the interrupt may have lost. */
+  /**
+   * Interrupts the running turn, then pushes again each message the interrupt may have lost. A turn
+   * may have taken one whose `consumed` event is not read yet when the receipt comes: that message is
+   * pushed again, which at-least-once delivery allows, since it goes under its message id, which the
+   * session is told names one message, and the event marks it delivered once read.
+   */
   interrupt(): Promise<void>;
-  /** The builder messages this session was handed that no turn has taken, in order. */
-  untaken(): ConversationItemId[];
   /**
    * Hands back to 10db's queue the messages among the uuids the session dropped without a turn taking
    * them: they are no longer pushed, keep their uuids, and the session no longer holds them.
@@ -77,8 +80,8 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     });
   const push = (message: DeliverableMessage, lead?: string | null): void => {
     const conversation = deps.conversation();
-    const spent =
-      conversation === null ? 0 : heldInlineBytes(listFiles(state.db, conversation), limits);
+    const files = conversation === null ? [] : listFiles(state.db, conversation);
+    const spent = heldInlineBytes(files, limits);
     const out = outgoingMessage(
       message,
       spent,
@@ -86,6 +89,8 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       deps.readsPictureFiles === true,
       deps.messageText,
       randomUUID,
+      // The model's picture count covers what the conversation already sent as blocks.
+      files.filter((file) => file.inlineSent).length,
     );
     // Kept before the session is handed it: a restart then finds every uuid a turn could hold. The
     // session counts it handed only once that write lands, so a failed one leaves it to send again.
@@ -123,14 +128,6 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       const handed = state.write((ctx) => markItemsHandedBack(ctx, conversation, ids));
       for (const [uuid, id] of [...sentUnder]) if (handed.includes(id)) sentUnder.delete(uuid);
       return handed;
-    },
-    untaken() {
-      const conversation = deps.conversation();
-      if (conversation === null) return [];
-      const handed = new Set(sentUnder.values());
-      return listUndeliveredMessages(state.db, conversation)
-        .filter((m) => handed.has(m.id))
-        .map((m) => m.id);
     },
     async interrupt() {
       const receipt = await handle.interrupt();

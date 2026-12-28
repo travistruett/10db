@@ -86,7 +86,8 @@ export function isTrustedKey(name: string): boolean {
   const section = name.slice(0, first).toLowerCase();
   const key = name.slice(last + 1).toLowerCase();
   if (first === last) return PLAIN_KEYS.has(`${section}.${key}`);
-  const keys = SUBSECTION_KEYS[section];
+  // git takes any section name, `constructor` among them.
+  const keys = Object.hasOwn(SUBSECTION_KEYS, section) ? SUBSECTION_KEYS[section] : undefined;
   return keys === 'any' || (keys?.has(key) ?? false);
 }
 
@@ -117,9 +118,4 @@ export function parseScopedConfig(text: string): ConfigEntry[] {
     });
   }
   return entries;
-}
-
-/** Parses `--name-only -z` output: one NUL-ended name per entry. */
-export function parseConfigNames(text: string): string[] {
-  return text.split('\0').filter((name) => name !== '');
 }

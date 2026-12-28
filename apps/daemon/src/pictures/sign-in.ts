@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  cutWhole,
   AppCommandIntent,
   CommandRunPlace,
   copySignInCommand,
@@ -34,10 +35,9 @@ import { browserDir, writeStorageState, type StorageState } from './storage-stat
 // project's Docker on. Its output holds a sign-in token, so its log lies under the data directory,
 // made 0600 before the command writes it, and is deleted once read; the address is never logged.
 
-/** The longest a dev login may run. */
 const DEV_LOGIN_TIMEOUT_MS = 60_000;
 
-/** The roots a file path printed by a command starts with; a route of the app never does. */
+/** The roots a file path printed by a command starts with; an app's route seldom does. */
 const FILE_PATH =
   /^\/(Users|home|tmp|private|var|opt|etc|usr|Volumes|Library|System|Applications|root|nix)(\/|$)/;
 
@@ -50,10 +50,15 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '');
+  let fallback: string | null = null;
   for (const line of lines.reverse()) {
     if (PageRoute.safeParse(line).success) {
-      // A path a tool printed to its own files is no page of the app.
-      if (FILE_PATH.test(line)) continue;
+      // A path a tool printed to its own files is no page of the app. One with a query can still be a
+      // route such as `/home/login?token=…`, taken only when no other line gives an address.
+      if (FILE_PATH.test(line)) {
+        if (line.includes('?')) fallback ??= line;
+        continue;
+      }
       return routeUrl(appUrl, line);
     }
     let url: URL;
@@ -64,7 +69,7 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
     }
     if (url.origin === appUrl) return url.href;
   }
-  return null;
+  return fallback === null ? null : routeUrl(appUrl, fallback);
 }
 
 /**
@@ -85,7 +90,6 @@ function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
   return null;
 }
 
-/** What a dev login needs of its project. */
 export type SignInProject = Pick<
   ProjectDto,
   | 'id'
@@ -309,7 +313,7 @@ async function withStrayCheckout(
       realOrSelf(project.repoPath),
     ]);
     if (stray === null) return failure;
-    const shown = stray.length > STRAY_PATH_CHARS ? `${stray.slice(0, STRAY_PATH_CHARS)}…` : stray;
+    const shown = stray.length > STRAY_PATH_CHARS ? `${cutWhole(stray, STRAY_PATH_CHARS)}…` : stray;
     return {
       ...failure,
       problem: visibleLine(
@@ -382,7 +386,10 @@ export async function exchangeLogin(
   return { ok: true, state };
 }
 
-/** At start-up: removes the dev login logs a stopped daemon left; they hold sign-in tokens. */
+/**
+ * At start-up: removes the dev login and setup-action logs a stopped daemon left; they can hold
+ * sign-in tokens.
+ */
 export function sweepLoginLogs(dataDir: string): number {
   const root = join(dataDir, 'browser');
   if (!existsSync(root)) return 0;
@@ -390,7 +397,7 @@ export function sweepLoginLogs(dataDir: string): number {
   for (const project of readdirSync(root, { withFileTypes: true })) {
     if (!project.isDirectory()) continue;
     for (const name of readdirSync(join(root, project.name)))
-      if (/^(login|copy-app)-\d+\.log$/.test(name)) {
+      if (/^(login|copy-app|copy-setup)-\d+\.log$/.test(name)) {
         rmSync(join(root, project.name, name), { force: true });
         removed += 1;
       }

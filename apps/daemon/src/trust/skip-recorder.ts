@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   Approval,
   approvalOf,
   SKIP_SUMMARY_MAX,
@@ -52,7 +53,6 @@ function refusesAsMade(source: SkipSource): boolean {
       return true;
     case SkipSource.AutoMode:
     case SkipSource.SafetyCheck:
-    case SkipSource.HostJudge:
       return false;
   }
 }
@@ -101,7 +101,7 @@ export function createSkipRecorder(
           toolName: skip.toolName,
           toolUseId: skip.toolUseId,
           callKey: skip.callKey,
-          summary: cut ? `${skip.summary.slice(0, SKIP_SUMMARY_MAX)}…` : skip.summary,
+          summary: cut ? `${cutWhole(skip.summary, SKIP_SUMMARY_MAX)}…` : skip.summary,
           summaryCut: cut,
           kind: skip.kind,
           limit: skip.limit,

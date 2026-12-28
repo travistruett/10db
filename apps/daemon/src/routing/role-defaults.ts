@@ -1,10 +1,9 @@
-import { Effort, ModelTier, StepRole, type ModelProfileDto } from '@10db/contracts';
+import { Effort, ModelTier, StepRole, type ModelProfileDto, MODEL_TIERS } from '@10db/contracts';
 import {
   atEffort,
   automatic,
   effortLevel,
   modelsByPrice,
-  TIERS,
   tierLevel,
   topModel,
   topSpan,
@@ -23,12 +22,6 @@ export const ROLE_DEFAULT: Readonly<Record<StepRole, { tier: ModelTier; effort: 
   [StepRole.Qa]: { tier: ModelTier.Efficient, effort: Effort.Low },
 };
 
-export interface TierPick {
-  readonly profile: ModelProfileDto;
-  readonly tier: ModelTier;
-  readonly reason: string;
-}
-
 /**
  * The profile a pool runs a step on when no score can route it: its cheapest model, or with `top` its most
  * expensive, at the effort or the nearest one the model offers. Undefined for an empty pool.
@@ -37,16 +30,14 @@ export function pickByDefault(
   pool: TierPool,
   effort: Effort,
   top: boolean,
-  raised: string,
-): TierPick | undefined {
+): { readonly profile: ModelProfileDto; readonly reason: string } | undefined {
   const models = modelsByPrice(pool.profiles);
   const model = top ? models.at(-1) : models[0];
   const profile = model === undefined ? undefined : atEffort(model, effort, pool.profiles);
   if (!profile) return undefined;
   return {
     profile,
-    tier: pool.tier,
-    reason: `by the rigor’s fallback rung: the ${top ? 'top' : 'cheapest'} model of the ${pool.tier} tier${raised}`,
+    reason: `by the rigor’s fallback rung: the ${top ? 'top' : 'cheapest'} model of the ${pool.tier} tier`,
   };
 }
 
@@ -66,7 +57,7 @@ export function strongerDefault(
   const span = topSpan(tier);
   const top = topModel(offered.filter((p) => p.tier !== null && span.includes(p.tier)))[0]?.model;
   if (top !== undefined && top !== from.model) return atEffort(top, from.effort, offered);
-  for (const above of TIERS.slice(tierLevel(tier) + span.length)) {
+  for (const above of MODEL_TIERS.slice(tierLevel(tier) + span.length)) {
     const cheapest = modelsByPrice(offered.filter((p) => p.tier === above))[0];
     if (cheapest !== undefined) return atEffort(cheapest, from.effort, offered);
   }

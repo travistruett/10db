@@ -5,7 +5,7 @@ import {
   type StepPosition,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, gt, gte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { Json } from '../json';
 import type { DbReader, WriteContext } from './store';
@@ -93,36 +93,10 @@ export function listToolOps(
 }
 
 /**
- * How many calls of a tool the workstream's current step has recorded, across every session
- * of the step (a handoff, re-launch or recovery starts a new session in the same step): the
- * sessions after the step's `sessionFloor`, as the runner counts them. A replayed opId is one
- * record, not two. A retry keeps the floor, so it does not reset the count.
- */
-export function countStepToolOps(
-  db: DbReader,
-  ws: StepPosition & { readonly id: WorkstreamId },
-  tool: string,
-): number {
-  const floor = currentStep(ws).sessionFloor;
-  return (
-    db
-      .select({ n: count() })
-      .from(schema.toolOps)
-      .innerJoin(schema.sessions, eq(schema.sessions.id, schema.toolOps.sessionId))
-      .where(
-        and(
-          eq(schema.toolOps.workstreamId, ws.id),
-          eq(schema.toolOps.tool, tool),
-          gt(schema.sessions.sequence, floor),
-        ),
-      )
-      .get()?.n ?? 0
-  );
-}
-
-/**
- * What each call of a tool recorded in the workstream's current step returned, counted the same way
- * as countStepToolOps (every session after the step's `sessionFloor`).
+ * What each call of a tool recorded in the workstream's current step returned, across every session of the step
+ * (a handoff, re-launch or recovery starts a new session in the same step): the sessions after the step's
+ * `sessionFloor`, as the runner counts them. A replayed opId is one record, not two. A retry keeps the floor, so
+ * it does not reset the list.
  */
 export function listStepToolOpResults(
   db: DbReader,
@@ -145,16 +119,9 @@ export function listStepToolOpResults(
     .map((row) => row.result);
 }
 
-export function insertToolOp(
-  ctx: WriteContext,
-  input: {
-    readonly workstreamId: WorkstreamId;
-    readonly sessionId: SessionId;
-    readonly opId: string;
-    readonly tool: string;
-    readonly result: Json;
-  },
-): void {
+type ToolOpInput = Omit<typeof schema.toolOps.$inferInsert, 'id' | 'createdAt'>;
+
+export function insertToolOp(ctx: WriteContext, input: ToolOpInput): void {
   ctx.tx
     .insert(schema.toolOps)
     .values({ id: mintId('ToolOp'), ...input, createdAt: ctx.now })
@@ -165,16 +132,7 @@ export function insertToolOp(
  * Gives an opId's record to a new session and result. An opId is unique per workstream, so a call
  * that must run again under an opId an earlier session used takes over its row instead of adding one.
  */
-export function replaceToolOp(
-  ctx: WriteContext,
-  input: {
-    readonly workstreamId: WorkstreamId;
-    readonly sessionId: SessionId;
-    readonly opId: string;
-    readonly tool: string;
-    readonly result: Json;
-  },
-): void {
+export function replaceToolOp(ctx: WriteContext, input: ToolOpInput): void {
   ctx.tx
     .update(schema.toolOps)
     .set({ sessionId: input.sessionId, tool: input.tool, result: input.result, createdAt: ctx.now })
@@ -184,21 +142,15 @@ export function replaceToolOp(
     .run();
 }
 
-export function latestToolOp(
-  db: DbReader,
-  workstreamId: WorkstreamId,
-): { opId: string; tool: string; createdAt: string } | undefined {
+/** The opId of the workstream's newest recorded tool call. */
+export function latestToolOp(db: DbReader, workstreamId: WorkstreamId): string | undefined {
   return db
-    .select({
-      opId: schema.toolOps.opId,
-      tool: schema.toolOps.tool,
-      createdAt: schema.toolOps.createdAt,
-    })
+    .select({ opId: schema.toolOps.opId })
     .from(schema.toolOps)
     .where(eq(schema.toolOps.workstreamId, workstreamId))
     .orderBy(desc(schema.toolOps.id))
     .limit(1)
-    .get();
+    .get()?.opId;
 }
 
 /**

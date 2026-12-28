@@ -22,6 +22,7 @@ import { useState, type ReactNode } from 'react';
 import type { HostRef } from '../../daemon/connection';
 import { useStartMcpSignIn } from '../../daemon/trust-queries';
 import { useRemoteHost } from '../../hosts/remote-host';
+import classes from './mcp-server-row.module.css';
 
 const SOURCE_LABELS: Readonly<Record<YourMcpSource, string>> = {
   [YourMcpSource.ClaudeJson]: '~/.claude.json',
@@ -211,8 +212,8 @@ export function McpServerRow({
       : SOURCE_LABELS[server.source];
   const Chevron = open ? IconChevronDown : IconChevronRight;
   return (
-    <Box px="md" py="sm">
-      <Group justify="space-between" wrap="nowrap" gap="md">
+    <Box px="md" py="sm" className={classes['frame']}>
+      <Group justify="space-between" wrap="nowrap" gap="md" className={classes['row']}>
         <UnstyledButton
           aria-expanded={open}
           aria-label={`Details for ${server.name}`}
@@ -221,12 +222,12 @@ export function McpServerRow({
           }}
           style={{ flex: 1, minWidth: 0 }}
         >
-          <Group gap="xs" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap" className={classes['name']}>
             <Chevron size={14} aria-hidden style={{ flex: 'none' }} />
             <Text size="sm" fw={500} truncate>
               {server.name}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed" truncate className={classes['source']}>
               {source}
             </Text>
           </Group>

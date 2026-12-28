@@ -2,9 +2,6 @@ import { RequiredChecksState, type RequiredChecksDto } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { requiredGreenOf } from './pr-landing';
 
-// Value: protects=a merged pull request reads verified only when its required checks passed on the head
-// that merged; fails_when=a pending, unread or other-head check, or an auto-merge, reads green;
-// why_new=pure rule table deciding a landing's verdict; no_claim=what GitHub reports for a rollup
 describe('requiredGreenOf', () => {
   const read = (
     state: RequiredChecksDto['state'],

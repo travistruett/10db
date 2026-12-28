@@ -5,6 +5,7 @@ import {
   InboxState,
   InvalidError,
   KnowledgeScope,
+  NO_TAGS,
   PrincipleStatus,
   PrincipleVerdict,
   ProposalKind,
@@ -25,11 +26,13 @@ import {
   type ProposalDto,
   type ProposalId,
   type SourceId,
+  targetAt,
 } from '@10db/contracts';
 import {
   BUILDER_HANDLE,
   confirmPrinciple,
   findOpenProposalCard,
+  getProject,
   getProposalDto,
   insertInboxItem,
   insertPrinciple,
@@ -37,10 +40,12 @@ import {
   resolveProposal,
   updateInboxItem,
   withdrawPrinciple,
+  type DbReader,
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
 import { fitSentence, fitTitle } from '../inbox';
+import { checkTags } from './tags';
 import { checkTarget } from './targets';
 
 const Verdict = z.enum(PrincipleVerdict);
@@ -60,24 +65,6 @@ const VERDICT_FOR_SCOPE: Readonly<Record<KnowledgeScope, PrincipleVerdict>> = {
 
 /** The withdrawal reason of a rejected principle when the builder wrote no note. */
 const REJECTED_IN_INBOX = 'Rejected in the Inbox';
-
-/** The target a draft asks for, in the proposing project. */
-function draftTarget(
-  projectId: ProjectId,
-  draft: Pick<PrincipleDraft, 'scope' | 'area'>,
-): KnowledgeTarget {
-  switch (draft.scope) {
-    case KnowledgeScope.You:
-      return { scope: KnowledgeScope.You };
-    case KnowledgeScope.Project:
-      return { scope: KnowledgeScope.Project, projectId };
-    case KnowledgeScope.Area:
-      // PrincipleDraft refuses an area scope without an area; the fallback only satisfies the type.
-      return draft.area === undefined
-        ? { scope: KnowledgeScope.Project, projectId }
-        : { scope: KnowledgeScope.Area, projectId, area: draft.area };
-  }
-}
 
 /** A principle proposal card's options (spec §9 "with a choice of scope"); the area one only when it names one. */
 function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOption[] {
@@ -102,9 +89,10 @@ function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOptio
   ];
 }
 
-/** Where a principle applies, in the card's words. */
-function placeWords(p: Pick<PrincipleDto, 'scope' | 'area'>): string {
-  return `${SCOPE_WORDS[p.scope]}${p.area === null ? '' : ` (${p.area})`}`;
+function placeWords(p: Pick<PrincipleDto, 'scope' | 'area' | 'tags'>): string {
+  const { parts } = p.tags;
+  const only = parts.length === 0 ? '' : `, only in ${parts.join(', ')}`;
+  return `${SCOPE_WORDS[p.scope]}${p.area === null ? '' : ` (${p.area})`}${only}`;
 }
 
 // Agent text is data: the card shows it as plain text with where it came from (spec §7).
@@ -136,8 +124,10 @@ export function proposePrinciple(
   ctx: WriteContext,
   input: PrincipleProposal,
 ): { principle: PrincipleDto; proposalId: ProposalId; card: InboxItemDto } {
+  const { parts } = input.draft;
   const principle = insertPrinciple(ctx, {
-    target: draftTarget(input.projectId, input.draft),
+    target: targetAt(input.draft, input.projectId),
+    ...(parts.length === 0 ? {} : { tags: { ...NO_TAGS, parts } }),
     statement: input.draft.statement,
     kind: input.draft.kind,
     topicKey: input.draft.topicKey ?? topicKeyFrom(input.draft.statement),
@@ -169,7 +159,11 @@ export function proposePrinciple(
     detail: withBrief(
       { proposalId, principleId: principle.id },
       {
-        happened: fitSentence(`An agent proposed this rule for ${SCOPE_WORDS[principle.scope]}.`),
+        happened: fitSentence(
+          input.speaker === BUILDER_HANDLE
+            ? `This rule comes from your own answer, for ${SCOPE_WORDS[principle.scope]}.`
+            : `An agent proposed this rule for ${SCOPE_WORDS[principle.scope]}.`,
+        ),
         yours:
           'A rule steers every later session it covers, so only you can say whether it holds and how far it reaches.',
         did: ['Changed nothing: the rule is not active until you accept it.'],
@@ -185,6 +179,7 @@ export function proposePrinciple(
 
 /** The target a card verdict confirms at, or null for a rejection. */
 function verdictTarget(
+  db: DbReader,
   verdict: PrincipleVerdict,
   principle: PrincipleDto,
   projectId: ProjectId,
@@ -194,19 +189,16 @@ function verdictTarget(
       return { scope: KnowledgeScope.Project, projectId };
     case PrincipleVerdict.AcceptYou:
       return { scope: KnowledgeScope.You };
-    case PrincipleVerdict.AcceptArea:
-      if (principle.area === null)
-        throw new InvalidError(
-          'This proposal names no area; accept it for the project or for you.',
-        );
-      return { scope: KnowledgeScope.Area, projectId, area: principle.area };
+    case PrincipleVerdict.AcceptArea: {
+      // The card offers this only for an area, which may have gone since, with or without the record moving.
+      const { area } = principle;
+      return area !== null && getProject(db, projectId).areas.some((a) => a.name === area)
+        ? { scope: KnowledgeScope.Area, projectId, area }
+        : { scope: KnowledgeScope.Project, projectId };
+    }
     case PrincipleVerdict.Reject:
       return null;
   }
-}
-
-function storedTarget(p: PrincipleDto, projectId: ProjectId): KnowledgeTarget {
-  return draftTarget(projectId, { scope: p.scope, ...(p.area === null ? {} : { area: p.area }) });
 }
 
 /** A resolved proposal is final: the first verdict wins and a later one changes nothing. */
@@ -224,30 +216,24 @@ function pending(ctx: WriteContext, id: ProposalId): ProposalDto {
 export function acceptProposal(
   ctx: WriteContext,
   id: ProposalId,
-  accept: ProposalAccept,
+  accept: ProposalAccept & { readonly target: KnowledgeTarget },
   by: string,
   sourceId: SourceId | null = null,
 ): ProposalDto {
-  const proposal = pending(ctx, id);
-  const { principle } = proposal;
-  if (principle) {
-    const target = accept.target ?? storedTarget(principle, proposal.projectId);
-    checkTarget(ctx.tx, target);
-    confirmPrinciple(ctx, principle.id, {
-      target,
-      statement: accept.statement,
-      kind: accept.kind,
-      topicKey: accept.topicKey,
-      confirmedBy: by,
-      confirmedSourceId: sourceId,
-    });
-  } else if (
-    [accept.target, accept.statement, accept.kind, accept.topicKey].some((v) => v !== undefined)
-  ) {
-    throw new InvalidError(
-      'Only a principle proposal takes a target, statement, kind or topic key.',
-    );
-  }
+  const { principle } = pending(ctx, id);
+  if (!principle) throw new InvalidError('proposal: it has no principle');
+  const { target } = accept;
+  checkTarget(ctx.tx, target);
+  checkTags(target, accept.tags);
+  confirmPrinciple(ctx, principle.id, {
+    target,
+    tags: accept.tags,
+    statement: accept.statement,
+    kind: accept.kind,
+    topicKey: accept.topicKey,
+    confirmedBy: by,
+    confirmedSourceId: sourceId,
+  });
   resolveProposal(ctx, id, { status: ProposalStatus.Accepted, rationale: accept.note ?? null });
   return getProposalDto(ctx.tx, id);
 }
@@ -314,7 +300,7 @@ export function applyPrincipleCard(
   // The inbox checked the choice against the card's options, which are verdicts.
   const verdict = Verdict.safeParse(answer.choice);
   if (!verdict.success) throw new InvalidError(`${answer.choice} is not a verdict on a principle`);
-  const target = verdictTarget(verdict.data, principle, proposal.projectId);
+  const target = verdictTarget(ctx.tx, verdict.data, principle, proposal.projectId);
   if (target === null)
     rejectProposal(ctx, proposal.id, note ?? null, BUILDER_HANDLE, {
       noNoteReason: REJECTED_IN_INBOX,

@@ -24,7 +24,6 @@ export function applyHeldAnswer(
   answer: InboxAnswer,
   logger: Pick<Logger, 'warn'>,
 ): AfterCommit | undefined {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const run = WorkstreamId.safeParse(item.detail?.[HELD_RUN_DETAIL]);
   if (!run.success) return undefined;
   if (runner === null) throw new ConflictError('10db is still starting: answer again in a moment');

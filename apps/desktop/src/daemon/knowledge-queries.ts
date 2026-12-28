@@ -1,4 +1,5 @@
 import {
+  AppliesDto,
   DecisionItem,
   KnowledgeDryRunDto,
   KnowledgeItemKind,
@@ -6,15 +7,19 @@ import {
   KnowledgeState,
   isSearch,
   PrincipleItem,
+  ProjectPartsDto,
   ProposalDto,
   ProvenanceDto,
+  RepoPathsDto,
   SortDirection,
+  TagRecordsDto,
+  TagSuggestionsDto,
+  type AppliesQuery,
   type DecisionEdit,
   type DecisionId,
   type DecisionWrite,
   type KnowledgeItemDto,
   type KnowledgeListShelf,
-  type KnowledgeScope,
   type KnowledgeSort,
   type PrincipleEdit,
   type PrincipleId,
@@ -24,8 +29,19 @@ import {
   type ProposalId,
   type ProposalVerdictAccept,
   type ProposalVerdictReject,
+  type RepoPath,
+  type RepoPathsQuery,
+  type TagRecords,
+  type TagSuggestionAsk,
 } from '@10db/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { z } from 'zod';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -34,9 +50,10 @@ import { queryKeys } from './queries';
 /** What the Knowledge view asks the list route for; `kind` is the tab. */
 export interface KnowledgeFilter {
   readonly projectId: ProjectId;
-  /** Records at any of these scopes (`you`, `project`) or in any of these areas; none is any scope. */
-  readonly scopes: readonly KnowledgeScope[];
-  readonly areas: readonly string[];
+  /** Only the records that name this part, hold it or are in it; null is any. */
+  readonly part: string | null;
+  /** Only the records of no part. */
+  readonly everywhere: boolean;
   readonly q: string;
   readonly shelf: KnowledgeListShelf;
 }
@@ -55,8 +72,16 @@ export const knowledgeKeys = {
   all: ['knowledge'],
   list: (kind: KnowledgeItemKind, f: KnowledgeFilter, page: KnowledgePageRequest) =>
     ['knowledge', kind, f, page] as const,
+  parts: (projectId: ProjectId) => ['knowledge', 'parts', projectId] as const,
+  paths: (projectId: ProjectId, query: RepoPathsQuery) =>
+    ['knowledge', 'paths', projectId, query] as const,
+  applies: (projectId: ProjectId, query: AppliesQuery | null) =>
+    ['knowledge', 'applies', projectId, query] as const,
   proposals: (projectId: ProjectId) => ['proposals', projectId] as const,
   provenance: (id: DecisionId | PrincipleId) => ['provenance', id] as const,
+  /** Apart from `knowledge`: an answer costs a question, so a changed record never asks it again. */
+  tagSuggestions: (projectId: ProjectId, ask: TagSuggestionAsk | null) =>
+    ['tag-suggestions', projectId, ask] as const,
 } as const;
 
 /**
@@ -91,9 +116,10 @@ function useKnowledge(kind: KnowledgeItemKind, f: KnowledgeFilter, page: Knowled
             // The route's type asks for a direction always; it applies only beside a sort.
             dir: page.sort?.dir ?? SortDirection.Asc,
             ...(page.sort ? { sort: page.sort.by } : {}),
-            // An empty list sends nothing, which the route reads as any scope.
-            scope: [...f.scopes],
-            area: [...f.areas],
+            scope: [],
+            area: [],
+            part: f.part === null ? [] : [f.part],
+            ...(f.everywhere ? { everywhere: 'true' } : {}),
             ...(q ? { q } : {}),
           },
         }),
@@ -108,6 +134,137 @@ export const useKnowledgePrinciples = (f: KnowledgeFilter, page: KnowledgePageRe
   useKnowledge(KnowledgeItemKind.Principle, f, page);
 export const useKnowledgeDecisions = (f: KnowledgeFilter, page: KnowledgePageRequest) =>
   useKnowledge(KnowledgeItemKind.Decision, f, page);
+
+/** The parts of the project's repository, and the parts each current record names. */
+export function useProjectParts(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.parts(projectId),
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].parts.$get({ param: { projectId } }),
+        ProjectPartsDto,
+      ),
+  });
+}
+
+/**
+ * What each of `folders` holds that the tree has no part for; one still being read is left out. The same answer is the
+ * same map: Mantine's `Tree` starts over on new data, which draws again, so a map made anew each time never settles.
+ */
+export function useFolderPaths(
+  projectId: ProjectId,
+  folders: readonly string[],
+): ReadonlyMap<string, RepoPathsDto> {
+  const { client } = useDaemon();
+  const read = useQueries({
+    combine: (answers) =>
+      answers.flatMap(({ data }, i) => {
+        const folder = folders[i];
+        return data === undefined || folder === undefined ? [] : [{ folder, data }];
+      }),
+    queries: folders.map((within) => ({
+      queryKey: knowledgeKeys.paths(projectId, { within }),
+      queryFn: async () =>
+        readJson(
+          await client.projects[':projectId'].paths.$get({
+            param: { projectId },
+            query: { within },
+          }),
+          RepoPathsDto,
+        ),
+    })),
+  });
+  return useMemo(() => new Map(read.map(({ folder, data }) => [folder, data])), [read]);
+}
+
+/** Fewer letters than this are in most paths, so they find nothing worth reading. */
+const FIND_FROM_LETTERS = 2;
+const NOTHING_FOUND: readonly RepoPath[] = [];
+
+/** The folders and files whose path holds `q`; the last ones stay up while the next are read. */
+export function useFoundPaths(projectId: ProjectId, q: string): readonly RepoPath[] {
+  const { client } = useDaemon();
+  const asks = q.length >= FIND_FROM_LETTERS;
+  const { data } = useQuery({
+    queryKey: knowledgeKeys.paths(projectId, { q }),
+    enabled: asks,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].paths.$get({ param: { projectId }, query: { q } }),
+        RepoPathsDto,
+      ),
+  });
+  return asks && data !== undefined ? data.paths : NOTHING_FOUND;
+}
+
+/** What applies to a folder or file, or to a task at a step; null asks nothing. */
+export function useApplies(projectId: ProjectId, query: AppliesQuery | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.applies(projectId, query),
+    enabled: query !== null,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      if (query === null) return null;
+      return readJson(
+        await client.projects[':projectId'].applies.$get({ param: { projectId }, query }),
+        AppliesDto,
+      );
+    },
+  });
+}
+
+/** How long an answer waits for the builder to come back to it. */
+const SUGGESTIONS_KEPT_MS = 30 * 60_000;
+
+function useTagSuggestions(projectId: ProjectId, ask: TagSuggestionAsk | null, stops: boolean) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.tagSuggestions(projectId, ask),
+    enabled: ask !== null,
+    staleTime: Infinity,
+    gcTime: SUGGESTIONS_KEPT_MS,
+    retry: false,
+    queryFn: async (context) => {
+      if (ask === null) return null;
+      return readJson(
+        await client.projects[':projectId']['tag-suggestions'].$post(
+          { param: { projectId }, json: ask },
+          // Reading the signal is what stops the question once nothing shows it.
+          stops ? { init: { signal: context.signal } } : {},
+        ),
+        TagSuggestionsDto,
+      );
+    },
+  });
+}
+
+/** Tags for a record still being written, from what it says; empty words ask nothing. */
+export const useDraftTags = (projectId: ProjectId, text: string) =>
+  useTagSuggestions(projectId, text.trim() === '' ? null : { text, ofProject: true }, true);
+
+/** A question about stored records of a kind: those nobody has said the place of, or those of areas that are gone. */
+export type RecordsAsk = Exclude<TagSuggestionAsk, { readonly text: string }>;
+
+/**
+ * Tags for the records asked about. A question goes on when the dialog that asked closes, and its answer waits there.
+ * `forget` drops it, so that the next one asks about the records left.
+ */
+export function useRecordTags(projectId: ProjectId, ask: RecordsAsk) {
+  const queryClient = useQueryClient();
+  const { data, error, isFetching, refetch } = useTagSuggestions(projectId, ask, false);
+  return {
+    data: data ?? undefined,
+    error,
+    isFetching,
+    refetch,
+    forget: () => {
+      queryClient.removeQueries({ queryKey: knowledgeKeys.tagSuggestions(projectId, ask) });
+    },
+  };
+}
 
 const Proposals = z.array(ProposalDto);
 
@@ -174,7 +331,7 @@ export interface NewestVersion {
  * Follows a superseded record to the newest version of its chain, the only one that can be withdrawn.
  * Each step reads the provenance of the next version, which also says in words what the version after it is.
  */
-export function useNewestVersion(record: TracedRecord | null) {
+export function useNewestVersion(record: TracedRecord) {
   const { client } = useDaemon();
   const read = async (kind: KnowledgeItemKind, id: DecisionId | PrincipleId) =>
     readJson(
@@ -184,10 +341,8 @@ export function useNewestVersion(record: TracedRecord | null) {
       ProvenanceDto,
     );
   return useQuery({
-    queryKey: record ? ['provenance', 'newest', record.id] : ['provenance', 'newest', 'none'],
-    enabled: record !== null,
-    queryFn: async (): Promise<NewestVersion | null> => {
-      if (record === null) return null;
+    queryKey: ['provenance', 'newest', record.id],
+    queryFn: async (): Promise<NewestVersion> => {
       let at = await read(record.kind, record.id);
       let newest: NewestVersion = { ...record, state: at.state };
       for (let step = 0; step < MAX_CHAIN; step += 1) {
@@ -251,6 +406,17 @@ export function useRecordDecision(projectId: ProjectId) {
     readJson(
       await client.projects[':projectId'].decisions.$post({ param: { projectId }, json: input }),
       DecisionItem,
+    ),
+  );
+}
+
+/** Says what several records apply to, in place: no version is replaced. */
+export function useTagRecords(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useKnowledgeWrite(async (input: TagRecords) =>
+    readJson(
+      await client.projects[':projectId'].tags.$patch({ param: { projectId }, json: input }),
+      TagRecordsDto,
     ),
   );
 }

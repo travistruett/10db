@@ -1,6 +1,6 @@
 import { TaskSessionDto, type TaskId } from '@10db/contracts';
-import { useQuery } from '@tanstack/react-query';
-import { readJson, type DaemonClient } from './client';
+import { skipToken, useQuery } from '@tanstack/react-query';
+import { readJson } from './client';
 import { useDaemon } from './provider';
 
 // Sessions UI §14: what a task's tab reads of the task: where it works and what it came from. A task's
@@ -12,23 +12,18 @@ export const taskSessionKeys = {
   one: (taskId: TaskId) => ['tasks', 'session', taskId] as const,
 } as const;
 
-function sessionOptions(client: DaemonClient, taskId: TaskId) {
-  return {
-    queryKey: taskSessionKeys.one(taskId),
-    queryFn: async () =>
-      readJson(await client.tasks[':taskId'].session.$get({ param: { taskId } }), TaskSessionDto),
-  };
-}
-
 /** One task's session; absent while `taskId` is null. */
 export function useTaskSession(taskId: TaskId | null) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: taskId === null ? ['tasks', 'session', 'none'] : taskSessionKeys.one(taskId),
-    queryFn: async () =>
+    queryFn:
       taskId === null
-        ? Promise.reject(new Error('No task'))
-        : sessionOptions(client, taskId).queryFn(),
-    enabled: taskId !== null,
+        ? skipToken
+        : async () =>
+            readJson(
+              await client.tasks[':taskId'].session.$get({ param: { taskId } }),
+              TaskSessionDto,
+            ),
   });
 }

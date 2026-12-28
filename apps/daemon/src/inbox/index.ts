@@ -1,15 +1,9 @@
-export {
-  DockerWhy,
-  dockerNeededFoldKey,
-  raiseDockerMayBeNeededNote,
-  postDockerOnNotice,
-} from './docker-card';
+export { dockerNeededFoldKey, raiseDockerMayBeNeededNote, postDockerOnNotice } from './docker-card';
 export { answerFromRecord } from './answered-from-record';
 export { createCreditsCard } from './credits-card';
-export { readDelegation, setDelegation } from './delegation';
+export { answeredByAgents, readDelegation, setDelegation } from './delegation';
 export { createJudgeOutageCard } from './judge-outage-card';
 export { createOffsiteBackupCard, resolveMovedOffsiteBackupCard } from './offsite-backup-card';
-export { settleAgentOsNotice } from './agent-os-card';
 export {
   AutoCeilingChoice,
   createAutoCeilingAnswers,
@@ -49,6 +43,8 @@ export {
   isGuardrailStrayCard,
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
+export { createAgentChanges } from './agent-changes';
+export { patchBack, refuseChangedSince } from './project-fields';
 export { raiseAppStartCard } from './app-start-card';
 export {
   clearOnboardingCard,
@@ -76,7 +72,6 @@ export {
   clearPictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
-  turnSettingUpCardsToStatus,
   pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,
@@ -89,7 +84,7 @@ export {
 } from './sign-in-card';
 export { hazardCardFoldKey, hazardRemovalCard, pendingHazardRemovals } from './hazard-card';
 export { earlierMcpApproval, requestMcpApproval } from './mcp-approval';
-export { addKeepOffToOpenHookCards, requestHookApproval } from './hook-approval';
+export { requestHookApproval } from './hook-approval';
 export { createRepoMcpServers } from './repo-mcp-servers';
 export { applyPrecedentConflictAnswer } from './precedent-card';
 export { createPrecedentService, type PrecedentService } from './precedent-service';
@@ -109,6 +104,7 @@ export {
   proposalOwns,
   ProposalChoice,
   proposalBrief,
+  NO_HARM_NOTE,
   proposalFiling,
   proposalOptions,
   raisedAsCardLine,
@@ -122,6 +118,7 @@ export {
   lanePrerequisiteOf,
   type LanePrerequisite,
 } from './lane-prerequisite';
+export { applyIceboxRetireAnswer, retireUntouchedFiled } from './icebox-retire';
 export { createParkAnswers } from './park-answer';
 export {
   holdOffBaseCard,
@@ -129,9 +126,13 @@ export {
   projectsWithOffBaseCard,
   settleOffBaseCard,
 } from './park-held-card';
-export { createPermissionBroker, type WaitObserver } from './permission-broker';
+export {
+  createPermissionBroker,
+  type UnsandboxedAsk,
+  type WaitObserver,
+} from './permission-broker';
 export { createReadRequest, type ReadRequest } from './read-request';
-export { openReadCardNaming } from './read-card-fold';
+export { openReadCardNaming, READ_CARD_PREFIXES } from './read-card-fold';
 export { withdrawStaleConversationCards } from './conversation-cards';
 export { cardsResolvedByEvent, resolveStaleCards } from './resolve-cards';
 export {
@@ -139,6 +140,7 @@ export {
   flagCard,
   ParkedError,
   postWaitingSettledNotice,
+  resolveCard,
   rewordCard,
   withdrawCard,
   type FlagInput,
@@ -162,14 +164,13 @@ export {
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { CauseChoice, causeSymptomsOf, storedBody, WHOLE_BODY } from './cause-detail';
 export {
-  closeEndedPrerequisiteCard,
   ENDED_PREREQUISITE_KEY_PREFIX,
   endedPrerequisiteKey,
   endedPrerequisiteOf,
   prerequisiteHasCard,
   raiseEndedPrerequisiteCard,
 } from './ended-prerequisite-card';
-export { causeFor, planAttach, pruneCause, SymptomKind, type Symptom } from './cause';
+export { causeFor, planAttach, pruneCause, type Symptom } from './cause';
 export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';
@@ -184,15 +185,7 @@ export {
   openFailedCardTitle,
   withdrawFailedCard,
 } from './failed-card';
-export {
-  CARD_TITLE_LIMIT,
-  firstSentence,
-  fitSentence,
-  fitTitle,
-  lastParts,
-  nameIn,
-  spanWords,
-} from './card-words';
+export { firstSentence, fitSentence, fitTitle, lastParts, nameIn, spanWords } from './card-words';
 export {
   baseWords,
   uncommittedWords,
@@ -216,10 +209,6 @@ export {
   OutOfMovesKind,
   outOfMovesEscalation,
   outOfMovesFields,
-  unprovenCardFields,
-  UnprovenRow,
-  UnprovenWhy,
-  type OutOfMovesMoves,
 } from './out-of-moves-card';
 export { raiseStartHoldCard, withdrawStartHoldCard } from './start-hold-card';
 export {
@@ -243,4 +232,11 @@ export {
   RepeatFindingsDetail,
 } from './repeat-findings-detail';
 
-export { blockDetail, blockHeadOf, inputLines, type BlockRow } from './call-rows';
+export {
+  BLOCK_TAIL_DETAIL,
+  blockDetail,
+  blockHeadOf,
+  hasBlockRows,
+  inputLines,
+  type BlockRow,
+} from './call-rows';

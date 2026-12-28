@@ -1,0 +1,31 @@
+/* A block set apart in the Brief on the panel tone: the one part of it that is a thing to use, not to read. */
+.panel {
+  padding: var(--mantine-spacing-md);
+  border-radius: var(--mantine-radius-md);
+  background: var(--tendb-color-panel);
+}
+
+.title {
+  font-size: var(--mantine-font-size-md);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--mantine-color-bright);
+}
+
+.live {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mantine-color-green-filled);
+}
+
+.failure {
+  border-left: 2px solid var(--mantine-color-red-filled);
+  padding-left: 12px;
+}
+
+.output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

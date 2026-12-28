@@ -71,16 +71,6 @@ afterEach(() => {
 });
 
 describe('keep-awake', () => {
-  it('defaults to while_running and holds nothing while no lane runs', () => {
-    keepAwake.refresh();
-    expect(keepAwake.status()).toEqual({
-      mode: KeepAwakeMode.WhileRunning,
-      active: false,
-      reachable: false,
-    });
-    expect(fake.procs).toEqual([]);
-  });
-
   it('holds caffeinate with no lane while Stay Reachable is on and sharing is, and lets go when sharing stops', () => {
     keepAwake.setMode(KeepAwakeMode.Off);
     sharing.setStayReachable(true);

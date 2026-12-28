@@ -4,7 +4,6 @@ import { useRouterState } from '@tanstack/react-router';
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -132,28 +131,26 @@ export function AppFrame({ children }: { readonly children: ReactNode }) {
     if (!hasPanel || band === ShellBand.Wide) return;
     setOpened(sheet === null ? { at: pathname, kind: SidebarSheet.Panel } : null);
   };
-  const closeSheet = useCallback(() => {
+  const closeSheet = (): void => {
     setOpened(null);
-  }, []);
+  };
   const panelOpen = layout.panel === 'column' || layout.panel === 'sheet';
-  const showPanel = useCallback(() => {
+  const showPanel = (): void => {
     if (!hasPanel || panelOpen) return;
     setOpened({ at: pathname, kind: SidebarSheet.Panel });
-  }, [hasPanel, panelOpen, pathname]);
+  };
 
-  const slots = useMemo<FrameSlots>(
-    () => ({
-      titleHost,
-      panelHost,
-      drawerHost,
-      panelShown: layout.panel === 'column' || layout.panel === 'sheet',
-      panelOverContent: layout.panel === 'sheet',
-      showPanel,
-      closeSheet,
-      registerPanel,
-    }),
-    [titleHost, panelHost, drawerHost, layout.panel, showPanel, closeSheet, registerPanel],
-  );
+  const slots: FrameSlots = {
+    titleHost,
+    panelHost,
+    drawerHost,
+    panelShown: layout.panel === 'column' || layout.panel === 'sheet',
+    panelOverContent: layout.panel === 'sheet',
+    listFirst: false,
+    showPanel,
+    closeSheet,
+    registerPanel,
+  };
 
   const toggleRef = useRef<HTMLButtonElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
@@ -360,7 +357,6 @@ export function AppFrame({ children }: { readonly children: ReactNode }) {
           {sheetOpen ? (
             <div
               className={classes['backdrop']}
-              data-frame-backdrop
               // Where only the panel is a sheet the icons rail beside it stays clear, and clickable.
               style={{ left: layout.rail === 'column' ? columnWidth : 0 }}
               onClick={() => {

@@ -1,9 +1,12 @@
+import { clipText } from '@10db/contracts';
 import type { Git } from '../git';
 
 /** The most files read, the most bytes of any one file, and the most text kept in all. */
 const MAX_FILES = 60;
 const MAX_FILE_BYTES = 48 * 1024;
 const MAX_TOTAL_CHARS = 300_000;
+/** The most bytes of a file read whole, to see what it still names. */
+const MAX_WHOLE_BYTES = 4 * 1024 * 1024;
 /** The most lines of a file the model is given, and the most characters of a line. */
 const MAX_LINES = 400;
 const MAX_LINE_CHARS = 240;
@@ -20,8 +23,6 @@ export interface RepoText {
   readonly files: readonly { readonly path: string; readonly lines: readonly string[] }[];
   /** Paths of helper scripts, named and not read. */
   readonly scripts: readonly string[];
-  /** Files that matched and were not read: a link, over the size cap, or past a limit. */
-  readonly skipped: number;
 }
 
 const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -53,7 +54,27 @@ function isScript(path: string): boolean {
 }
 
 function cut(line: string): string {
-  return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
+  return clipText(line, MAX_LINE_CHARS);
+}
+
+/**
+ * Each of `paths` as `commit` holds it, whole, for a check in code: no model reads it, so no text
+ * budget or line cut applies. A path that is not a regular file of at most `MAX_WHOLE_BYTES` is absent.
+ */
+export async function readWholeFiles(
+  git: Pick<Git, 'fileAt' | 'operation'>,
+  repoPath: string,
+  commit: string,
+  paths: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  return git.operation(async () => {
+    const texts = new Map<string, string>();
+    for (const path of new Set(paths)) {
+      const found = await git.fileAt(repoPath, commit, path, MAX_WHOLE_BYTES);
+      if (found.kind === 'file') texts.set(path, found.text);
+    }
+    return texts;
+  });
 }
 
 /**
@@ -80,18 +101,11 @@ export async function readRepoText(
       .sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
     const limited = wanted.slice(0, MAX_FILES);
     const files: { path: string; lines: string[] }[] = [];
-    let skipped = Math.max(0, wanted.length - MAX_FILES);
     let chars = 0;
-    for (const [index, { path }] of limited.entries()) {
-      if (chars >= MAX_TOTAL_CHARS) {
-        skipped += limited.length - index;
-        break;
-      }
+    for (const { path } of limited) {
+      if (chars >= MAX_TOTAL_CHARS) break;
       const found = await git.fileAt(repoPath, commit, path, MAX_FILE_BYTES);
-      if (found.kind !== 'file') {
-        skipped += 1;
-        continue;
-      }
+      if (found.kind !== 'file') continue;
       const all = found.text.split('\n');
       // The newline that ends the last line starts no line of its own.
       if (all.at(-1) === '') all.pop();
@@ -103,13 +117,9 @@ export async function readRepoText(
         chars += line.length + 1;
       }
       if (lines.length > 0) files.push({ path, lines });
-      if (lines.length < available.length) {
-        if (lines.length === 0) skipped += 1;
-        skipped += limited.length - index - 1;
-        break;
-      }
+      if (lines.length < available.length) break;
     }
     const scripts = tracked.filter(isScript).sort().slice(0, MAX_SCRIPTS);
-    return { commit, tracked, files, scripts, skipped };
+    return { commit, tracked, files, scripts };
   });
 }

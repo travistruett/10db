@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -9,12 +8,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { FixBatchKind, mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import {
+  EvidenceKind,
+  FixBatchKind,
+  mintId,
+  WatchpointLoudness,
+  type BatchDto,
+  type WorkstreamDto,
+} from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getBatch,
   getWorkstreamRow,
   insertBatch,
+  insertEvidence,
   listBatches,
   listWorkstreams,
   patchBatch,
@@ -22,8 +29,12 @@ import {
   transitionBatch,
   type DbReader,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import {
   branchOf,
   commitIn,
@@ -32,16 +43,13 @@ import {
   pathOf,
   shipped,
 } from '../../test/delivery-worlds';
-import { createTempClone, isolatedGitEnv } from '../../test/fixtures';
+import { createTempClone, gitIn } from '../../test/fixtures';
 import { GhError, PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
 import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-hold-card';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { createBaseUpdates, diffOfRanges, runCommits } from './index';
-import { recoverBatches } from './recover';
 import { worktreePathFor } from './worktree-path';
 import { cutWorktree } from './worktree-cut';
 
@@ -50,16 +58,6 @@ beforeEach(() => {
   // The tests settle work and move batches by hand, then ask the shipper themselves.
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
-
 /** The SHA of local branch `branch`, or null when there is none. */
 function local(branch: string): string | null {
   try {
@@ -111,19 +109,7 @@ function fixBatchOf(
 }
 
 /** Startup batch recovery as the daemon runs it. */
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-  });
+const recover = () => recoverOn(h);
 
 /** Cuts a fix batch on the root's branch and returns it as it is after the cut. */
 async function cutFix(root: BatchDto, head: string): Promise<{ fix: BatchDto; ws: WorkstreamDto }> {
@@ -376,6 +362,50 @@ describe('cutting a fix batch', () => {
 });
 
 describe('shipping a fix batch', () => {
+  // Value: protects=the root task's For you list on the pull request; fails_when=a shipped fix batch
+  // rewrites it from its own runs alone; why_new=escaped bug in delivery; no_claim=the section's wording.
+  it("keeps the root batch's For you section", async () => {
+    const { batch: root, head, prUrl } = await shipped(h);
+    const [first] = listWorkstreams(h.store.db, { batchId: root.id });
+    h.state.write((w) => {
+      insertEvidence(w, {
+        workstreamId: first?.id ?? mintId('Workstream'),
+        kind: EvidenceKind.Watchpoint,
+        command: null,
+        exitCode: null,
+        summary: 'A watchpoint file changed.',
+        logPath: null,
+        commitShas: [],
+        detail: {
+          head,
+          skipped: null,
+          hits: [
+            {
+              watchpoint: {
+                key: 'migrations',
+                label: 'Migrations',
+                why: 'A revert cannot undo one',
+                guidance: 'Check it runs on existing data',
+                loudness: WatchpointLoudness.Show,
+              },
+              files: [
+                { path: 'db/a.sql', status: 'A', added: 1, removed: 0, patch: '', clipped: false },
+              ],
+            },
+          ],
+        },
+      });
+    });
+    const { fix, ws } = await cutFix(root, head);
+    await commitIn(h, fix, 'src/api/fix.txt');
+    h.settle(ws.id, 'DONE');
+
+    h.shipper.checkBatch(fix.id);
+    await h.jobs.idle();
+
+    expect(h.gh.body(prUrl)).toContain('Migrations');
+  });
+
   it('adds its commits to the existing pull request without force and opens no second one', async () => {
     const { batch: root, head, prUrl } = await shipped(h);
     const branch = branchOf(root);

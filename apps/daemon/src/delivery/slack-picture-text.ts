@@ -1,3 +1,4 @@
+import { clipText } from '@10db/contracts';
 import type { PostLink, TaskPostFacts } from './slack-task-facts';
 
 // The words of a pictures post, for the builder's teammates in the project's channel: who did what, why,
@@ -33,7 +34,6 @@ const escapeSlack = (text: string): string =>
 const linkUrl = (url: string): string =>
   url.replace(/\|/g, '%7C').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/\s/g, '%20');
 
-/** A Slack link with an escaped label. */
 const slackLink = (url: string, label: string): string => `<${linkUrl(url)}|${escapeSlack(label)}>`;
 
 /** A branch name in a code span; a backtick would close it early. */
@@ -86,7 +86,7 @@ function whyLine(why: string): string | null {
 /** A reason that reads on after a colon: one line, cut to length, its first letter lowercased unless it starts a word in capitals. */
 function continued(reason: string): string {
   const line = reason.replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
-  const cut = line.length > MAX_REASON_CHARS ? `${line.slice(0, MAX_REASON_CHARS - 1)}…` : line;
+  const cut = clipText(line, MAX_REASON_CHARS);
   return /^[A-Z][a-z]/.test(cut) ? cut.charAt(0).toLowerCase() + cut.slice(1) : cut;
 }
 

@@ -9,7 +9,7 @@ import {
   type PassDto,
 } from '@10db/contracts';
 import { Button, Group, Stack, Text } from '@mantine/core';
-import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { WorkItOutWait } from './work-it-out-wait';
 
@@ -27,23 +27,20 @@ export function PicturesLine({
   readonly onRetry: (answer?: AppAnswer) => Promise<unknown>;
 }) {
   const { copy } = pass;
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const job = useMutation({ mutationFn: (go: () => Promise<unknown>) => go() });
   if (copy.state !== PassCopyState.Ready) return null;
-  const run = async (answer?: AppAnswer): Promise<void> => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await onRetry(answer);
-    } catch (error) {
-      setRefusal(error instanceof Error ? error.message : 'The daemon refused.');
-    } finally {
-      setBusy(false);
-    }
+  const run = (answer?: AppAnswer) => {
+    job.mutate(() => onRetry(answer));
   };
   if (copy.wait?.kind === PassCopyWaitKind.WorkItOut)
     return <WorkItOutWait pass={pass} onRetry={onRetry} />;
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
+  const refused =
+    job.error === null ? null : (
+      <Text size="xs" c="red" role="alert">
+        {job.error.message}
+      </Text>
+    );
   if (memory !== null)
     return (
       <Stack gap={4}>
@@ -54,9 +51,9 @@ export function PicturesLine({
           <Button
             size="compact-xs"
             variant="default"
-            loading={busy}
+            loading={job.isPending}
             onClick={() => {
-              void run({ choice: AppStartChoice.Cancel, stops: null });
+              run({ choice: AppStartChoice.Cancel, stops: null });
             }}
           >
             Cancel
@@ -64,15 +61,16 @@ export function PicturesLine({
         ) : (
           <AppBudgetAskView
             ask={memory.ask}
-            busy={busy}
+            busy={job.isPending}
             onAnswer={(answer) => {
-              void run(answer);
+              run(answer);
             }}
             onCancel={() => {
-              void run({ choice: AppStartChoice.Cancel, stops: null });
+              run({ choice: AppStartChoice.Cancel, stops: null });
             }}
           />
         )}
+        {refused}
       </Stack>
     );
   const { verdict } = copy;
@@ -98,19 +96,15 @@ export function PicturesLine({
           size="compact-xs"
           variant="default"
           style={{ flexShrink: 0 }}
-          loading={busy}
+          loading={job.isPending}
           onClick={() => {
-            void run();
+            run();
           }}
         >
           {shared ? 'Try Again' : 'Recheck Page'}
         </Button>
       </Group>
-      {refusal === null ? null : (
-        <Text size="xs" c="red" role="alert">
-          {refusal}
-        </Text>
-      )}
+      {refused}
     </Stack>
   );
 }

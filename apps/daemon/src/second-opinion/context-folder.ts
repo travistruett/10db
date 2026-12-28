@@ -2,7 +2,9 @@ import { cpSync, existsSync, rmSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
+  ConflictError,
   ConversationItemKind,
+  isFromAgent,
   parseItemBody,
   SecondOpinionInclude,
   SecondOpinionLens,
@@ -21,6 +23,7 @@ import {
 } from '@10db/db';
 import { chatRoot } from '../chat';
 import { isSecretFileName } from '../guard';
+import type { Logger } from '../log';
 import { exportLayout, readRecordForExport } from '../plan-record';
 import { chatOfOpinion, readOpinion } from './store';
 
@@ -151,6 +154,7 @@ export async function writeContext(
   opinion: SecondOpinionBody,
   chat: ChatRow,
   dir: string,
+  log: Pick<Logger, 'warn'>,
 ): Promise<string[]> {
   const omitted: string[] = [];
   await rm(dir, { recursive: true, force: true });
@@ -211,14 +215,24 @@ export async function writeContext(
       // appeared since the list was read, or one a path matched beneath it, is never sent unjudged.
       const changes = await deps.changesOf(chat, allowed);
       const kept = keepJudgedBlocks(changes.diff, allowed);
-      await put('diff.patch', kept.diff);
+      // The reviewer reads only this folder, so the patch itself says it is cut.
+      await put(
+        'diff.patch',
+        changes.truncated
+          ? `${kept.diff}\n[10db cut this patch at 512 KiB: later changes, whole files among them, are missing.]\n`
+          : kept.diff,
+      );
+      if (changes.truncated) omitted.push('part of the diff: it is over 512 KiB');
       const left = cut.length + kept.dropped;
       if (left > 0)
         omitted.push(
           `${String(left)} secret, protected or unchecked ${left === 1 ? 'file' : 'files'} in the diff`,
         );
-    } catch {
-      omitted.push('the diff: this session has no changes to read yet');
+    } catch (error) {
+      log.warn({ err: error }, "a second opinion was given no diff of the session's changes");
+      // A refusal's first clause is the builder's to read; what follows it, or any other error, is git's.
+      const why = error instanceof ConflictError ? error.message.split(/[:\n]/)[0] : null;
+      omitted.push(`the diff: ${why ?? 'it could not be read'}`);
     }
   }
   if (has(opinion, SecondOpinionInclude.Conversation)) {
@@ -231,7 +245,9 @@ export async function writeContext(
             const file = kept.get(id);
             return file === undefined ? [] : [`[file] ${file.storedPath} (${file.name})`];
           });
-          return [`## Builder\n\n${[body.text, ...files].join('\n')}`];
+          return [
+            `## ${isFromAgent(body.text) ? 'An agent' : 'Builder'}\n\n${[body.text, ...files].join('\n')}`,
+          ];
         }
         case ConversationItemKind.AgentMessage:
           return [`## Agent\n\n${parseItemBody(item.kind, item.body).text}`];

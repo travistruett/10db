@@ -6,7 +6,6 @@ import { join } from 'node:path';
 // kept as `<dir>/<sha256><ext>`, written under a temporary name and renamed, so a crash leaves no half
 // file under its real name and a file kept twice is kept once.
 
-/** Where a file with this hash and extension is kept in `dir`. */
 export const keptPath = (dir: string, sha256: string, ext: string): string =>
   join(dir, `${sha256}${ext}`);
 

@@ -17,6 +17,7 @@ export { itemsWithFull, readFullOutput } from './full-output';
 export { itemDtoOf } from './item-dto';
 export { createItemRecorder, type ItemRecorder } from './item-recorder';
 export { createLiveRegistry, type LiveRegistry } from './live-registry';
+export { releaseOnce, runOwnerHooks } from './run-owner';
 export { CopiedAs } from './explore-hooks';
 export type {
   ExploreOwnerHooks,
@@ -36,7 +37,7 @@ export { keepPicture, keptPicturePath, readConversationPicture } from './picture
 export { settleKept } from './kept-file';
 export { receiveToPart } from './kept-stream';
 export { taskFilesDir } from './task-files';
-export { createTaskThread, type TaskThread } from './task-thread';
+export { createTaskThread, refusedByPass, type TaskThread } from './task-thread';
 export { windDown, type WindDown } from './wind-down';
 export { readImageHeader, readImageSize } from './image-check';
 export {

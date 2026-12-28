@@ -73,6 +73,11 @@ const DESKTOP_FILES = new Set([
   'apps/daemon/src/environment/agent-pins.ts',
   'apps/daemon/src/sessions/open-in-root.ts',
   'apps/daemon/src/sessions/open-in-root.test.ts',
+  // detached-app.seatbelt ends a real detached server: who decides it is the copy's, and what reads the Mac.
+  'apps/daemon/src/app-runtime/app-runtime.ts',
+  'apps/daemon/src/app-runtime/left-server.ts',
+  'apps/daemon/src/daemon/listening-ports.ts',
+  'apps/daemon/src/preview/preview-ledger.ts',
   'apps/daemon/src/paths.ts',
   // Daemon test helpers the Seatbelt tests import.
   'apps/daemon/test/fixtures.ts',

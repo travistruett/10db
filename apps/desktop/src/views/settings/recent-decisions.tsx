@@ -7,7 +7,8 @@ import {
 import { ActionIcon, Select, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconExternalLink } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
+import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState, type ReactNode } from 'react';
 import { useJudgeCallsPage } from '../../daemon/judge-queries';
 import { withColumnHeader } from '../../shell/column-header';
@@ -170,7 +171,7 @@ export function RecentDecisions({
       {decision === undefined ? null : <Title order={5}>Recent Decisions</Title>}
       {/* On the page the table is a raised thing; in a decision's drawer it stays flat. */}
       <Raised when={decision === undefined}>
-        <DataTable<JudgeCallDto>
+        <RecordTable<JudgeCallDto>
           aria-label={
             decision === undefined
               ? 'Recent decisions'

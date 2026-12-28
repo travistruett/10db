@@ -33,7 +33,7 @@ function readInfo(dataDir: string): RuntimeInfo | null {
  * token. `daemon.json` is read again after the token, and must still name the same daemon. A
  * starting daemon removes the old `daemon.json` before it writes its token (`writeRuntimeFiles`),
  * so a new token is never read beside the old file, and a restart between the reads changes it.
- * `readToken` is a seam for tests.
+ * `readToken` reads another of the daemon's tokens, as the builder bridge does with the agents'.
  */
 export function runningDaemon(
   dataDir: string,

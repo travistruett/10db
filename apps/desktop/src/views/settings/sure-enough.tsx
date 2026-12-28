@@ -4,7 +4,7 @@ import { useDebouncedCallback } from '@mantine/hooks';
 import { useRef, useState } from 'react';
 import { usePatchJudge } from '../../daemon/judge-queries';
 import { DECISIONS } from './decision-catalogue';
-import { DaemonRequestError } from '../../daemon/client';
+import { PatchError } from './patch-error';
 import { previewText, thresholdPreview } from './decision-numbers';
 
 const MIN_PERCENT = 50;
@@ -99,13 +99,7 @@ export function SureEnough({
               )}
         </Text>
       )}
-      {patch.isError ? (
-        <Text size="xs" c="red" role="alert">
-          {patch.error instanceof DaemonRequestError
-            ? patch.error.message
-            : "Couldn't reach the daemon."}
-        </Text>
-      ) : null}
+      {patch.isError ? <PatchError error={patch.error} /> : null}
       {outside && edit === null ? (
         <Text size="xs" c="dimmed">
           Saved at {String(Math.round(floor * 100))}%.

@@ -3,7 +3,6 @@ import { usePageGuide } from '../../shell/page-guide';
 import { PageTabs, type PageTab } from '../../shell/page-intro';
 import { useSettingsTab } from './focus-target';
 import { KindsButtons, KindsSection, useKindsActions } from './kinds-section';
-import { MoveReportNote } from './move-report-note';
 import { PlaybookGuide, PLAYBOOK_GUIDE } from './playbook-guide';
 import { PlaybookTable } from './playbook-table';
 import { SettingsSectionKey } from './sections';
@@ -48,7 +47,6 @@ export function PlaybookSection() {
         }
       />
       <Stack gap="xl">
-        <MoveReportNote />
         {tab === PlaybookTab.Rigor ? (
           <PlaybookTable projectId={null} accountId={viewed.account?.id ?? null} />
         ) : (

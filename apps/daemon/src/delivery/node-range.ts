@@ -128,7 +128,7 @@ export function nodeSatisfies(version: string, spec: string): boolean {
 }
 
 /** The newest of `versions` (`26.13.0`), or undefined when there are none. */
-export function newestNode(versions: readonly string[]): string | undefined {
+export function newestVersion(versions: readonly string[]): string | undefined {
   const parsed = (version: string): Version => {
     const [major = 0, minor = 0, patch = 0] = version.split('.').map(Number);
     return [major, minor, patch];

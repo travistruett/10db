@@ -1,3 +1,4 @@
+import { firstFew } from '@10db/contracts';
 import type { BatchDto, BatchId, Notice, ProjectDto, WorkstreamId } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -21,14 +22,7 @@ import {
   type UnresolvedConflict,
 } from '../git';
 import { batchBaseRef, hasLocalBase } from './base-ref';
-import {
-  baseCards,
-  baseConflictKey,
-  baseKeptKey,
-  baseRegenerateKey,
-  detailOf,
-  LostChoice,
-} from './cards';
+import { baseCards, baseRegenerateKey, detailOf, LostChoice } from './cards';
 import { batchCheckout } from './checkout';
 import { readConflictResolve, writeConflictResolve } from './conflict-resolve-state';
 import {
@@ -331,11 +325,7 @@ function generatorOutput(
 /** The files a note names before it counts the rest. */
 const NAMED_PATHS = 10;
 
-function named(paths: readonly string[]): string {
-  const shown = paths.slice(0, NAMED_PATHS).join(', ');
-  const more = paths.length - NAMED_PATHS;
-  return more > 0 ? `${shown} and ${String(more)} more` : shown;
-}
+const named = (paths: readonly string[]): string => firstFew(paths, NAMED_PATHS);
 
 /** An error's first line, short enough for a note in parentheses. */
 function why(error: unknown): string {
@@ -499,16 +489,11 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
 
   /**
    * Shows or clears a notice, or raises a card, without letting the database or the inbox stop the
-   * gate. A notice says what the cards an earlier build raised for a conflict or for files in the way
-   * said, so those close here too.
+   * gate.
    */
   function tell(batch: BatchDto, act: () => void): void {
     try {
       act();
-      withdraw(ctx.state, ctx.inbox, batch.projectId, [
-        baseConflictKey(batch.id),
-        baseKeptKey(batch.id),
-      ]);
     } catch (error) {
       ctx.logger.warn({ batchId: batch.id, err: why(error) }, 'base notice not updated');
     }

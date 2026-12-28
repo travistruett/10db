@@ -9,6 +9,7 @@ import {
   markSent,
   moveSend,
   openSends,
+  type OpenSendRow,
   seedProject,
   sendForCard,
 } from '@10db/db';
@@ -17,10 +18,12 @@ import { offJudge } from '../../test/engine';
 import { createMemoryKeychain } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { slackBotAccount } from '../environment';
+import type { SlackClient, SlackMessage } from '../slack';
 import { createEventBus, createStateStore } from '../events';
 import type { Judge } from '../judge';
 import { silentLogger } from '../log';
 import type { AnswerWriter, WrittenAnswer } from './answer-writer';
+import { matchReply } from './reply-match';
 import { createReplyWatch } from './reply-watch';
 import { createSlackClients } from './slack-clients';
 import { createSlackConnections } from './slack-connection';
@@ -351,5 +354,31 @@ describe('a stakeholder reply is sorted before it answers the card', () => {
 
     expect(asked).toEqual(['what is B?']);
     expect(w.lines('auto_answer').map((m) => m.metadata?.event_payload['key'])).toEqual([ts]);
+  });
+});
+
+describe('a numbered reply to "Which one is this for?"', () => {
+  it('picks the question the line numbered, not the one now in that place', async () => {
+    const open = (id: string) => ({ id, messageTs: '1.0', people: [{ userId: MARK }] });
+    // `matchReply` reads only these three fields of a send.
+    const opens = ['a', 'b', 'c'].map(open) as unknown as OpenSendRow[];
+    const deps: Parameters<typeof matchReply>[0] = {
+      judge: offJudge,
+      slack: { post: () => Promise.resolve({ ts: '3.0' }) } as unknown as SlackClient,
+      log: silentLogger,
+      state: { assigned: new Map(), asked: new Map() },
+      titleOf: (o) => o.id,
+      floor: () => 1,
+    };
+    const words = { ts: '2.0', user: MARK, botId: null, text: 'yes' } as SlackMessage;
+    const two = { ts: '4.0', user: MARK, botId: null, text: '2' } as SlackMessage;
+    await matchReply(deps, { channel: CHANNEL, bot: BOT, opens, messages: [words] });
+    const later = { channel: CHANNEL, bot: BOT, opens: opens.slice(1), messages: [words, two] };
+    expect([...(await matchReply(deps, later))]).toEqual([['2.0', 'b']]);
+
+    // With one question left, a number that names a closed one is that question's answer.
+    const three = { ts: '5.0', user: MARK, botId: null, text: '3' } as SlackMessage;
+    const last = { ...later, opens: opens.slice(1, 2), messages: [three] };
+    expect([...(await matchReply(deps, last))]).toEqual([['5.0', 'b']]);
   });
 });

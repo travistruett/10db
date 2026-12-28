@@ -1,4 +1,5 @@
 import { request, type IncomingMessage, type ServerResponse } from 'node:http';
+import { pipeline } from 'node:stream';
 import { injectIntoHead, pageNonce, pickerScriptTag } from './inject-picker';
 import { PathVerdict, previewPathVerdict } from './path-rule';
 import { appTarget, proxyRequestHeaders, proxyResponseHeaders } from './rewrite-headers';
@@ -84,7 +85,8 @@ export function proxyHttp(
       req.method !== 'HEAD';
     if (pickerSrc === undefined || !injects) {
       res.writeHead(answer.statusCode ?? 502, out);
-      answer.pipe(res);
+      // An answer the app drops part way ends the client's, which would otherwise wait for the rest.
+      pipeline(answer, res, () => undefined);
       return;
     }
     const chunks: Buffer[] = [];

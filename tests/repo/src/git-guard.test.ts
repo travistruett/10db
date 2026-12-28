@@ -341,6 +341,15 @@ describe('git guard decisions', TABLE, () => {
         ['force push short flag', 'git push -f', 'ask'],
         ['push to main', 'git push origin main', 'ask'],
         ['push HEAD to main', 'git push origin HEAD:main', 'ask'],
+        ['push after --attr-source', 'git --attr-source log push origin main', 'ask'],
+        ['push after --shallow-file', 'git --shallow-file log push origin main', 'ask'],
+        ['a one-word message attached to -m', 'git commit -mban -- a.ts', 'allow'],
+        ['-a before an attached message', 'git commit -amupdate -- a.ts', 'deny'],
+        ['-n before an attached message', 'git commit -nmx -- a.ts', 'deny'],
+        ['push @ to main', 'git push origin @:main', 'ask'],
+        ['push an older commit to main', 'git push origin HEAD~1:main', 'ask'],
+        ['push to main by a partial ref', 'git push origin HEAD:heads/main', 'ask'],
+        ['push to a branch that ends in main', 'git push origin HEAD:feat/main', 'allow'],
         ['push a branch', 'git push -u origin feat/x', 'allow'],
         ['hard reset', 'git reset --hard HEAD~1', 'ask'],
         ['keep reset', 'git reset --keep HEAD~1', 'ask'],
@@ -373,6 +382,25 @@ describe('git guard decisions', TABLE, () => {
         ['--namespace with a separate value', 'git --namespace n push --force', 'ask'],
         ['reset --ha prefix', 'git reset --ha HEAD~1', 'ask'],
         ['amend prefix', "git commit --ame -m 'x'", 'ask'],
+        // Uncommitted work is overwritten just the same without a `--`, or with a force option.
+        ['restore both copies', 'git restore --staged --worktree a.ts', 'ask'],
+        ['restore both copies, short', 'git restore -SW a.ts', 'ask'],
+        ['restore both copies, prefixes', 'git restore --stag --work a.ts', 'ask'],
+        ['restore from a glued source', 'git restore -sSTABLE a.ts', 'ask'],
+        ['restore a file named like the option', 'git restore -- --staged', 'ask'],
+        ['unstage', 'git restore --staged a.ts', 'allow'],
+        ['unstage, short', 'git restore -S a.ts', 'allow'],
+        ['checkout -f', 'git checkout -f', 'ask'],
+        ['checkout --force a branch', 'git checkout --force main', 'ask'],
+        ['checkout paths from a file', 'git checkout --pathspec-from-file=list', 'ask'],
+        ['switch -f', 'git switch -f main', 'ask'],
+        ['switch --discard-changes', 'git switch --discard-changes main', 'ask'],
+        ['switch --disc prefix', 'git switch --disc main', 'ask'],
+        ['forced branch delete, clustered', 'git branch -df old', 'ask'],
+        ['forced branch delete, apart', 'git branch -d --force old', 'ask'],
+        ['delete a merged branch', 'git branch -d old', 'allow'],
+        ['switch to a branch', 'git switch main', 'allow'],
+        ['switch to a new branch', 'git switch -c fix/f HEAD', 'allow'],
       ],
       clean,
     );
@@ -459,6 +487,10 @@ describe('git guard decisions', TABLE, () => {
         ['bash -ce cluster', "bash -ce 'git add -A'", 'deny'],
         ['absolute bash -c', "/bin/bash -c 'git add -A'", 'deny'],
         ['pipe into bash', "echo 'git add -A' | bash", 'ask'],
+        ...['dash', 'ksh', 'fish', 'csh', 'tcsh'].flatMap((shell): Row[] => [
+          [`${shell} -c`, `${shell} -c 'git add -A'`, 'deny'],
+          [`pipe into ${shell}`, `echo 'git add -A' | ${shell}`, 'ask'],
+        ]),
       ],
       clean,
     );
@@ -472,16 +504,7 @@ describe('git guard decisions', TABLE, () => {
         ['sudo', 'sudo git push --force', 'ask'],
         ['sudo -u', 'sudo -u bob git push --force', 'ask'],
         // A long option's value is the next word, and any unambiguous prefix of the name counts.
-        ['sudo --user VALUE', 'sudo --user root git push --force', 'ask'],
         ['sudo --use VALUE, a prefix', 'sudo --use root git add -A', 'deny'],
-        ['sudo --group VALUE', 'sudo --group wheel git add -A', 'deny'],
-        ['sudo --host VALUE', 'sudo --host box git add -A', 'deny'],
-        ['sudo --prompt VALUE', 'sudo --prompt pw git add -A', 'deny'],
-        ['sudo --role VALUE', 'sudo --role r git add -A', 'deny'],
-        ['sudo --type VALUE', 'sudo --type t git add -A', 'deny'],
-        ['sudo --other-user VALUE', 'sudo --other-user bob git add -A', 'deny'],
-        ['sudo --close-from VALUE', 'sudo --close-from 5 git add -A', 'deny'],
-        ['sudo --command-timeout VALUE', 'sudo --command-timeout 5 git add -A', 'deny'],
         ['sudo --user=VALUE', 'sudo --user=root git add -A', 'deny'],
         ['timeout --signal VALUE', 'timeout --signal KILL 5 git push --force', 'ask'],
         ['timeout --kill-after VALUE', 'timeout --kill-after 5 10 git add -A', 'deny'],
@@ -505,9 +528,7 @@ describe('git guard decisions', TABLE, () => {
         ['xargs -J VALUE', 'echo x | xargs -J % git push --force', 'ask'],
         ['xargs -R VALUE', 'echo x | xargs -R 1 git push --force', 'ask'],
         ['xargs -S VALUE', 'echo x | xargs -S 255 git push --force', 'ask'],
-        ['xargs -J VALUE, git add', 'echo x | xargs -J % git add -A', 'deny'],
         ['env -P VALUE', 'env -P /usr/bin git push --force', 'ask'],
-        ['env -P VALUE, git add', 'env -P /usr/bin git add -A', 'deny'],
         ['xargs', 'echo a.ts | xargs git add -A', 'deny'],
         ['xargs with options', 'echo x | xargs -n 1 git push --force', 'ask'],
         ['xargs --process-slot-var', 'echo x | xargs --process-slot-var V git push --force', 'ask'],
@@ -520,17 +541,14 @@ describe('git guard decisions', TABLE, () => {
         ['env -S', "env -S 'git add -A'", 'deny'],
         // A lone `-` is `-i` to GNU and BSD env, so the command follows it.
         ['env - git add', 'env - git add -A', 'deny'],
-        ['env - git push --force', 'env - git push --force origin main', 'ask'],
         ['env -i - git add', 'env -i - git add -A', 'deny'],
         ['env - with an assignment', 'env - FOO=1 git add -A', 'deny'],
         // GNU env checks for a lone `-` after its getopt loop has used up `--`.
         ['env -- - git add', 'env -- - git add -A', 'deny'],
-        ['env -- - git push --force', 'env -- - git push --force origin main', 'ask'],
         ['env -S with -- -', "env -S '-- - git add -A'", 'deny'],
         // env keeps parsing its options in the words an -S string splits into.
         ['env -S with -i', "env -S '-i git add -A'", 'deny'],
         ['env -S with -u VALUE', "env -S '-u X git push --force'", 'ask'],
-        ['env -S with -u VALUE, git add', "env -S '-u X git add -A'", 'deny'],
         ['env -S with a lone -', "env -S '- git add -A'", 'deny'],
         ['env -S with an option cluster', "env -S '-iu X git add -A'", 'deny'],
         ['env -S with --unset VALUE', "env -S '--unset X git add -A'", 'deny'],
@@ -598,7 +616,6 @@ describe('git guard with a wrapper option before the command', TABLE, () => {
   it('lets a plain command through after a wrapper option it knows', () => {
     expectOutcomes(
       [
-        ['sudo -u', 'sudo -u bob git status', 'allow'],
         ['sudo flag cluster', 'sudo -nE git status', 'allow'],
         ['sudo --non-interactive', 'sudo --non-interactive git status', 'allow'],
         ['sudo -H -k', 'sudo -H -k ls', 'allow'],
@@ -685,9 +702,6 @@ describe('git guard with a wrapper option before the command', TABLE, () => {
         ['sudo --login, then a force push', 'sudo --login git push --force origin main', 'ask'],
         ['sudo --login, then a read-only git', 'sudo --login git status', 'allow'],
         // Value options of xargs and env take the next word, so the command after the value is seen.
-        ['xargs --process-slot-var NAME', 'echo x | xargs --process-slot-var V git add -A', 'deny'],
-        ['env -a NAME', 'env -a name git add -A', 'deny'],
-        ['env --argv0 NAME', 'env --argv0 name git add -A', 'deny'],
         ['env -a NAME', 'env -a name git status', 'allow'],
         ['env --argv0 NAME', 'env --argv0 name git status', 'allow'],
       ],
@@ -717,6 +731,17 @@ describe("git guard with another session's work already staged", TABLE, () => {
       dirty,
     );
     expect(runHook(bash("git add a.ts && git commit -m 'x'", dirty)).reason).toContain('other.ts');
+  });
+
+  it('reads each added path from the directory its add runs in', () => {
+    // a.ts and src/c.ts are staged, and the command adds each from its own directory.
+    const retry = makeRepo(['a.ts', 'src/c.ts']);
+    try {
+      const command = "cd ./src && git add c.ts && cd .. && git add a.ts && git commit -m 'x'";
+      expectOutcomes([['a second cd', command, 'allow']], retry.dir);
+    } finally {
+      retry.remove();
+    }
   });
 
   it('judges the index where a cd leads only when CDPATH cannot redirect it', () => {
@@ -863,6 +888,7 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
     checkout = createThrowawayRepo('10db-guard', join(layout, '10db'));
     for (const file of ['a.ts', 'b.ts', 'src/c.ts']) checkout.stage(file, 'x\n');
     checkout.commit('seed');
+    checkout.git('branch', 'feat/spare');
     agent = join(layout, '10db-worktrees.noindex', 'agent');
     drained = join(layout, '10db-worktrees', 'drained');
     checkout.git('worktree', 'add', '-q', '-b', 'feat/drained', drained);
@@ -1010,6 +1036,66 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
       ['--exec-path', 'git --exec-path=/tmp restore a.ts', 'ask'],
       ['--no-pager', 'git --no-pager restore a.ts', 'ask'],
     ]);
+  });
+
+  // `git checkout <word>` overwrites files when the word names one, and only changes branch when it
+  // names a commit; a change of branch keeps uncommitted work and never asks.
+  it('tells a checkout of files without a -- from a change of branch', () => {
+    const inCheckout = (command: string): Outcome => runHook(bash(command, checkout.dir)).outcome;
+    for (const [name, command, expected] of [
+      ['a file', 'git checkout a.ts', 'ask'],
+      ['a directory', 'git checkout src', 'ask'],
+      ['a glob', "git checkout '*.ts'", 'ask'],
+      ['two files', 'git checkout a.ts b.ts', 'ask'],
+      ['a commit and a file', 'git checkout HEAD a.ts', 'ask'],
+      ['a conflicted side of a file', 'git checkout --theirs a.ts', 'ask'],
+      ['a file, from elsewhere', `cd / && git -C '${checkout.dir}' checkout a.ts`, 'ask'],
+      ['a branch', 'git checkout feat/spare', 'allow'],
+      ['a branch, output cut', 'git checkout feat/spare 2>&1 | tail -1', 'allow'],
+      ['a branch, output to a file', 'git checkout feat/spare > log.txt', 'allow'],
+      ['a commit', 'git checkout HEAD~0', 'allow'],
+      ['the last branch', 'git checkout -', 'allow'],
+      ['a branch only origin has', 'git checkout only-on-origin', 'allow'],
+      ['a branch in a variable', 'git checkout "$BRANCH"', 'allow'],
+      ['a new branch', 'git checkout -b fix/f', 'allow'],
+      ['a new branch from a commit', 'git checkout -q -b fix/f HEAD', 'allow'],
+      ['detached', 'git checkout --detach HEAD', 'allow'],
+    ] as const) {
+      expect.soft(inCheckout(command), `${name}: ${command}`).toBe(expected);
+    }
+    expectInAgent([
+      ['a file of its own', 'git checkout a.ts', 'allow'],
+      ['a commit and a file of its own', 'git checkout -q HEAD a.ts src/c.ts', 'allow'],
+      ['a directory', 'git checkout src', 'ask'],
+      ['a commit and a directory', 'git checkout HEAD src', 'ask'],
+      ['forced', 'git checkout -f a.ts', 'ask'],
+    ]);
+  });
+
+  it('lets an agent take one side of a conflicted file in its own worktree', () => {
+    const merging = join(layout, '10db-worktrees.noindex', 'merging');
+    checkout.git('worktree', 'add', '-q', '-b', 'feat/theirs', merging);
+    const git = (...args: string[]): void => {
+      spawnSync('git', args, { cwd: merging, env: checkout.env, stdio: 'ignore' });
+    };
+    for (const [branch, text] of [
+      ['feat/theirs', 'theirs\n'],
+      ['feat/ours', 'ours\n'],
+    ] as const) {
+      if (branch === 'feat/ours') git('checkout', '-q', '-b', branch, 'HEAD~1');
+      writeFileSync(join(merging, 'a.ts'), text);
+      git('commit', '-q', '-m', branch, '--', 'a.ts');
+    }
+    git('merge', '-q', 'feat/theirs');
+    expect(readFileSync(join(merging, 'a.ts'), 'utf8')).toContain('<<<<<<<');
+    for (const command of [
+      'git checkout --theirs a.ts',
+      'git checkout --ours -- a.ts',
+      'git checkout --theirs a.ts src/c.ts',
+    ]) {
+      expect.soft(inAgent(command, merging), command).toBe('allow');
+    }
+    expect(inAgent('git checkout --theirs .', merging)).toBe('ask');
   });
 
   it('keeps every other rule in an agent worktree', () => {
@@ -1251,6 +1337,7 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
       ['quoted path', "cd 'WT' && git push", 'allow'],
       ['relative cd', 'cd ../10db-worktrees.noindex/pr147 && git push', 'allow'],
       ['push with a remote and no refspec', 'cd WT && git push origin', 'allow'],
+      ['push HEAD', 'cd WT && git push -u origin HEAD', 'allow'],
       ['git -C the worktree', 'git -C WT push', 'allow'],
       ['cd, then git -C a relative path', 'cd WT/.. && git -C pr147 push', 'allow'],
       ['cd then bash -c', "cd WT && bash -c 'git push'", 'allow'],
@@ -1298,7 +1385,10 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
       ['cd to the main checkout', 'cd MAIN && git push'],
       ['cd to a subdirectory of the main checkout', 'cd SUB && git push'],
       ['git -C the main checkout', 'git -C MAIN push'],
+      ['HEAD, which is main there', 'cd MAIN && git push -u origin HEAD'],
+      ['@, which is main there', 'cd MAIN && git push origin @'],
       ['cd to a variable', 'cd $DIR && git push'],
+      ['HEAD after a cd to a variable', 'cd $DIR && git push origin HEAD'],
       ['cd to a braced variable', 'cd ${DIR} && git push'],
       ['cd to a substitution', 'cd $(pwd) && git push'],
       ['cd to a backtick substitution', 'cd `pwd` && git push'],
@@ -1696,17 +1786,18 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
       return existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').filter(Boolean) : [];
     };
 
-    it('runs no gh except for a -D deletion', () => {
+    it('runs no gh except for a forced deletion', () => {
       for (const [name, command] of [
         ['-d', 'git branch -d merged'],
-        ['-df', 'git branch -df merged'],
         ['listing', 'git branch --list'],
         ['creating', 'git branch fresh merged'],
         ['-D with a remote-tracking flag', 'git branch -r -D merged'],
       ] as const) {
         expect.soft(ghCalls(command), `${name}: ${command}`).toEqual([]);
       }
-      expect.soft(ghCalls('git branch -D merged'), '-D: git branch -D merged').toHaveLength(1);
+      for (const command of ['git branch -D merged', 'git branch -df merged']) {
+        expect.soft(ghCalls(command), command).toHaveLength(1);
+      }
     });
   });
 

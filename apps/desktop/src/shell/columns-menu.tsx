@@ -3,7 +3,6 @@ import { IconColumns3 } from '@tabler/icons-react';
 import type { DataTableColumn, DataTableColumnToggle } from 'mantine-datatable';
 import type { ReactNode } from 'react';
 
-/** One column the Columns menu can hide or show. */
 export interface ColumnChoice {
   readonly accessor: string;
   readonly title: ReactNode;

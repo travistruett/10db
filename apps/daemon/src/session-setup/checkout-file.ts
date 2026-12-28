@@ -1,16 +1,9 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { realPathOrNull } from '../guard';
 import { readRepoFileBytesIn, RepoConfigFileError, type RepoFileBytes } from '../sessions';
 
 const BEHIND_A_LINK = 'it lies behind a link';
-
-function realDir(path: string): string | null {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Reads `relative` under a checkout a lane can write, or returns null when it is absent. The file's folder
@@ -25,14 +18,14 @@ export function readCheckoutFile(
 ): RepoFileBytes | null {
   const path = join(checkoutReal, relative);
   const expected = dirname(path);
-  const before = realDir(expected);
+  const before = realPathOrNull(expected);
   if (before === null) return null;
   if (before !== expected) throw new RepoConfigFileError(BEHIND_A_LINK);
   // Opened refusing a link anywhere past the checkout: the checks by path around it can't see a
   // folder swapped for a link and back while the open goes through it.
   const read = readRepoFileBytesIn(checkoutReal, relative, maxBytes);
   if (read === null) return null;
-  if (realDir(expected) !== expected) throw new RepoConfigFileError(BEHIND_A_LINK);
+  if (realPathOrNull(expected) !== expected) throw new RepoConfigFileError(BEHIND_A_LINK);
   let now;
   try {
     now = lstatSync(path);

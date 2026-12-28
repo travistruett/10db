@@ -17,6 +17,8 @@ export interface LaneDriver {
     url: string,
     viewport: ScreenViewport | undefined,
     signal: AbortSignal,
+    /** What is left of the call's budget when asked; absent, the whole of a navigation's. */
+    msLeft?: () => number,
   ): Promise<BrowserAnswer>;
   snapshot(signal: AbortSignal): Promise<BrowserAnswer>;
   act(

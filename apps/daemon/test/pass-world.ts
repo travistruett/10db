@@ -1,18 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  mintId,
   PASS_SIGN_OFF_CHOICE,
-  type ChatId,
+  WHOLE_PROJECT_PAGE,
   type PassId,
   WorkstreamState,
   type PassTurnDto,
   type ProjectInput,
   type TaskDto,
   type WorkstreamId,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   createStore,
@@ -20,30 +17,37 @@ import {
   getBatch,
   getTask,
   getWorkstreamRow,
-  insertChat,
-  insertConversation,
   insertInboxItem,
   insertPassTurn,
   listPassTasks,
   openDatabase,
+  openHolds,
   openPassTurn,
+  schema,
   transitionWorkstream,
 } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import {
   createDeliveryJobs,
   createPassCopyRuns,
   type PassCopyRuns,
-  type PassOpened,
   type PutBackKeptWork,
 } from '../src/delivery';
 import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
 import { createInboxService } from '../src/inbox';
 import { silentLogger } from '../src/log';
-import type { PassWorkDeps, SignOffDeps } from '../src/pass';
+import {
+  grantSharedHold,
+  keepHold,
+  keepTurnWork,
+  type PassWorkDeps,
+  type SignOffDeps,
+} from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
 import { copyFolderOf, openPassInCopy as openPass, QUIET_COPY_DEPS } from './open-pass-in-copy';
 import { SetupPhase, timedSetup } from './setup-timing';
+import { writeIn } from './fixtures';
 
 // A Workbench pass in its own copy of a real repository, with a real database: two pages, Settings and
 // People, a shared `src` area and a `deps` hazard, for the tests of a pass's work in its copy.
@@ -92,8 +96,7 @@ const undescribed: SignOffDeps['describePage'] = () => Promise.resolve(null);
 
 export interface PassWorld {
   readonly h: DeliveryHarness;
-  readonly opened: PassOpened;
-  /** The pass's branch. */
+  readonly opened: PassOpenedDto;
   readonly branch: string;
   /** The folder of the pass's copy, where its pages' files are. */
   readonly copy: string;
@@ -117,12 +120,15 @@ export interface PassWorld {
   git$(...args: string[]): string;
   /** Commits a file on the pass's branch in the copy, as the builder's own hand commit does; the commit. */
   commit(path: string, content?: string): string;
-  /** The task's run. */
   runOf(task: TaskDto): WorkstreamId;
   /** Starts the task's next turn, as a message going into its session does, or answers the open one. */
   startTurn(task: TaskDto): PassTurnDto;
   /** Ends the turn as Ready. */
   endTurn(turn: PassTurnDto): void;
+  /** `task` takes a turn in which `edit` writes; holding `src` when `shared`, kept at the turn's end. */
+  turn(task: TaskDto, edit: () => void, shared?: boolean): Promise<void>;
+  /** The subjects of the commits the pass's branch has since its start, oldest first. */
+  landed(): string[];
   /** The page's run waits on the builder with an open `check` item, as a Ready page does. */
   ready(task: TaskDto): void;
   /**
@@ -142,12 +148,17 @@ export async function openPassWorld(
     readonly project?: Partial<ProjectInput>;
     /** The pass's page cap; else the default. */
     readonly pageCap?: number;
+    /** The harness's `outlivesTest`, for a world a suite opens once. */
+    readonly outlivesTest?: boolean;
     /** Join the Board task (default), create the page in the pass, or leave it on the Board. */
     readonly people?: 'join' | 'create' | 'park';
   } = {},
 ): Promise<PassWorld> {
   const { h, settings, boardPeople } = timedSetup(SetupPhase.World, () => {
-    const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
+    const h = createDeliveryHarness(
+      { ...PASS_PROJECT, ...opts.project },
+      { outlivesTest: opts.outlivesTest ?? false },
+    );
     publish(h, PAGE_FILES);
     const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
     const boardPeople =
@@ -170,7 +181,7 @@ export async function openPassWorld(
           ...(boardPeople === null ? { pages: ['people'] } : {}),
           ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
         },
-        { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
+        { putBack: opts.putBack ?? nothingKept },
         copies,
       ),
     ),
@@ -189,17 +200,13 @@ export async function openPassWorld(
 /** What a pass world shares whatever its pages: the copy's writes, the turns and the restart. */
 function bindWorld(
   h: DeliveryHarness,
-  opened: PassOpened,
+  opened: PassOpenedDto,
   copies: PassCopyRuns,
 ): Omit<PassWorld, 'settings' | 'people'> {
   const copy = copyFolderOf(h.ctx, opened);
   const branch = getBatch(h.store.db, opened.batch.id).branch;
   if (branch === null) throw new Error('the pass copy has no branch');
-  const write = (path: string, content: string): void => {
-    const file = join(copy, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content);
-  };
+  const write = (rel: string, text: string) => writeIn(copy, rel, text);
   const reopened: (() => void)[] = [];
   const committed: PassId[] = [];
   const record = (passId: PassId): void => {
@@ -210,22 +217,37 @@ function bindWorld(
     if (id === null) throw new Error(`${task.title} has no run`);
     return id;
   };
+  const startTurn = (task: TaskDto): PassTurnDto =>
+    h.state.write(
+      (c) =>
+        openPassTurn(c.tx, task.id) ??
+        insertPassTurn(c, {
+          taskId: task.id,
+          workstreamId: runOf(task),
+          sessionId: null,
+          messageId: null,
+        }),
+    );
+  const endTurn = (turn: PassTurnDto): void => {
+    h.state.write((c) => endPassTurn(c, turn.id, { ending: 'ready', replyBody: null }));
+  };
+  const deps: WorldDeps = {
+    state: h.state,
+    git: h.git,
+    inbox: h.inbox,
+    jobs: h.jobs,
+    logger: silentLogger,
+    clock: h.ctx.clock,
+    describePage: undescribed,
+    committed: record,
+  };
   return {
     h,
     opened,
     branch,
     copy,
     copies,
-    deps: {
-      state: h.state,
-      git: h.git,
-      inbox: h.inbox,
-      jobs: h.jobs,
-      logger: silentLogger,
-      clock: h.ctx.clock,
-      describePage: undescribed,
-      committed: record,
-    },
+    deps,
     committed,
     write,
     arrange: (run) => h.git.operation(run),
@@ -237,20 +259,26 @@ function bindWorld(
       return h.gitAt(copy, 'rev-parse', 'HEAD');
     },
     runOf,
-    startTurn: (task) =>
-      h.state.write(
-        (c) =>
-          openPassTurn(c.tx, task.id) ??
-          insertPassTurn(c, {
-            taskId: task.id,
-            workstreamId: runOf(task),
-            sessionId: null,
-            messageId: null,
-          }),
-      ),
-    endTurn: (turn) => {
-      h.state.write((c) => endPassTurn(c, turn.id, { ending: 'ready', replyBody: null }));
+    startTurn,
+    endTurn,
+    async turn(task, edit, shared = false) {
+      const open = startTurn(task);
+      const ws = runOf(task);
+      if (shared) {
+        const granted = await grantSharedHold(deps, { workstreamId: ws, area: 'src' });
+        if (!granted?.ok) throw new Error('src was not granted');
+      }
+      edit();
+      for (const hold of openHolds(h.store.db, opened.pass.id))
+        if (hold.taskId === task.id) await keepHold(deps, { claimId: hold.claimId });
+      endTurn(open);
+      await keepTurnWork(deps, { workstreamId: ws, turnId: open.id });
     },
+    landed: () =>
+      h
+        .git$('log', '--reverse', '--format=%s', `${opened.pass.startSha}..${branch}`)
+        .split('\n')
+        .filter(Boolean),
     ready: (task) => {
       const ws = runOf(task);
       h.state.write((ctx) => {
@@ -309,37 +337,21 @@ function bindWorld(
 export interface WholeProjectWorld extends PassWorld {
   /** The pass's one task, whose page is the whole project; `settings` and `people` are it too. */
   readonly task: TaskDto;
-  readonly chatId: ChatId;
 }
 
 /**
- * A pass of one in its own copy of a real repository and database, opened for a chat as Do It opens it. The
- * project has the Settings, People and shared `src` areas and the `deps` hazard, but the pass holds none of them.
+ * A stored pass of one in its own copy of a real repository and database. The project has the Settings,
+ * People and shared `src` areas and the `deps` hazard, but the pass holds none of them. Nothing opens one
+ * any more, so it is opened on a page and its task and claim then name the whole project.
  */
 export async function openWholeProjectWorld(
   opts: {
     readonly project?: Partial<ProjectInput>;
   } = {},
 ): Promise<WholeProjectWorld> {
-  const chatId = mintId('Chat');
   const h = timedSetup(SetupPhase.World, () => {
     const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
     publish(h, WHOLE_PROJECT_FILES);
-    h.store.write((ctx) => {
-      const conv = insertConversation(ctx, {
-        projectId: h.project.id,
-        owner: { kind: ConversationOwnerKind.Chat, id: chatId },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      });
-      insertChat(ctx, {
-        id: chatId,
-        projectId: h.project.id,
-        conversationId: conv.id,
-        title: 'A chat',
-        tabPosition: 0,
-      });
-    });
     return h;
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
@@ -348,18 +360,19 @@ export async function openWholeProjectWorld(
     h.git.operation(() =>
       openPass(
         h.ctx,
-        {
-          projectId: h.project.id,
-          name: 'Knock it out',
-          taskIds: [],
-          wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-        },
-        { leaseMs: 60_000, putBack: nothingKept },
+        { projectId: h.project.id, name: 'Knock it out', taskIds: [], pages: ['settings'] },
+        { putBack: nothingKept },
         copies,
       ),
     ),
   );
-  const [task] = listPassTasks(h.store.db, opened.pass.id);
-  if (!task) throw new Error('the pass of one made no task');
-  return { ...bindWorld(h, opened, copies), settings: task, people: task, task, chatId };
+  const [made] = listPassTasks(h.store.db, opened.pass.id);
+  if (!made) throw new Error('the pass of one made no task');
+  h.store.write((ctx) => {
+    const areas = [WHOLE_PROJECT_PAGE.name];
+    ctx.tx.update(schema.tasks).set({ areas }).where(eq(schema.tasks.id, made.id)).run();
+    ctx.tx.update(schema.claims).set({ name: WHOLE_PROJECT_PAGE.name }).run();
+  });
+  const task = getTask(h.store.db, made.id);
+  return { ...bindWorld(h, opened, copies), settings: task, people: task, task };
 }

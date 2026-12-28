@@ -31,6 +31,10 @@ const ENDLESS: readonly (readonly [string, string])[] = [
   ['a node busy loop', "node -e 'for(;;){}' &"],
   ['a perl busy loop', "perl -e '1 while 1' &"],
   ['coproc', 'coproc while :; do :; done'],
+  ['a shell flag between -c and its script', "bash -c -e 'yes' &"],
+  ['a -c cluster that takes an option name first', "bash -ceuo pipefail 'yes' &"],
+  ['a fish script', "fish -c 'yes' &"],
+  ['a csh script', "csh -c 'yes' &"],
   ['nice with a niceness', 'nice -n 19 yes > /dev/null &'],
   ['nice with a joined niceness', 'nice -n19 yes > /dev/null &'],
   ['env with a cleared environment', 'env -i yes &'],
@@ -135,10 +139,5 @@ describe('startsEndlessBackgroundLoop for a command the Bash tool runs in the ba
         .soft(startsEndlessBackgroundLoop(command, { background: true }), `allows ${name}`)
         .toBe(false);
     }
-  });
-
-  it('reads a foreground command as before when the flag is off', () => {
-    expect(startsEndlessBackgroundLoop('while :; do :; done', { background: false })).toBe(false);
-    expect(startsEndlessBackgroundLoop('yes &', { background: false })).toBe(true);
   });
 });

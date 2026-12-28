@@ -7,7 +7,6 @@ import { Effort } from './states';
 // A second opinion: the builder asks another model, on an account they pick, to review a session's work, poke
 // holes in it or answer a question. The agent only drafts the brief; nothing is sent until the builder asks.
 
-/** What the reviewer is asked to do. */
 export const SecondOpinionLens = {
   Review: 'review',
   PokeHoles: 'poke_holes',

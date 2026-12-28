@@ -10,12 +10,10 @@ import { batchCopyId, getProject, type DbReader } from '@10db/db';
 
 export class CopyJournalMissingError extends Error {
   override readonly name = 'CopyJournalMissingError';
-  readonly batchId: BatchId;
   constructor(batchId: BatchId, detail: string) {
     super(
       `The separate copy of batch ${batchId} can't be used (${detail}), so nothing runs in it.`,
     );
-    this.batchId = batchId;
   }
 }
 

@@ -276,7 +276,6 @@ function mediaCounts(files: readonly SlackUploadFile[]) {
 export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicturePost {
   /** Passes with a post under way: a sign-off during an upload never posts twice. */
   const posting = new Set<PassId>();
-  /** Tasks with a post under way. */
   const postingTasks = new Set<TaskId>();
   const announcedWhilePosting = new Set<TaskId>();
 

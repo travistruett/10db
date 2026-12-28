@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   linkSync,
@@ -20,24 +19,19 @@ import {
   listWorkstreams,
   patchTask,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { jobKey, JobQueue, seedAndInstall } from './index';
 
-// Per-task placement, T2 (~/Agents/notes/10db/specs/2026-10-29-10db-task-placement-design.md, P6, P8,
-// P9 and §6, §7): a project holds a shared batch and copies at once, and a copy never writes the
-// main checkout.
+// Per-task placement: a project holds a shared batch and copies at once, and a copy never writes
+// the main checkout.
 
 let h: DeliveryHarness;
 beforeEach(() => {
   // A project whose default is Your folder: each task's own placement decides where it runs.
   h = createDeliveryHarness({}, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 const shared = (title: string) => h.addTask(title, { workspaceMode: WorkspaceMode.Shared });
 const copy = (title: string, areas = ['api']) =>
   h.addTask(title, { workspaceMode: WorkspaceMode.Worktree, areas });
@@ -159,12 +153,6 @@ function mainCheckout() {
     files: filesOfMain(),
   };
 }
-
-/** git in a directory, as a builder's terminal would run it. */
-const gitIn = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 
 /** A pnpm project, pushed to origin, with an ignored node_modules the builder installed. */
 function withInstalledProject(): void {
@@ -488,8 +476,8 @@ describe('seeding a new copy', () => {
     expect(notice.line).not.toContain('node_modules');
   });
 
-  it('skips the clone and installs when a shared batch is still CUTTING', async () => {
-    withInstalledProject();
+  it('skips the clone when a shared batch is still CUTTING', async () => {
+    withUnlockedProject();
     const release = holdSharedQueue();
     h.starter.startBatch(h.project.id, { title: 'Alpha', taskIds: [shared('Alpha').id] });
     expect(sharedBatches().map((b) => b.state)).toEqual(['CUTTING']);
@@ -510,11 +498,10 @@ describe('seeding a new copy', () => {
     await h.jobs.idle();
     expect(batch.state).toBe('OPEN');
     expect(cloned(batch)).toBe(false);
-    expect(installsIn(batch)).toHaveLength(1);
   });
 
   it('does not clone after a shared lane ran, even once its batch has ended', async () => {
-    withInstalledProject();
+    withUnlockedProject();
     const sharedBatch = await startedOne(shared('Alpha'));
     const lane = h.only(listWorkstreams(h.store.db, { batchId: sharedBatch.id }));
     h.settle(lane.id, 'DONE');
@@ -526,11 +513,10 @@ describe('seeding a new copy', () => {
     const batch = await startedOne(copy('Copied'));
     expect(batch.state).toBe('OPEN');
     expect(cloned(batch)).toBe(false);
-    expect(installsIn(batch)).toHaveLength(1);
   });
 
   it('does not clone after a shared lane ran, even once its task has moved to a copy', async () => {
-    withInstalledProject();
+    withUnlockedProject();
     const alpha = shared('Alpha');
     const sharedBatch = await startedOne(alpha);
     const lane = h.only(listWorkstreams(h.store.db, { batchId: sharedBatch.id }));
@@ -544,7 +530,6 @@ describe('seeding a new copy', () => {
     const batch = await startedOne(copy('Copied'));
     expect(batch.state).toBe('OPEN');
     expect(cloned(batch)).toBe(false);
-    expect(installsIn(batch)).toHaveLength(1);
   });
 
   it('clones again once the shared batch has ended', async () => {

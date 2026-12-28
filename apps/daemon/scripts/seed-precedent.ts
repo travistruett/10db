@@ -6,8 +6,9 @@ import {
   ProgramKey,
   ProjectId,
 } from '@10db/contracts';
-import { approvePrecedent, createStore, openDatabase } from '@10db/db';
+import { approvePrecedent } from '@10db/db';
 import { z } from 'zod';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds one active standing approval for the project Trust end-to-end check. The builder makes one by answering
@@ -23,10 +24,7 @@ const Seed = z.object({
   scope: z.enum(PrecedentScope).default(PrecedentScope.Project),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-precedent.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-precedent.ts', Seed);
 store.write((ctx) =>
   approvePrecedent(ctx, {
     projectId: seed.projectId,

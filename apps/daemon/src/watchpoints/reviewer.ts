@@ -34,12 +34,6 @@ export type ReviewerAsk = (
   opts: { readonly timeoutMs: number; readonly signal?: AbortSignal },
 ) => Promise<{ readonly text: string; readonly account: AccountId; readonly model: string }>;
 
-/** A principle as the reviewer is shown it: its id to cite, and its words. */
-export interface ReviewerPrinciple {
-  readonly id: string;
-  readonly statement: string;
-}
-
 const REVIEWER_SYSTEM = [
   'You are a reviewer with no stake in this work: you have never seen the task that produced the change and you did not write it.',
   'A watchpoint, which the builder set up to watch part of their code, matched the change below. Judge it against the watchpoint and the builder’s principles.',
@@ -54,7 +48,7 @@ const replyShape = (nonce: string): string =>
 /** What the reviewer reads: the watchpoint, the principles, and the hit's diff, each fenced as data. */
 export function reviewerPrompt(input: {
   readonly hit: WatchpointHit;
-  readonly principles: readonly ReviewerPrinciple[];
+  readonly principles: readonly string[];
   readonly files: readonly string[];
   readonly more: number;
   readonly diff: string;
@@ -79,9 +73,7 @@ export function reviewerPrompt(input: {
     '',
     'The builder’s principles:',
     fenced(
-      input.principles.length === 0
-        ? '(none)'
-        : input.principles.map((p) => `- ${p.statement}`).join('\n'),
+      input.principles.length === 0 ? '(none)' : input.principles.map((p) => `- ${p}`).join('\n'),
     ),
     '',
     `Changed files:\n${fenced(files.join('\n'))}`,
@@ -163,7 +155,7 @@ export function parseReviewerReply(text: string, nonce: string): ReviewerAnswer 
 interface ReviewDeps {
   readonly ask: ReviewerAsk;
   readonly read: WatchpointChangeReader;
-  readonly principles: readonly ReviewerPrinciple[];
+  readonly principles: readonly string[];
   /** Ends every review at once, as a stop of the run does. */
   readonly signal?: AbortSignal;
 }

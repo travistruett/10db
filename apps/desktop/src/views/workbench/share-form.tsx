@@ -10,10 +10,8 @@ import {
 } from '@10db/contracts';
 import {
   Alert,
-  Anchor,
   Autocomplete,
   Button,
-  Group,
   PasswordInput,
   SegmentedControl,
   Select,
@@ -21,15 +19,15 @@ import {
   Text,
 } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
 import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { useCreateReviewLink } from '../../daemon/review-link-queries';
 import { SettingsSectionKey } from '../settings/sections';
+import { ModalActions } from '../../shell/modal-actions';
+import { SettingsLink } from '../settings/settings-link';
 
-/** The page the dialog is for. */
 export interface ShareTarget {
   readonly passId: PassId;
   readonly taskId: TaskId;
@@ -102,15 +100,9 @@ function Refusal({
             {fix.label}
           </Button>
         ) : (
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link {...props} to="/settings/$section" params={{ section: fix.section }} />
-            )}
-            onClick={onClose}
-          >
+          <SettingsLink section={fix.section} onClick={onClose}>
             {fix.label}
-          </Anchor>
+          </SettingsLink>
         )}
       </Stack>
     </Alert>
@@ -250,7 +242,7 @@ export function ShareForm({
           {create.error.message}
         </Text>
       ) : null}
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         <Button variant="default" onClick={onClose}>
           Cancel
         </Button>
@@ -267,7 +259,7 @@ export function ShareForm({
         >
           Make Link
         </Button>
-      </Group>
+      </ModalActions>
     </>
   );
 }

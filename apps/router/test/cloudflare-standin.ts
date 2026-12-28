@@ -13,7 +13,7 @@ export interface StandinTunnel {
   ingress: Map<string, string>;
 }
 
-export interface CloudflareStandin {
+interface CloudflareStandin {
   accountId: string;
   zoneId: string;
   tunnels: Map<string, StandinTunnel>;

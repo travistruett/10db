@@ -31,25 +31,9 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
     />
+    <link rel="stylesheet" href="/site.css" />
     <style>
       /* The site commits to Selenized light; the product always shows in Selenized dark, as it ships. */
-      :root {
-        --bg0: #fbf3db;
-        --bg1: #ece3cc;
-        --bg2: #d5cdb6;
-        --dim: #909995;
-        --fg0: #53676d;
-        --fg1: #3a4d53;
-        --red: #d2212d;
-        --green: #489100;
-        --yellow: #ad8900;
-        --blue: #0072d4;
-        --cyan: #009c8f;
-        --orange: #c25d1e;
-        --violet: #8762c6;
-        --shadow: rgba(16, 60, 72, 0.22);
-        color-scheme: light;
-      }
       .app {
         --bg0: #103c48;
         --bg1: #184956;
@@ -62,7 +46,6 @@
         --yellow: #dbb32d;
         --blue: #4695f7;
         --cyan: #41c7b9;
-        --orange: #ed8649;
         --violet: #af88eb;
         --hover: #22525f;
         color: var(--fg0);
@@ -70,31 +53,9 @@
           -apple-system, BlinkMacSystemFont, 'SF Pro Text', Geist, 'Segoe UI', sans-serif;
         -webkit-font-smoothing: antialiased;
       }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg0);
-        color: var(--fg0);
-        font:
-          16px/1.6 Geist,
-          ui-sans-serif,
-          system-ui,
-          -apple-system,
-          sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      a {
-        color: var(--blue);
-        text-decoration: none;
-      }
       p,
       li {
         text-wrap: pretty;
-      }
-      a:hover {
-        text-decoration: underline;
       }
       button {
         font: inherit;
@@ -114,52 +75,13 @@
         stroke-linecap: round;
         stroke-linejoin: round;
       }
-      .wrap {
-        max-width: 1240px;
-        margin: 0 auto;
-        padding-left: max(28px, env(safe-area-inset-left, 0px));
-        padding-right: max(28px, env(safe-area-inset-right, 0px));
-      }
 
       header {
         position: relative;
         z-index: 5;
       }
-      header .wrap {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 72px;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        color: var(--fg1);
-        font-weight: 700;
-        font-size: 19px;
-        letter-spacing: -0.01em;
-      }
-      .brand:hover {
-        text-decoration: none;
-      }
-      .brand .wordmark {
-        display: block;
-        height: 27px;
-        width: auto;
-      }
       nav.top {
-        display: flex;
-        gap: 24px;
-        font-size: 15px;
         align-items: center;
-      }
-      nav.top a {
-        color: var(--fg0);
-      }
-      nav.top .gh {
-        color: var(--fg1);
-        font-weight: 600;
       }
 
       /* buttons */
@@ -282,9 +204,6 @@
         font-size: clamp(2.7rem, 5.6vw, 4.6rem);
         line-height: 1;
         letter-spacing: -0.045em;
-      }
-      .headline {
-        position: relative;
       }
       .byline {
         margin: 0 0 34px;
@@ -434,6 +353,21 @@
         display: grid;
         place-items: center;
       }
+      .ptile.site {
+        background: #41c7b9;
+        color: #103c48;
+      }
+      .ptile.org {
+        background: #af88eb;
+        color: #103c48;
+      }
+      .row .ptile {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        font-size: 8.5px;
+      }
       .proj svg {
         margin-left: auto;
         width: 13px;
@@ -485,11 +419,12 @@
       }
       .glance {
         display: grid;
-        grid-template-columns: repeat(5, minmax(112px, 1fr));
+        grid-template-columns: repeat(5, minmax(max-content, 1fr));
         gap: 10px;
         margin-bottom: 20px;
       }
       .tile {
+        min-width: 112px;
         background: var(--bg1);
         border-radius: 10px;
         padding: 10px 12px;
@@ -500,6 +435,11 @@
         font-weight: 600;
         color: var(--fg1);
         line-height: 1.15;
+      }
+      .tile small {
+        font-size: 11.5px;
+        font-weight: 400;
+        color: var(--dim);
       }
       .tile span {
         display: flex;
@@ -517,6 +457,11 @@
         flex: none;
         display: inline-block;
       }
+      .tile span i.swatch {
+        width: 12px;
+        border-radius: 3px;
+        background: repeating-linear-gradient(135deg, var(--blue) 0 4px, var(--bg2) 4px 8px);
+      }
       .tile.zero b,
       .tile.zero span {
         color: var(--dim);
@@ -527,13 +472,6 @@
         color: var(--fg1);
         margin: 0 0 8px;
       }
-      .sect em {
-        font-style: normal;
-        font-weight: 400;
-        color: var(--dim);
-        margin-left: 6px;
-        font-size: 12.5px;
-      }
       .rows {
         background: var(--bg1);
         border-radius: 10px;
@@ -541,19 +479,18 @@
       }
       .row {
         display: grid;
-        grid-template-columns: 90px minmax(0, 1fr);
-        gap: 14px;
-        padding: 11px 14px;
-        align-items: start;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 14px;
+        padding: 10px 14px;
+        align-items: baseline;
         box-shadow: inset 0 -1px 0 var(--bg0);
       }
       .row:last-child {
         box-shadow: none;
       }
-      .row .k {
+      .row .ago {
         font-size: 11px;
-        font-weight: 600;
-        padding-top: 2px;
+        color: var(--dim);
       }
       .row .t {
         font-size: 13px;
@@ -564,22 +501,14 @@
         text-overflow: ellipsis;
       }
       .row .s {
+        display: flex;
+        align-items: center;
+        gap: 7px;
         font-size: 11.5px;
-        color: var(--dim);
+        color: var(--fg0);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-      }
-      .ring {
-        display: inline-block;
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--yellow);
-        box-shadow:
-          0 0 0 2px var(--bg1),
-          0 0 0 3.2px var(--yellow);
-        flex: none;
       }
       .pbar {
         display: flex;
@@ -589,6 +518,14 @@
         font-size: 13px;
         color: var(--fg1);
         font-weight: 500;
+      }
+      .pbar em {
+        flex: none;
+        width: 74px;
+        font-style: normal;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--yellow);
       }
       .pbar .bars {
         flex: 1;
@@ -787,12 +724,6 @@
       .tstatus i {
         font-style: normal;
         color: var(--dim);
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .ttab .run,
-        .cursor {
-          animation: none;
-        }
       }
 
       /* features: a spine between the rail and the content ties them together.
@@ -1026,7 +957,6 @@
       }
       .cap {
         font-size: 13.5px;
-        color: var(--dim);
         margin-top: 10px;
         line-height: 1.5;
       }
@@ -1039,17 +969,11 @@
       .card {
         border-radius: 14px;
         padding: 18px;
-        box-shadow:
-          0 24px 60px -20px var(--shadow),
-          0 0 0 1px rgba(16, 60, 72, 0.3);
         background: var(--bg0);
         min-width: 0;
         font-size: 13px;
         line-height: 1.5;
         overflow: hidden;
-      }
-      .card.raise {
-        background: var(--bg1);
       }
       .card h5 {
         margin: 0 0 12px;
@@ -1071,29 +995,13 @@
         white-space: nowrap;
       }
       /* Tinted with coloured text, as Mantine's light Badge variant draws them in the app. */
-      .b-blue {
-        background: color-mix(in srgb, var(--blue) 18%, transparent);
-        color: var(--blue);
-      }
       .b-green {
         background: color-mix(in srgb, var(--green) 18%, transparent);
         color: var(--green);
       }
-      .b-yellow {
-        background: color-mix(in srgb, var(--yellow) 18%, transparent);
-        color: var(--yellow);
-      }
-      .b-red {
-        background: color-mix(in srgb, var(--red) 18%, transparent);
-        color: var(--red);
-      }
       .b-violet {
         background: color-mix(in srgb, var(--violet) 18%, transparent);
         color: var(--violet);
-      }
-      .b-cyan {
-        background: color-mix(in srgb, var(--cyan) 18%, transparent);
-        color: var(--cyan);
       }
       .b-lite {
         background: var(--bg2);
@@ -1109,16 +1017,6 @@
       }
       .kv dd {
         margin: 0;
-        color: var(--fg1);
-      }
-      .why {
-        margin-top: 12px;
-        background: var(--bg1);
-        border-radius: 9px;
-        padding: 10px 12px;
-        color: var(--fg0);
-      }
-      .why b {
         color: var(--fg1);
       }
       .step {
@@ -1138,27 +1036,6 @@
         margin-left: auto;
         font-size: 12px;
       }
-      .mini {
-        font:
-          11.5px/1.6 'Geist Mono',
-          ui-monospace,
-          monospace;
-        background: var(--bg1);
-        border-radius: 8px;
-        padding: 10px 12px;
-        color: var(--fg0);
-        white-space: pre;
-        overflow-x: auto;
-      }
-      .mini .a {
-        color: var(--green);
-      }
-      .mini .r {
-        color: var(--red);
-      }
-      .mini .c {
-        color: var(--dim);
-      }
 
       /* closing */
       .closing {
@@ -1173,9 +1050,6 @@
         letter-spacing: -0.04em;
         font-weight: 600;
         max-width: 14em;
-      }
-      .closing h2 span {
-        font-weight: 300;
       }
       .closing p {
         margin: 0 auto 36px;
@@ -1193,29 +1067,15 @@
         margin-top: 16px;
         font-size: 14px;
       }
-      footer .wrap {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px 24px;
-        justify-content: space-between;
-        padding-block: 28px 44px;
-        font-size: 14px;
-        color: var(--dim);
-        box-shadow: inset 0 1px 0 var(--bg1);
+      .closing .alt {
+        margin: 56px auto 14px;
+        font-size: 15px;
       }
-      footer nav {
-        display: flex;
-        gap: 22px;
-      }
-      footer nav a {
-        color: var(--dim);
-      }
-
-      h2 {
-        letter-spacing: -0.03em;
-        line-height: 1.06;
-        font-weight: 600;
-        font-size: clamp(2.2rem, 4.4vw, 3.6rem);
+      .closing .alt a {
+        color: var(--fg1);
+        text-decoration: underline;
+        text-decoration-color: var(--bg2);
+        text-underline-offset: 3px;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -1230,7 +1090,6 @@
           gap: 0;
         }
         .frail {
-          position: sticky;
           top: 0;
           z-index: 4;
           flex-direction: row;
@@ -1241,8 +1100,7 @@
           margin: 0 -4px 40px;
           scrollbar-width: none;
         }
-        .frail .lead,
-        .frail .illus {
+        .frail .lead {
           display: none;
         }
         .frail {
@@ -1295,7 +1153,6 @@
         .hero-shot .win {
           left: 0;
           top: 0;
-          transform: none;
           width: 760px;
           height: 500px;
         }
@@ -1527,9 +1384,6 @@
       .card.ext {
         background: #ffffff;
         color: #1d1c1d;
-        box-shadow:
-          0 24px 60px -20px var(--shadow),
-          0 0 0 1px rgba(29, 28, 29, 0.12);
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         padding: 0;
       }
@@ -1788,8 +1642,6 @@
         margin-top: 12px;
       }
       .page {
-        background: #fbfbf8;
-        border-radius: 10px;
         padding: 18px 20px;
         color: #1f2a30;
         display: grid;
@@ -1839,7 +1691,8 @@
         outline-offset: 3px;
       }
       .pbtn em,
-      .chip em {
+      .chip em,
+      .sh-note em {
         font-style: normal;
         display: inline-grid;
         place-items: center;
@@ -1896,10 +1749,6 @@
         color: #1d1c1d;
         font-weight: 600;
       }
-      .share .page {
-        background: none;
-        border-radius: 0;
-      }
       .sh-note {
         display: flex;
         gap: 10px;
@@ -1913,16 +1762,6 @@
       }
       .sh-note em {
         flex: none;
-        font-style: normal;
-        display: inline-grid;
-        place-items: center;
-        width: 17px;
-        height: 17px;
-        border-radius: 50%;
-        background: #4695f7;
-        color: #fff;
-        font-size: 10.5px;
-        font-weight: 700;
         margin-top: 1px;
       }
       .sh-note small {
@@ -1946,31 +1785,45 @@
       }
 
       /* Knowledge */
+      .iv .next {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--yellow);
+      }
+      .iv .saw,
+      .iv .ask {
+        margin: 0;
+      }
+      .iv .ask {
+        margin: 4px 0 18px;
+        color: var(--fg1);
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
       .kn {
-        padding: 14px 16px;
+        padding: 18px 18px 9px;
       }
       .kr {
-        display: grid;
-        grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.1fr);
+        display: flex;
+        justify-content: space-between;
         gap: 12px;
         align-items: center;
-        padding: 9px 6px;
-        font-size: 12.5px;
+        padding: 9px 0;
         box-shadow: inset 0 -1px 0 var(--bg1);
       }
       .kr > span:first-child {
         color: var(--fg1);
       }
-      .kh {
-        font-size: 11px;
-        color: var(--dim);
-      }
-      .kh > span:first-child {
-        color: var(--dim);
-      }
-      .kr > b {
-        font-weight: 500;
+      .kr > .tag {
+        flex: none;
+        padding: 1px 9px;
+        border-radius: 999px;
+        background: var(--bg1);
         color: var(--cyan);
+        font-size: 11.5px;
+        font-weight: 500;
       }
       .kr:last-child {
         box-shadow: none;
@@ -2027,19 +1880,8 @@
         box-shadow: none;
         margin-top: 6px;
       }
-      .illus {
-        font-size: 12.5px;
-        color: var(--dim);
-        margin: 14px 0 0 14px;
-      }
 
       @media (max-width: 640px) {
-        .kr {
-          grid-template-columns: minmax(0, 1fr) auto;
-        }
-        .kr > span:nth-child(2) {
-          display: none;
-        }
         .er {
           grid-template-columns: minmax(0, 1fr) auto;
         }
@@ -2047,7 +1889,6 @@
           display: none;
         }
         .pb {
-          font-size: 10.5px;
           grid-template-columns: 54px repeat(5, minmax(0, 1fr));
         }
       }
@@ -2056,7 +1897,7 @@
   <body>
     <header>
       <div class="wrap">
-        <a class="brand" href="#top" aria-label="10db"
+        <a class="brand" href="/" aria-label="10db home"
           ><svg class="wordmark" viewBox="-42 -760 2054 790" aria-hidden="true">
             <path
               fill="var(--fg1)"
@@ -2068,29 +1909,33 @@
             /></svg
         ></a>
         <nav class="top">
-          <a class="opt" href="#what">What It Does</a>
-          <a class="opt" href="#install">Install</a>
+          <a class="opt" href="/why">Why</a>
           <a class="opt" href="/guide">Field Guide</a>
+          <a class="opt" href="#install">Install</a>
           <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
         </nav>
       </div>
     </header>
 
-    <main id="top">
+    <main>
       <section class="hero">
         <div class="wrap">
           <div class="hero-copy">
             <span class="kicker"><b>Open Source</b>Free, on Your Mac</span>
-            <div class="headline">
-              <h1>The control plane for modern product engineering.</h1>
-            </div>
+            <h1>The control plane for modern product engineering.</h1>
             <p class="byline">
               10db runs your coding agents with the right process, saved decisions, and evals.
               <b>When the work needs an expert,</b> you step in to make the calls, steer the code,
               and finish the product.
             </p>
             <div class="cta">
-              <a class="btn pri" href="#install">Install on Your Mac</a>
+              <a class="btn pri" href="/download"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2M7 11l5 5l5 -5M12 4l0 12"
+                  /></svg
+                >Download for Mac</a
+              >
               <a class="btn sec" href="https://github.com/travistruett/10db"
                 ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -2099,7 +1944,9 @@
                 >Read the Code</a
               >
             </div>
-            <p class="fine">Free. Runs on the coding agents and plans you already use.</p>
+            <p class="fine">
+              Free, for Apple silicon Macs on macOS 15 or later. Runs on the plans you already use.
+            </p>
           </div>
 
           <div class="hero-shot">
@@ -2180,12 +2027,12 @@
                 </button>
                 <button class="nv" data-go="workbench">
                   <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
-                    <path d="M14.5 5.5l4 4" />
-                    <path d="M12 8l-5 -5l-4 4l5 5" />
-                    <path d="M7 8l-1.5 1.5" />
-                    <path d="M16 12l5 5l-4 4l-5 -5" />
-                    <path d="M16 17l-1.5 1.5" /></svg
+                    <path d="M3 12l3 0" />
+                    <path d="M12 3l0 3" />
+                    <path d="M7.8 7.8l-2.2 -2.2" />
+                    <path d="M16.2 7.8l2.2 -2.2" />
+                    <path d="M7.8 16.2l-2.2 2.2" />
+                    <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
                   ><span class="lbl">UI Workbench</span>
                 </button>
                 <button class="nv" data-go="knowledge">
@@ -2220,43 +2067,41 @@
                   <div class="tabs"><span class="on">Live</span><span>Metrics</span></div>
                   <div class="glance">
                     <div class="tile">
-                      <b>3</b><span><i class="ring"></i>runs wait on you</span>
-                    </div>
-                    <div class="tile zero">
-                      <b>0</b><span><i style="background: var(--red)"></i>failed</span>
+                      <b>3</b><span><i style="background: var(--yellow)"></i>need you</span>
                     </div>
                     <div class="tile">
-                      <b>3</b><span><i style="background: var(--blue)"></i>running · 1 queued</span>
+                      <b>3 <small>of 4 lanes</small></b
+                      ><span><i style="background: var(--blue)"></i>running</span>
                     </div>
                     <div class="tile">
-                      <b>2</b
-                      ><span><i style="background: var(--violet)"></i>pull requests open</span>
+                      <b>2</b><span><i class="swatch"></i>pull requests open</span>
                     </div>
                     <div class="tile">
                       <b>6</b><span><i style="background: var(--green)"></i>merged today</span>
                     </div>
+                    <div class="tile zero">
+                      <b>0</b><span><i style="background: var(--dim)"></i>stopped</span>
+                    </div>
                   </div>
-                  <p class="sect">Needs you <em>3 cards</em></p>
+                  <p class="sect">Needs you</p>
                   <div class="rows">
                     <div class="row">
-                      <span class="k" style="color: var(--blue)">Plan to approve</span>
-                      <div>
-                        <div class="t">Trial teams: store trial_ends_at and show the banner</div>
-                        <div class="s">3 tasks · Careful · orgtools</div>
+                      <div class="t">A change touches “Database migrations”. Let it merge?</div>
+                      <span class="ago">4m ago</span>
+                      <div class="s">
+                        <span class="ptile org">o</span>Store trial_ends_at on teams
                       </div>
                     </div>
                     <div class="row">
-                      <span class="k" style="color: var(--yellow)">Look</span>
-                      <div>
-                        <div class="t">db/migrations/0042_trial_teams.sql</div>
-                        <div class="s">A Watchpoint you set · held for your Merge</div>
-                      </div>
+                      <div class="t">A task's plan is ready. Start building?</div>
+                      <span class="ago">12m ago</span>
+                      <div class="s"><span class="ptile site">.a</span>Add a download page</div>
                     </div>
                     <div class="row">
-                      <span class="k" style="color: var(--cyan)">Proposal</span>
-                      <div>
-                        <div class="t">Keep as a principle: money is stored as integer cents</div>
-                        <div class="s">Proposed by a lane · billing</div>
+                      <div class="t">Make this a principle? Empty states say what to do next</div>
+                      <span class="ago">1h ago</span>
+                      <div class="s">
+                        <span class="ptile org">o</span>Rewrite the empty billing page
                       </div>
                     </div>
                   </div>
@@ -2276,25 +2121,23 @@
                             );
                           "
                         ></i
-                        ><i style="flex: 2; background: var(--bg2)"></i
-                      ></span>
+                        ><i style="flex: 2; background: var(--bg2)"></i></span
+                      ><em></em>
                     </div>
                     <div class="pbar">
-                      <span class="ptile" style="background: #41c7b9; color: #103c48">.a</span
-                      >10db.app<span class="bars"
+                      <span class="ptile site">.a</span>10db.app<span class="bars"
                         ><i style="flex: 2; background: var(--green)"></i
                         ><i style="flex: 1; background: var(--blue)"></i
                         ><i style="flex: 1; background: var(--yellow)"></i
-                        ><i style="flex: 3; background: var(--bg2)"></i
-                      ></span>
+                        ><i style="flex: 3; background: var(--bg2)"></i></span
+                      ><em>1 needs you</em>
                     </div>
                     <div class="pbar">
-                      <span class="ptile" style="background: #af88eb; color: #103c48">o</span
-                      >orgtools<span class="bars"
+                      <span class="ptile org">o</span>orgtools<span class="bars"
                         ><i style="flex: 1; background: var(--green)"></i
                         ><i style="flex: 1; background: var(--yellow)"></i
-                        ><i style="flex: 4; background: var(--bg2)"></i
-                      ></span>
+                        ><i style="flex: 4; background: var(--bg2)"></i></span
+                      ><em>2 need you</em>
                     </div>
                   </div>
                 </div>
@@ -2390,12 +2233,12 @@
               ><b>Radar</b><span>Keeps up with the field, and proves what helped.</span></button
             ><button type="button" class="fr" data-k="workbench">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
-                <path d="M14.5 5.5l4 4" />
-                <path d="M12 8l-5 -5l-4 4l5 5" />
-                <path d="M7 8l-1.5 1.5" />
-                <path d="M16 12l5 5l-4 4l-5 -5" />
-                <path d="M16 17l-1.5 1.5" /></svg
+                <path d="M3 12l3 0" />
+                <path d="M12 3l0 3" />
+                <path d="M7.8 7.8l-2.2 -2.2" />
+                <path d="M16.2 7.8l2.2 -2.2" />
+                <path d="M7.8 16.2l-2.2 2.2" />
+                <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
               ><b>UI Workbench</b><span>Mark it up yourself, or send someone a link.</span></button
             ><button type="button" class="fr" data-k="knowledge">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -2427,8 +2270,8 @@
               <h2>Bring the plan you already pay for.</h2>
               <p>
                 <b>Claude or ChatGPT, OpenRouter or an API key.</b> Each project picks its account.
-                Near a usage limit, work moves to a backup until the limit resets. Everything stays
-                on your Mac.
+                Near a usage limit, work moves to a backup until the limit resets. 10db runs on your
+                Mac, with no 10db server in between.
               </p>
               <div class="stage">
                 <div class="shots two">
@@ -2524,17 +2367,22 @@
                       <div class="steps">
                         <div class="step">
                           <i class="sdot" style="background: var(--green)"></i>Plan<em
-                            >Sonnet 5.5 · high</em
+                            >Opus 5.6 · high</em
                           >
                         </div>
                         <div class="step">
-                          <i class="sdot" style="background: var(--blue)"></i>Implement<em
-                            >Sonnet 5.5 · high</em
+                          <i class="sdot" style="background: var(--green)"></i>Plan Review<em
+                            >Fable 5.2 · medium</em
                           >
                         </div>
                         <div class="step">
-                          <i class="sdot" style="background: var(--bg2)"></i>Review, 2 rounds<em
-                            >Opus 5.5 · medium</em
+                          <i class="sdot" style="background: var(--blue)"></i>Build<em
+                            >Opus 5.6 · high</em
+                          >
+                        </div>
+                        <div class="step">
+                          <i class="sdot" style="background: var(--bg2)"></i>Review<em
+                            >Fable 5.2 · medium</em
                           >
                         </div>
                       </div>
@@ -2549,7 +2397,7 @@
                       <h5>Playbook</h5>
                       <div class="pb">
                         <span class="h"></span><span class="h">Plan</span
-                        ><span class="h">Check</span><span class="h">Build</span
+                        ><span class="h">Plan Review</span><span class="h">Build</span
                         ><span class="h">Review</span><span class="h">QA</span>
                         <span class="r">Light</span><span>–</span><span>–</span
                         ><span class="m s">Sonnet</span><span>–</span><span>–</span>
@@ -2562,8 +2410,8 @@
                         ><span class="m f">Fable</span><span class="m s">Sonnet</span>
                       </div>
                       <small class="sm" style="display: block; margin-top: 10px"
-                        >Careful and Critical review twice. Kinds like Security, Auth, Migration and
-                        UI add steps or raise a model, and never lower one.</small
+                        >Careful and Critical allow two rounds of fixes. Kinds like Security, Auth,
+                        Migration and UI add steps or raise a model, and never lower one.</small
                       >
                     </div>
                     <p class="cap">
@@ -2589,7 +2437,8 @@
               <p>
                 A fast <b>judge</b> answers most of what an agent would ask you and stops only at
                 what's truly risky. The rest goes to the right person in Slack, in plain words, and
-                the work picks up when they answer.
+                the work picks up when they answer. Yours wait in your Inbox, on your Mac or your
+                phone.
               </p>
               <p class="learn">
                 <a href="/guide#decide">What is a decision model? See the field guide →</a>
@@ -2668,7 +2517,7 @@
                         <span>Who a Question Goes To</span><em>Jev 1.14</em><b>80%</b>
                       </div>
                       <div class="dec">
-                        <span>Second Opinion on Harm</span><em>Sonnet 5.5</em><b>70%</b>
+                        <span>Second Opinion on Harm</span><em>Sonnet 5.6</em><b>70%</b>
                       </div>
                     </div>
                     <div class="card app">
@@ -2705,7 +2554,8 @@
               <p>
                 Radar scans each project and picks what's worth watching: release notes, security
                 bulletins, the AI labs' prompting advice. What it finds becomes changes
-                <b>specific to your project</b>, and your evals prove they worked.
+                <b>specific to your project</b>, and your evals check the ones that touch your AI
+                features.
               </p>
               <div class="stage">
                 <div class="shots two">
@@ -2777,12 +2627,12 @@
             <article class="fp" id="p-workbench" data-k="workbench">
               <div class="eyebrow">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
-                  <path d="M14.5 5.5l4 4" />
-                  <path d="M12 8l-5 -5l-4 4l5 5" />
-                  <path d="M7 8l-1.5 1.5" />
-                  <path d="M16 12l5 5l-4 4l-5 -5" />
-                  <path d="M16 17l-1.5 1.5" /></svg
+                  <path d="M3 12l3 0" />
+                  <path d="M12 3l0 3" />
+                  <path d="M7.8 7.8l-2.2 -2.2" />
+                  <path d="M16.2 7.8l2.2 -2.2" />
+                  <path d="M7.8 16.2l-2.2 2.2" />
+                  <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
                 >UI Workbench<span class="count">05 / 07</span>
               </div>
               <h2>Click what's wrong. Or send a link to someone who knows.</h2>
@@ -2820,8 +2670,8 @@
                       <div class="sh-act"><span>Send to Travis</span></div>
                     </div>
                     <p class="cap">
-                      <b>No install.</b> Sam opens a link, clicks the page and leaves notes. Your
-                      dev server is never exposed.
+                      <b>No install.</b> Sam opens a link to a copy of your app, clicks the page and
+                      leaves notes. Your Mac opens no port.
                     </p>
                   </div>
                   <div>
@@ -2860,37 +2710,47 @@
               </div>
               <h2>Decide once. Every session knows.</h2>
               <p>
-                Every answer you give, in the Inbox, in Slack or on a Radar finding, is kept, scoped
-                to all projects, one project or one area of the code. The right ones are briefed
-                into each session, so no agent asks a settled question twice.
+                The answers you give, in the Inbox, in Slack or on a Radar finding, are kept and
+                tagged with the part of the project they're about, so each session starts with
+                what's settled there. Coming next: interviews, for what your code can't say.
               </p>
               <div class="stage">
-                <div class="shots">
-                  <div class="card app kn">
-                    <h5>Knowledge</h5>
-                    <div class="kr kh">
-                      <span>Principle</span><span>Applies to</span><span>Where it came from</span>
+                <div class="shots two">
+                  <div>
+                    <div class="card app iv">
+                      <h5>Interview · Billing<span class="next">Coming Next</span></h5>
+                      <p class="saw">Invoices round up in 14 places and down in 2.</p>
+                      <p class="ask">Is rounding up the rule?</p>
+                      <div class="wbtns">
+                        <span class="b pri">Always</span><span class="b">Usually</span
+                        ><span class="b">No</span><span class="b">Let Agents Decide</span>
+                      </div>
                     </div>
-                    <div class="kr">
-                      <span>Trial seats don't count toward the limit.</span><span>orgtools</span
-                      ><b>Elena, in Slack</b>
+                    <p class="cap">
+                      <b>It reads first.</b> Then it asks the few questions only you can answer.
+                    </p>
+                  </div>
+                  <div>
+                    <div class="card app kn">
+                      <h5>Knowledge</h5>
+                      <div class="kr">
+                        <span>Invoices round up to the cent.</span><span class="tag">Billing</span>
+                      </div>
+                      <div class="kr">
+                        <span>Trial seats don't count toward the limit.</span
+                        ><span class="tag">Billing</span>
+                      </div>
+                      <div class="kr">
+                        <span>Empty states say what to do next.</span
+                        ><span class="tag">UI Work</span>
+                      </div>
+                      <div class="kr">
+                        <span>No sleeps in tests.</span><span class="tag">All Projects</span>
+                      </div>
                     </div>
-                    <div class="kr">
-                      <span>Keep standing rules in the system prompt.</span
-                      ><span>Area: support</span><b>Radar</b>
-                    </div>
-                    <div class="kr">
-                      <span>Empty states say what to do next.</span><span>orgtools</span
-                      ><b>Proposed by a lane</b>
-                    </div>
-                    <div class="kr">
-                      <span>Money is stored as integer cents.</span><span>Area: billing</span
-                      ><b>You</b>
-                    </div>
-                    <div class="kr">
-                      <span>No sleeps in tests. Wait on a condition.</span><span>All projects</span
-                      ><b>You</b>
-                    </div>
+                    <p class="cap">
+                      <b>Rules go where they count.</b> A session in Billing is told Billing's.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -2930,7 +2790,7 @@
                       <b>Document facts</b
                       ><small>Bar: the right amount and date from 95% of passages</small>
                     </div>
-                    <span class="mdl">Sonnet 5.5 · 6/6 gates</span>
+                    <span class="mdl">Sonnet 5.6 · 6/6 gates</span>
                     <span class="dots"
                       ><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i
                       ><i class="g"></i><i class="g"></i
@@ -2965,17 +2825,29 @@
         <div class="wrap">
           <h2>Run it on your Mac today.</h2>
           <p>Free, open source, and on the plan you already pay for.</p>
+          <div class="cta">
+            <a class="btn pri" href="/download"
+              ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2M7 11l5 5l5 -5M12 4l0 12" /></svg
+              >Download for Mac</a
+            >
+          </div>
+          <p class="fine">
+            Needs macOS 15 or later on Apple silicon, and a Claude plan, a ChatGPT plan or an API
+            key. Read
+            <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
+              >our security model</a
+            >.
+          </p>
+          <p class="alt">
+            Or follow the newest build from main, with
+            <a href="https://cli.github.com">gh</a> signed in:
+          </p>
           <div class="cmd">
             <!-- prettier-ignore -->
             <code id="cmd">git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make install-app</code>
             <button type="button" id="copy">Copy</button>
           </div>
-          <p class="fine">
-            Requires Apple silicon. Read
-            <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
-              >our security model</a
-            >.
-          </p>
         </div>
       </section>
     </main>
@@ -3058,20 +2930,6 @@
         );
         addEventListener('resize', track);
         track();
-
-        var seg = document.getElementById('segue');
-        if ('IntersectionObserver' in window) {
-          var io2 = new IntersectionObserver(
-            function (es) {
-              if (es[0].isIntersecting) {
-                seg.classList.add('scene-on');
-                io2.disconnect();
-              }
-            },
-            { threshold: 0.3 },
-          );
-          io2.observe(seg);
-        }
 
         document.getElementById('copy').addEventListener('click', function () {
           var btn = this,

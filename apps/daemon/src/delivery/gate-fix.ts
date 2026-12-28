@@ -2,6 +2,7 @@ import { GateCheckDetail, type BatchId } from '@10db/contracts';
 import {
   deleteAppSetting,
   getAppSetting,
+  readAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -26,7 +27,6 @@ export type GateFix = z.infer<typeof GateFix>;
 
 /** The batch's gate fixes; unset or unreadable reads as none filed and `maxFixAttempts` allowed. */
 export function readGateFix(db: DbReader, batchId: BatchId, maxFixAttempts: number): GateFix {
-  // Read from the database: parsed, as at every boundary.
   const stored = GateFix.safeParse(getAppSetting(db, gateFixKey(batchId)));
   if (stored.success) return stored.data;
   return { count: 0, allowed: maxFixAttempts, signature: null, forceInside: false };
@@ -77,9 +77,7 @@ export const shipCheckKey = (batchId: BatchId): string => `ship_check.${batchId}
 
 /** The batch's last full ship check; unset or unreadable reads as none. */
 export function readShipCheck(db: DbReader, batchId: BatchId): GateCheckDetail | null {
-  // Read from the database: parsed, as at every boundary.
-  const stored = GateCheckDetail.safeParse(getAppSetting(db, shipCheckKey(batchId)));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, shipCheckKey(batchId), GateCheckDetail, null);
 }
 
 /** Records what the batch's full ship check judged, in place of the one before. */

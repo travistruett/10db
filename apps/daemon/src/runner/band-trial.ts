@@ -25,7 +25,7 @@ import {
 } from '@10db/db';
 import { weightedTokens } from '../accounts';
 import type { StateStore } from '../events';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import type { Logger } from '../log';
 
 /** How often the weights are worked out again. */
@@ -114,7 +114,6 @@ function declaration(
 export interface BandTrialReviewDeps {
   readonly state: StateStore;
   readonly logger: Logger;
-  readonly random?: () => number;
 }
 
 export interface BandTrialReview {
@@ -133,14 +132,13 @@ export interface BandTrialReview {
  * made once. No decision file is written: the decision is a row.
  */
 export function createBandTrialReview(deps: BandTrialReviewDeps): BandTrialReview {
-  const random = deps.random ?? Math.random;
   let timer: NodeJS.Timeout | null = null;
 
   const run = (): void => {
     try {
       const previous = getBandTrial(deps.state.db);
       const evidence = trialEvidence(listFinishedBandTasks(deps.state.db));
-      const next = advanceBandTrial(previous, evidence, random);
+      const next = advanceBandTrial(previous, evidence, Math.random);
       deps.state.write((ctx) => {
         setBandTrial(ctx, next);
         if (previous.declared !== null || next.declared === null) return;
@@ -154,7 +152,6 @@ export function createBandTrialReview(deps: BandTrialReviewDeps): BandTrialRevie
           sourceId: insertSource(ctx, SourceKind.Daemon, { trial: 'handoff-band' }),
         });
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: null,
           taskId: null,
           key: 'handoff-band-declared',

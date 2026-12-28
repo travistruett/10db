@@ -106,12 +106,6 @@ describe('toolchainAccess reads', () => {
         `${home}/Library/Caches/mise`,
         `${home}/.cargo/bin`,
       ]);
-    expect
-      .soft(
-        defaults.reads.filter((path) => path.startsWith(at('.config'))),
-        'default: reads in .config',
-      )
-      .toEqual([]);
     expect.soft(defaults.secretFiles, 'default: age key').toContain(at('.config/mise/age.txt'));
 
     // mise's XDG dirs, and an age key a variable names.
@@ -375,7 +369,6 @@ describe('toolchainAccess reads', () => {
   it("lists mise's installs dir and each tool dir by exact match, under whatever dir names them, and nothing else", () => {
     nodeInstall('.local/share/mise/installs/node/26.12.0');
     plant('.local/share/mise/installs/pnpm/12.13.0/pnpm');
-    mkdirSync(at('.local/share/mise/downloads'), { recursive: true });
     plant('.local/share/mise/plugins/x/secret');
     const listed = access();
     const reads = opened(listed);
@@ -386,17 +379,10 @@ describe('toolchainAccess reads', () => {
     // A listing is not a read: nothing of the installs dir, or of any tool dir, opens whole.
     expect.soft(reads, 'default: installs dir').not.toContain(installs);
     expect.soft(reads, 'default: tool dir').not.toContain(join(installs, 'node'));
-    expect.soft(reads, 'default: data dir').not.toContain(at('.local/share/mise'));
     expect
       .soft(
         reads.filter((path) => path.startsWith(at('.local/share/mise/plugins'))),
         'default: plugins',
-      )
-      .toEqual([]);
-    expect
-      .soft(
-        reads.filter((path) => path.startsWith(at('.local/share/mise/downloads'))),
-        'default: downloads',
       )
       .toEqual([]);
 

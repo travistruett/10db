@@ -1,18 +1,12 @@
 import {
   isWatchpointOff,
+  withWatchpointEntry,
   WatchpointLoudness,
   WatchpointCoverageState,
   type ProjectWatchpointEntry,
   type Watchpoint,
   type WatchpointCoverage,
 } from '@10db/contracts';
-
-/** A list with `item` in place of the one with its key, or added at the end. */
-export function withItem<T extends { readonly key: string }>(list: readonly T[], item: T): T[] {
-  return list.some((x) => x.key === item.key)
-    ? list.map((x) => (x.key === item.key ? item : x))
-    : [...list, item];
-}
 
 export function withoutKey<T extends { readonly key: string }>(
   list: readonly T[],
@@ -109,8 +103,9 @@ export function withChoice(
   choice: ProjectChoice,
 ): ProjectWatchpointEntry[] {
   if (choice === ProjectChoice.Default) return withoutKey(entries, row.key);
-  if (choice === ProjectChoice.Off) return withItem(entries, { key: row.key, off: true as const });
-  return withItem(entries, { ...row.shown, loudness: choice });
+  if (choice === ProjectChoice.Off)
+    return withWatchpointEntry(entries, { key: row.key, off: true as const });
+  return withWatchpointEntry(entries, { ...row.shown, loudness: choice });
 }
 
 /**

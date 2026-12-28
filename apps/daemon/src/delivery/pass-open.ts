@@ -1,8 +1,11 @@
 import {
   ACTIVE_STATES,
+  Answerer,
   AreaRole,
   ClaimKind,
   ConflictError,
+  fromAgent,
+  fromTenDb,
   InvalidError,
   mintId,
   PASS_PAGE_CAP_DEFAULT,
@@ -14,16 +17,15 @@ import {
   slugOf,
   StepRole,
   TaskStatus,
-  type BatchDto,
   type BatchId,
-  type ChatId,
   type Effort,
   type GoalId,
   type Notice,
   type AreaDef,
   PassCopyState,
-  type PassDto,
   type PassId,
+  type PassOpenedDto,
+  type PassPageWaitDto,
   type ProjectDto,
   type ProjectId,
   type StepPlanDto,
@@ -35,7 +37,6 @@ import {
   copyHazardNames,
   findOpenPass,
   getAccountRow,
-  getChat,
   getGoal,
   getPassChoice,
   getProject,
@@ -44,10 +45,7 @@ import {
   insertBuilderMessage,
   insertPass,
   insertPassPageTask,
-  insertWholeProjectTask,
-  linkChatToTask,
   listPassTasks,
-  storeHandedTo,
   markTasksMadeByPass,
   passHoldingTask,
   setWorkstreamNotice,
@@ -65,9 +63,6 @@ import type { PassCopyRuns } from './pass-copy';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { stackOn, stackTarget } from './pass-stack';
 
-// Workbench spec §5.1: opening a pass. No route reaches this yet; the route that opens a pass ships
-// with the pass's turns, so no pass can be opened whose tasks could not run.
-
 export interface PassOpenInput {
   readonly projectId: ProjectId;
   readonly name: string;
@@ -83,21 +78,13 @@ export interface PassOpenInput {
   /** The effort they run at; null or absent leaves each task's own. */
   readonly effort?: Effort | null;
   /**
-   * A pass of one, made from a chat's Do It: its one page is the whole project, with `title` and `brief`
-   * for its task, and the chat linked to it in the open's own write. It replaces `taskIds` and `pages`.
-   */
-  readonly wholeProject?: {
-    readonly title: string;
-    readonly brief: string;
-    readonly chatId: ChatId;
-    readonly acceptanceCriteria?: readonly string[];
-  };
-  /**
    * Each page's first turn starts from a message, written with the pass: `firstMessage`, else the task's
-   * description. A page the open made a task for from a page name has none, so it waits for the builder's
-   * first word. Absent, nothing is sent.
+   * description, sent as 10db's whoever opened the pass, since nobody said it there and an agent may have
+   * written it. A page the open made a task for from a page name has none, so it waits for the builder's
+   * first word. A first message goes under the agents' mark when an agent opened the pass. Absent, nothing
+   * is sent.
    */
-  readonly send?: { readonly firstMessage: string | undefined };
+  readonly send?: { readonly firstMessage: string | undefined; readonly by: Answerer };
 }
 
 /** What a put-back of a task's saved work did: the files it wrote, and those it left and named. */
@@ -120,8 +107,6 @@ export type PutBackKeptWork = (input: {
 }) => Promise<PutBackResult>;
 
 export interface PassOpenDeps {
-  /** How long the page claims are leased before the scheduler renews them. */
-  readonly leaseMs: number;
   /** Called for each task with saved work, once it joins a pass's copy. */
   readonly putBack: PutBackKeptWork;
 }
@@ -130,19 +115,6 @@ export interface PassOpenDeps {
 export interface PassOpenWithCopyDeps extends PassOpenDeps {
   /** Runs the pass's copy once the pass is written. */
   readonly copies: Pick<PassCopyRuns, 'start'>;
-}
-
-/** A task whose page another task held when the pass opened: it waits for it. */
-export interface PassPageWait {
-  readonly taskId: TaskId;
-  readonly area: string;
-  readonly heldBy: TaskId;
-}
-
-export interface PassOpened {
-  readonly pass: PassDto;
-  readonly batch: BatchDto;
-  readonly waiting: readonly PassPageWait[];
 }
 
 /** `10db/<slug>-<6 hex>`: the pass's name and the last six hex digits of its id. */
@@ -190,20 +162,19 @@ function refuseOpen(
   tasks: readonly TaskDto[],
   pageCap: number,
   newPages: readonly NewPageTask[],
-  wholeProject: boolean,
 ) {
-  if (!wholeProject && !project.areas.some((a) => a.role === AreaRole.Page))
+  if (!project.areas.some((a) => a.role === AreaRole.Page))
     throw new ConflictError(
       `${project.name} has no page area; mark the areas that are pages in Settings › Areas and hazards first`,
     );
-  const count = wholeProject ? 1 : tasks.length + newPages.length;
+  const count = tasks.length + newPages.length;
   if (count === 0) throw new InvalidError('A pass needs at least one task');
   if (count > pageCap)
     throw new InvalidError(
       `A pass holds ${String(pageCap)} pages; ${String(count)} tasks and pages were named`,
     );
   for (const task of tasks) refusePassTask(db, project, task);
-  const pages = wholeProject ? null : passPagesProblem(project.areas, [...tasks, ...newPages]);
+  const pages = passPagesProblem(project.areas, [...tasks, ...newPages]);
   if (pages !== null) throw new InvalidError(pages);
   const open = findOpenPass(db, project.id);
   if (open)
@@ -238,17 +209,10 @@ export function checkPassOpen(
   if (!cap.success)
     throw new InvalidError(`A pass holds from 1 to ${String(PASS_PAGE_CAP_MAX)} pages`);
   const pageCap = cap.data;
-  const whole = input.wholeProject;
-  if (whole !== undefined) {
-    if (input.taskIds.length > 0 || (input.pages?.length ?? 0) > 0)
-      throw new InvalidError('A pass of one holds the whole project; it takes no other pages');
-    if (getChat(db, whole.chatId).projectId !== project.id)
-      throw new InvalidError('That chat belongs to another project');
-  }
   if (input.model != null) refuseModel(db, project, input.model);
   const tasks = input.taskIds.map((id) => getTask(db, id));
   const newPages = newPageTasks(db, project, input.pages ?? [], input.goalId ?? null);
-  refuseOpen(db, project, tasks, pageCap, newPages, whole !== undefined);
+  refuseOpen(db, project, tasks, pageCap, newPages);
   return { project, pageCap, tasks, newPages };
 }
 
@@ -267,14 +231,13 @@ export async function openPass(
   ctx: DeliveryContext,
   input: PassOpenInput,
   deps: PassOpenWithCopyDeps,
-): Promise<PassOpened> {
+): Promise<PassOpenedDto> {
   const db = ctx.state.db;
   const { project, pageCap, tasks, newPages } = checkPassOpen(db, input);
-  const whole = input.wholeProject;
   const id = mintId('Pass');
   const batchId = mintId('Batch');
   const branch = passBranchName(input.name, id);
-  return new Promise<PassOpened>((resolve, reject) => {
+  return new Promise<PassOpenedDto>((resolve, reject) => {
     ctx.jobs.run(jobKey({ projectId: project.id, worktreePath: null }, JobQueue.Cut), async () => {
       try {
         // What held at the call may not hold now: a start, a batch or a pass slipped in.
@@ -284,7 +247,6 @@ export async function openPass(
           input.taskIds.map((taskId) => getTask(db, taskId)),
           pageCap,
           newPages,
-          whole !== undefined,
         );
         resolve(await open());
       } catch (error) {
@@ -295,7 +257,7 @@ export async function openPass(
     });
   });
 
-  async function open(): Promise<PassOpened> {
+  async function open(): Promise<PassOpenedDto> {
     // Refs only, as last fetched: the cut fetches the base and moves the start to what it finds.
     const { target, start } = await stackTarget(ctx, project.id).catch(() => ({
       target: null,
@@ -310,17 +272,7 @@ export async function openPass(
     await refreshProjectFile(ctx, project.id);
     const { copyTeardownCommand } = getProject(db, project.id);
     const written = ctx.state.write((w) => {
-      const made = whole
-        ? [
-            insertWholeProjectTask(w, project.id, {
-              title: whole.title,
-              brief: whole.brief,
-              ...(whole.acceptanceCriteria === undefined
-                ? {}
-                : { acceptanceCriteria: whole.acceptanceCriteria }),
-            }),
-          ]
-        : writePageTasks(w, project, newPages);
+      const made = writePageTasks(w, project, newPages);
       const pageTasks = [...tasks, ...made];
       const inserted = insertPass(w, {
         id,
@@ -348,21 +300,9 @@ export async function openPass(
         id,
         made.map((t) => t.id),
       );
-      if (whole) {
-        const [task] = made;
-        if (task === undefined) throw new InvalidError('A pass of one has no task');
-        linkChatToTask(w, whole.chatId, { taskId: task.id, passId: id });
-        storeHandedTo(
-          w,
-          whole.chatId,
-          { kind: 'handed_to', taskId: task.id, title: whole.title, place: 'here' },
-          false,
-        );
-      }
       stackOn(w, id, target);
-      const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
-      const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks, leaseExpiresAt);
-      if (input.send) sendFirstMessages(w, id, input.send.firstMessage);
+      const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks);
+      if (input.send) sendFirstMessages(w, id, input.send);
       return { ...inserted, waiting };
     });
     ctx.logger.info(
@@ -381,10 +321,15 @@ export async function openPass(
 function sendFirstMessages(
   w: WriteContext,
   passId: PassId,
-  firstMessage: string | undefined,
+  send: NonNullable<PassOpenInput['send']>,
 ): void {
   for (const task of listPassTasks(w.tx, passId)) {
-    const body = firstMessage ?? task.description;
+    const body =
+      send.firstMessage === undefined
+        ? fromTenDb(task.description)
+        : send.by === Answerer.Agent
+          ? fromAgent(send.firstMessage)
+          : send.firstMessage;
     if (body.trim() !== '') insertBuilderMessage(w, task.id, { body, files: [] });
   }
 }
@@ -468,9 +413,8 @@ export function startPassTasks(
   passId: PassId,
   batchId: BatchId,
   tasks: readonly TaskDto[],
-  leaseExpiresAt: string,
-): PassPageWait[] {
-  const waiting: PassPageWait[] = [];
+): PassPageWaitDto[] {
+  const waiting: PassPageWaitDto[] = [];
   const areas = passAreasOf(w.tx, passId);
   for (const task of tasks) {
     const ws = insertPlannedWorkstream(w, task.id, passPlan(w.tx, task, passId), batchId);
@@ -482,7 +426,6 @@ export function startPassTasks(
         name,
       })),
       copyHazards: copyHazardNames(project),
-      leaseExpiresAt,
     });
     if (claimed.ok) continue;
     const holder = getTask(w.tx, getWorkstreamRow(w.tx, claimed.conflict.heldBy).taskId);

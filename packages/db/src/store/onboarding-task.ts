@@ -40,7 +40,7 @@ export function onboardingProjectOf(db: DbReader, taskId: TaskId): ProjectId | n
   return row?.projectId ?? null;
 }
 
-/** A task 10db runs to set an app up (copy setup or onboarding): never on the Board, sized or matched. */
+/** A task 10db runs to set an app up (onboarding, or an earlier release's copy setup): never on the Board, sized or matched. */
 export function isSetupTask(db: DbReader, taskId: TaskId): boolean {
   return copySetupPassOf(db, taskId) !== null || onboardingProjectOf(db, taskId) !== null;
 }

@@ -23,7 +23,6 @@ import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { TrustGuide, TRUST_GUIDE } from './trust-guide';
 
-/** How 10db's sessions list the plugins' skills and the synced ones, and what Codex lacks. */
 const SKILLS_BY_NAME_LINE =
   "10db's Claude sessions list plugin skills and skills synced from claude.ai by name only, so they cost a fraction of the tokens and stay usable; your own Claude Code lists them in full. Codex lists them in full: it has no name-only setting.";
 
@@ -52,18 +51,6 @@ function PluginText({
 /** The plugin switches without `id`'s, so it follows Claude Code again. */
 function without(plugins: Readonly<Record<string, boolean>>, id: string): Record<string, boolean> {
   return Object.fromEntries(Object.entries(plugins).filter(([key]) => key !== id));
-}
-
-/** What a judge row adds under its model: the fallback a native judge has, or why the rules judge. */
-function judgeNote(row: AccountJudgeDto): string | null {
-  switch (row.judge) {
-    case JudgeKind.Native:
-      return null;
-    case JudgeKind.Rules:
-      return row.why;
-    case JudgeKind.Tendb:
-      return null;
-  }
 }
 
 /** Who judges a new task's calls on each account, on the model it would run; read-only. */
@@ -108,7 +95,8 @@ function JudgeRow({
   readonly tendbReady: boolean;
 }) {
   const labelId = useId();
-  const note = judgeNote(row);
+  // Why 10db's rules judge; null for any other judge.
+  const note = row.why;
   return (
     <Group
       component="li"
@@ -166,6 +154,7 @@ export function TrustSection() {
     <>
       {header}
       <Stack gap="xl">
+        {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
         <SettingsCard>
           {TRUST_PAGE_ROWS.map((row) => (
             <SettingRow

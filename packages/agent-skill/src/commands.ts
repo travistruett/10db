@@ -31,12 +31,15 @@ import {
   TaskOwnerView,
   TaskView,
 } from './api-views';
+import { call, read } from './checked-call';
+import { actionCommand, actionsCommand } from './actions-command';
 import { areasCommand } from './areas-command';
 import { checkArguments, isOption } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
-import { FileBody, type Api } from './connection';
+import { FileBody, type Api, type Exchange } from './connection';
 import { contextArguments, requireOneProject, strictProjects } from './context-target';
 import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
+import { doCommand } from './do-command';
 import { TendbError, UnknownCommandError } from './errors';
 import { evalRunCommand, evalRunsCommand } from './eval-run-command';
 import { evalsCommand } from './evals-command';
@@ -81,6 +84,12 @@ import { tasksCommand } from './tasks-command';
 
 export interface CommandDeps {
   api: Api;
+  /** One call with its answer as it came, for an answer that may be no JSON. */
+  exchange: Exchange;
+  /** The JSON text that comes beside the command line: standard input, or a tool call's `input`. */
+  readInput(): string;
+  /** Called with what is about to change something, a file `--out` writes included; throws where only reads may run. */
+  beforeChange?(name: string): void;
   out(line: string): void;
   cwd: string;
   /** Runs git; the output, or null when git fails. */
@@ -91,6 +100,8 @@ export interface CommandDeps {
   realpath(path: string): string;
   /** A regular file's size in bytes; throws, saying why, for anything else. */
   fileSize(path: string): number;
+  /** Writes a file at a path that has none; throws when it can't. */
+  writeNew(path: string, bytes: Uint8Array): void;
 }
 
 const DELIVERY_LABELS: Record<string, string> = {
@@ -100,43 +111,18 @@ const DELIVERY_LABELS: Record<string, string> = {
 
 type Command = (args: readonly string[], deps: CommandDeps) => Promise<void>;
 
-async function get<S extends z.ZodType>(
-  deps: CommandDeps,
-  path: string,
-  schema: S,
-): Promise<z.output<S>> {
-  return call(deps, 'GET', path, schema);
-}
-
-async function call<S extends z.ZodType>(
-  deps: CommandDeps,
-  method: string,
-  path: string,
-  schema: S,
-  body?: unknown,
-): Promise<z.output<S>> {
-  const raw = await deps.api(method, path, body);
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    throw new TendbError(
-      `${method} ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
-
 const CHECK_CONTEXT = 'run context (or look at the Board and Inbox)';
 const CHECK_INBOX = 'run inbox (or look at the Inbox)';
 const CHECK_BOARD = 'look at the Board';
 const CHECK_KNOWLEDGE = 'run knowledge';
 
-const projectsOf = (deps: CommandDeps) => get(deps, '/projects', z.array(ProjectView));
+const projectsOf = (deps: CommandDeps) => read(deps, '/projects', z.array(ProjectView));
 /**
  * The project's open tasks and its newest finished ones, plus the tasks `reach` names: a task finished long
  * ago is in no default list.
  */
 const tasksOf = (deps: CommandDeps, projectId: string, reach?: ListReach) =>
-  get(deps, `/projects/${projectId}/tasks${listReachSearch(reach)}`, z.array(TaskView));
+  read(deps, `/projects/${projectId}/tasks${listReachSearch(reach)}`, z.array(TaskView));
 
 /** The task IDs a draft's `dependsOn` names, as far as they are task IDs. */
 function dependsOnOf(draft: unknown): TaskId[] {
@@ -152,7 +138,7 @@ async function findTask(
   id: string,
 ): Promise<{ projectId: string; task: TaskOwnerView } | null> {
   try {
-    const task = await get(deps, `/tasks/${id}`, TaskOwnerView);
+    const task = await read(deps, `/tasks/${id}`, TaskOwnerView);
     return { projectId: task.projectId, task };
   } catch (error) {
     if (error instanceof TendbError && error.status === 404) return null;
@@ -160,25 +146,19 @@ async function findTask(
   }
 }
 
-const kindsOf = (deps: CommandDeps) => get(deps, '/kinds', z.array(KindView));
-const accountsOf = (deps: CommandDeps) => get(deps, '/accounts', z.array(AccountView));
+const kindsOf = (deps: CommandDeps) => read(deps, '/kinds', z.array(KindView));
+const accountsOf = (deps: CommandDeps) => read(deps, '/accounts', z.array(AccountView));
 
-/** The version the daemon ships and its build, or nulls from a daemon too old to say. */
+/** The version the daemon ships and its build; either is null when the daemon has none to say. */
 async function skillInfo(
   deps: CommandDeps,
 ): Promise<{ skillVersion: string | null; appVersion: string | null }> {
-  try {
-    const info = await get(
-      deps,
-      '/agent-skill',
-      z.object({ version: z.string().nullable(), appCommit: z.string().nullable() }),
-    );
-    return { skillVersion: info.version, appVersion: info.appCommit };
-  } catch (e) {
-    if (e instanceof TendbError && e.status === 404)
-      return { skillVersion: null, appVersion: null };
-    throw e;
-  }
+  const info = await read(
+    deps,
+    '/agent-skill',
+    z.object({ version: z.string().nullable(), appCommit: z.string().nullable() }),
+  );
+  return { skillVersion: info.version, appVersion: info.appCommit };
 }
 
 function print(deps: CommandDeps, value: unknown): void {
@@ -484,9 +464,10 @@ const edit: Command = async (args, deps) => {
   // A patch is optional when the edit only attaches files.
   if (!file && attach.length === 0) throw new TendbError(`usage: ${EDIT_USAGE}`);
   const files = checkAttachments(deps, attach);
-  const patch = file ? readJson(deps, file) : null;
-  if (patch !== null) {
-    if (typeof patch === 'object' && Object.keys(patch).length === 0) {
+  // Undefined means no patch file: a file holding `null` is a patch, and refused.
+  const patch = file ? readJson(deps, file) : undefined;
+  if (patch !== undefined) {
+    if (typeof patch === 'object' && patch !== null && Object.keys(patch).length === 0) {
       throw new TendbError('The patch changes nothing: give at least one field.');
     }
     const found = patchProblems(patch, await kindsOf(deps));
@@ -494,14 +475,14 @@ const edit: Command = async (args, deps) => {
       throw new TendbError(`The patch doesn't fit 10db's rules:\n- ${found.join('\n- ')}`);
   }
   if (dryRun) {
-    if (patch !== null) {
+    if (patch !== undefined) {
       deps.out(`DRY RUN: would PATCH /tasks/${id} with:`);
       print(deps, patch);
     }
     for (const f of files) deps.out(`DRY RUN: would attach ${f.path}`);
     return;
   }
-  if (patch !== null) {
+  if (patch !== undefined) {
     const task = await send(deps, 'PATCH', `/tasks/${id}`, ActedOn, withKindObjects(patch));
     if (task === undefined) await sentUnread(deps, `edit ${id}`, CHECK_CONTEXT);
     else deps.out(`Updated ${task.id} "${task.title}" (${task.boardStatus ?? ''}).`);
@@ -539,9 +520,10 @@ const remove: Command = async ([raw, ...flags], deps) => {
   printReleased(deps, task.released);
 };
 
-const start: Command = async ([raw], deps) => {
+const start: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, usageOf('start'));
-  const started = await send(deps, 'POST', `/tasks/${id}/start`, StartedView);
+  const body = flags.includes('--fresh') ? { fresh: true } : undefined;
+  const started = await send(deps, 'POST', `/tasks/${id}/start`, StartedView, body);
   if (started === undefined) return sentUnread(deps, `start ${id}`, CHECK_CONTEXT);
   // A workstream answers for a direct start; a batch for a pull-request start, whose branch is cut after.
   const kind = started?.id.startsWith('bat_') ? 'batch' : 'workstream';
@@ -557,7 +539,7 @@ const move: Command = async ([raw, column], deps) => {
   if (column !== 'state') {
     const located = await findTask(deps, id);
     if (!located) throw new TendbError(`No open task ${id}. Run context to list them.`);
-    const columns = await get(
+    const columns = await read(
       deps,
       `/projects/${located.projectId}/board-columns`,
       z.array(BoardColumnView),
@@ -663,7 +645,7 @@ const hold: Command = async ([raw], deps) => {
 /** Lists a project's decisions and principles, the builder's own (All Projects) included. Reads only. */
 const knowledge: Command = async ([projectId, ...flags], deps) => {
   if (!projectId) throw new TendbError(`usage: ${usageOf('knowledge')}`);
-  const list = await get(deps, knowledgeListPath(projectId, flags), KnowledgeListView);
+  const list = await read(deps, knowledgeListPath(projectId, flags), KnowledgeListView);
   if (list.search.message) deps.out(list.search.message);
   for (const item of list.items) deps.out(knowledgeLine(item));
   deps.out(
@@ -828,7 +810,7 @@ const exportData: Command = async (args, deps) => {
   deps.out(`It does not carry:\n${leftOut.map((left) => `- ${left}`).join('\n')}`);
 };
 
-/** Sets how many flakes set a vitest file aside in 10db's own checks, or turns that off. The builder's call. */
+/** Sets how many flakes set a vitest file aside in 10db's own checks, or turns that off. */
 const quarantine: Command = async (args, deps) => {
   const [id, value] = args;
   const after = value === 'off' ? null : Number(value);
@@ -892,6 +874,9 @@ const COMMANDS: Record<CommandName, Command> = {
   status: statusCommand,
   report: reportCommand,
   export: exportData,
+  actions: actionsCommand,
+  action: actionCommand,
+  do: doCommand,
 };
 
 /** Whether the CLI has this command; a name every object inherits, such as `constructor`, is not one. */

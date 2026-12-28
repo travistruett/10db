@@ -18,7 +18,7 @@ import {
   markText,
   proposalTitle,
   rowChipMeta,
-  rowDot,
+  isFresh,
 } from './proposal-text';
 import type { RowReview } from './review-lines';
 import { ReviewNotes } from './review-notes';
@@ -40,7 +40,8 @@ export interface RowAction {
 
 /** What the builder can do to a row: change it, or ask where it came from. */
 export interface RowHandlers {
-  readonly onChange: (row: ShapeProposalDto, change: RowChange) => void;
+  /** Whether the change was saved. */
+  readonly onChange: (row: ShapeProposalDto, change: RowChange) => Promise<boolean>;
   /** Scrolls the conversation to the messages the row came from and highlights them. */
   readonly onWhy: (row: ShapeProposalDto) => void;
   /** Dismisses a reviewer's finding or a rehearsal question under a row (spec §7). */
@@ -123,13 +124,10 @@ export function ProposalRow({
         ? goalLiveLine(live.words)
         : (live.words[0]?.word ?? ''),
   );
-  const dot = rowDot(row);
   const mark = markText(row);
   // A converted task opens on the Board; a converted goal opens its own page.
   const openTask =
-    live === null || row.converted === null || row.kind !== 'task'
-      ? null
-      : (row.converted.taskIds[0] ?? null);
+    row.converted === null || row.kind !== 'task' ? null : (row.converted.taskIds[0] ?? null);
   const openGoal = row.kind === 'goal' ? (row.converted?.goalId ?? null) : null;
   const regionId = `shape-row-${row.id}`;
   const pinned = row.pinned.length > 0;
@@ -139,7 +137,7 @@ export function ProposalRow({
   const earlier = row.state === ShapeProposalState.Superseded;
 
   const change = (c: RowChange): void => {
-    handlers.onChange(row, c);
+    void handlers.onChange(row, c);
   };
   const togglePin = (): void => {
     change(pinned ? { kind: 'unpin' } : { kind: 'restore' });
@@ -276,13 +274,7 @@ export function ProposalRow({
       ) : null}
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="sm"
-            className={classes['menu']}
-            aria-label={`Actions for ${title}`}
-          >
+          <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Actions for ${title}`}>
             <IconDots size={16} stroke={1.5} />
           </ActionIcon>
         </Menu.Target>
@@ -309,7 +301,7 @@ export function ProposalRow({
             mark:
               mark === null || row.mark === null || firstRound
                 ? null
-                : { text: mark, kind: row.mark, dot: dot?.color ?? null },
+                : { text: mark, kind: row.mark, dot: isFresh(row) ? 'blue' : null },
             kind: kindChip(row),
             spec,
             notes: findings.length + ownQuestions.length,
@@ -341,10 +333,8 @@ export function ProposalRow({
           <RowEditor
             row={row}
             onCancel={stopEditing}
-            onSave={(fields) => {
-              change({ kind: 'edit', fields });
-              stopEditing();
-            }}
+            onSave={(fields) => handlers.onChange(row, { kind: 'edit', fields })}
+            onSaved={stopEditing}
           />
         ) : (
           <RowDetails

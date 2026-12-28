@@ -6,6 +6,7 @@ import {
   type BatchDto,
   type BatchId,
   type ProjectId,
+  UNFINISHED_BATCH_STATES,
 } from '@10db/contracts';
 import {
   getAppSetting,
@@ -34,13 +35,6 @@ import { ensureWorktreeWhole } from './worktree-repair';
 /** The batches a restore brought to this Mac whose worktrees are still to be made here. */
 const COPIES_TO_REMAKE_KEY = 'restore.copies_to_remake';
 const CopiesToRemake = z.object({ batchIds: z.array(z.string()) });
-
-const LIVE: readonly BatchState[] = [
-  BatchState.Cutting,
-  BatchState.Open,
-  BatchState.Shipping,
-  BatchState.Failed,
-];
 
 /** The batches still waiting for a worktree; a value 10db can't read names none. */
 function copiesToRemake(db: DbReader): ReadonlySet<string> {
@@ -166,7 +160,7 @@ export function remakeRestoredCopies(deps: RemakeDeps, projectId?: ProjectId): v
   if (listed.size === 0) return;
   // A copy still waiting for its turn is cut by its own queue, and a pass's by the pass's recovery.
   const waiting = new Set<string>([...queuedCopyBatchIds(db), ...mergeWaitBatchIds(db)]);
-  const live = listBatchIds(db, LIVE)
+  const live = listBatchIds(db, UNFINISHED_BATCH_STATES)
     .filter((id) => listed.has(id))
     .map((id) => getBatch(db, id));
   const remaining = live.filter((batch) => batch.passId == null && !waiting.has(batch.id));

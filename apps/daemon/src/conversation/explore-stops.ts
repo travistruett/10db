@@ -6,6 +6,7 @@ import {
 } from '@10db/contracts';
 import { deleteItem, lastItems, type ConversationItemRow } from '@10db/db';
 import type { InterruptReceipt } from '../sessions';
+import { askedByAgent } from './agent-starters';
 import type { EngineCore, Runtime, Session } from './explore-runtime';
 import type { ExploreTurns } from './explore-turns';
 
@@ -27,9 +28,13 @@ export interface ExploreStops {
   receiptCame(rt: Runtime, session: Session, receipt: InterruptReceipt | null): void;
   /** Neither a receipt nor the turn's end came within the grace: the session is stopped. */
   graceOver(rt: Runtime, session: Session): void;
-  /** Stop, then the edited message as the next turn. */
+  /**
+   * Stop, then the edited message as the next turn. It replaces the last message by the same hand, `byAgent` or
+   * the builder's, when the agent never took that one.
+   */
   redo(
     id: ConversationId,
+    byAgent: boolean,
     post: () => ConversationItemRow,
     queued: (id: ConversationId) => void,
   ): Promise<ConversationItemRow>;
@@ -92,7 +97,7 @@ export function createStops(core: EngineCore, turns: ExploreTurns): ExploreStops
       rt.ended = 'stopped';
       core.reduce(rt, { type: 'stop_grace_passed' });
     },
-    async redo(id, post, queued) {
+    async redo(id, byAgent, post, queued) {
       const rt = core.runtimeOf(id);
       const original =
         lastItems(state.db, id, REDO_LOOKBACK)
@@ -100,7 +105,8 @@ export function createStops(core: EngineCore, turns: ExploreTurns): ExploreStops
           .find(
             (item) =>
               item.author === ConversationItemAuthor.Builder &&
-              item.kind === ConversationItemKind.Message,
+              item.kind === ConversationItemKind.Message &&
+              askedByAgent(item) === byAgent,
           ) ?? null;
       rt.redo = original?.id ?? null;
       core.reduce(rt, { type: 'stop' });

@@ -6,9 +6,10 @@ import { pinnedToolsRoot } from '../environment';
 import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
 import { listDirectory, type ListDirectory } from './directory-listings';
 import { MISE_SYSTEM_DIRS } from './mise-config';
-import { isSandboxDomain, isSandboxPath, SandboxProfileError } from './profile';
+import { isSandboxDomain, isSandboxPath, SandboxProfileError, spellings } from './profile';
 import { isEqualOrUnder, protectedReads } from './protected-reads';
 import { toolchainAccess, type ToolchainAccess } from './toolchain-reads';
+import { errorCode } from '../error-code';
 
 /** What every sandbox of one project is built from, whatever runs in it: a lane's Bash or the gate. */
 export interface ProjectAccess {
@@ -106,12 +107,6 @@ const VANISHED: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
 /** How many directories a walk lists at once, so a large tree isn't read one answer at a time. */
 const LISTED_TOGETHER = 32;
 
-function errorCode(error: unknown): string | null {
-  return error instanceof Error && 'code' in error && typeof error.code === 'string'
-    ? error.code
-    : null;
-}
-
 /**
  * The paths a `.env*` entry names: the file itself, or a link and the real path it leads to. A
  * link that can't be resolved (dangling, or a loop) leads to nothing to read, so it names none.
@@ -179,7 +174,7 @@ export async function envFilesIn(
       entries = await list(dir);
     } catch (error) {
       const code = errorCode(error);
-      if (code !== null && VANISHED.has(code)) return;
+      if (code !== undefined && VANISHED.has(code)) return;
       throw new SandboxProfileError(
         'secretFiles',
         `a directory in the checkout can't be listed: ${relative(root, dir) || '.'}`,
@@ -277,15 +272,6 @@ export function sandboxRootsOf(
   ];
 }
 
-/** A path as written and, when it exists and differs, its real path. */
-function realAndWritten(path: string): string[] {
-  try {
-    return [...new Set([path, realpathSync(path)])];
-  } catch {
-    return [path];
-  }
-}
-
 /** Every registered checkout and every root a lane writes, as written and resolved: what a project can write. */
 export function projectWritableRoots(
   checkouts: readonly string[],
@@ -350,7 +336,7 @@ export async function projectAccess(
     // dir under any of them.
     gitState: [...new Set([join(checkout, '.git'), gitDir, commonDir, ...otherGitState])],
     otherCheckouts: others.filter((other) => !isEqualOrUnder(checkout, other)),
-    pinnedTools: realAndWritten(pinnedToolsRoot(deps.dataDir)),
+    pinnedTools: spellings(pinnedToolsRoot(deps.dataDir)),
     writableRoots: untrustedRoots,
     sandboxRoots: sandboxRootsOf(deps),
   };

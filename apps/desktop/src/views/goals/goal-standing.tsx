@@ -1,17 +1,16 @@
-import type { GoalDigestDto, TaskId } from '@10db/contracts';
+import { andList, type GoalDigestDto, type TaskId } from '@10db/contracts';
 import { Button, Group, Paper, Progress, Stack, Text, Tooltip } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { useCloseTask, useRetryWorkstream } from '../../daemon/queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { StatusDot } from '../../shell/status-dot';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
 import { failureLine } from '../board/task-state';
 import { FailureActions } from '../factory/failure-actions';
 import { goalStatusWord } from '../factory/goal-status';
 import { shortAgo } from '../factory/short-ago';
-import { StatusDot } from '../factory/status-dot';
 import { TaskGroup, type TaskRow } from '../factory/task-rows';
-import { joinNames } from '../inbox/route-line';
 import { nextStep } from './goal-next-step';
 import { drawerSearch } from './goal-tasks';
 
@@ -58,9 +57,10 @@ function Item({
   readonly children?: ReactNode;
 }) {
   return (
-    <Group role="listitem" justify="space-between" wrap="nowrap" align="center" gap="md">
-      <Stack gap={2} miw={0}>
-        <Text size="sm" fw={500} c="bright" truncate>
+    // Its button goes under the words where the panel has no room for both.
+    <Group role="listitem" justify="space-between" align="center" gap="md" style={{ rowGap: 6 }}>
+      <Stack gap={2} miw={0} style={{ flex: '1 1 240px' }}>
+        <Text size="sm" fw={500} c="bright" lineClamp={2}>
           {title}
         </Text>
         <Text size="xs" c={refusal === null ? 'dimmed' : 'red'} lineClamp={2}>
@@ -149,7 +149,7 @@ export function GoalStanding({
       <Item
         key={card.inboxItemId}
         title={nameOf(card.taskId, card.title)}
-        detail={`Asked ${joinNames(card.names)} ${shortAgo(card.at)}: ${card.title}`}
+        detail={`Asked ${andList(card.names)} ${shortAgo(card.at)}: ${card.title}`}
       />
     )),
   ];

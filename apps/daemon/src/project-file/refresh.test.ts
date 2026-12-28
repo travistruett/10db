@@ -1,5 +1,5 @@
 import { getProject } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { refreshProjectFile } from './refresh';
 
@@ -8,10 +8,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness();
 });
-afterEach(() => {
-  h.close();
-});
-
 const refresh = () =>
   refreshProjectFile({ state: h.state, git: h.git, logger: h.ctx.logger }, h.project.id);
 const project = () => getProject(h.store.db, h.project.id);

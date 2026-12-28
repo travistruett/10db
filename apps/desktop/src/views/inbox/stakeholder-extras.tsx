@@ -1,4 +1,10 @@
-import { SendState, type AskedQuestion, type InboxItemDto, type PersonDto } from '@10db/contracts';
+import {
+  SendState,
+  type AskedQuestion,
+  type InboxItemDto,
+  type PersonDto,
+  andList,
+} from '@10db/contracts';
 import {
   Alert,
   Anchor,
@@ -22,7 +28,7 @@ import {
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { AskSomeone } from './ask-someone';
 import { plainMessage } from './plain-message';
-import { copyPeople, copyReason, joinNames, routeLine, StakeholderMode } from './route-line';
+import { askedToCopy, copyReason, routeLine, StakeholderMode } from './route-line';
 import { TakeBackModal } from './take-back-modal';
 
 /** The route line of a card that is not showing a draft: why this person, and Change. */
@@ -30,22 +36,22 @@ export function RouteLineRow({
   item,
   people,
   mode,
+  teamId,
 }: {
   readonly item: InboxItemDto;
   readonly people: readonly PersonDto[];
   readonly mode: StakeholderMode;
+  /** The project's Slack workspace, `null` for Off. */
+  readonly teamId: string | null;
 }) {
   if (mode === StakeholderMode.None || mode === StakeholderMode.Unrouted) return null;
-  const line = routeLine(
-    item,
-    people,
-    mode === StakeholderMode.Copy ? copyPeople(item, people) : undefined,
-  );
+  const asked = mode === StakeholderMode.Copy ? askedToCopy(item, people, teamId) : [];
+  const line = routeLine(item, people, asked.length > 0 ? asked : undefined);
   return (
     <Group gap="xs">
       {line.pending ? <Loader size="xs" /> : null}
       <Text size="sm" c="dimmed">
-        {mode === StakeholderMode.Copy ? `${line.text} · chosen by you` : line.text}
+        {asked.length > 0 ? `${line.text} · chosen by you` : line.text}
       </Text>
       {mode === StakeholderMode.Copy ? (
         <AskSomeone item={item} people={people} label="Change" variant="subtle" />
@@ -68,50 +74,45 @@ export function ComposedMessage({
   const compose = useCompose(
     item.id,
     recipients.map((p) => p.id),
-    recipients.length > 0,
   );
+  const message = compose.isSuccess ? plainMessage(compose.data.text) : undefined;
   const slack = useProjectIntegrations(item.projectId).data?.slack;
-  const why = joinNames(recipients.map((p) => `${p.name} ${copyReason(p, slack)}`));
+  const why = andList(recipients.map((p) => `${p.name} ${copyReason(p, slack)}`));
   return (
     <Stack gap="xs">
       <Group justify="space-between" wrap="nowrap" gap="md">
         <Text size="sm">{`${why}. Copy this to them, then pick their answer below.`}</Text>
-        <CopyForPeople item={item} recipients={recipients} />
+        <CopyForPeople message={message} recipients={recipients} />
       </Group>
-      {compose.isSuccess ? (
+      {message === undefined ? null : (
         <Paper bg="var(--mantine-color-default-hover)" p="sm" radius="md">
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {plainMessage(compose.data.text)}
+            {message}
           </Text>
         </Paper>
-      ) : null}
+      )}
     </Stack>
   );
 }
 
 /** Copies the composed message for someone who is not in Slack; the card stays open for their answer. */
 function CopyForPeople({
-  item,
+  message,
   recipients,
 }: {
-  readonly item: InboxItemDto;
+  readonly message: string | undefined;
   readonly recipients: readonly PersonDto[];
 }) {
-  const compose = useCompose(
-    item.id,
-    recipients.map((p) => p.id),
-    true,
-  );
   const [copied, setCopied] = useState(false);
   return (
     <Button
       size="xs"
       variant="default"
       style={{ flex: 'none' }}
-      disabled={!compose.isSuccess}
+      disabled={message === undefined}
       onClick={() => {
-        if (compose.isSuccess)
-          void navigator.clipboard.writeText(plainMessage(compose.data.text)).then(() => {
+        if (message !== undefined)
+          void navigator.clipboard.writeText(message).then(() => {
             setCopied(true);
           });
       }}
@@ -168,7 +169,7 @@ const OUTAGE_NOTICES: Readonly<Record<string, string>> = {
   refused:
     "Slack refused 10db's token, so replies can't be read. Reconnect it in Settings › Integrations, or answer this yourself.",
   none: "Slack's token was removed, so replies can't be read. Add it again in Settings › Integrations, or answer this yourself.",
-  off: 'Slack is off on this daemon, so replies can’t be read here. Answer this yourself or withdraw the question.',
+  off: 'Slack is turned off, so a reply there can’t reach 10db. Answer this yourself or withdraw the question.',
   unreachable:
     "Slack can't be reached right now. Replies are read again when it is; you can answer this yourself meanwhile.",
 };
@@ -310,6 +311,15 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
       </Button>
     </Tooltip>
   );
+  const takeBack = (
+    <TakeBackModal
+      item={item}
+      opened={takingBack}
+      onClose={() => {
+        setTakingBack(false);
+      }}
+    />
+  );
   const actions = (
     <>
       {send.asked === null ? (
@@ -342,19 +352,13 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
               {notice}
             </Alert>
           )}
-          <TakeBackModal
-            item={item}
-            opened={takingBack}
-            onClose={() => {
-              setTakingBack(false);
-            }}
-          />
+          {takeBack}
         </Stack>
       );
     const title =
       send.returnedReason === 'disagreed'
-        ? `${joinNames(names)} disagree`
-        : `${joinNames(names)} ${names.length > 1 ? "haven't" : "hasn't"} answered in ${String(timers.data?.returnAfterHours ?? 8)} hours`;
+        ? `${andList(names)} disagree`
+        : `${andList(names)} ${names.length > 1 ? "haven't" : "hasn't"} answered in ${String(timers.data?.returnAfterHours ?? 8)} hours`;
     return (
       <Alert color="yellow" variant="light" title={title}>
         <Stack gap="sm">
@@ -366,13 +370,7 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
             </Text>
           ) : null}
         </Stack>
-        <TakeBackModal
-          item={item}
-          opened={takingBack}
-          onClose={() => {
-            setTakingBack(false);
-          }}
-        />
+        {takeBack}
       </Alert>
     );
   }
@@ -382,13 +380,7 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
         {notice}
         <Group>{withdraw}</Group>
       </Stack>
-      <TakeBackModal
-        item={item}
-        opened={takingBack}
-        onClose={() => {
-          setTakingBack(false);
-        }}
-      />
+      {takeBack}
     </Alert>
   );
 }

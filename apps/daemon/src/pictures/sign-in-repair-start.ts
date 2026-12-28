@@ -10,7 +10,7 @@ import {
 } from '@10db/contracts';
 import { getTask, latestWorkstreamOf, listProjects, removeTaskFromBoard } from '@10db/db';
 import type { StateStore } from '../events';
-import { CardTier, raisePictureSignInCard, type InboxService } from '../inbox';
+import { raisePictureSignInCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { statedSignInFailure } from './sign-in-output';
 import { clearRepairPending, signInRepairLedgerOf } from './sign-in-repair-ledger';
@@ -60,7 +60,6 @@ export function createSignInRepairStarter(deps: {
   /** The notice that says a repair was started cannot be taken back once it did not start. */
   function noteRefused(projectId: ProjectId, taskId: TaskId, reason: string): void {
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId,
       taskId: null,
       key: `sign-in-repair-refused:${taskId}`,

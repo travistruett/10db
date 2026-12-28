@@ -10,6 +10,8 @@ import {
   type InboxOption,
   type ProjectId,
   Urgency,
+  andList,
+  visibleText,
 } from '@10db/contracts';
 import {
   getLatestApprovedMcpApproval,
@@ -21,7 +23,7 @@ import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { WHOLE_BODY } from './cause-detail';
 import { fitTitle, nameIn } from './card-words';
-import { visible, word } from './repo-text';
+import { word } from './repo-text';
 
 const assignment = (entry: { name: string; value: string }): string =>
   `${word(entry.name)}=${word(entry.value)}`;
@@ -33,19 +35,13 @@ function shownHost(host: string): string {
   return `*.${domain} (every subdomain of ${domain}, not ${domain} itself)`;
 }
 
-/** "a", "a and b", "a, b and c". */
-function listed(items: readonly string[]): string {
-  const last = items.at(-1) ?? '';
-  return items.length < 2 ? last : `${items.slice(0, -1).join(', ')} and ${last}`;
-}
-
 /** What the sandbox lets a stdio server reach, and where an approved token can go. */
 function networkLine(hosts: readonly string[]): string {
   const sandbox =
     'It runs in a sandbox: it reads what task commands read, writes only its own temp dir and';
   if (hosts.length > 0) {
     return (
-      `${sandbox} reaches only ${listed(hosts.map(shownHost))}, never localhost. ` +
+      `${sandbox} reaches only ${andList(hosts.map(shownHost))}, never localhost. ` +
       'Whatever it is given, an approved token included, can leave over the network only to those hosts, ' +
       'and through what its tools return to the session.'
     );
@@ -89,7 +85,7 @@ function hostChanges(hosts: readonly string[], earlier: EarlierApproval | undefi
 
 export function approvalBody(review: McpServerReview, earlier?: EarlierApproval): string {
   const lines = [
-    `The repo's .mcp.json declares "${visible(review.name)}" (${review.transport}). Sessions in this project run without it until you approve it.`,
+    `The repo's .mcp.json declares "${visibleText(review.name)}" (${review.transport}). Sessions in this project run without it until you approve it.`,
   ];
   if (review.transport === McpTransport.Stdio) {
     lines.push(
@@ -172,7 +168,7 @@ export function requestMcpApproval(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: fitTitle(`Let tasks run the repo's "${nameIn(visible(review.name), 30)}" server?`),
+    title: fitTitle(`Let tasks run the repo's "${nameIn(visibleText(review.name), 30)}" server?`),
     brief: {
       happened:
         review.transport === McpTransport.Stdio

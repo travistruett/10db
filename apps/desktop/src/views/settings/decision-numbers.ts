@@ -63,6 +63,13 @@ export function formatDecisionUsd(usd: number): string {
   return USD.format(usd);
 }
 
+/** A decision's time on a chart: three figures of seconds, or whole milliseconds under one. */
+export function secondsLabel(seconds: number): string {
+  return seconds < 1
+    ? `${String(Math.round(seconds * 1000))} ms`
+    : `${String(Number(seconds.toPrecision(3)))} s`;
+}
+
 /** A decision's last 30 days as table cells: its calls, what came of them, and what they cost. */
 export interface ThirtyDayCells {
   readonly calls: string;

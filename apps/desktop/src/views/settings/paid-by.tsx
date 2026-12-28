@@ -7,10 +7,10 @@ import {
   type AccountDto,
   type JudgeStatusDto,
 } from '@10db/contracts';
-import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
+import { DaemonRequestError } from '../../daemon/client';
 import { usePatchJudge } from '../../daemon/judge-queries';
 import { AccountSelect } from './account-select';
 import { AccountStatus, accountStatus } from './accounts/account-status';
@@ -22,6 +22,7 @@ import { SettingsSectionKey } from './sections';
 import { ControlLoading } from '../../shell/page-loading';
 import { HelpText } from './help-hint';
 import { SettingRow } from './setting-row';
+import { SettingsLink } from './settings-link';
 
 function AccountLink({
   account,
@@ -31,19 +32,9 @@ function AccountLink({
   readonly children: string;
 }) {
   return (
-    <Anchor
-      size="xs"
-      renderRoot={(props) => (
-        <Link
-          {...props}
-          to="/settings/$section"
-          params={{ section: SettingsSectionKey.Accounts }}
-          search={{ focus: account.id }}
-        />
-      )}
-    >
+    <SettingsLink section={SettingsSectionKey.Accounts} focus={account.id} size="xs">
       {children}
-    </Anchor>
+    </SettingsLink>
   );
 }
 
@@ -189,6 +180,13 @@ export function PaidBy({
             {status.account === null ? null : (
               <PaidByState account={status.account} dto={picked} off={status.off} />
             )}
+            {patch.isError ? (
+              <Text size="xs" c="red" role="alert">
+                {patch.error instanceof DaemonRequestError
+                  ? patch.error.message
+                  : "Couldn't reach the daemon."}
+              </Text>
+            ) : null}
           </Stack>
         ) : (
           <Stack gap="xs" align="flex-end">

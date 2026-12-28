@@ -6,6 +6,7 @@
   builder's own Codex)
 - **Superseded by:** `decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`
   (in part: a minor or patch release is now adopted by itself, by the registry's checksum)
+- **Amended by:** `decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`, for running the builder's own installs to change their settings
 
 ## Decision
 

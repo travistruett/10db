@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AllowedCommand, AllowedCommands, allowedCommandProblem } from './allowed-commands';
+import { AllowedCommand, AllowedCommands } from './allowed-commands';
 
 describe('AllowedCommand', () => {
   it.each([
@@ -53,7 +53,10 @@ describe('AllowedCommand', () => {
     ['a dlx with no package', 'pnpm dlx'],
     ['an x runner with no package', 'npm x'],
     ['a package manager alone', 'pnpm'],
-    ['a bare npx', 'npx'],
+    ['pnpm run with no script', 'pnpm run'],
+    ['npm run with no script', 'npm run'],
+    ['npm run-script with no script', 'npm run-script'],
+    ['bun run with nothing after it', 'bun run'],
     ['a shell run by pnpm exec', 'pnpm exec bash'],
     ['a shell run by pnpm dlx', 'pnpm dlx sh'],
     ['a shell run by npm x', 'npm x zsh'],
@@ -110,10 +113,6 @@ describe('AllowedCommand', () => {
     const result = AllowedCommand.safeParse('pnpm exec');
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toContain('exec');
-  });
-
-  it('gives no problem for a plain prefix', () => {
-    expect(allowedCommandProblem('pnpm test')).toBeNull();
   });
 });
 

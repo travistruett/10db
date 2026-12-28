@@ -1,4 +1,5 @@
 import {
+  Answerer,
   RADAR_VIA,
   KnowledgeScope,
   KnowledgeState,
@@ -15,11 +16,12 @@ export const PRINCIPLE_KIND_LABELS: Readonly<Record<PrincipleKind, string>> = {
   [PrincipleKind.Belief]: 'Background',
 };
 
-/** What each kind does to an agent, as the context pack treats it: policies and heuristics brief every session, beliefs never. */
+/** What each kind does to an agent, as the context pack treats it: policies go in first, then heuristics while there is room, beliefs never. */
 export const PRINCIPLE_KIND_DESCRIPTIONS: Readonly<Record<PrincipleKind, string>> = {
-  [PrincipleKind.Policy]: 'Agents must follow it. Every session is briefed with it.',
+  [PrincipleKind.Policy]:
+    'Agents must follow it. Briefed first; one that doesn’t fit is named, so they can look it up.',
   [PrincipleKind.Heuristic]:
-    'Agents follow it unless the task gives a reason not to. Briefed after rules.',
+    'Agents follow it unless the task gives a reason not to. Briefed after rules, if there is room.',
   [PrincipleKind.Belief]:
     'Context, not an instruction. Agents find it when they search; sessions are not briefed with it.',
 };
@@ -75,8 +77,15 @@ export const dateTimeText = (iso: string): string => dayjs(iso).format('D MMM YY
 /** The builder is `me` in the daemon's records; an agent is `agent` or `agent:<session>`. */
 export function whoText(by: string | null): string {
   if (by === null || by === 'me' || by === 'builder') return 'you';
-  return by === 'agent' || by.startsWith('agent:') ? 'an agent' : by;
+  return isAgent(by) ? 'an agent' : by;
 }
+
+const isAgent = (by: string | null): boolean =>
+  by !== null && (by === Answerer.Agent || by.startsWith('agent:'));
+
+/** Over a record's quote: the builder's own words, or what an agent that made the record says they said. */
+export const quoteLabel = (by: string | null): string =>
+  isAgent(by) ? 'What an Agent Says You Said' : 'In Your Words';
 
 /** Tools that write on the builder's behalf and are Claude Code (`builder_mcp` is its 10db tools). */
 const CLAUDE_CODE_VIAS: readonly string[] = ['claude_code', 'builder_mcp'];

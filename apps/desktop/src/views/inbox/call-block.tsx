@@ -1,15 +1,11 @@
 import type { InboxItemDto } from '@10db/contracts';
 import { Code, Stack, Text } from '@mantine/core';
 import { z } from 'zod';
+import { detailLine } from './card-reason';
 import { APPROVED_TEXT } from './code-surface';
 
 /** The detail keys of a card that draws what an answer approves as one block (`inbox/call-rows.ts`). */
 const BlockRows = z.array(z.object({ text: z.string(), note: z.string().nullable() })).min(1);
-
-function line(item: InboxItemDto, key: string): string | null {
-  const value = item.detail?.[key];
-  return typeof value === 'string' && value !== '' ? value : null;
-}
 
 /** The block's rows when the card has them. */
 export function blockRowsOf(item: InboxItemDto): z.infer<typeof BlockRows> | null {
@@ -27,9 +23,9 @@ const PROSE = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const;
 export function CallBlock({ item }: { readonly item: InboxItemDto }) {
   const rows = blockRowsOf(item);
   if (rows === null) return null;
-  const head = line(item, 'blockHead');
-  const note = line(item, 'blockNote');
-  const tail = line(item, 'blockTail');
+  const head = detailLine(item, 'blockHead');
+  const note = detailLine(item, 'blockNote');
+  const tail = detailLine(item, 'blockTail');
   return (
     <Stack gap="xs" data-testid="call-block">
       {head === null ? null : (

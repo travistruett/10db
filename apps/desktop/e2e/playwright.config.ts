@@ -9,6 +9,12 @@ const workerPorts = await e2eWorkerPorts(process.env, E2E_WORKERS);
 // A worker's page opens its own worker's UI; the runner, which runs no test, reads the first.
 const ownUiPort = workerPorts[WORKER_INDEX]?.ui ?? 0;
 
+// Playwright's runner stops its web servers on SIGINT and dies of SIGTERM with them still running, since each
+// leads its own process group. `timeout` sends SIGTERM, so the runner takes it as SIGINT. Workers have an index.
+if (process.env['TEST_WORKER_INDEX'] === undefined && process.listenerCount('SIGTERM') === 0) {
+  process.once('SIGTERM', () => process.kill(process.pid, 'SIGINT'));
+}
+
 const SPEC_SUFFIX = '.spec.ts';
 const selection = e2eFileSelection(process.env);
 

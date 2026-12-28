@@ -6,6 +6,7 @@ import {
   type KindDto,
   type TaskId,
   type JudgeCallId,
+  rigorTitle,
 } from '@10db/contracts';
 import {
   fenced,
@@ -17,7 +18,6 @@ import {
 
 export const RIGOR_QUESTION = 'How much process does this task need?';
 
-/** What each rigor means to the judge. */
 export const RIGOR_CRITERIA: Readonly<Record<Rigor, string>> = {
   [Rigor.Light]: 'a small, contained change: a fix or a copy edit',
   [Rigor.Standard]: 'ordinary feature work with tests',
@@ -134,8 +134,6 @@ export function kindsRequest(kinds: readonly AskedKind[], asked: Asked): AssessR
   };
 }
 
-const title = (rigor: Rigor): string => rigor.charAt(0).toUpperCase() + rigor.slice(1);
-
 /** What the judge chose, the call that said so and the reason shown on the card. */
 export interface JudgedRigor {
   readonly value: Rigor;
@@ -150,7 +148,7 @@ export function readRigor(answer: JudgeAnswer, floor: number): JudgedRigor | nul
   if (value === undefined) return null;
   return {
     value,
-    reason: `judged ${title(value)} (${answer.confidence.toFixed(2)})`,
+    reason: `judged ${rigorTitle(value)} (${answer.confidence.toFixed(2)})`,
     callId: answer.callId,
   };
 }

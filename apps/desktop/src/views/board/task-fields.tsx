@@ -4,6 +4,7 @@ import { useKinds } from '../../daemon/kind-queries';
 import { useProjects } from '../../daemon/queries';
 import { projectDefaultLabel, rigorOptions } from './rigor-options';
 import { kindBadge } from './sizing-source';
+import { EFFORT_LABELS } from '../settings/rigor-labels';
 
 /** The value for "follow the project's rigor": Select cannot hold null as an option. */
 const FOLLOW = '';
@@ -76,10 +77,7 @@ export function KindSources({ value }: { readonly value: readonly TaskKind[] }) 
   return (
     <Text size="xs" c="dimmed" data-testid="kind-sources">
       {value
-        .map(
-          (k) =>
-            kindBadge(kinds.find((kind) => kind.key === k.key)?.label ?? k.key, k.source).label,
-        )
+        .map((k) => kindBadge(kinds.find((kind) => kind.key === k.key)?.label ?? k.key, k.source))
         .join(', ')}
     </Text>
   );
@@ -100,7 +98,7 @@ export function EffortPinSelect({ value, onChange, ...props }: EffortPinSelectPr
       allowDeselect={false}
       data={[
         { value: FOLLOW, label: 'Automatic' },
-        ...EFFORTS.map((e) => ({ value: e, label: e })),
+        ...EFFORTS.map((e) => ({ value: e, label: EFFORT_LABELS[e] })),
       ]}
       value={value ?? FOLLOW}
       onChange={(v) => {

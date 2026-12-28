@@ -46,7 +46,7 @@ export function useGoals(projectId: ProjectId | null) {
             await client.projects[':projectId'].goals.$get({ param: { projectId } }),
             GoalListDto,
           )
-        : { goals: [], ungrouped: null },
+        : { goals: [] },
     staleTime: LIST_FRESH_MS,
     enabled: projectId !== null,
   });

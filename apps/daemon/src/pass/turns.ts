@@ -3,15 +3,14 @@ import {
   NotFoundError,
   SessionActivityData,
   type PassFileChange,
-  type PassHoldDto,
   type PassId,
-  type PassSharedChangeDto,
   type PassTurnDto,
   type PassTurnFileDiffDto,
   type PassTurnId,
   type PassTurnWithFilesDto,
   type TaskId,
   type TurnActivityDto,
+  unquotePath,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -27,7 +26,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { GitError, unquotePath, type Git } from '../git';
+import { GitError, type Git } from '../git';
 import { hunksOfPatch } from '../sessions';
 import { pathInFolder } from './open-in-editor';
 import { pageMatcher } from './kept-work';
@@ -47,16 +46,36 @@ export function firstChangedLines(diff: string): ReadonlyMap<string, number> {
   const lines = new Map<string, number>();
   let path: string | null = null;
   let at: number | null = null;
+  // The lines a hunk still holds on each side: inside it, `+++ x` is an added line and not a header.
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) {
+    // No line of a hunk starts so: a hunk cut short must not swallow the next file's header.
+    if (line.startsWith('diff --git ')) {
+      path = at = null;
+      oldLeft = newLeft = 0;
+      continue;
+    }
+    const inHunk = oldLeft > 0 || newLeft > 0;
+    if (inHunk && !line.startsWith('\\')) {
+      if (!line.startsWith('+')) oldLeft -= 1;
+      if (!line.startsWith('-')) newLeft -= 1;
+    }
+    if (!inHunk && line.startsWith('+++ ')) {
       // Git ends a name that holds a space with a tab, and quotes one with unusual bytes.
       const text = line.slice(4).replace(/\t$/, '');
       const named = text.startsWith('"') ? unquotePath(text) : text;
       path = named.startsWith('b/') ? named.slice(2) : null;
       at = null;
-    } else if (line.startsWith('@@ ')) {
-      const start = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line)?.[1];
-      at = start === undefined ? null : Number(start);
+    } else if (!inHunk && line.startsWith('@@ ')) {
+      const header = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(line);
+      at = header === null ? null : Number(header[2]);
+      oldLeft = Number(header?.[1] ?? 1);
+      newLeft = Number(header?.[3] ?? 1);
+      if (header === null) {
+        oldLeft = 0;
+        newLeft = 0;
+      }
     } else if (path !== null && at !== null && !lines.has(path)) {
       if (line.startsWith('+') || line.startsWith('-')) lines.set(path, Math.max(1, at));
       else if (line.startsWith(' ')) at += 1;
@@ -155,25 +174,17 @@ export async function taskTurns(
   const task = getTask(deps.db, taskId);
   const project = getProject(deps.db, task.projectId);
   const turns = listTaskTurns(deps.db, taskId);
-  const matchers = new Map<PassId, (path: string) => boolean>();
-  const pageFileOf = (passId: PassId) => {
-    const known = matchers.get(passId);
-    if (known) return known;
-    const mine = pageMatcher(deps.db, project, task, passId);
-    matchers.set(passId, mine);
-    return mine;
-  };
-  const holds = new Map<PassId, PassHoldDto[]>();
-  const holdsOf = (passId: PassId): PassHoldDto[] => {
-    const known = holds.get(passId) ?? listHolds(deps.db, passId);
-    holds.set(passId, known);
-    return known;
-  };
-  const changes = new Map<PassId, PassSharedChangeDto[]>();
-  const changesOf = (passId: PassId): PassSharedChangeDto[] => {
-    const known = changes.get(passId) ?? listSharedChanges(deps.db, passId);
-    changes.set(passId, known);
-    return known;
+  // Read once per pass, however many of its turns there are.
+  const read = new Map<PassId, ReturnType<typeof readPass>>();
+  const readPass = (passId: PassId) => ({
+    mine: pageMatcher(deps.db, project, task, passId),
+    holds: listHolds(deps.db, passId),
+    changes: listSharedChanges(deps.db, passId),
+  });
+  const factsOf = (passId: PassId) => {
+    const facts = read.get(passId) ?? readPass(passId);
+    read.set(passId, facts);
+    return facts;
   };
   const listed: PassTurnWithFilesDto[] = [];
   for (const turn of turns) {
@@ -183,11 +194,15 @@ export async function taskTurns(
       turn.keptSha === null || from === null || from === turn.keptSha || passId === null
         ? []
         : (await deps.files(project.repoPath, from, turn.keptSha)).filter((f) =>
-            pageFileOf(passId)(f.path),
+            factsOf(passId).mine(f.path),
           );
     const shared: PassFileChange[] = [];
     if (passId !== null)
-      for (const { hold, change } of sharedKeptIn(turn, holdsOf(passId), changesOf(passId)))
+      for (const { hold, change } of sharedKeptIn(
+        turn,
+        factsOf(passId).holds,
+        factsOf(passId).changes,
+      ))
         for (const f of await deps.files(project.repoPath, `${hold.recordSha}^`, change.sha))
           if (
             change.paths.includes(f.path) &&

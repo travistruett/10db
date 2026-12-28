@@ -1,5 +1,4 @@
-import { WatchpointFileStatus } from '@10db/contracts';
-import { unquotePath } from '../git';
+import { unquotePath, WatchpointFileStatus } from '@10db/contracts';
 
 /** One file's part of a unified diff: its header and hunks, cut to a size cap. */
 export interface PatchSection {

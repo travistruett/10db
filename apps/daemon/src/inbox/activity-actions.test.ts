@@ -19,7 +19,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
 import { createActivityActions } from './activity-actions';
-import { CardTier } from './card-tier';
 import { postNotice } from './notice';
 
 let close: () => void;
@@ -44,6 +43,7 @@ function setup(restoreWorktree: () => Promise<void> = () => Promise.resolve()) {
       forgetClaimDeadlock: () => undefined,
       cancelSignInRepair: () => Promise.resolve(),
       restoreWorktree,
+      restoreProjectFields: () => Promise.resolve(),
     },
   });
   /** Posts a rule-decided notice and returns its row's seq. */
@@ -54,7 +54,6 @@ function setup(restoreWorktree: () => Promise<void> = () => Promise.resolve()) {
   ): number {
     state.write((ctx) => {
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId,
         taskId: null,
         key,

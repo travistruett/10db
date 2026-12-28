@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
-import { BatchState, DomainError, InvalidError } from '@10db/contracts';
+import { DomainError, InvalidError, UNFINISHED_BATCH_STATES } from '@10db/contracts';
 import {
   createStore,
   listProjects,
@@ -82,14 +82,6 @@ function isSqliteBusy(error: unknown): boolean {
     typeof code === 'string' && (code.startsWith('SQLITE_BUSY') || code.startsWith('SQLITE_LOCKED'))
   );
 }
-
-/** The batch states that still need their worktree. */
-const LIVE_COPIES: readonly BatchState[] = [
-  BatchState.Cutting,
-  BatchState.Open,
-  BatchState.Shipping,
-  BatchState.Failed,
-];
 
 const TableCount = z.object({ n: z.number() });
 
@@ -178,7 +170,7 @@ function moveToThisMac(db: TendbDatabase, deps: StageDeps): void {
     const toRemake: string[] = [];
     for (const { id, state, path } of copies) {
       if (path === null) continue;
-      const live = LIVE_COPIES.includes(state);
+      const live = UNFINISHED_BATCH_STATES.includes(state);
       if (live) toRemake.push(id);
       // The same project folder and copy name, under this Mac's worktree folder.
       const here = join(deps.worktreeRoot, basename(dirname(path)), basename(path));

@@ -120,7 +120,6 @@ export function toResearchRunDto(
     startedAt: row.startedAt,
     endedAt: row.endedAt,
     error: row.error,
-    searchMode: row.searchMode,
     conversationId: row.conversationId,
     brief: row.brief,
     claims: row.claims,
@@ -264,19 +263,6 @@ export function researchFindingForTask(db: DbReader, taskId: TaskId): ResearchFi
       .select()
       .from(schema.researchFindings)
       .where(eq(schema.researchFindings.taskId, taskId))
-      .get() ?? null
-  );
-}
-
-export function researchRunOfConversation(
-  db: DbReader,
-  conversationId: ConversationId,
-): ResearchRunRow | null {
-  return (
-    db
-      .select()
-      .from(schema.researchRuns)
-      .where(eq(schema.researchRuns.conversationId, conversationId))
       .get() ?? null
   );
 }
@@ -437,7 +423,6 @@ export function failResearchRun(w: WriteContext, id: ResearchRunId, reason: stri
   return true;
 }
 
-/** Adds a turn's tokens to the run's total. */
 export function addResearchRunTokens(w: WriteContext, id: ResearchRunId, tokens: number): void {
   const run = requireResearchRun(w.tx, id);
   w.tx

@@ -1,4 +1,11 @@
-import { ClaimKind, NotFoundError, WorkstreamState, type TaskId } from '@10db/contracts';
+import {
+  ClaimKind,
+  type WorkstreamState,
+  type TaskId,
+  orNull,
+  andList,
+  LANE_STATES,
+} from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -13,12 +20,6 @@ import { stallOutOfMovesCard, StallOutOfMovesReason, type StallOutOfMovesParts }
 import { markDefect, readRestart, type StallRestart } from './restart-record';
 import { STALL_STOP_DEADLINE_MS, StallFault } from './restart-rule';
 import type { Stall } from './rules';
-
-const ACTIVE_STATES: ReadonlySet<string> = new Set([
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-]);
 
 /** What a defect task says of each fault: its title and what 10db's part did. */
 const DEFECT_WORDS: Readonly<Record<StallFault, { title: string; what: string }>> = {
@@ -85,19 +86,12 @@ function holdsOf(
         ].sort();
   if (claims.length > 0) held.push(`its claims (${claims.join(', ')})`);
   if (input.gate) held.push('a gate slot');
-  const last = held.pop();
-  if (last === undefined) return 'It holds nothing.';
-  return `It holds ${held.length === 0 ? last : `${held.join(', ')} and ${last}`}.`;
+  if (held.length === 0) return 'It holds nothing.';
+  return `It holds ${andList(held)}.`;
 }
 
 function titleOf(db: DbReader, taskId: TaskId | null): string | null {
-  if (taskId === null) return null;
-  try {
-    return getTask(db, taskId).title;
-  } catch (error) {
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
+  return taskId === null ? null : orNull(() => getTask(db, taskId).title);
 }
 
 /**
@@ -111,7 +105,7 @@ export function planStallOutOfMoves(
   const id = input.stall.workstreamId;
   if (id === null) return null;
   const row = getWorkstreamRow(db, id);
-  if (!ACTIVE_STATES.has(row.state)) return null;
+  if (!LANE_STATES.includes(row.state)) return null;
   const record = readRestart(db, id);
   const filed = record?.defectTaskId ?? null;
   return {

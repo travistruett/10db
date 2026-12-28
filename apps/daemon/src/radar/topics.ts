@@ -1,4 +1,5 @@
 import {
+  type Answerer,
   ChatTitleSource,
   ConflictError,
   InvalidError,
@@ -43,7 +44,6 @@ import type { ChatService } from '../chat';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { CardTier } from '../inbox';
 import type { Logger } from '../log';
 import { checkReads } from './read-paths';
 import { nextDue, nextDueAfterRun } from './rhythm';
@@ -68,7 +68,7 @@ export interface RadarTopics {
    * Starts the draft's conversation, once: a Plan chat in its first project, linked and titled, then the first
    * message. A draft that has one returns it unchanged; a topic that is not a draft is a conflict.
    */
-  conversation(id: ResearchTopicId): ResearchTopicDto;
+  conversation(id: ResearchTopicId, by: Answerer): ResearchTopicDto;
   patch(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
   save(id: ResearchTopicId): ResearchTopicDto;
   pause(id: ResearchTopicId): ResearchTopicDto;
@@ -82,8 +82,6 @@ export interface RadarTopics {
    * on-release topic reads its feed instead, in the background, and runs only when a new release is out.
    */
   runScheduled(id: ResearchTopicId): void;
-  /** After a scheduled run threw: moves the topic's next time on so it cannot fire again at once. */
-  skipDue(id: ResearchTopicId): void;
 }
 
 export interface RadarTopicsDeps {
@@ -142,7 +140,6 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
     if (projectId === undefined) return;
     try {
       deps.inbox.notice({
-        tier: CardTier.Notice,
         projectId,
         taskId: null,
         key: `radar-held:${row.id}:${localDay()}`,
@@ -278,7 +275,7 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       return dtoOf(row.id);
     },
 
-    conversation(id) {
+    conversation(id, by) {
       const row = requireResearchTopic(state.db, id);
       if (row.state !== TopicState.Draft)
         throw new ConflictError('Only a draft has a conversation to start.');
@@ -305,11 +302,11 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       }
       // A chat that has never had a message (the first send threw) gets its setup message on the retry.
       if (chat.lastActivityAt === null)
-        deps.chat.send(chat.conversationId, {
-          text: topicDraftFirstMessage(row.id),
-          mentions: [],
-          pictures: [],
-        });
+        deps.chat.send(
+          chat.conversationId,
+          { text: topicDraftFirstMessage(row.id), mentions: [], pictures: [], ours: true },
+          by,
+        );
       return dtoOf(id);
     },
 
@@ -375,20 +372,6 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
         input: row.objective,
         projects: row.projects,
         topicId: id,
-      });
-    },
-
-    skipDue(id) {
-      const row = getResearchTopic(state.db, id);
-      if (row?.state !== TopicState.Active) return;
-      const { rhythm } = row;
-      const next = (
-        rhythm
-          ? nextDueAfterRun(rhythm, clock.now(), timeZone)
-          : new Date(clock.now().getTime() + 86_400_000)
-      ).toISOString();
-      state.write((ctx) => {
-        advanceResearchTopic(ctx, id, next);
       });
     },
 

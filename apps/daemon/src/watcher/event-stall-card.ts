@@ -6,7 +6,6 @@ import { CardTier, decidedByRule, type InboxService } from '../inbox';
 const RESOLVED = 'File events arrive again';
 const SINCE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** The fold key of a project's file-event stall card. */
 export const eventStallFoldKey = (projectId: ProjectId): string => `file-events-stall:${projectId}`;
 
 /**

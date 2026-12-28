@@ -2,15 +2,23 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { expect, type Locator, type Page, type Response } from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Response,
+} from '@playwright/test';
 import { z } from 'zod';
 import { editTask, openBriefRow } from './open-brief-row';
-import { E2E_DATA, E2E_DIR, E2E_REPO, E2E_TOKEN } from './paths';
+import { E2E_DATA, E2E_REPO } from './paths';
 import { runSeed } from './run-seed';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { test } from './routed-test';
 import { selectProject } from './select-project';
+import { gitEnv } from './isolated-git-env';
+import { auth } from './shape-project';
 
 const Runs = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
 const Changes = z.object({ commits: z.array(z.string()) });
@@ -32,6 +40,26 @@ const Batches = z.array(
     worktreePath: z.string().nullable(),
   }),
 );
+
+const ActiveRuns = z.array(
+  z.looseObject({
+    id: z.string(),
+    projectId: z.string(),
+    taskTitle: z.string(),
+    pulledAt: z.string().nullable(),
+    notice: z.looseObject({ line: z.string() }).nullable(),
+  }),
+);
+const activeRuns = async (request: APIRequestContext) =>
+  ActiveRuns.parse(
+    await (await request.get(`${daemonUrl}/workstreams?active=true`, { headers: auth })).json(),
+  );
+const batches = async (request: APIRequestContext, projectId: string) =>
+  Batches.parse(
+    await (
+      await request.get(`${daemonUrl}/projects/${projectId}/batches`, { headers: auth })
+    ).json(),
+  );
 
 const TASK = 'Write the greeting';
 const OTHER = 'Tidy the readme';
@@ -147,11 +175,6 @@ test.describe.configure({ mode: 'serial' });
 // The `e2e` project the first test makes; every test after it opens on it.
 let loopProjectId = '';
 
-const gitEnv = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-};
 const git = (...args: string[]): string =>
   execFileSync('git', args, { cwd: E2E_REPO, env: gitEnv, encoding: 'utf8' }).trim();
 
@@ -181,7 +204,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   // The window opens on the first run while there is no project (first-run.spec.ts covers it), so
   // the project on the disposable repo is created through the API before the page loads.
   const created = await request.post(`${daemonUrl}/projects`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: {
       name: 'e2e',
       repoPath: E2E_REPO,
@@ -204,7 +227,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   const projectId = z.object({ id: z.string() }).parse(await created.json()).id;
   // The builder watches the greeting folder in this project and asks to look at it; the fake agent writes a file there.
   const watched = await request.put(`${daemonUrl}/projects/${projectId}/watchpoints`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: [
       {
         key: 'greetings',
@@ -246,7 +269,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   // the run starts, and nothing has run it since) and one defined by evals/gate.py, so a run that changes
   // that file is read as an eval change.
   const recorded = await request.put(`${daemonUrl}/projects/${projectId}/evals/manifest`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: {
       suites: [
         {
@@ -280,11 +303,12 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
     .getByLabel('Acceptance Criteria', { exact: true })
     .fill('src/greeting/hello.txt exists');
   // The form sets a model and an effort for the task, Fable offered by the project's Claude plan account, and
-  // the drawer shows the saved choices.
+  // the drawer shows the saved choices. Most tasks leave both to 10db, so they are folded.
+  await taskDialog.getByRole('button', { name: 'More Options' }).click();
   await taskDialog.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'Claude Fable 5.1', exact: true }).click();
   await taskDialog.getByLabel('Effort', { exact: true }).click();
-  await page.getByRole('option', { name: 'high', exact: true }).click();
+  await page.getByRole('option', { name: 'High', exact: true }).click();
   await taskDialog.getByRole('button', { name: 'Create Task' }).click();
   await expect(taskDialog).toBeHidden();
   // Creating a task opens its drawer, since the card lands at the foot of its column.
@@ -293,11 +317,11 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   // The model and effort are fields of its form, which the drawer's menu opens.
   await editTask(createdDrawer);
   await expect(createdDrawer.getByLabel('Model', { exact: true })).toHaveValue('Claude Fable 5.1');
-  await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('high');
+  await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('High');
   await page.keyboard.press('Escape');
   await expect(createdDrawer).toBeHidden();
   const linked = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: {
       title: TASK,
       acceptanceCriteria: ['src/greeting/hello.txt exists', DEVICE_CRITERION],
@@ -332,14 +356,15 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   const otherDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(otherDrawer.getByRole('button', { name: /^Linear/ })).toContainText('Not linked');
   // A file handed to the task from its drawer is kept: its chip names it. A file holding a key is refused in
-  // the daemon's words and leaves no chip.
-  await openBriefRow(otherDrawer, 'Files');
+  // the daemon's words and leaves no chip. With no file yet its line has nothing to open, only the way to add one.
+  await expect(otherDrawer.getByRole('button', { name: 'Add Files' })).toBeVisible();
   const attached = otherDrawer.getByRole('list', { name: 'Attached files' });
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'greeting-spec.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from('# Greeting spec\nSay hello first.\n'),
   });
+  await openBriefRow(otherDrawer, 'Files');
   await expect(attached.getByRole('button', { name: 'Remove greeting-spec.md' })).toBeVisible();
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'keys.env',
@@ -449,8 +474,6 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
     sheet.getByText(`Area greeting is shared with ${OTHER}, picked before it`),
   ).toBeVisible();
   await expect(sheet.getByRole('table', { name: `Steps for ${TASK}` })).toBeVisible();
-  // The drawer fades in as it slides; axe would measure contrast mid-fade.
-  await expect(sheet).toHaveCSS('opacity', '1');
   // Both tasks work in Your folder, which takes one task at a time. The first (the picker puts the other
   // task first) hangs in the fake adapter, so the second's wait on the folder is steady: its Board card and
   // the daemon both name whose turn it is. Stopping the first frees the folder and the second runs.
@@ -458,25 +481,8 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await sheet.getByRole('button', { name: 'Start 2 tasks' }).click();
   await expect(sheet).toBeHidden();
   const waitLine = `Waits for ${OTHER} in Your Folder`;
-  const folderAuth = { Authorization: `Bearer ${E2E_TOKEN}` };
-  const WaitingRuns = z.array(
-    z.looseObject({
-      id: z.string(),
-      taskTitle: z.string(),
-      notice: z.looseObject({ line: z.string() }).nullable(),
-    }),
-  );
-  const activeRuns = async () =>
-    WaitingRuns.parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams?active=true`, {
-          headers: folderAuth,
-          maxRetries: 2,
-        })
-      ).json(),
-    );
   await expect
-    .poll(async () => (await activeRuns()).find((w) => w.taskTitle === TASK)?.notice?.line)
+    .poll(async () => (await activeRuns(request)).find((w) => w.taskTitle === TASK)?.notice?.line)
     .toBe(waitLine);
   await expect(
     page.getByRole('listitem', { name: TASK }).getByText(waitLine, { exact: true }),
@@ -491,10 +497,10 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await page.getByRole('button', { name: `Actions for ${TASK}` }).click();
   await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
   await expect(blocked).toHaveCount(0);
-  const first = (await activeRuns()).find((w) => w.taskTitle === OTHER);
+  const first = (await activeRuns(request)).find((w) => w.taskTitle === OTHER);
   expect(first).toBeDefined();
   await request.post(`${daemonUrl}/workstreams/${first?.id ?? ''}/cancel`, {
-    headers: folderAuth,
+    headers: auth,
   });
 
   // The work went on, committed, passed 10db's gate and is DONE.
@@ -502,6 +508,21 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: TASK }),
   ).toBeVisible();
+  // Its column is the last, under where the drawer opens, so opening it slides the board until its card is clear.
+  const doneCard = page
+    .getByRole('list', { name: 'Done tasks' })
+    .getByRole('button', { name: TASK, exact: true });
+  await doneCard.click();
+  const besideBoard = page.getByRole('dialog', { name: 'Task' });
+  await expect(besideBoard).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [card, drawer] = [await doneCard.boundingBox(), await besideBoard.boundingBox()];
+      return card !== null && drawer !== null && card.x + card.width <= drawer.x;
+    })
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(besideBoard).toBeHidden();
   // The Board carries no acceptance counts; Factory's Metrics holds them. The finished task raised no
   // card, and the e2e daemon runs with the judge off, so nothing is checking and the panel says why.
   await expect(page.getByText(/last 7 days/)).toHaveCount(0);
@@ -539,7 +560,7 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(page).toHaveURL(/\/factory\?.*task=/);
   // With no judge set up every promise is the builder's to check, which is said once, over the list.
   await expect(
-    taskDrawer.getByRole('list', { name: 'What it promises' }).getByText(DEVICE_CRITERION),
+    taskDrawer.getByRole('list', { name: 'Acceptance criteria' }).getByText(DEVICE_CRITERION),
   ).toBeVisible();
   await expect(taskDrawer.getByText('Yours to check', { exact: true })).toHaveCount(1);
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.
@@ -586,14 +607,11 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   // events, on the daemon's real clock; the Linear row lists them and settles with none left waiting.
   await openBriefRow(taskDrawer, 'Linear');
   const updates = taskDrawer.getByRole('list', { name: 'Linear updates' });
-  await expect(updates.getByRole('listitem', { name: 'Run Ended' })).toBeVisible({
-    timeout: 90_000,
-  });
-  await expect(updates.getByText('Waiting', { exact: true })).toHaveCount(0, { timeout: 90_000 });
-  await expect(updates.getByText('Failed', { exact: true })).toHaveCount(0);
-  await expect(
-    updates.getByRole('listitem', { name: 'Run Ended' }).getByText('Recorded'),
-  ).toBeVisible();
+  const ended = updates.getByRole('listitem', { name: 'Run ended' });
+  await expect(ended).toBeVisible({ timeout: 90_000 });
+  await expect(updates.locator('[data-state="pending"]')).toHaveCount(0, { timeout: 90_000 });
+  await expect(updates.locator('[data-state="failed"]')).toHaveCount(0);
+  await expect(ended).toHaveAttribute('data-state', 'recorded');
   await page.keyboard.press('Escape');
 
   // The criterion only the builder can try (a device) is a step on the project's QA checklist, added when the
@@ -664,13 +682,11 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
 
   // Settings › Watchpoints: All Projects holds your list; a project page follows it, sets one here or turns it off
   // here, and never writes your list.
-  const watchAuth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const readYours = async () =>
     YourWatchpoints.parse(
       await (
         await request.get(`${daemonUrl}/settings/watchpoints`, {
-          headers: watchAuth,
-          maxRetries: 2,
+          headers: auth,
         })
       ).json(),
     );
@@ -678,12 +694,10 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     ProjectEntries.parse(
       await (
         await request.get(`${daemonUrl}/projects/${projectId}/watchpoints`, {
-          headers: watchAuth,
-          maxRetries: 2,
+          headers: auth,
         })
       ).json(),
     ).entries;
-  const yoursBefore = await readYours();
   await page.goto('/settings/all-watchpoints');
   // When It Matches is a fader of four stops: a stop's tooltip says what it gets, and one click sets it.
   const promptsFader = page.getByRole('radiogroup', { name: 'When Prompts matches' });
@@ -741,9 +755,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   // The project's own Review watchpoint sits on the Review stop.
   const reviewRow = page.getByRole('listitem', { name: /Greeting Check/ });
   await expect(reviewRow.getByRole('radio', { name: 'Review' })).toBeChecked();
-  await reviewRow.screenshot({
-    path: resolve(E2E_DIR, 'review-row.png'),
-  });
   await promptsHere.getByRole('radio', { name: 'Off' }).click();
   await expect
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
@@ -759,12 +770,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     'greeting-doubt',
     'evals',
   ]);
-  // Later specs run under your list, so it goes back to how it was.
-  const restored = await request.put(`${daemonUrl}/settings/watchpoints`, {
-    headers: watchAuth,
-    data: yoursBefore,
-  });
-  expect(restored.ok()).toBe(true);
 });
 
 test('records a decision, shows the lane screenshot, and lists what the watchpoints matched under Updates', async ({
@@ -782,7 +787,7 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   await open(page, 'Knowledge');
   await page.getByRole('tab', { name: 'Decisions' }).click();
   const written = await request.post(`${daemonUrl}/projects/${projectId}/decisions`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: {
       question: 'Which greeting file?',
       choice: 'hello.txt',
@@ -802,16 +807,13 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   await expect(provenance).toBeHidden();
 
   // The MCP commit really landed: the finished run's changes hold the one commit it made.
-  const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const runs = await request.get(`${daemonUrl}/workstreams?active=false`, {
     headers: auth,
-    maxRetries: 2,
   });
   const run = Runs.parse(await runs.json()).find((w) => w.taskTitle === TASK);
   expect(run).toBeDefined();
   const changes = await request.get(`${daemonUrl}/workstreams/${run?.id ?? ''}/changes`, {
     headers: auth,
-    maxRetries: 2,
   });
   expect(changes.ok()).toBe(true);
   expect(Changes.parse(await changes.json()).commits).toHaveLength(1);
@@ -846,11 +848,6 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   await expect(laneGroup.getByRole('img')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await open(page, 'Board');
-  await expect(
-    page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: TASK }),
-  ).toBeVisible();
-
   // Reopening the window loses nothing: the state comes back from the daemon.
   await page.reload();
   await expectView(page, 'Board');
@@ -874,7 +871,6 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   await updateRow('Greeting Doubt').click();
   await expect(page.getByText('Unsure the greeting wording is friendly.')).toBeVisible();
   await expect(page.getByText('src/greeting/hello.txt').first()).toBeVisible();
-  await page.screenshot({ path: resolve(E2E_DIR, 'updates-concern.png') });
   // View Changes has the hunks and the notes For You has.
   await page.getByRole('button', { name: 'View Changes' }).first().click();
   const changed = page.getByRole('dialog', { name: `Greeting Doubt in ${TASK}` });
@@ -908,7 +904,7 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   // Work to Separate Copies (with a teardown command and a passing gate) and Move Open Tasks moves it. It runs on
   // the fake adapter and lands on the base only after review and a gate on its commit.
   const copyTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: {
       title: COPY_TASK,
       acceptanceCriteria: ['src/greeting/farewell.txt exists'],
@@ -925,7 +921,7 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
     throw new Error('the copy app has no port');
   copyAppUrl = `http://127.0.0.1:${String(copyAppAddress.port)}/`;
   const commands = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    headers: auth,
     data: {
       appStartCommand: `echo ${copyAppUrl.slice(0, -1)}`,
       copiesRunApp: true,
@@ -981,16 +977,32 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
 
-  // A task holding a page offers Try It in its drawer, with what starting its app costs under it; the button runs the
-  // project's start command and opens the address it prints in a new tab (the browser has no Preview window).
+  // The drawer offers to try the task's own app, with what starting it costs; the button runs the project's start command
+  // and opens the address it prints in a new tab (the browser has no Preview window). The drawer then says where it runs.
   await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
-  const tryIt = taskDrawer.getByRole('button', { name: 'Try It', exact: true });
+  const panel = taskDrawer.getByTestId('try-it');
+  const tryIt = panel.getByRole('button', { name: 'Try It', exact: true });
   await expect(tryIt).toBeVisible({ timeout: 60_000 });
-  await expect(taskDrawer.getByText(/^About \d+\.\d GB/)).toBeVisible();
+  await expect(panel).toContainText(/about \d+\.\d GB of memory/);
+  // The copy its work stands in opens in the builder's editor (the opener here records, and launches nothing).
+  await panel.getByRole('button', { name: 'Open in Editor' }).click();
+  const editorLog = resolve(E2E_DATA, 'open-in-editor.log');
+  await expect
+    .poll(() => {
+      const [, folder = ''] = existsSync(editorLog)
+        ? readFileSync(editorLog, 'utf8').trim().split('\t')
+        : [];
+      return existsSync(resolve(folder, '.git')) && folder !== '' && folder !== E2E_REPO;
+    })
+    .toBe(true);
   const startedTab = page.waitForEvent('popup');
   await tryIt.click();
   await expect.poll(async () => (await startedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
-  await expect(tryIt).toBeEnabled({ timeout: 30_000 });
+  await expect(panel).toHaveAttribute('data-state', 'running', { timeout: 30_000 });
+  await expect(panel).toContainText(new URL(copyAppUrl).host);
+  await expect(panel.getByRole('button', { name: 'Open App' })).toBeVisible();
+  // Its run still uses the copy, so nothing offers to stop the app under it.
+  await expect(panel.getByRole('button', { name: 'Stop' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
   // The card face has no Try It; its ⋯ menu has, and opens the same app.
@@ -1006,14 +1018,8 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
     });
   });
 
-  const authHeader = { Authorization: `Bearer ${E2E_TOKEN}` };
-  const copyBatch = async () => {
-    const response = await request.get(`${daemonUrl}/projects/${projectId}/batches`, {
-      headers: authHeader,
-      maxRetries: 2,
-    });
-    return Batches.parse(await response.json()).find((b) => b.title.includes(COPY_TASK));
-  };
+  const copyBatch = async () =>
+    (await batches(request, projectId)).find((b) => b.title.includes(COPY_TASK));
   // SHIPPED is the landing's own write, made after the gate passed on the exact commit.
   await expect.poll(async () => (await copyBatch())?.state, { timeout: 180_000 }).toBe('SHIPPED');
   const landed = await copyBatch();
@@ -1045,27 +1051,26 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: COPY_TASK }),
   ).toBeVisible();
-  await page.screenshot({ path: resolve(E2E_DIR, 'copy-landed.png') });
 
   // A task that cannot be a copy (its areas name the deps hazard) starts in Your Folder with the reason, not a card.
   const unfit = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: authHeader,
+    headers: auth,
     data: { title: 'Bump a dependency', acceptanceCriteria: ['it is bumped'], areas: ['deps'] },
   });
   expect(unfit.ok()).toBe(true);
   const unfitId = z.object({ id: z.string() }).parse(await unfit.json()).id;
   // The rule leaves a deps task in Your Folder, so the builder places it in a copy by hand.
   const placed = await request.patch(`${daemonUrl}/tasks/${unfitId}`, {
-    headers: authHeader,
+    headers: auth,
     data: { workspaceMode: 'worktree' },
   });
   expect(placed.ok()).toBe(true);
   const unfitStart = await request.post(`${daemonUrl}/tasks/${unfitId}/start`, {
-    headers: authHeader,
+    headers: auth,
   });
   // A folder start answers with its run (201), not a batch (202).
   expect(unfitStart.status()).toBe(201);
-  const unfitTask = await request.get(`${daemonUrl}/tasks/${unfitId}`, { headers: authHeader });
+  const unfitTask = await request.get(`${daemonUrl}/tasks/${unfitId}`, { headers: auth });
   expect(
     z
       .object({ workspaceMode: z.string(), placementReason: z.string().nullable() })
@@ -1075,14 +1080,14 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   // Two copies run at once: with room for two under Most Tasks at Once, both of two started copy tasks are cut
   // and open together instead of the second waiting for the first.
   const twoAtOnce = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: authHeader,
+    headers: auth,
     data: { maxLanes: 2 },
   });
   expect(twoAtOnce.ok()).toBe(true);
   const pair = ['Add the first copy note', 'Add the second copy note'];
   for (const title of pair) {
     const made = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-      headers: authHeader,
+      headers: auth,
       data: {
         title,
         acceptanceCriteria: [`${title} exists`],
@@ -1092,47 +1097,30 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
     expect(made.ok()).toBe(true);
     const task = z.object({ id: z.string() }).parse(await made.json());
     const placed = await request.patch(`${daemonUrl}/tasks/${task.id}`, {
-      headers: authHeader,
+      headers: auth,
       data: { workspaceMode: 'worktree' },
     });
     expect(placed.ok()).toBe(true);
     const started = await request.post(`${daemonUrl}/tasks/${task.id}/start`, {
-      headers: authHeader,
+      headers: auth,
     });
     expect(started.ok()).toBe(true);
   }
-  const copiesOf = async (): Promise<z.infer<typeof Batches>> => {
-    const response = await request.get(`${daemonUrl}/projects/${projectId}/batches`, {
-      headers: authHeader,
-      maxRetries: 2,
-    });
-    return Batches.parse(await response.json()).filter((b) =>
+  const copiesOf = async () =>
+    (await batches(request, projectId)).filter((b) =>
       pair.some((title) => b.title.includes(title)),
     );
-  };
   await expect
     .poll(async () => (await copiesOf()).filter((b) => b.state === 'OPEN').length, {
       timeout: 120_000,
     })
     .toBe(2);
   // Left running they would hold both lanes: their runs are cancelled.
-  const live = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
   const copyRuns = async () =>
-    live
-      .parse(
-        await (
-          await request.get(`${daemonUrl}/workstreams?active=true`, {
-            headers: authHeader,
-            maxRetries: 2,
-          })
-        ).json(),
-      )
-      .filter((run) => pair.includes(run.taskTitle));
+    (await activeRuns(request)).filter((run) => pair.includes(run.taskTitle));
   for (const run of await copyRuns())
     expect(
-      (
-        await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: authHeader })
-      ).ok(),
+      (await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: auth })).ok(),
     ).toBe(true);
   // The hanging runs end once their cancel settles, which frees both lanes. The copies are not abandoned:
   // with every run cancelled each goes on to its landing, which an abandon would race.
@@ -1144,7 +1132,6 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   request,
 }) => {
   const projectId = loopProjectId;
-  const authHeader = { Authorization: `Bearer ${E2E_TOKEN}` };
   await selectProject(page, projectId);
   await page.goto('/board');
   await expectView(page, 'Board');
@@ -1160,9 +1147,6 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await expect(
     page.getByRole('table', { name: 'Board columns' }).getByText('Exploring'),
   ).toBeVisible();
-  // Axe reads colors, so let the Add column button leave its loading state and fade its label back in.
-  await expect(addColumn).toBeEnabled();
-  await expect(addColumn.locator('.mantine-Button-inner')).toHaveCSS('opacity', '1');
 
   // Accounts: the default account is Ready only because the loop above already ran a task; the first
   // session's probe recorded its identity (the fake adapter reports builder@example.com).
@@ -1274,14 +1258,14 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   // Router C gets one first. A Claude plan's login can't run Codex, and the option says why.
   const accountRows = z
     .array(z.object({ id: z.string(), label: z.string() }))
-    .parse(await (await request.get(`${daemonUrl}/accounts`, { headers: authHeader })).json());
+    .parse(await (await request.get(`${daemonUrl}/accounts`, { headers: auth })).json());
   const routerId = accountRows.find((a) => a.label === 'Router C')?.id;
   const planId = accountRows.find((a) => a.label === 'Claude plan')?.id;
   if (routerId === undefined || planId === undefined) throw new Error('accounts missing');
   expect(
     (
       await request.patch(`${daemonUrl}/accounts/${routerId}`, {
-        headers: authHeader,
+        headers: auth,
         data: { monthlyCapUsd: 50 },
       })
     ).ok(),
@@ -1319,7 +1303,7 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
           fallbackAccountId: z.string().nullable(),
         }),
       )
-      .parse(await (await request.get(`${daemonUrl}/projects`, { headers: authHeader })).json())
+      .parse(await (await request.get(`${daemonUrl}/projects`, { headers: auth })).json())
       .find((project) => project.id === projectId);
   expect(await pairOf()).toMatchObject({ accountId: planId, fallbackAccountId: routerId });
   await page.reload();
@@ -1335,7 +1319,7 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   expect(
     (
       await request.patch(`${daemonUrl}/projects/${projectId}`, {
-        headers: authHeader,
+        headers: auth,
         data: {
           accountId: routerId,
           expectedAccountId: planId,
@@ -1348,11 +1332,11 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await expect(page.getByRole('alert').filter({ hasText: 'This project moved' })).toBeVisible();
   // The refused save did not move the project back or clear its backup.
   expect(await pairOf()).toMatchObject({ accountId: routerId, fallbackAccountId: routerId });
-  // Back on the Claude plan with no backup, for the specs that share this daemon.
+  // Back on the Claude plan with no backup, for the tests after this one.
   expect(
     (
       await request.patch(`${daemonUrl}/projects/${projectId}`, {
-        headers: authHeader,
+        headers: auth,
         data: {
           accountId: planId,
           fallbackAccountId: null,
@@ -1365,7 +1349,7 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await chooseScope(page, 'All Projects');
 
   // Capacity: this Mac's cores and memory, a suggestion under each limit, and Gates at Once saved on blur.
-  // The specs after this one share the daemon, so it goes back to the default of two gates.
+  // The tests after this one share the daemon, so it goes back to the default of two gates.
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capacity', exact: true })
@@ -1384,12 +1368,11 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   ).toBeVisible();
   const savedGates = async (): Promise<number> =>
     Capacity.parse(
-      await (await request.get(`${daemonUrl}/settings/capacity`, { headers: authHeader })).json(),
+      await (await request.get(`${daemonUrl}/settings/capacity`, { headers: auth })).json(),
     ).gateSlots;
   await gatesAtOnce.fill('3');
   await gatesAtOnce.blur();
   await expect.poll(savedGates).toBe(3);
-  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
   await gatesAtOnce.fill('2');
   await gatesAtOnce.blur();
   await expect.poll(savedGates).toBe(2);
@@ -1400,7 +1383,6 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   request,
 }) => {
   const projectId = loopProjectId;
-  const authHeader = { Authorization: `Bearer ${E2E_TOKEN}` };
   const taskDrawer = page.getByRole('dialog', { name: 'Task' });
   const separateCopies = page.getByRole('radio', { name: 'Separate Copies' });
   const moveOpen = page.getByRole('dialog', { name: 'Move Open Tasks' });
@@ -1408,16 +1390,15 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await page.goto('/board');
   await expectView(page, 'Board');
 
-  await open(page, 'Board');
   // The new column is empty, so the Board folds it to a rail.
   await expect(page.getByRole('group', { name: 'Exploring, collapsed' })).toBeVisible();
 
   // A column draws its first page of cards and the next as its foot scrolls into view. The tasks go
-  // again after, so the specs that share this daemon see the board as it was.
+  // again after, so the tests after this one see the board as it was.
   const paged: string[] = [];
   for (let i = 0; i < 30; i += 1) {
     const made = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-      headers: authHeader,
+      headers: auth,
       data: { title: `Paged ${String(i)}`, acceptanceCriteria: ['none'], areas: ['greeting'] },
     });
     expect(made.ok()).toBe(true);
@@ -1435,7 +1416,7 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await expect(readyCards).toHaveCount(30);
   await expect(showMore).toHaveCount(0);
   for (const id of paged) {
-    const removed = await request.post(`${daemonUrl}/tasks/${id}/remove`, { headers: authHeader });
+    const removed = await request.post(`${daemonUrl}/tasks/${id}/remove`, { headers: auth });
     expect(removed.ok()).toBe(true);
   }
 
@@ -1443,26 +1424,11 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   // Board, the drawer and the Factory say 10db started it. Every task left in Ready has run before, which
   // Auto-start passes over, so the one made here is the only one it can take. It is made while the project
   // works in Your Folder, where Auto-start never starts it: it starts once Move puts it in a copy.
-  const PulledRuns = z.array(
-    z.looseObject({
-      id: z.string(),
-      projectId: z.string(),
-      taskTitle: z.string(),
-      pulledAt: z.string().nullable(),
-    }),
-  );
   const projectRuns = async () =>
-    PulledRuns.parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams?active=true`, {
-          headers: authHeader,
-          maxRetries: 2,
-        })
-      ).json(),
-    ).filter((run) => run.projectId === projectId);
+    (await activeRuns(request)).filter((run) => run.projectId === projectId);
   // A run still going would hold a lane, so each is stopped before the switch goes on.
   for (const run of await projectRuns())
-    await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: authHeader });
+    await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: auth });
   await expect.poll(async () => (await projectRuns()).length, { timeout: 60_000 }).toBe(0);
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
@@ -1474,7 +1440,7 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   const PULLED = 'Start the pulled note';
   const pulledTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: authHeader,
+    headers: auth,
     data: { title: PULLED, acceptanceCriteria: ['the note exists'], areas: ['greeting'] },
   });
   expect(pulledTask.ok()).toBe(true);
@@ -1534,7 +1500,7 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   const taskIdOf = z.object({ id: z.string() });
   const pulledId = taskIdOf.parse(await pulledTask.json()).id;
   const follower = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: authHeader,
+    headers: auth,
     data: {
       title: FOLLOWER,
       description: `Filed by 10db without an Inbox card: "${FOLLOWER}" is a prerequisite of the task "${PULLED}" (${pulledId}).`,
@@ -1544,14 +1510,13 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
     },
   });
   expect(follower.ok()).toBe(true);
-  const followerId = taskIdOf.parse(await follower.json()).id;
   await open(page, 'Board');
   const followerCard = page.getByRole('listitem', { name: FOLLOWER, exact: true });
   await expect(followerCard.getByText(`After ${PULLED}`, { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: FOLLOWER, exact: true }),
   ).toHaveAccessibleDescription(/filed it as a prerequisite of another task/);
-  // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
+  // Off stops new starts and leaves the running task alone; it is stopped after, so later tests see a
   // quiet Factory.
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
@@ -1565,14 +1530,14 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   expect(
     (
       await request.post(`${daemonUrl}/workstreams/${stillRunning?.id ?? ''}/cancel`, {
-        headers: authHeader,
+        headers: auth,
       })
     ).ok(),
   ).toBe(true);
   await expect.poll(async () => (await projectRuns()).length, { timeout: 60_000 }).toBe(0);
   const setAutoStart = async (on: boolean) => {
     const set = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-      headers: authHeader,
+      headers: auth,
       data: { autoStart: on },
     });
     expect(set.ok()).toBe(true);
@@ -1588,22 +1553,22 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await expect(taskDrawer).toBeHidden();
   expect((await projectRuns()).some((run) => run.taskTitle === FOLLOWER)).toBe(false);
   await setAutoStart(false);
-  const removed = await request.post(`${daemonUrl}/tasks/${followerId}/remove`, {
-    headers: authHeader,
-  });
-  expect(removed.ok()).toBe(true);
 });
 
 /** Shows a Knowledge list's shelf, chosen in its first column's filter. */
 async function showShelf(page: Page, column: string, shelf: 'Current' | 'Past'): Promise<void> {
-  await page.getByRole('button', { name: `Filter ${column}` }).click();
+  const filter = page.getByRole('button', { name: new RegExp(`^Filter (Past )?${column}$`) });
+  await filter.click();
+  const at = await filter.boundingBox();
   // The segment's radio is hidden under its label, which is what a click lands on.
   await page.locator('label', { hasText: new RegExp(`^${shelf}$`) }).click();
-  const pastNote = page.getByText(/^Showing past /);
-  await (shelf === 'Past' ? expect(pastNote).toBeVisible() : expect(pastNote).toBeHidden());
-  // Past adds the State column, which redraws the headers and closes the filter; Current leaves it open.
-  if ((await page.getByRole('radio', { name: shelf, exact: true }).count()) > 0)
-    await page.keyboard.press('Escape');
+  await expect(filter).toHaveAccessibleName(
+    shelf === 'Past' ? `Filter Past ${column}` : `Filter ${column}`,
+  );
+  // A shelf changes the rows alone: the filter stays open, under a button that has not moved.
+  await expect(page.getByRole('radio', { name: shelf, exact: true })).toBeChecked();
+  expect(await filter.boundingBox()).toEqual(at);
+  await page.keyboard.press('Escape');
 }
 
 test('records, edits, retires and withdraws knowledge, and a reload loses nothing', async ({
@@ -1618,7 +1583,8 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await page.getByRole('button', { name: 'New Principle' }).click();
   const newPrinciple = page.getByRole('dialog', { name: 'New Principle' });
   await newPrinciple.getByLabel('Statement').fill('Never sleep in tests');
-  await newPrinciple.getByRole('radio', { name: /^Rule/ }).click();
+  // The radio is hidden under its label, which is what a click lands on.
+  await newPrinciple.locator('label', { hasText: /^Rule$/ }).click();
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expect(newPrinciple).toBeHidden();
   const principles = page.getByRole('table', { name: 'Principles' });
@@ -1631,15 +1597,19 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   );
   const editPrinciple = page.getByRole('dialog', { name: 'Edit Principle' });
   await editPrinciple.getByLabel('Statement').fill('Tests never sleep');
+  await editPrinciple.getByRole('textbox', { name: 'Where It Applies' }).click();
+  await page.getByRole('option', { name: 'Greeting' }).click();
+  await page.keyboard.press('Escape');
+  await expect(editPrinciple.getByText('Agents get this for any work in Greeting.')).toBeVisible();
   await editPrinciple.getByRole('button', { name: 'Save' }).click();
   await expect(editPrinciple).toBeHidden();
-  await expect(principles.getByText('Tests never sleep')).toBeVisible();
+  await expect(principles.getByRole('row', { name: /Tests never sleep.*Greeting/ })).toBeVisible();
   await expect(principles.getByText('Never sleep in tests')).toBeHidden();
 
   // A new principle on a current one's topic names what it replaces before anything is written.
   await page.getByRole('button', { name: 'New Principle' }).click();
   await newPrinciple.getByLabel('Statement').fill('Never sleep in tests');
-  await newPrinciple.getByRole('radio', { name: /^Rule/ }).click();
+  await newPrinciple.locator('label', { hasText: /^Rule$/ }).click();
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expectFullyShown(newPrinciple.getByText(/“Tests never sleep” has the same topic/));
   await newPrinciple.getByRole('button', { name: 'Cancel' }).click();
@@ -1730,17 +1700,87 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(decisions.getByText('Howdy')).toBeVisible();
   await expect(decisions.getByText('Hello', { exact: true })).toBeHidden();
 
-  // The Scope filter is a tree with a leaf for each level: Every Project leaves out the project's own
-  // decision, Project-Wide brings it back, and unticking both lists every scope again.
-  await page.getByRole('button', { name: 'Filter Scope' }).click();
-  await page.getByRole('textbox', { name: 'Scope' }).click();
-  await page.getByRole('option', { name: 'Every Project' }).click();
+  // The tree narrows the lists to a part: a decision about the whole project is not in it, only counted.
+  const tree = page.getByRole('tree', { name: /^Parts of / });
+  await tree.getByText('Greeting', { exact: true }).click();
   await expect(decisions.getByText('Howdy')).toBeHidden();
-  await page.getByRole('option', { name: 'Every Project' }).click();
-  await page.getByRole('option', { name: 'Project-Wide' }).click();
+  await page.getByRole('button', { name: /for the whole project$/ }).click();
   await expect(decisions.getByText('Howdy')).toBeVisible();
-  await page.getByRole('option', { name: 'Project-Wide' }).click();
-  await page.keyboard.press('Escape');
+  await tree.getByText('All Decisions', { exact: true }).click();
+
+  // The decision written through the API names no place, so tags are suggested for it. An account that can't answer
+  // says so; an answer is ticked when it is sure, and saving it tags the record in place.
+  await page.getByRole('button', { name: 'Suggest Tags' }).click();
+  const suggested = page.getByRole('dialog', { name: 'Suggested Tags' });
+  await expect(suggested.getByText(/^No suggestions came back/)).toBeVisible();
+  await page.route(`${daemonUrl}/projects/*/tag-suggestions`, async (route) => {
+    const listed = await page.request.get(
+      `${daemonUrl}/projects/${loopProjectId}/knowledge?kind=decision`,
+      { headers: auth },
+    );
+    const { items } = z.object({ items: z.array(z.unknown()) }).parse(await listed.json());
+    await route.fulfill({
+      json: {
+        suggestions: items.map((record) => ({
+          record,
+          tags: { parts: ['src/greeting'], kinds: [], stages: [] },
+          sure: true,
+        })),
+        tickSure: true,
+        unavailable: null,
+      },
+    });
+  });
+  await suggested.getByRole('button', { name: 'Try Again' }).click();
+  await suggested.getByRole('button', { name: 'Save 1 of 1' }).click();
+  await expect(suggested).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Suggest Tags' })).toBeHidden();
+  await tree.getByText('Greeting', { exact: true }).click();
+  await expect(decisions.getByRole('row', { name: /Greeting/ })).toHaveCount(1);
+
+  // The tree opens down to a file, and What Applies Here says why the decision reaches an agent working there.
+  await page.getByRole('tab', { name: 'What Applies Here' }).click();
+  const findPart = page.getByRole('textbox', { name: /^Find a part of / });
+  await findPart.fill('greeting/readme');
+  await tree.getByTitle('src/greeting/README.md').click();
+  const applies = page.getByRole('region', { name: 'Applies', exact: true });
+  await expect(applies.getByText('For src/greeting')).toBeVisible();
+  // For a task the same tab says what its briefing holds.
+  await page.getByRole('combobox', { name: 'Or a Task' }).click();
+  await page.getByRole('option').first().click();
+  await expect(page.getByText('Quoted in the briefing.')).toBeVisible();
+  await findPart.fill('');
+  await page.getByRole('tab', { name: 'Decisions' }).click();
+  await tree.getByText('All Decisions', { exact: true }).click();
+
+  // An area's records move to its folders when the area is removed, so no save loses one.
+  const project = `${daemonUrl}/projects/${loopProjectId}`;
+  const Projects = z.array(z.looseObject({ id: z.string(), areas: z.array(z.unknown()) }));
+  const listed = Projects.parse(
+    await (await page.request.get(`${daemonUrl}/projects`, { headers: auth })).json(),
+  );
+  const areas = listed.find(({ id }) => id === loopProjectId)?.areas ?? [];
+  const added = await page.request.patch(project, {
+    headers: auth,
+    data: { areas: [...areas, { name: 'gate-checks', globs: ['evals/**'] }] },
+  });
+  expect(added.ok()).toBe(true);
+  const filed = await page.request.post(`${project}/decisions`, {
+    headers: auth,
+    data: {
+      scope: 'area',
+      area: 'gate-checks',
+      question: 'Who sets the eval bar?',
+      choice: 'The builder',
+      rationale: 'It is what a change is held to',
+    },
+  });
+  expect(filed.ok()).toBe(true);
+  const removed = await page.request.patch(project, { headers: auth, data: { areas } });
+  expect(removed.ok()).toBe(true);
+  await tree.getByTitle('evals', { exact: true }).click();
+  await expect(decisions.getByRole('row', { name: /Who sets the eval bar.*Evals/ })).toBeVisible();
+  await tree.getByText('All Decisions', { exact: true }).click();
 
   // Reopening the window loses nothing: every record, its state and its history.
   await page.reload();

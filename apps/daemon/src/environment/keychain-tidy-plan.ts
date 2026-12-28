@@ -41,7 +41,7 @@ const SLACK_BOT_ITEM = /^slack-bot:.+$/;
 
 /**
  * What a start's tidy pass does to the items of a service this daemon alone owns. An item 10db does not name
- * (the OpenRouter key and the legacy Slack item, which start removes, or anything else) is left alone. With
+ * (the legacy Slack item, which start removes, or anything else) is left alone. With
  * `workspaces` null (Slack off) the Slack items are left alone too, since no workspace was read.
  */
 export function planKeychainTidy(

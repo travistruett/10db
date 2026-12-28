@@ -6,6 +6,7 @@ import {
   type ProjectId,
   type TaskEditPrevious,
   type TaskId,
+  andList,
 } from '@10db/contracts';
 import { Box, Button, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
@@ -16,8 +17,9 @@ import { useNamedReach, usePatchTask, useRemoveTask, useTasks } from '../../daem
 import classes from './task-row.module.css';
 
 // Sessions UI spec §7.3, "Task rows": a chat's builder tools as one-line rows. The title opens the task on the
-// Board and Undo shows on hover. Tasks filed one after another share one box (`FiledTasks`). Undo removes an unstarted task, puts back an edit's old values, or restores the
-// title; the daemon's refusal (a task that has started) is said in the row itself.
+// Board and Undo shows on hover. Tasks filed one after another share one box (`FiledTasks`). Undo removes an
+// unstarted task, puts back an edit's old values, or restores the title; the daemon's refusal (a task that has
+// started) is said in the row itself.
 
 export interface TaskRowContext {
   readonly chatId: ChatId;
@@ -53,25 +55,16 @@ const OFFER_WORDS: Readonly<Record<TaskOfferAction, string>> = {
 /** "the title", "the title and the criteria", "the title, the why and the criteria". */
 export function fieldsInWords(previous: TaskEditPrevious): string {
   const words = (Object.keys(previous) as (keyof TaskEditPrevious)[]).map((k) => FIELD_WORDS[k]);
-  const last = words.pop();
-  if (last === undefined) return 'the task';
-  return words.length === 0 ? last : `${words.join(', ')} and ${last}`;
+  return words.length === 0 ? 'the task' : andList(words);
 }
 
 /** A task still sits where it can be taken back until its first run. */
 const UNSTARTED: ReadonlySet<string> = new Set([BoardStatus.Backlog, BoardStatus.Ready]);
 
-/** Whether the daemon can still take the task's change back: unknown reads as yes, and the daemon decides. */
-function useUnstarted(projectId: ProjectId, taskId: TaskId | null): boolean {
+/** The task the row names, from its project's list; undefined while unknown. */
+function useListedTask(projectId: ProjectId, taskId: TaskId | null) {
   const tasks = useTasks(projectId, useNamedReach(projectId, taskId === null ? [] : [taskId]));
-  if (taskId === null) return false;
-  const task = tasks.data?.find((t) => t.id === taskId);
-  return task === undefined || UNSTARTED.has(task.boardStatus);
-}
-
-function useTaskTitle(projectId: ProjectId, taskId: TaskId): string | null {
-  const tasks = useTasks(projectId, useNamedReach(projectId, [taskId]));
-  return tasks.data?.find((t) => t.id === taskId)?.title ?? null;
+  return tasks.data?.find((t) => t.id === taskId);
 }
 
 interface Line {
@@ -99,8 +92,9 @@ export function TaskRow({
   const patchTask = usePatchTask();
   const patchChat = usePatchChat();
   const taskId = result.kind === 'title' ? null : result.taskId;
-  const unstarted = useUnstarted(context.projectId, taskId);
-  const startedTitle = useTaskTitle(context.projectId, taskId ?? ('' as TaskId));
+  const task = useListedTask(context.projectId, taskId);
+  // Whether the daemon can still take the task's change back: unknown reads as yes, and the daemon decides.
+  const unstarted = taskId !== null && (task === undefined || UNSTARTED.has(task.boardStatus));
   // Whether Undo has run outlives the row: a windowed list unmounts rows that scroll away.
   const [undone, markUndone] = useAllowed(`${rowId}:undone`);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -131,7 +125,7 @@ export function TaskRow({
       }
       case 'start':
         return {
-          title: `Started ${startedTitle ?? 'a task'}`,
+          title: `Started ${task?.title ?? 'a task'}`,
           meta: '',
           board: result.taskId,
           undo: null,
@@ -141,6 +135,14 @@ export function TaskRow({
         return {
           title: `Suggested ${result.actions.map(({ action }) => OFFER_WORDS[action]).join(' or ')}`,
           meta: '',
+          board: result.taskId,
+          undo: null,
+          undone: '',
+        };
+      case 'task_criteria':
+        return {
+          title: `Suggested ${String(result.criteria.length)} acceptance ${result.criteria.length === 1 ? 'criterion' : 'criteria'}`,
+          meta: result.criteria.join(' · '),
           board: result.taskId,
           undo: null,
           undone: '',
@@ -173,16 +175,15 @@ export function TaskRow({
 
   const struck = undone && result.kind === 'task' ? 'line-through' : undefined;
   return (
-    <Box role={boxed ? 'listitem' : undefined}>
+    <Box role={boxed ? 'listitem' : undefined} className={classes['frame']}>
       <div className={classes['row']}>
         {line.board === null || undone ? (
-          <Text size="sm" truncate td={struck} className={classes['title']}>
+          <Text size="sm" title={line.title} td={struck} className={classes['title']}>
             {line.title}
           </Text>
         ) : (
           <Text
             size="sm"
-            truncate
             title={line.title}
             className={classes['title']}
             renderRoot={(props) => (
@@ -193,7 +194,7 @@ export function TaskRow({
           </Text>
         )}
         {line.meta === '' || boxed ? null : (
-          <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+          <Text size="xs" c="dimmed" truncate title={line.meta} className={classes['meta']}>
             {line.meta}
           </Text>
         )}

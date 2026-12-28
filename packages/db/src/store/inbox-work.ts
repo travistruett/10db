@@ -10,6 +10,7 @@ import { inArray } from 'drizzle-orm';
 import * as schema from '../schema';
 import { z } from 'zod';
 import type { Json } from '../json';
+import { chunks } from './id-chunks';
 import type { DbReader } from './store';
 
 /** What of a card names its work: the run it targets and the detail its writer keeps. */
@@ -42,13 +43,9 @@ function taskIdsOf(detail: WorkSource['detail']): TaskId[] {
   });
 }
 
-/** Ids per read, so no read binds more variables than SQLite allows. */
-const IDS_PER_READ = 500;
-
 function inChunks<T, R>(ids: readonly T[], read: (chunk: T[]) => R[]): R[] {
   const rows: R[] = [];
-  for (let from = 0; from < ids.length; from += IDS_PER_READ)
-    rows.push(...read(ids.slice(from, from + IDS_PER_READ)));
+  for (const chunk of chunks(ids)) rows.push(...read(chunk));
   return rows;
 }
 const BatchIdOf = z.object({ batchId: BatchId.nullable() });

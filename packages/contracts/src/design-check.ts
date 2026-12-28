@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DesignCheckId, ProjectId, ShapeAttachmentId, ShapeId, TaskId } from './ids';
+import { DesignCheckId } from './ids';
 import { ScreenTheme, ScreenViewport } from './task-screens';
 
 // Plan-in-sessions spec §4, "Design review": a mock-up drawn to a picture and the app's pages shot as
@@ -27,18 +27,10 @@ export type DesignCheckShot = z.infer<typeof DesignCheckShot>;
 
 export const DesignCheckDto = z.object({
   id: DesignCheckId,
-  projectId: ProjectId,
-  /** The plan's conversation, for a Design review; null for a lane's check. */
-  shapeId: ShapeId.nullable(),
-  /** The Board task, for a lane's check; null for a Design review, whose tasks are still plan rows. */
-  taskId: TaskId.nullable(),
-  attachmentId: ShapeAttachmentId,
   purpose: z.enum(DesignCheckPurpose),
   /** The drawn mock-up's PNG hash; null when it could not be drawn. */
   mockupSha256: z.string().nullable(),
   shots: z.array(DesignCheckShot),
-  /** The project's `DESIGN.md` as the checkout holds it, or null when it has none. */
-  designMdPath: z.string().nullable(),
   /** What the agent said the mock-up and the app still differ in; null until it says. */
   verdict: z.string().nullable(),
   createdAt: z.iso.datetime(),
@@ -47,7 +39,6 @@ export type DesignCheckDto = z.infer<typeof DesignCheckDto>;
 
 /** `GET /tasks/:taskId/design-checks`: the checks of the task's newest call, for its drawer. */
 export const TaskDesignCheckDto = z.object({
-  taskId: TaskId,
   /** One per mock-up the call drew; empty when the task has none. */
   checks: z.array(DesignCheckDto),
 });

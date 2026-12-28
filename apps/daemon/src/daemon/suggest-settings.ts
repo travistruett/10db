@@ -23,8 +23,9 @@ import {
 import type { Git } from '../git';
 import type { Clock } from '../clock';
 import type { ReadRepoFile } from '../trust';
+import { mapAtMost } from '../map-at-most';
 import { suggestAppStart } from './app-start-suggestion';
-import { callsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
+import { callsDocker, commitReader, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
 import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
 
@@ -37,7 +38,6 @@ import type { AddressProbe } from './loopback-probe';
 export const DOCKER_NOTE =
   'A container can mount any folder on this Mac and reach every local port, so a gate or task with Docker can reach outside the sandbox, past Allow localhost too.';
 
-/** The most of one repository file read. */
 const MAX_FILE_BYTES = 256 * 1024;
 /** The most `package.json` files read to find the UI package and its dev login scripts. */
 const MAX_PACKAGE_FILES = 50;
@@ -55,8 +55,6 @@ export interface SuggestSettingsDeps {
   readonly probe: AddressProbe;
   /** Writes the dev login command; null leaves it unsuggested. */
   readonly asker: AreaNamer | null;
-  /** Overrides `NAMING_MS`. */
-  readonly askMs?: number;
   readonly daemonPort: () => number | null;
   readonly clock: Clock;
 }
@@ -92,12 +90,7 @@ const depth = (path: string): number => path.split('/').length;
 
 /** The texts of `paths` that could be read, by path, in the order given, a few reads at a time. */
 async function readAll(read: Reader, paths: readonly string[]): Promise<Map<string, string>> {
-  const texts: (string | null)[] = new Array<string | null>(paths.length).fill(null);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    for (let i = next++; i < paths.length; i = next++) texts[i] = await read(paths[i] ?? '');
-  };
-  await Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, paths.length) }, worker));
+  const texts = await mapAtMost(paths, READS_AT_ONCE, read);
   const found = new Map<string, string>();
   paths.forEach((path, i) => {
     const text = texts[i];
@@ -175,7 +168,7 @@ async function devLogin(
   const text = await askWithin(
     deps.asker,
     devLoginPrompt(found, evidence),
-    deps.askMs ?? NAMING_MS,
+    NAMING_MS,
     signal,
     project,
     deps.clock,
@@ -187,18 +180,6 @@ async function devLogin(
     value: command,
     source: oneLine(devLoginSource(found, scripts)),
     ...(/^docker(?:-compose)? /.test(command) ? { note: DEV_LOGIN_DOCKER_NOTE } : {}),
-  };
-}
-
-/** A reader of `commit`, the remote-tracking branch's, as the gate's own Docker check reads it. */
-function commitReader(git: Git, repoPath: string, commit: string): ReadRepoFile {
-  return async (path) => {
-    try {
-      const file = await git.fileAt(repoPath, commit, path, MAX_DOCKER_SCAN_BYTES);
-      return file.kind === 'file' ? file.text : null;
-    } catch {
-      return null;
-    }
   };
 }
 
@@ -225,7 +206,9 @@ async function docker(
 ): Promise<SettingSuggestion | null> {
   if (project.sandboxDocker || project.sandboxDockerOptOut) return null;
   const read: ReadRepoFile =
-    tracking === null ? () => Promise.resolve(null) : commitReader(git, project.repoPath, tracking);
+    tracking === null
+      ? () => Promise.resolve(null)
+      : commitReader(git, project.repoPath, tracking, MAX_DOCKER_SCAN_BYTES);
   const commands: [string, string | null][] = [
     ['the gate command', project.gateCommand],
     ['the check after each turn', sources.savedCheck],
@@ -272,14 +255,7 @@ export async function suggestSettings(
   if (rev === null) return { settings: [] };
   const files = await deps.git.filesAt(project.repoPath, rev).catch(() => []);
   if (files.length === 0) return { settings: [] };
-  const read: Reader = async (path) => {
-    try {
-      const file = await deps.git.fileAt(project.repoPath, rev, path, MAX_FILE_BYTES);
-      return file.kind === 'file' ? file.text : null;
-    } catch {
-      return null;
-    }
-  };
+  const read: Reader = commitReader(deps.git, project.repoPath, rev, MAX_FILE_BYTES);
 
   const packageFiles = files
     .filter((f) => f === 'package.json' || f.endsWith('/package.json'))

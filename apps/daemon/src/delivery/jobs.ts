@@ -33,6 +33,26 @@ export interface DeliveryJobs {
   stop(): Promise<void>;
 }
 
+/**
+ * Runs `work` as a job in the project's Cut queue and answers what it answers. `signal` is the queue's
+ * own, aborted by stop(); after stop() the job is not taken and the promise never settles.
+ */
+export function runCutJob<T>(
+  jobs: DeliveryJobs,
+  projectId: BatchDto['projectId'],
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    jobs.run(jobKey({ projectId, worktreePath: null }, JobQueue.Cut), async (signal) => {
+      try {
+        resolve(await work(signal));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  });
+}
+
 export function createDeliveryJobs(logger: Logger): DeliveryJobs {
   const controller = new AbortController();
   const tails = new Map<string, Promise<void>>();

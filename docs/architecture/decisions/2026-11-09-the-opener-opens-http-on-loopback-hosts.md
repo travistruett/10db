@@ -12,10 +12,9 @@ carries no user name or password, and the host is exactly `localhost`, `127.0.0.
 `.localhost`, any port and path. It opens the address through the opener plugin's Rust API, which is not held to
 the plugin's scope.
 
-`openAppPage(appUrl, route)` in `apps/desktop/src/desktop/tauri.ts` is the one function that calls the command.
-Before it does, it requires the app address to be a loopback `http(s)` origin and the address to open to have
-exactly that origin, which holds a window to the selected project's own address; otherwise it rejects with
-`AppPageRefusedError`. `apps/desktop/src/desktop/opener-scope.test.ts` checks the one non-https entry; the build's ACL registers the command.
+`openAppPageLater(address)` in `apps/desktop/src/desktop/tauri.ts` is the one function that calls the command.
+Before it does, it requires the address the daemon answered to be a loopback `http(s)` page (`appPageUrl`);
+otherwise it rejects with `AppPageRefusedError`. `apps/desktop/src/desktop/opener-scope.test.ts` checks the one non-https entry; the build's ACL registers the command.
 
 ## Why
 

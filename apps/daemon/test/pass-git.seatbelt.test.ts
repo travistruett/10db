@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   existsSync,
@@ -23,7 +22,7 @@ import {
   laneTempRoot,
   type GateSandbox,
 } from '../src/sandbox';
-import { createTempRepo, isolatedGitEnv } from './fixtures';
+import { createTempRepo, gitIn } from './fixtures';
 
 /**
  * A pass's commit the builder allowed, under the real sandbox: the hooks it starts read files a
@@ -95,11 +94,7 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
       const repo = createTempRepo();
       try {
         const checkout = realpathSync(repo.path);
-        const git = (...args: string[]) =>
-          execFileSync('git', ['-C', checkout, ...args], {
-            env: isolatedGitEnv(),
-            encoding: 'utf8',
-          }).trim();
+        const git = (...args: string[]) => gitIn(checkout, ...args);
         // The builder's config: a token in a URL, and an identity an includeIf gives this checkout.
         writeFileSync(
           join(builderHome, '.gitconfig'),

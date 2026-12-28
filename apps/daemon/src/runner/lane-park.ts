@@ -1,5 +1,5 @@
 import type { WorkstreamId } from '@10db/contracts';
-import { ClaimKind, WorkstreamState } from '@10db/contracts';
+import { ClaimKind, WorkstreamState, firstFew } from '@10db/contracts';
 import {
   getProject,
   getTaskKeptWork,
@@ -14,24 +14,17 @@ import {
 } from '@10db/db';
 import {
   folderOwners,
-  jobKey,
-  JobQueue,
   laneBranchOf,
   otherTasksRuns,
   pathsLanesCommitted,
   runCommits,
   type DeliveryContext,
   type LaneBranch,
+  runCutJob,
 } from '../delivery';
 import { SecretHandling } from '../git';
 import { owningClaim } from '../guard';
-import {
-  CardTier,
-  holdOffBaseCard,
-  noteOnFailedCard,
-  postNotice,
-  settleOffBaseCard,
-} from '../inbox';
+import { holdOffBaseCard, noteOnFailedCard, postNotice, settleOffBaseCard } from '../inbox';
 import { recordTaken } from '../mcp';
 import { pinKeptRef } from '../pass';
 import { withoutStartDirt } from './start-dirt';
@@ -50,7 +43,6 @@ export const ParkReason = {
 } as const;
 export type ParkReason = (typeof ParkReason)[keyof typeof ParkReason];
 
-/** What parking a run's work came to. */
 export type ParkOutcome =
   /** The work is on the lane branch and its files are back to the base's version. */
   | { readonly kind: 'kept'; readonly keptSha: string; readonly keptBaseSha: string }
@@ -97,15 +89,9 @@ export function parkLane(
 ): Promise<ParkOutcome> {
   const db = ctx.state.db;
   const project = getWorkstreamRow(db, id).projectId;
-  return new Promise<ParkOutcome>((resolve, reject) => {
-    ctx.jobs.run(jobKey({ projectId: project, worktreePath: null }, JobQueue.Cut), async (cut) => {
-      try {
-        resolve(await parkWhenFree(ctx, id, owed, AbortSignal.any([signal, cut])));
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-  });
+  return runCutJob(ctx.jobs, project, (cut) =>
+    parkWhenFree(ctx, id, owed, AbortSignal.any([signal, cut])),
+  );
 }
 
 async function parkWhenFree(
@@ -492,15 +478,12 @@ const UNOWNED_LISTED = 20;
 /** Tells the builder which changed files in Your folder no task holds; 10db leaves them as they are. */
 function postUnownedNotice(w: WriteContext, row: WorkstreamRow, unowned: readonly string[]): void {
   const key = `lane-park-unowned:${row.projectId}`;
-  const shown = unowned.slice(0, UNOWNED_LISTED).join(', ');
-  const more =
-    unowned.length > UNOWNED_LISTED ? ` and ${String(unowned.length - UNOWNED_LISTED)} more` : '';
-  const body = `These changed files in Your folder belong to no running task, so 10db left them as they are: ${shown}${more}.`;
+  const listed = firstFew(unowned, UNOWNED_LISTED);
+  const body = `These changed files in Your folder belong to no running task, so 10db left them as they are: ${listed}.`;
   // The same files, told again by the next park, are not news.
   if (latestProjectNoticeBody(w.tx, row.projectId, key) === body) return;
   postNotice(w, {
     projectId: row.projectId,
-    tier: CardTier.Notice,
     taskId: null,
     key,
     tone: 'info',
@@ -567,7 +550,6 @@ function settle(
     if (row.state === WorkstreamState.Failed && noteOnFailedCard(w, row, note)) return;
     postNotice(w, {
       projectId: row.projectId,
-      tier: CardTier.Notice,
       taskId: row.taskId,
       key: parkKey(row),
       tone: out ? 'info' : 'warning',

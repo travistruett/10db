@@ -1,28 +1,35 @@
 import {
   InboxKind,
+  TaskStatus,
   WorkstreamState as S,
   type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
   type ProjectId,
+  type TaskId,
 } from '@10db/contracts';
 import {
   clearLease,
   findOpenByFoldKey,
   getInboxItem,
+  getTask,
   insertFollowUpTask,
+  listAnsweredByFoldKey,
   listEvidence,
   listOpenByFoldKeyPrefix,
   listWorkstreamRows,
   patchWorkstream,
   transitionWorkstream,
+  updateInboxItem,
   type DbReader,
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { onTurnHeldAgain, onTurnPassed, type HeldRun } from './base-red-resume-rule';
+import { keyWords } from './gate-failure-keys';
+import { onTurnHeldAgain, type HeldRun } from './base-red-resume-rule';
 import {
   BASE_RED_CARD_KEYS,
+  BASE_RED_DETAIL,
   BASE_RED_FIX_CHOICE,
   BASE_RED_KEY_PREFIX,
   baseRedDetailOf,
@@ -46,7 +53,6 @@ export interface BaseRedHold {
   readonly commit: string;
   /** The base's failures the gate's failures all matched. */
   readonly keys: readonly string[];
-  readonly logLink: string | null;
   readonly reason: string;
 }
 
@@ -109,6 +115,29 @@ export function openBaseRedCards(
 }
 
 /**
+ * The card the builder answered with File Fix Task whose task is still open. Their choice stands, so no
+ * other card is raised for the branch while it does: the held runs keep waiting on the answered one.
+ */
+function answeredCard(tx: DbReader, projectId: ProjectId, key: string): InboxItemId | undefined {
+  return listAnsweredByFoldKey(tx, projectId, key).find((card) => {
+    const task = baseRedDetailOf(card.detail)?.fixTaskId;
+    return task !== undefined && getTask(tx, task).status === TaskStatus.Open;
+  })?.id;
+}
+
+/** Whether `taskId` is a task File Fix Task filed for `branch`: the base's failures are its own to fix. */
+export function fixesBase(
+  tx: DbReader,
+  projectId: ProjectId,
+  branch: string,
+  taskId: TaskId,
+): boolean {
+  return listAnsweredByFoldKey(tx, projectId, baseRedKey(projectId, branch)).some(
+    (card) => baseRedDetailOf(card.detail)?.fixTaskId === taskId,
+  );
+}
+
+/**
  * Brings the project's card for `branch` in line with the runs that wait on it: the count in its title,
  * and the failures the waiting runs were held for. It is raised when a run waits and none exists, and
  * withdrawn when none waits and none gates in its turn. Answers the card's id, null once withdrawn.
@@ -117,7 +146,7 @@ export function syncBaseRedCards(
   write: WriteContext,
   projectId: ProjectId,
   branch: string,
-  seen: Pick<BaseRedHold, 'commit' | 'keys' | 'logLink'> | null = null,
+  seen: Pick<BaseRedHold, 'commit' | 'keys'> | null = null,
 ): InboxItemId | null {
   const key = baseRedKey(projectId, branch);
   const open = findOpenByFoldKey(write.tx, projectId, key);
@@ -127,14 +156,24 @@ export function syncBaseRedCards(
     withdrawIn(write, projectId, [key]);
     return null;
   }
+  if (open === undefined) {
+    const answered = answeredCard(write.tx, projectId, key);
+    if (answered !== undefined) return answered;
+  }
   const first = held[0];
   const keys = seen?.keys ?? [...new Set(held.flatMap((run) => run.nextAction.keys))];
+  // A run stores only the first failures, so the count the card was last given stands for the rest.
+  const cut = seen === null && held.some((run) => run.nextAction.keys.length >= BASE_RED_CARD_KEYS);
+  const counted =
+    cut && open !== undefined
+      ? (baseRedDetailOf(getInboxItem(write.tx, open.id).detail)?.total ?? 0)
+      : 0;
   const card = localBaseRedCard({
     projectId,
     branch,
     commit: seen?.commit ?? first?.nextAction.heldAt ?? '',
-    keys: keys.slice(0, BASE_RED_CARD_KEYS),
-    logLink: seen?.logLink ?? null,
+    keys,
+    total: Math.max(keys.length, counted),
     waiting: held.length,
   });
   if (open === undefined) raiseIn(write, projectId, card);
@@ -154,15 +193,17 @@ export function holdOnBase(
   hold: BaseRedHold,
 ): InboxItemId {
   const key = baseRedKey(row.projectId, hold.branch);
-  if (findOpenByFoldKey(write.tx, row.projectId, key) === undefined)
+  const openOrAnswered = (): InboxItemId | undefined =>
+    findOpenByFoldKey(write.tx, row.projectId, key)?.id ??
+    answeredCard(write.tx, row.projectId, key);
+  if (openOrAnswered() === undefined)
     raiseIn(
       write,
       row.projectId,
       localBaseRedCard({ ...hold, projectId: row.projectId, waiting: 1 }),
     );
-  const card = findOpenByFoldKey(write.tx, row.projectId, key);
-  if (card === undefined) throw new BaseRedCardError(key);
-  const inboxId = card.id;
+  const inboxId = openOrAnswered();
+  if (inboxId === undefined) throw new BaseRedCardError(key);
   transitionWorkstream(write, row.id, {
     to: S.WaitingHuman,
     fence,
@@ -212,8 +253,9 @@ export function moveHeldAt(write: WriteContext, row: HeldRow, tip: string): void
  * is withdrawn.
  */
 export function afterTurnPassed(write: WriteContext, projectId: ProjectId, branch: string): void {
+  // Every held run's evidence is read before any is sent, so a row that can't be read fails the write.
   const held = heldOnBranch(write.tx, projectId, branch).map((row) => asHeldRun(write.tx, row));
-  for (const run of onTurnPassed(held))
+  for (const run of held)
     sendToGate(write, run.row, false, `${branch} passed another held task's gate`);
   // None waits now, and the turn that passed is leaving the card.
   withdrawIn(write, projectId, [baseRedKey(projectId, branch)]);
@@ -247,13 +289,23 @@ export function applyBaseRedAnswer(
   if (item.kind !== InboxKind.Flag || answer.choice !== BASE_RED_FIX_CHOICE) return false;
   const seen = baseRedDetailOf(item.detail);
   if (seen === null) return false;
-  const [source] = heldOnBranch(write.tx, item.projectId, seen.branch);
-  if (source === undefined) return false;
-  const keys = seen.keys.map((key) => `- ${key.replace('\0', ' > ')}`).join('\n');
-  insertFollowUpTask(write, source.taskId, {
+  // The one run held on the card may be gating in its turn.
+  const source =
+    heldOnBranch(write.tx, item.projectId, seen.branch)[0] ??
+    turnOn(write.tx, item.projectId, seen.branch);
+  if (source === null) return false;
+  const keys = seen.keys.map((key) => `- ${keyWords(key)}`).join('\n');
+  const fix = insertFollowUpTask(write, source.taskId, {
     title: `${seen.branch} passes its checks again`,
     description: `${seen.branch} fails its checks on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's checks again by itself.`,
     acceptanceCriteria: [`The checks pass on ${seen.branch} with none of these failures`],
+  });
+  const { total, ...rest } = seen;
+  updateInboxItem(write, item.id, {
+    detail: {
+      ...item.detail,
+      [BASE_RED_DETAIL]: { ...rest, ...(total === undefined ? {} : { total }), fixTaskId: fix.id },
+    },
   });
   return true;
 }

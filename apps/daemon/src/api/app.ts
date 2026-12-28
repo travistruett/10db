@@ -1,3 +1,4 @@
+import type { NewTaskInput } from '@10db/contracts';
 import {
   GithubSigninDto,
   GithubStatusDto,
@@ -15,6 +16,10 @@ import {
   DecisionEdit,
   DecisionId,
   DecisionWrite,
+  TagRecords,
+  TagSuggestionAsk,
+  RepoPathsQuery,
+  AppliesQuery,
   DomainError,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -44,12 +49,10 @@ import {
   PlanRecordList,
   PlanRecordQuery,
   GoalId,
-  DevUiConnectionDto,
   HealthPublicResponse,
   HealthResponse,
   InboxAnswer,
   InboxItemId,
-  InboxState,
   JudgeCallsPageQuery,
   ActivityPageQuery,
   RuleStatsQuery,
@@ -65,14 +68,13 @@ import {
   AgentSkillInput,
   KeepAwakeInput,
   OffsiteBackupInput,
-  AgentOsApply,
-  AgentOsInput,
   ExportInput,
   RepoPathInput,
   RestoreInput,
   ProjectWatchpoints,
   YourWatchpoints,
   SKILL_VERSION_HEADER,
+  type Answerer,
   ANSWERER_HEADER,
   InboxDelegationInput,
   KindId,
@@ -88,10 +90,7 @@ import {
   TrustSwitches,
   ApproveYourMcpServer,
   StartMcpSignIn,
-  ModelProfileId,
   NetworkHostInput,
-  Month,
-  ModelProfilePatch,
   StakeholderReplyInput,
   AskSomeoneInput,
   PersonId,
@@ -109,9 +108,6 @@ import {
   ProjectIntegrationsInput,
   ProjectSlackSharingInput,
   StakeholderTimersDto,
-  PersonaId,
-  PersonaInput,
-  PersonaPatch,
   EvalManifest,
   type NewEvalBody,
   EvalSuggestRequest,
@@ -125,18 +121,13 @@ import {
   EvalSwitchBody,
   EvalSuiteQuery,
   PersonInput,
-  PickSize,
   BrowserSignInBody,
-  BrowserSignInDto,
-  PreviewSignInDto,
   AppAnswerBody,
   AppResourcesDto,
   AppSeenBody,
   ProjectCommandsDto,
-  TaskPreviewDto,
   TaskPreviewOpenDto,
   TaskPreviewOpenBody,
-  ProjectAppDto,
   AppStopBody,
   ProjectId,
   TrustGrantId,
@@ -161,11 +152,10 @@ import {
   PassId,
   PassJoinRequest,
   PassOpenRequest,
-  PassRename,
   PassTurnId,
   SmallProposalLimitDto,
   SCREEN_READ_HEADER,
-  ScreenClaimInput,
+  type ScreenClaimInput,
   ScreenImageInput,
   ScreenRefusalInput,
   WINDOW_READS,
@@ -180,16 +170,14 @@ import {
   ShapeApprovalInput,
   ShapeId,
   ShapeProposalId,
-  ShapeModelInput,
   ShapeRehearseInput,
-  ShapeResumeInput,
   ShapeUnpinInput,
   ShapeWithdrawInput,
   ShapeJevSettingDto,
   StartTaskInput,
   ReleaseDependentsInput,
   SystemCheckDto,
-  AgentCopy,
+  type AgentCopy,
   AgentUpdatesInput,
   CodexFeaturesDto,
   TakeOutRequest,
@@ -199,8 +187,8 @@ import {
   TaskScreenId,
   DesignCheckId,
   TaskId,
-  ChangesScope,
-  NewTaskInput,
+  type ChangesScope,
+  WindowTaskInput,
   PlacementMoveRequest,
   OnboardingRunDto,
   OnboardingAllowHostsBody,
@@ -208,10 +196,6 @@ import {
   ProjectBranchesDto,
   OnboardingStartBody,
   OnboardingSpeedUpBody,
-  OnboardingFileDto,
-  OnboardingLogDto,
-  ProjectAppStatusDto,
-  TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
   TaskPatch,
@@ -227,8 +211,6 @@ import {
   NotFoundError,
   ConversationItemId,
   PostConversationMessage,
-  FolderWhileHeldInput,
-  type FolderWhileHeld,
   ChatCreateInput,
   ChatId,
   SecondOpinionAgainInput,
@@ -240,7 +222,6 @@ import {
   ChatWorkChoice,
   ChatPatchInput,
   ConversationFilesQuery,
-  SessionsSettingsDto,
   SessionsSettingsPatch,
   CapacitySettingsInput,
   NightReportQuery,
@@ -252,9 +233,6 @@ import {
   PutSharingBody,
   ConnectReviewRouterBody,
   CreateReviewLinkBody,
-  ReviewNotesSentBody,
-  ReviewNoteId,
-  REVIEW_MAIL_MAX,
   ReviewLinkId,
   type CreateReviewLinkAnswer,
   type ReviewLinkDto,
@@ -286,19 +264,53 @@ import {
   PassOpenInEditorRequest,
 } from '@10db/contracts';
 import {
-  AGENT_SKILL_REFUSAL,
-  agentSkillMay,
-  agentSkillMayPatchProject,
-} from './agent-skill-access';
+  accountPatchYours,
+  agentRequestRefusal,
+  Because,
+  getAction,
+  judgePatchYours,
+  listActions,
+  onlyYours,
+  radarSettingsYours,
+  refuseYours,
+  trimmedForAgent,
+  UntrimmedAnswerError,
+} from './actions';
 import { ProjectPatchRequest } from './project-patch-route';
 import {
-  BUILDER_ONLY_SETTING_REFUSAL,
-  builderOnlyJudgePatch,
-  builderOnlyProjectPatch,
-  builderOnlySetting,
-  isBuilderCall,
-} from './builder-only-settings';
+  AccountUsageQuery,
+  ActionsQuery,
+  AgentToolParam,
+  CandidatesQuery,
+  ChatModelsQuery,
+  ConversationItemsQuery,
+  ConversationMessageForm,
+  EvalLiveBillingQuery,
+  EvalLiveModelsQuery,
+  EvalLiveModelsWire,
+  EvalLiveRunsQuery,
+  EventsAfter,
+  EventsQuery,
+  InboxComposeQuery,
+  InboxListQuery,
+  OpenChatsQuery,
+  PassesQuery,
+  PlanningSwitch,
+  RadarRecommendationsQuery,
+  RadarSearchQuery,
+  RecentChatsQuery,
+  ReviewLinksQuery,
+  ReviewShareQuery,
+  ScreenClaimAsk,
+  ShapeFileQuery,
+  SkipsRunQuery,
+  SystemQuery,
+  TaskThreadForm,
+  TurnDiffQuery,
+  WorkstreamChangesQuery,
+} from './request-schemas';
 import { serveApp } from './app-static';
+import { askFirst, type AskFirstDeps } from './ask-first';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
@@ -309,13 +321,14 @@ import type { RadarRoutes } from './radar-routes';
 import type { UpgradeWebSocket } from 'hono/ws';
 import { z } from 'zod';
 import type { ApiServices } from './services';
-import type { SelfUpdateServices, TaskRemovalServices } from './services';
+import type { BuilderMessage, SelfUpdateServices, TaskRemovalServices } from './services';
 import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '../devices';
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
 import { Listener, listenerOf } from '../listeners';
-import { answererOfRequest } from './answerer';
-import { fromBuilder, ticketScopeOf } from './principal';
+import { agentClientOf, runAgentCall } from './agent-changes';
+import { answererOfRequest, isBuilderCall } from './answerer';
+import { ticketScopeOf } from './principal';
 import type { ApiEnv } from './request-context';
 import {
   hostGuard,
@@ -405,7 +418,6 @@ export interface ReviewLinkRoutes {
   startOver(id: ReviewLinkId): Promise<ReviewLinkDto>;
   revokeAll(): Promise<ReviewLinkDto[]>;
   notes(id: ReviewLinkId): ReviewNoteDto[];
-  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
 }
 
 export interface ApiDeps {
@@ -429,18 +441,20 @@ export interface ApiDeps {
   readonly tickets: CredentialDeps['tickets'] & Pick<Tickets, 'issue'>;
   /** Open stream sockets, so a revoked device or a stopped listener closes them. */
   readonly sockets: SocketRegistry;
-  /** The sharing and device-management services behind their routes; the routes answer 501 without it. */
-  readonly remote?: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
+  /** The sharing and device-management services behind their routes. */
+  readonly remote: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
   /** This Mac's connection to its review router; the routes answer 501 without it. */
   readonly reviewRouter?: ReviewRouterRoutes;
   readonly routerSetup?: RouterSetupRoutes;
   /** The review links on this Mac; the routes answer 501 without it. */
   readonly reviewLinks?: ReviewLinkRoutes;
-  /** Radar's runs and findings; the routes answer 501 without it. */
-  readonly radar?: RadarRoutes;
+  /** Radar's runs and findings. */
+  readonly radar: RadarRoutes;
   readonly services: ApiServices;
-  /** Removes tasks that haven't started; the route answers 501 without it. */
-  readonly taskRemoval?: TaskRemovalServices;
+  /** What an agent is told before an action that asks first; without it no agent may call one. */
+  readonly askFirst?: AskFirstDeps;
+  /** Removes tasks that haven't started. */
+  readonly taskRemoval: TaskRemovalServices;
   /** Times each request's synchronous part as a unit of the daemon's work; absent, none is. */
   readonly requestMeter?: RequestMeter;
   /** The commit the app was built from, for `/health`; null or absent for a run from source. */
@@ -450,8 +464,6 @@ export interface ApiDeps {
    * with 409; null or absent when it ships none, or for a call with no header.
    */
   readonly skillVersion?: string | null;
-  /** The browser origin opted in as 10db's own dev UI, for `/health`; absent when none is. */
-  readonly devUiOrigin?: string | null;
   /** Every origin that is 10db's own dev UI now (`devUiOrigins`), read at each request. */
   readonly devUiOrigins?: () => ReadonlySet<string>;
   /**
@@ -462,79 +474,46 @@ export interface ApiDeps {
     readonly token: string;
     mayRead(method: string, path: string): boolean;
   } | null;
-  /** Push for paired devices; its routes answer 501 without it. */
-  readonly push?: PushRoutes;
+  /** Push for paired devices. */
+  readonly push: PushRoutes;
   /** The built served app (`dist-app/`) that `/app/` serves on the share listener; null or absent when there is none. */
   readonly appDir?: string | null;
-  /** The self-update setting; its routes answer 501 without it. */
-  readonly selfUpdate?: SelfUpdateServices;
+  /** The self-update setting. */
+  readonly selfUpdate: SelfUpdateServices;
   readonly upgradeWebSocket: UpgradeWebSocket;
   /** The MCP endpoint; it authenticates sessions itself. */
   mcp(req: Request): Promise<Response>;
-  /** The builder's MCP endpoint, for the builder's own clients; the UI token guards it. */
-  builderMcp?(req: Request): Promise<Response>;
-  /** Draws Shape's `see_screen` pictures in the window (§5.5); the routes answer 501 without it. */
-  readonly screens?: ScreenRoutes;
+  /** Draws Shape's `see_screen` pictures in the window (§5.5). */
+  readonly screens: ScreenRoutes;
   /** Called with every error the API answers as a 500, so the daemon can log it. */
   onUnexpectedError(error: unknown): void;
 }
 
-const STATUS = { not_found: 404, conflict: 409, invalid: 400, upstream: 502 } as const;
+const STATUS = {
+  not_found: 404,
+  conflict: 409,
+  invalid: 400,
+  upstream: 502,
+  forbidden: 403,
+} as const;
 /** What a route made for the calling device says to a client that is not one (the window's own token). */
 const deviceOnly = {
   error: 'conflict',
   message: 'This is for a paired device: the 10db window has none',
 } as const;
-/** What a route that acts on the Mac itself says to any token but the 10db window's. */
+/** What a route that only this Mac's own window can use says to a paired device. */
 const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
 } as const;
-const builderOnly = {
-  error: 'forbidden',
-  message: "Only the builder's own 10db app or paired devices can share or revoke a link",
-} as const;
 const OPEN_PATHS = new Set(['/health', '/mcp']);
-/** A page of a conversation's items starts after this `seq`. */
-const EvalLiveModelsWire = z.strictObject({ models: z.string().optional() });
-// The picked models, comma-separated; each is checked against the suite when it is used.
-const EvalLiveModelsQuery = z.strictObject({
-  models: z
-    .string()
-    .max(1100)
-    .transform((v) => (v === '' ? [] : v.split(',')))
-    .pipe(z.array(z.string().min(1).max(100)).max(10))
-    .optional(),
-});
-// The account the Run window's billing figures are for; absent is the project's own.
-const EvalLiveBillingQuery = z.strictObject({ account: AccountId.optional() });
-type EvalLiveBillingQuery = z.infer<typeof EvalLiveBillingQuery>;
-
-const ConversationItemsQuery = z.object({
-  afterSeq: z.coerce.number().int().nonnegative().optional(),
-});
-
+/** Who a call acts as, by its credential and what it says of itself. */
+const askedBy = (c: Context<ApiEnv>): Answerer =>
+  answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
+/** Whether a call is the builder's own. */
+const byBuilder = (c: Context<ApiEnv>): boolean =>
+  isBuilderCall(c.req.header(ANSWERER_HEADER), c.var.principal);
 const STREAM_PATH = '/events/stream';
-
-const Cursor = z.coerce.number().int().min(0).catch(0);
-/** `recheck` is `1` or absent; anything else is a 400. */
-const SystemQuery = z.object({ recheck: z.literal('1').optional() });
-const AgentToolParam = z.object({ tool: AgentCopy.shape.tool });
-const Limit = z.coerce.number().int().min(1).max(1000).catch(500);
-/** How many judge calls to list: 1 to 100, and a larger number is read as 100. */
-const JudgeCallsQuery = z.object({
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .catch(20)
-    .transform((n) => Math.min(n, 100)),
-});
-const StateList = z
-  .string()
-  .optional()
-  // InboxState is an `as const` object, not a schema, so wrap it in z.enum to parse.
-  .transform((s) => (s ? s.split(',').map((x) => z.enum(InboxState).parse(x)) : null));
 
 /**
  * The largest request body the API reads: 8 MiB. The daemon's only thread buffers and parses a body
@@ -544,9 +523,7 @@ const StateList = z
  */
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-const SHAPE_FILE_PATH = /^\/(shapes|chats)\/[^/]+\/files$/;
-const ShapeFileQuery = z.object({ name: z.string().min(1).max(255) });
-type ShapeFileQuery = z.infer<typeof ShapeFileQuery>;
+const SHAPE_FILE_PATH = /^\/chats\/[^/]+\/files$/;
 const bodyLimiter = bodyLimit({ maxSize: MAX_BODY_BYTES });
 // A dropped file is the one body that may be larger: up to 20 MB, and a little over so the service
 // can name the limit in its refusal.
@@ -572,41 +549,6 @@ const limitBody: MiddlewareHandler = (c, next) =>
       : ATTACHMENT_PATH.test(c.req.path)
         ? attachmentBodyLimit
         : bodyLimiter)(c, next);
-
-/** A builder's message as a multipart form: a `text` part and a `picture` part for each picture. */
-const TaskMessageForm = z.object({
-  text: TaskMessageInput.shape.text.default(''),
-  picture: z
-    .union([z.instanceof(File), z.array(z.instanceof(File))])
-    .optional()
-    .transform((parts) => (parts === undefined ? [] : [parts].flat())),
-});
-
-/** A multipart field that may be sent once, many times or not at all. */
-const RepeatedField = z
-  .union([z.string(), z.array(z.string())])
-  .optional()
-  .transform((parts) => (parts === undefined ? [] : [parts].flat()));
-
-const TaskThreadForm = TaskMessageForm.extend({
-  mention: RepeatedField.pipe(PostConversationMessage.shape.mentions.unwrap()),
-  reviewNoteId: RepeatedField.pipe(z.array(ReviewNoteId).max(REVIEW_MAIL_MAX)),
-  redo: z.literal('true').optional(),
-}).refine(
-  (form) => form.redo === undefined || form.reviewNoteId.length > 0,
-  'Review redo needs a note',
-);
-type TaskThreadForm = z.infer<typeof TaskThreadForm>;
-
-/**
- * A conversation message as a multipart form: its text, a `mention` part per path, a `fileId` part per
- * dropped file, and its pictures.
- */
-const ConversationMessageForm = TaskMessageForm.extend({
-  folder: FolderWhileHeldInput.optional(),
-  mention: RepeatedField,
-  fileId: RepeatedField,
-});
 
 /**
  * The JSON of a route whose body is optional, whatever its content type: an empty body is `{}`, and one
@@ -638,13 +580,7 @@ function pastedPictures(
  * A builder message as a conversation route takes it: JSON for words alone, a multipart form when
  * pictures go with them.
  */
-async function builderMessage(c: Context): Promise<{
-  readonly text: string;
-  readonly mentions: readonly string[];
-  readonly fileIds: readonly ConversationFileId[];
-  readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-  readonly folder?: FolderWhileHeld;
-}> {
+async function builderMessage(c: Context): Promise<BuilderMessage> {
   if ((c.req.header('content-type') ?? '').startsWith('multipart/form-data')) {
     const form = ConversationMessageForm.parse(await c.req.parseBody({ all: true }));
     const { mentions, fileIds } = PostConversationMessage.parse({
@@ -669,16 +605,6 @@ async function builderMessage(c: Context): Promise<{
     ...(body.folder === undefined ? {} : { folder: body.folder }),
   };
 }
-
-/** `GET /chats?open=1`: the open tabs. `GET /chats?nestedIn=<id>`: the chats nested in one, open or not. */
-const OpenChatsQuery = z.union([
-  z.strictObject({ open: z.literal('1') }),
-  z.strictObject({ nestedIn: ChatId }),
-]);
-const RecentChatsQuery = z.strictObject({
-  projectId: ProjectId,
-  limit: z.coerce.number().int().min(1).max(50).default(6),
-});
 
 /** The conversation a `/conversations/:id…` path names, when it does. */
 const CONVERSATION_PATH = /^\/conversations\/([^/]+)/;
@@ -767,7 +693,7 @@ export function createApp(deps: ApiDeps) {
       uiToken: deps.token,
       ...(deps.agentSkillToken !== undefined ? { agentSkillToken: deps.agentSkillToken } : {}),
       ...(deps.devUi ? { devUi: deps.devUi } : {}),
-      ...(deps.screens ? { screens: deps.screens } : {}),
+      screens: deps.screens,
       devices: deps.devices,
       tickets: deps.tickets,
     }),
@@ -788,20 +714,21 @@ export function createApp(deps: ApiDeps) {
     // A render token (Shape spec §5.5) belongs to one screen being drawn: it reads what a screen
     // shows and nothing else, so no write, no digest and no command can be reached with it.
     if (principal.kind === 'render') {
-      if (deps.screens?.mayRead(c.req.method, c.req.path) !== true)
+      if (!deps.screens.mayRead(c.req.method, c.req.path))
         return c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
       return shapeOwnedOrNone(c.req.path) ? next() : c.json(CONVERSATION_WITHHELD, 403);
     }
-    // The skill's token reaches only the routes its commands call, judged by the routes Hono matched.
-    if (principal.kind === 'agent_skill' && !agentSkillMay(matchedRoutes(c)))
-      return c.json(AGENT_SKILL_REFUSAL, 403);
-    // A setting that widens what agents may do is changed only by a call the builder makes.
-    if (
-      builderOnlySetting(matchedRoutes(c)) &&
-      !isBuilderCall(c.req.header(ANSWERER_HEADER), principal)
-    )
-      return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
-    return next();
+    // No credential reaches past the middleware above but on a route that needs none, and a stream's ticket
+    // was minted by a call this gate let through.
+    if (principal.kind === 'none' || c.var.ticketOwner !== null || byBuilder(c)) return next();
+    // Everyone else is an agent, the window's own token without the builder's header included: the table says
+    // what one may do.
+    const matched = matchedRoutes(c);
+    const refusal = agentRequestRefusal(matched);
+    if (refusal !== null) return c.json(refusal, 403);
+    await runAgentCall(c, next, deps.services.tellAgentChange);
+    c.res = await trimmedForAgent(matched, c.res);
+    return undefined;
   });
   base.use('*', async (c, next) => {
     const shipped = deps.skillVersion ?? null;
@@ -824,18 +751,13 @@ export function createApp(deps: ApiDeps) {
   // After the token check, before any route reads the body. A declared length over the limit is
   // refused unread; a body with none is read only up to the limit.
   base.use('*', limitBody);
+  askFirst(base, deps.askFirst, byBuilder);
   // The served app's files: only the share listener reaches them, the matrix answers 404 on the main one.
   const served = serveApp(deps.appDir ?? null);
   base.get('/app', served);
   base.get('/app/*', served);
   const routes = base
     .all('/mcp', (c) => deps.mcp(c.req.raw))
-    // Behind the UI-token middleware above: a managed session's token fails it.
-    .all('/builder/mcp', async (c) =>
-      deps.builderMcp
-        ? await deps.builderMcp(c.req.raw)
-        : c.json({ error: 'not_implemented', message: 'This daemon has no builder endpoint' }, 501),
-    )
     .get('/health', (c) =>
       c.json(
         c.var.principal.kind === 'none'
@@ -845,11 +767,12 @@ export function createApp(deps: ApiDeps) {
               protocolVersion: PROTOCOL_VERSION,
               startedAt: deps.startedAt.toISOString(),
               commit: deps.commit ?? null,
-              devUiOrigin: deps.devUiOrigin ?? null,
               devUiOrigins: [...(deps.devUiOrigins?.() ?? [])],
             }),
       ),
     )
+    .get('/actions', (c) => c.json(listActions(ActionsQuery.parse(c.req.query()).q)))
+    .get('/actions/:name', (c) => c.json(getAction(c.req.param('name'))))
     .get('/projects', (c) => c.json(deps.services.listProjects()))
     .get('/projects/archived', (c) => c.json(deps.services.listArchivedProjects()))
     .post('/projects/:projectId/archive', (c) => {
@@ -863,7 +786,7 @@ export function createApp(deps: ApiDeps) {
     .post(
       '/projects',
       validator('json', (value): ProjectInput => ProjectInput.parse(value)),
-      async (c) => c.json(await deps.services.createProject(c.req.valid('json')), 201),
+      async (c) => c.json(await deps.services.createProject(c.req.valid('json'), askedBy(c)), 201),
     )
     .get(
       '/projects/:projectId/tasks',
@@ -882,219 +805,159 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.getTask(TaskId.parse(c.req.param('taskId')))),
     )
     .get('/tasks/:taskId/radar-finding', (c) =>
-      deps.radar
-        ? c.json(deps.radar.forTask(TaskId.parse(c.req.param('taskId'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.forTask(TaskId.parse(c.req.param('taskId')))),
     )
     .post(
       '/radar/runs',
       validator('json', (value): StartResearchRunBody => StartResearchRunBody.parse(value)),
-      (c) =>
-        deps.radar
-          ? c.json(deps.radar.start(c.req.valid('json')), 201)
-          : c.json({ error: 'not_implemented' }, 501),
+      (c) => c.json(deps.radar.start(c.req.valid('json')), 201),
     )
-    .get('/radar/runs', (c) =>
-      deps.radar ? c.json({ runs: deps.radar.list() }) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/radar/runs', (c) => c.json({ runs: deps.radar.list() }))
     .get('/radar/runs/:id', (c) =>
-      deps.radar
-        ? c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id')))),
     )
     .get('/radar/findings/:id', (c) =>
-      deps.radar
-        ? c.json({ finding: deps.radar.finding(ResearchFindingId.parse(c.req.param('id'))) })
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json({ finding: deps.radar.finding(ResearchFindingId.parse(c.req.param('id'))) }),
     )
     .post(
       '/radar/findings/:id/task',
       validator('json', (value): FindingTaskBody => FindingTaskBody.parse(value)),
       async (c) =>
-        deps.radar
-          ? c.json({
-              finding: await deps.radar.task(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: await deps.radar.task(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post(
       '/radar/findings/:id/not-doing',
       validator('json', (value): FindingNotDoingBody => FindingNotDoingBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json({
-              finding: deps.radar.notDoing(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: deps.radar.notDoing(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post(
       '/radar/findings/:id/principle',
       validator('json', (value): FindingPrincipleBody => FindingPrincipleBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json({
-              finding: deps.radar.principle(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: deps.radar.principle(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post(
       '/radar/findings/:id/decision',
       validator('json', (value): FindingDecisionBody => FindingDecisionBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json({
-              finding: deps.radar.decision(
-                ResearchFindingId.parse(c.req.param('id')),
-                c.req.valid('json'),
-              ),
-            })
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json({
+          finding: deps.radar.decision(
+            ResearchFindingId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        }),
     )
     .post('/radar/findings/:id/discuss', async (c) => {
       // The body is optional: a press with no project names none.
       const body = FindingDiscussBody.parse(await optionalJson(c.req));
-      return deps.radar
-        ? c.json({
-            finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
-          })
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json({
+        finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
+      });
     })
     .post('/radar/runs/:id/discuss', async (c) => {
       const body = ReportDiscussBody.parse(await optionalJson(c.req));
-      return deps.radar
-        ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body));
     })
     .patch(
       '/radar/runs/:id',
       validator('json', (value): RunRenameBody => RunRenameBody.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json(
-              deps.radar.renameRun(
-                ResearchRunId.parse(c.req.param('id')),
-                c.req.valid('json').name,
-              ),
-            )
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json(
+          deps.radar.renameRun(ResearchRunId.parse(c.req.param('id')), c.req.valid('json').name),
+        ),
     )
     .post('/radar/runs/:id/archive', (c) =>
-      deps.radar
-        ? c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true)),
     )
     .post('/radar/runs/:id/unarchive', (c) =>
-      deps.radar
-        ? c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), false))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), false)),
     )
     .post('/radar/findings/:id/reopen', (c) =>
-      deps.radar
-        ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) }),
     )
-    .get('/radar/topics', (c) =>
-      deps.radar ? c.json(deps.radar.topics()) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/radar/topics', (c) => c.json(deps.radar.topics()))
     .get('/radar/recommendations', async (c) =>
-      deps.radar
-        ? c.json(await deps.radar.recommendations(ProjectId.parse(c.req.query('project'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(
+        await deps.radar.recommendations(RadarRecommendationsQuery.parse(c.req.query()).project),
+      ),
     )
     .post(
       '/radar/topics/draft',
       validator('json', (value): StartTopicDraftBody => StartTopicDraftBody.parse(value)),
-      (c) =>
-        deps.radar
-          ? c.json(deps.radar.draftTopic(c.req.valid('json')), 201)
-          : c.json({ error: 'not_implemented' }, 501),
+      (c) => c.json(deps.radar.draftTopic(c.req.valid('json')), 201),
     )
     .post('/radar/topics/:id/conversation', (c) =>
-      deps.radar
-        ? c.json(deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(
+        deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id')), askedBy(c)),
+      ),
     )
     .get('/radar/topics/:id', (c) =>
-      deps.radar
-        ? c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .patch(
       '/radar/topics/:id',
       validator('json', (value): ResearchTopicPatch => ResearchTopicPatch.parse(value)),
       (c) =>
-        deps.radar
-          ? c.json(
-              deps.radar.patchTopic(ResearchTopicId.parse(c.req.param('id')), c.req.valid('json')),
-            )
-          : c.json({ error: 'not_implemented' }, 501),
+        c.json(
+          deps.radar.patchTopic(ResearchTopicId.parse(c.req.param('id')), c.req.valid('json')),
+        ),
     )
     .post('/radar/topics/:id/save', (c) =>
-      deps.radar
-        ? c.json(deps.radar.saveTopic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.saveTopic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .post('/radar/topics/:id/pause', (c) =>
-      deps.radar
-        ? c.json(deps.radar.pauseTopic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.pauseTopic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .post('/radar/topics/:id/resume', (c) =>
-      deps.radar
-        ? c.json(deps.radar.resumeTopic(ResearchTopicId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.resumeTopic(ResearchTopicId.parse(c.req.param('id')))),
     )
     .post('/radar/topics/:id/run', (c) =>
-      deps.radar
-        ? c.json(deps.radar.runTopic(ResearchTopicId.parse(c.req.param('id'))), 201)
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.runTopic(ResearchTopicId.parse(c.req.param('id'))), 201),
     )
     .delete('/radar/topics/:id', async (c) => {
-      if (!deps.radar) return c.json({ error: 'not_implemented' }, 501);
       await deps.radar.deleteTopic(ResearchTopicId.parse(c.req.param('id')));
       return c.body(null, 204);
     })
     .get('/radar/run-target', (c) =>
-      deps.radar
-        ? c.json(deps.radar.runTarget(RunTargetQuery.parse(c.req.query())))
-        : c.json({ error: 'not_implemented' }, 501),
+      c.json(deps.radar.runTarget(RunTargetQuery.parse(c.req.query()))),
     )
-    .get('/radar/search-status', (c) =>
-      deps.radar ? c.json(deps.radar.searchStatus()) : c.json({ error: 'not_implemented' }, 501),
-    )
-    .get('/radar/search', (c) =>
-      deps.radar
-        ? c.json(deps.radar.search(c.req.query('q') ?? ''))
-        : c.json({ error: 'not_implemented' }, 501),
-    )
-    .get('/settings/radar', (c) =>
-      deps.radar ? c.json(deps.radar.settings()) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/radar/search-status', (c) => c.json(deps.radar.searchStatus()))
+    .get('/radar/search', (c) => c.json(deps.radar.search(RadarSearchQuery.parse(c.req.query()).q)))
+    .get('/settings/radar', (c) => c.json(deps.radar.settings()))
     .put(
       '/settings/radar',
       validator('json', (value): RadarSettingsDto => RadarSettingsDto.parse(value)),
-      (c) =>
-        deps.radar
-          ? c.json(deps.radar.putSettings(c.req.valid('json')))
-          : c.json({ error: 'not_implemented' }, 501),
+      (c) => {
+        const settings = c.req.valid('json');
+        refuseYours(askedBy(c), radarSettingsYours(settings, deps.radar.settings()));
+        return c.json(deps.radar.putSettings(settings));
+      },
     )
     .post(
       '/projects/:projectId/tasks',
-      validator('json', (value): NewTaskInput => NewTaskInput.parse(value)),
+      validator('json', (value): NewTaskInput => WindowTaskInput.parse(value)),
       async (c) =>
         c.json(
           await deps.services.createTask(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           201,
         ),
@@ -1284,6 +1147,58 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    .get('/projects/:projectId/parts', async (c) =>
+      c.json(
+        await deps.services.projectParts(
+          ProjectId.parse(c.req.param('projectId')),
+          c.req.raw.signal,
+        ),
+      ),
+    )
+    .get(
+      '/projects/:projectId/paths',
+      validator('query', (value): RepoPathsQuery => RepoPathsQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.repoPaths(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .get(
+      '/projects/:projectId/applies',
+      validator('query', (value): AppliesQuery => AppliesQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.knowledgeApplying(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .post(
+      '/projects/:projectId/tag-suggestions',
+      validator('json', (value): TagSuggestionAsk => TagSuggestionAsk.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.suggestTags(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .patch(
+      '/projects/:projectId/tags',
+      validator('json', (value): TagRecords => TagRecords.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.tagRecords(ProjectId.parse(c.req.param('projectId')), c.req.valid('json')),
+        ),
+    )
     .post(
       '/projects/:projectId/decisions',
       validator('json', (value): DecisionWrite => DecisionWrite.parse(value)),
@@ -1291,6 +1206,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.recordDecision(
           ProjectId.parse(c.req.param('projectId')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1302,6 +1218,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.supersedeDecision(
           DecisionId.parse(c.req.param('id')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1311,7 +1228,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): KnowledgeReason => KnowledgeReason.parse(value)),
       (c) =>
         c.json(
-          deps.services.withdrawDecision(DecisionId.parse(c.req.param('id')), c.req.valid('json')),
+          deps.services.withdrawDecision(
+            DecisionId.parse(c.req.param('id')),
+            c.req.valid('json'),
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
+          ),
         ),
     )
     .get('/decisions/:id/provenance', (c) =>
@@ -1324,6 +1245,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.createPrinciple(
           ProjectId.parse(c.req.param('projectId')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1335,6 +1257,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.supersedePrinciple(
           PrincipleId.parse(c.req.param('id')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1344,7 +1267,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): KnowledgeReason => KnowledgeReason.parse(value)),
       (c) =>
         c.json(
-          deps.services.retirePrinciple(PrincipleId.parse(c.req.param('id')), c.req.valid('json')),
+          deps.services.retirePrinciple(
+            PrincipleId.parse(c.req.param('id')),
+            c.req.valid('json'),
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
+          ),
         ),
     )
     .post(
@@ -1355,6 +1282,7 @@ export function createApp(deps: ApiDeps) {
           deps.services.withdrawPrinciple(
             PrincipleId.parse(c.req.param('id')),
             c.req.valid('json'),
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
           ),
         ),
     )
@@ -1435,18 +1363,17 @@ export function createApp(deps: ApiDeps) {
     // JSON for words alone, a multipart form when pictures go with them.
     .post('/conversations/:conversationId/messages', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
-      return c.json(await deps.services.postConversationMessage(id, await builderMessage(c)), 202);
+      return c.json(
+        await deps.services.postConversationMessage(id, await builderMessage(c), askedBy(c)),
+        202,
+      );
     })
     .get('/conversations/:conversationId/files/:fileId', (c) => {
       const picture = deps.services.conversationPicture(
         ConversationId.parse(c.req.param('conversationId')),
         ConversationFileId.parse(c.req.param('fileId')),
       );
-      return c.body(picture.bytes, 200, {
-        'content-type': picture.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(picture.bytes, 200, { ...PICTURE_HEADERS, 'content-type': picture.mediaType });
     })
     .get(
       '/conversations/:conversationId/files',
@@ -1461,7 +1388,7 @@ export function createApp(deps: ApiDeps) {
     )
     .put(
       '/chats/:chatId/planning',
-      validator('json', (value): { on: boolean } => z.object({ on: z.boolean() }).parse(value)),
+      validator('json', (value): { on: boolean } => PlanningSwitch.parse(value)),
       (c) => {
         const chatId = ChatId.parse(c.req.param('chatId'));
         deps.services.setPlanning(chatId, c.req.valid('json').on);
@@ -1535,9 +1462,6 @@ export function createApp(deps: ApiDeps) {
           await deps.services.patchChat(ChatId.parse(c.req.param('chatId')), c.req.valid('json')),
         ),
     )
-    .post('/chats/:chatId/stop-waiting', (c) =>
-      c.json(deps.services.stopChatWaiting(ChatId.parse(c.req.param('chatId')))),
-    )
     .get('/projects/:projectId/folder', async (c) =>
       c.json(await deps.services.projectFolder(ProjectId.parse(c.req.param('projectId')))),
     )
@@ -1582,6 +1506,7 @@ export function createApp(deps: ApiDeps) {
         const answer = await deps.services.chooseChatWork(
           ChatId.parse(c.req.param('chatId')),
           c.req.valid('json'),
+          askedBy(c),
         );
         return c.json(answer.work, answer.settled ? 200 : 409);
       },
@@ -1594,9 +1519,6 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/chats/:chatId/second-opinions/draft', (c) =>
       c.json(deps.services.openSecondOpinion(ChatId.parse(c.req.param('chatId')))),
-    )
-    .get('/second-opinions/:id', (c) =>
-      c.json(deps.services.getSecondOpinion(SecondOpinionId.parse(c.req.param('id')))),
     )
     .patch(
       '/second-opinions/:id',
@@ -1632,7 +1554,7 @@ export function createApp(deps: ApiDeps) {
     .get(
       '/projects/:projectId/chat-models',
       validator('query', (value): { account?: AccountId | undefined } =>
-        z.object({ account: AccountId.optional() }).parse(value),
+        ChatModelsQuery.parse(value),
       ),
       (c) =>
         c.json(
@@ -1644,7 +1566,10 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/conversations/:conversationId/send-now', (c) =>
       c.json(
-        deps.services.sendConversationNow(ConversationId.parse(c.req.param('conversationId'))),
+        deps.services.sendConversationNow(
+          ConversationId.parse(c.req.param('conversationId')),
+          askedBy(c),
+        ),
       ),
     )
     .post('/conversations/:conversationId/stop', async (c) =>
@@ -1654,7 +1579,10 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/conversations/:conversationId/redo', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
-      return c.json(await deps.services.redoConversation(id, await builderMessage(c)), 202);
+      return c.json(
+        await deps.services.redoConversation(id, await builderMessage(c), askedBy(c)),
+        202,
+      );
     })
     .get('/conversations/:conversationId/items/:itemId/full', (c) =>
       c.json(
@@ -1672,7 +1600,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ShapeRehearseInput => ShapeRehearseInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.rehearseShape(ShapeId.parse(c.req.param('shapeId')), c.req.valid('json')),
+          deps.services.rehearseShape(
+            ShapeId.parse(c.req.param('shapeId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
           202,
         ),
     )
@@ -1682,11 +1614,7 @@ export function createApp(deps: ApiDeps) {
         ShapeId.parse(c.req.param('shapeId')),
         ShapeAttachmentId.parse(c.req.param('attachmentId')),
       );
-      return c.body(image.bytes, 200, {
-        'content-type': image.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(image.bytes, 200, { ...PICTURE_HEADERS, 'content-type': image.mediaType });
     })
     .post(
       '/shapes/:shapeId/attachments/:attachmentId/approval',
@@ -1709,6 +1637,7 @@ export function createApp(deps: ApiDeps) {
             ShapeId.parse(c.req.param('shapeId')),
             ShapeAttachmentId.parse(c.req.param('attachmentId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           202,
         ),
@@ -1725,7 +1654,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ShapeRehearseInput => ShapeRehearseInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.reviewShape(ShapeId.parse(c.req.param('shapeId')), c.req.valid('json')),
+          deps.services.reviewShape(
+            ShapeId.parse(c.req.param('shapeId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
           202,
         ),
     )
@@ -1737,6 +1670,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.designReviewShape(
             ShapeId.parse(c.req.param('shapeId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           202,
         ),
@@ -1752,18 +1686,6 @@ export function createApp(deps: ApiDeps) {
         );
         return c.body(null, 204);
       },
-    )
-    .put(
-      '/shapes/:shapeId/model',
-      validator('json', (value): ShapeModelInput => ShapeModelInput.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.chooseShapeModel(
-            ShapeId.parse(c.req.param('shapeId')),
-            c.req.valid('json').model,
-            c.req.valid('json').effort,
-          ),
-        ),
     )
     .get(
       '/shapes/:shapeId/start-counts',
@@ -1788,22 +1710,11 @@ export function createApp(deps: ApiDeps) {
         return c.json({ errors: outcome.errors } satisfies ShapeConvertError, 400);
       },
     )
-    .post(
-      '/shapes/:shapeId/resume',
-      validator('json', (value): ShapeResumeInput => ShapeResumeInput.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.resumeShape(
-            ShapeId.parse(c.req.param('shapeId')),
-            c.req.valid('json').event,
-          ),
-        ),
-    )
     .get('/goals/:goalId/shape', (c) =>
       c.json(deps.services.getGoalShape(GoalId.parse(c.req.param('goalId')))),
     )
     .post('/goals/:goalId/discuss', (c) =>
-      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')))),
+      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')), askedBy(c))),
     )
     .get('/tasks/:taskId/discussion', (c) =>
       c.json(deps.services.taskDiscussion(TaskId.parse(c.req.param('taskId')))),
@@ -1894,21 +1805,7 @@ export function createApp(deps: ApiDeps) {
         ShapeProposalId.parse(c.req.param('proposalId')),
       );
       return c.body(null, 204);
-    })
-    // The file itself is the body, so a 20 MB drop is not base64 inside JSON: its name is the query and
-    // what it is comes from its bytes.
-    .post(
-      '/shapes/:shapeId/files',
-      validator('query', (value): ShapeFileQuery => ShapeFileQuery.parse(value)),
-      async (c) => {
-        const { name } = c.req.valid('query');
-        const bytes = new Uint8Array(await c.req.arrayBuffer());
-        return c.json(
-          await deps.services.addShapeFile(ShapeId.parse(c.req.param('shapeId')), { name, bytes }),
-          201,
-        );
-      },
-    );
+    });
   // The chain is cut into statements of under about 150 routes each: a longer one is deeper than
   // the linter's parser and TypeScript's assignment walk can follow on a single file's lint.
   const front = routes
@@ -1917,14 +1814,8 @@ export function createApp(deps: ApiDeps) {
     // A render token answers nothing: its reads are held to GETs.
     .post(
       '/screens/claim',
-      // A window that says nothing, with no body, asks as a visible one.
-      validator('json', (value): ScreenClaimInput =>
-        ScreenClaimInput.partial()
-          .transform(({ visible }) => ({ visible: visible ?? true }))
-          .parse(value),
-      ),
+      validator('json', (value): ScreenClaimInput => ScreenClaimAsk.parse(value)),
       async (c) => {
-        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         const principal = c.var.principal;
         const shared = listenerOf(c.env) === Listener.Share;
         const device = shared && principal.kind === 'device' ? principal.deviceId : null;
@@ -1982,7 +1873,6 @@ export function createApp(deps: ApiDeps) {
       '/screens/:requestId/image',
       validator('json', (value): ScreenImageInput => ScreenImageInput.parse(value)),
       (c) => {
-        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         return deps.screens.deliver(c.req.param('requestId'), c.req.valid('json'))
           ? c.body(null, 204)
           : c.json({ error: 'not_found', message: 'No screen is waiting for that picture' }, 404);
@@ -1992,7 +1882,6 @@ export function createApp(deps: ApiDeps) {
       '/screens/:requestId/refuse',
       validator('json', (value): ScreenRefusalInput => ScreenRefusalInput.parse(value)),
       (c) => {
-        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         return deps.screens.refuse(c.req.param('requestId'), c.req.valid('json').reason)
           ? c.body(null, 204)
           : c.json({ error: 'not_found', message: 'No screen is waiting for that answer' }, 404);
@@ -2000,52 +1889,32 @@ export function createApp(deps: ApiDeps) {
     )
     // Sharing this Mac and the devices paired to it. The auth matrix decides which listener and
     // credential reach them; the skill's token is refused them, as every route it doesn't call.
-    .get('/sharing', (c) =>
-      deps.remote
-        ? c.json(deps.remote.sharing.status())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/sharing', (c) => c.json(deps.remote.sharing.status()))
     .put(
       '/sharing',
       validator('json', (value) => PutSharingBody.parse(value)),
-      async (c) =>
-        deps.remote
-          ? c.json(await deps.remote.sharing.set(c.req.valid('json')))
-          : c.json({ error: 'not_implemented' }, 501),
+      async (c) => c.json(await deps.remote.sharing.set(c.req.valid('json'))),
     )
-    // Runs Tailscale's cert on the Mac, so only the 10db window may, as with connect below.
+    // Runs Tailscale's cert on the Mac. A device that reaches this Mac has its certificate already, so only the 10db
+    // window may, as with connect below.
     .post('/sharing/certificate', async (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.remote
-        ? c.json(await deps.remote.sharing.requestCertificate())
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json(await deps.remote.sharing.requestCertificate());
     })
-    // Runs a command on the Mac, so only the 10db window may: a paired device's token passes the share listener's
-    // API row, and is refused here.
+    // Turns Tailscale on, which a device that reaches this Mac over it never needs: its token passes the share
+    // listener's API row, and is refused here.
     .post('/sharing/connect', async (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.remote
-        ? c.json(await deps.remote.sharing.connect())
-        : c.json({ error: 'not_implemented' }, 501);
+      return c.json(await deps.remote.sharing.connect());
     })
-    // Keeps the Mac awake, a setting of the Mac itself, so only the 10db window on it may change it.
     .put(
       '/sharing/stay-reachable',
       validator('json', (value) => StayReachableBody.parse(value)),
-      (c) => {
-        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-        return deps.remote
-          ? c.json(deps.remote.sharing.setStayReachable(c.req.valid('json')))
-          : c.json({ error: 'not_implemented' }, 501);
-      },
+      (c) => c.json(deps.remote.sharing.setStayReachable(c.req.valid('json'))),
     )
-    .get('/sharing/power', async (c) =>
-      deps.remote
-        ? c.json(await deps.remote.sharing.power())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
-    // This Mac's review router. Connecting hands a router the means to reach this Mac's previews, so the three writes
-    // are the 10db window's alone: a paired device's token passes the share listener's API row, and is refused here.
+    .get('/sharing/power', async (c) => c.json(await deps.remote.sharing.power()))
+    // This Mac's review router. Connecting hands a router the means to reach this Mac's previews, so the writes are the
+    // builder's alone, from the 10db window or a paired device: the middleware above refuses every other caller.
     .get('/review-router', (c) =>
       deps.reviewRouter
         ? c.json(deps.reviewRouter.status())
@@ -2053,30 +1922,24 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/review-router/connect',
-      async (c, next) => {
-        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-        await next();
-        return undefined;
-      },
       validator('json', (value) => ConnectReviewRouterBody.parse(value)),
       async (c) =>
         deps.reviewRouter
           ? c.json(await deps.reviewRouter.connect(c.req.valid('json')))
           : c.json({ error: 'not_implemented' }, 501),
     )
-    .post('/review-router/test', async (c) => {
-      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.reviewRouter
+    .post('/review-router/test', async (c) =>
+      deps.reviewRouter
         ? c.json(await deps.reviewRouter.test())
-        : c.json({ error: 'not_implemented' }, 501);
-    })
-    .delete('/review-router', async (c) => {
-      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
-      return deps.reviewRouter
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .delete('/review-router', async (c) =>
+      deps.reviewRouter
         ? c.json(await deps.reviewRouter.disconnect())
-        : c.json({ error: 'not_implemented' }, 501);
-    })
-    // Its sign-in is the 10db window's alone too, the read included: the address it answers names the sign-in under way.
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    // Its sign-in is this Mac's window's alone: Cloudflare sends the browser back to a localhost address, which on a
+    // paired device is the device. The read too, since the address it answers names the sign-in under way.
     .get('/review-router/setup', (c) => {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return deps.routerSetup
@@ -2095,15 +1958,10 @@ export function createApp(deps: ApiDeps) {
         ? c.json(await deps.routerSetup.cancel())
         : c.json({ error: 'not_implemented' }, 501);
     })
-    // Review links send a build of the builder's work out, so only the builder's clients make, read or
-    // revoke one (spec V6): the 10db window, or a paired device that shares from a laptop onto this Mac.
+    // Review links send a build of the builder's work out, so only the builder's clients make one or read its
+    // address (spec V6): the 10db window, or a paired device that shares from a laptop onto this Mac.
     .post(
       '/review-links',
-      async (c, next) => {
-        if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
-        await next();
-        return undefined;
-      },
       validator('json', (value) => CreateReviewLinkBody.parse(value)),
       async (c) =>
         deps.reviewLinks
@@ -2111,96 +1969,67 @@ export function createApp(deps: ApiDeps) {
           : c.json({ error: 'not_implemented' }, 501),
     )
     .get('/review-links', (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
-      const projectId = c.req.query('projectId');
+      const { projectId } = ReviewLinksQuery.parse(c.req.query());
       return deps.reviewLinks
-        ? c.json(deps.reviewLinks.list(projectId === undefined ? null : ProjectId.parse(projectId)))
+        ? c.json(deps.reviewLinks.list(projectId ?? null))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/review-share', (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
-        ? c.json(deps.reviewLinks.shareCheck(TaskId.parse(c.req.query('taskId'))))
+        ? c.json(deps.reviewLinks.shareCheck(ReviewShareQuery.parse(c.req.query()).taskId))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/review-links/revoke-all', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.revokeAll())
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/review-links/:id/url', (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(deps.reviewLinks.url(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/review-links/:id/new-link', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.newLink(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/review-links/:id/end-sessions', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.endSessions(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/review-links/:id/extend', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.extend(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/review-links/:id/start-over', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.startOver(ReviewLinkId.parse(c.req.param('id'))), 202)
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/review-links/:id/notes', (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(deps.reviewLinks.notes(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
-    .post('/review-links/:id/notes/sent', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
-      return deps.reviewLinks
-        ? c.json(
-            deps.reviewLinks.notesSent(
-              ReviewLinkId.parse(c.req.param('id')),
-              ReviewNotesSentBody.parse(await c.req.json()),
-            ),
-          )
-        : c.json({ error: 'not_implemented' }, 501);
-    })
     .get('/review-links/:id', (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(deps.reviewLinks.get(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .delete('/review-links/:id', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.revoke(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
-    .get('/devices', (c) =>
-      deps.remote ? c.json(deps.remote.devices.list()) : c.json({ error: 'not_implemented' }, 501),
-    )
-    .post('/devices/pairing-code', (c) =>
-      deps.remote
-        ? c.json(deps.remote.devices.pairingCode())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/devices', (c) => c.json(deps.remote.devices.list()))
+    .post('/devices/pairing-code', (c) => c.json(deps.remote.devices.pairingCode()))
     .post(
       '/devices/pair',
       validator('json', (value) => PairRequest.parse(value)),
       async (c) => {
-        if (!deps.remote) return c.json({ error: 'not_implemented' }, 501);
         // Serve replaces a forged header on the share listener; the main listener's value is the client's.
         const forwarded = c.req.header('X-Forwarded-For')?.split(',').at(-1)?.trim();
         const peer = listenerOf(c.env) === Listener.Share && forwarded ? forwarded : null;
@@ -2210,20 +2039,17 @@ export function createApp(deps: ApiDeps) {
     // The calling device's own routes come before `/devices/:deviceId`, which would read `me` as an id.
     .delete('/devices/me', (c) => {
       const principal = c.var.principal;
-      if (!deps.remote || principal.kind !== 'device') return c.json(deviceOnly, 409);
+      if (principal.kind !== 'device') return c.json(deviceOnly, 409);
       return deps.remote.devices.revoke(principal.deviceId)
         ? c.body(null, 204)
         : c.json({ error: 'not_found', message: 'No such device' }, 404);
     })
-    .get('/push/key', async (c) =>
-      deps.push ? c.json(await deps.push.key()) : c.json({ error: 'not_implemented' }, 501),
-    )
+    .get('/push/key', async (c) => c.json(await deps.push.key()))
     .put(
       '/devices/me/push',
       validator('json', (value) => PushSubscriptionInput.parse(value)),
       async (c) => {
         const principal = c.var.principal;
-        if (!deps.push) return c.json({ error: 'not_implemented' }, 501);
         if (principal.kind !== 'device') return c.json(deviceOnly, 409);
         await deps.push.subscribe(principal.deviceId, c.req.valid('json'));
         return c.body(null, 204);
@@ -2231,25 +2057,22 @@ export function createApp(deps: ApiDeps) {
     )
     .delete('/devices/me/push', (c) => {
       const principal = c.var.principal;
-      if (!deps.push) return c.json({ error: 'not_implemented' }, 501);
       if (principal.kind !== 'device') return c.json(deviceOnly, 409);
       deps.push.unsubscribe(principal.deviceId);
       return c.body(null, 204);
     })
     .delete('/devices/:deviceId', (c) => {
-      if (!deps.remote) return c.json({ error: 'not_implemented' }, 501);
       return deps.remote.devices.revoke(DeviceId.parse(c.req.param('deviceId')))
         ? c.body(null, 204)
         : c.json({ error: 'not_found', message: 'No such device' }, 404);
     })
     // A kept screenshot, for the transcript row that names it.
     .get('/shapes/:shapeId/screens/:name', (c) => {
-      const image = deps.screens?.image(ShapeId.parse(c.req.param('shapeId')), c.req.param('name'));
+      const image = deps.screens.image(ShapeId.parse(c.req.param('shapeId')), c.req.param('name'));
       if (!image) return c.json({ error: 'not_found', message: 'No such screenshot' }, 404);
       return c.body(image.bytes as Uint8Array<ArrayBuffer>, 200, {
+        ...PICTURE_HEADERS,
         'content-type': image.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
       });
     })
     // A planning effort as one Plan: 201 when it makes the Plan, 200 for an update or a dry run.
@@ -2399,11 +2222,9 @@ export function createApp(deps: ApiDeps) {
           await deps.services.openPass(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
         ),
-    )
-    .get('/passes/:passId', (c) =>
-      c.json(deps.services.passView(PassId.parse(c.req.param('passId')))),
     )
     .get('/passes/:passId/tasks/:taskId/take-out', async (c) =>
       c.json(
@@ -2448,10 +2269,10 @@ export function createApp(deps: ApiDeps) {
         return c.body(null, 204);
       },
     )
-    // The Workbench's own routes (Workbench spec §4). Only the live list of passes is served.
+    // The Workbench's own routes (Workbench spec §4).
     .get(
       '/passes',
-      validator('query', (query) => z.object({ live: z.literal('true') }).parse(query)),
+      validator('query', (query) => PassesQuery.parse(query)),
       (c) => c.json(deps.services.livePasses()),
     )
     .post(
@@ -2462,19 +2283,17 @@ export function createApp(deps: ApiDeps) {
           await deps.services.addPassPages(
             PassId.parse(c.req.param('passId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
         ),
-    )
-    .patch(
-      '/passes/:passId',
-      validator('json', (value): PassRename => PassRename.parse(value)),
-      (c) =>
-        c.json(deps.services.renamePass(PassId.parse(c.req.param('passId')), c.req.valid('json'))),
     )
     .delete('/tasks/:taskId/kept-work', async (c) => {
       await deps.services.discardKeptWork(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);
     })
+    .get('/tasks/:taskId/open-checks', (c) =>
+      c.json(deps.services.openChecks(TaskId.parse(c.req.param('taskId')))),
+    )
     .get('/tasks/:taskId/ship-together', (c) =>
       c.json(deps.services.shipTogether(TaskId.parse(c.req.param('taskId')))),
     )
@@ -2500,7 +2319,7 @@ export function createApp(deps: ApiDeps) {
     )
     .get(
       '/tasks/:taskId/turns/:turnId/diff',
-      validator('query', (query) => z.object({ path: z.string().min(1).max(1024) }).parse(query)),
+      validator('query', (query) => TurnDiffQuery.parse(query)),
       async (c) =>
         c.json(
           await deps.services.turnFileDiff(
@@ -2534,21 +2353,26 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): PassCloseRequest => PassCloseRequest.parse(value)),
       async (c) =>
         c.json(
-          await deps.services.closePass(PassId.parse(c.req.param('passId')), c.req.valid('json')),
+          await deps.services.closePass(
+            PassId.parse(c.req.param('passId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
-    .post('/passes/:passId/close/continue', (c) =>
-      c.json(deps.services.continueClose(PassId.parse(c.req.param('passId'))), 202),
-    )
-    .post('/passes/:passId/tasks/:taskId/sign-off', (c) =>
+    .post('/passes/:passId/close/continue', async (c) =>
       c.json(
-        deps.services.signOffPage(
-          PassId.parse(c.req.param('passId')),
-          TaskId.parse(c.req.param('taskId')),
-        ),
+        await deps.services.continueClose(PassId.parse(c.req.param('passId')), askedBy(c)),
         202,
       ),
     )
+    .post('/passes/:passId/tasks/:taskId/sign-off', (c) => {
+      deps.services.signOffPage(
+        PassId.parse(c.req.param('passId')),
+        TaskId.parse(c.req.param('taskId')),
+      );
+      return c.json({}, 202);
+    })
     .delete('/passes/:passId/tasks/:taskId/sign-off', (c) => {
       deps.services.cancelSignOff(
         PassId.parse(c.req.param('passId')),
@@ -2576,12 +2400,13 @@ export function createApp(deps: ApiDeps) {
         await deps.services.sendToAgent(
           TaskId.parse(c.req.param('taskId')),
           z.string().min(1).max(200).parse(c.req.param('messageId')),
+          askedBy(c),
         ),
         201,
       ),
     )
     .post('/batches/:batchId/ship', (c) =>
-      c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')))),
+      c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')), askedBy(c))),
     )
     .post('/batches/:batchId/abandon', (c) =>
       c.json(
@@ -2605,20 +2430,15 @@ export function createApp(deps: ApiDeps) {
     .patch(
       '/projects/:projectId',
       validator('json', (value): ProjectPatch => ProjectPatchRequest.parse(value)),
-      async (c) => {
-        const patch = c.req.valid('json');
-        // The skill adds hazards; every other field decides what 10db runs or how, so it is the builder's.
-        if (c.var.principal.kind === 'agent_skill' && !agentSkillMayPatchProject(patch))
-          return c.json(AGENT_SKILL_REFUSAL, 403);
-        if (
-          builderOnlyProjectPatch(patch) &&
-          !isBuilderCall(c.req.header(ANSWERER_HEADER), c.var.principal)
-        )
-          return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
-        return c.json(
-          await deps.services.patchProject(ProjectId.parse(c.req.param('projectId')), patch),
-        );
-      },
+      async (c) =>
+        c.json(
+          await deps.services.patchProject(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+            askedBy(c),
+            agentClientOf(c),
+          ),
+        ),
     )
     // The icon is the body, raw: what it is comes from its bytes, never its name or content type.
     .put('/projects/:projectId/icon', async (c) => {
@@ -2663,9 +2483,6 @@ export function createApp(deps: ApiDeps) {
         // Not tied to the request: a dropped connection must not end a run another page is waiting on.
         await deps.services.assessEvals(ProjectId.parse(c.req.param('projectId'))),
       ),
-    )
-    .get('/projects/:projectId/eval-suggest', (c) =>
-      c.json(deps.services.evalSuggestStatus(ProjectId.parse(c.req.param('projectId')))),
     )
     .post(
       '/projects/:projectId/evals/suggest',
@@ -2726,9 +2543,7 @@ export function createApp(deps: ApiDeps) {
     )
     .get(
       '/projects/:projectId/evals/live/runs',
-      validator('query', (value) =>
-        z.strictObject({ suite: EvalSuiteKey.optional() }).parse(value),
-      ),
+      validator('query', (value) => EvalLiveRunsQuery.parse(value)),
       (c) =>
         c.json(
           deps.services.evalLiveRuns(
@@ -2792,8 +2607,7 @@ export function createApp(deps: ApiDeps) {
       async (c) => {
         const { account } = c.req.valid('query');
         // The skill reads the figures of the account its run would bill, never another account's key limit.
-        if (c.var.principal.kind === 'agent_skill' && account !== undefined)
-          return c.json(AGENT_SKILL_REFUSAL, 403);
+        if (!byBuilder(c) && account !== undefined) return c.json(onlyYours(Because.Limit), 403);
         return c.json(
           await deps.services.evalLiveBilling(
             ProjectId.parse(c.req.param('projectId')),
@@ -2838,11 +2652,11 @@ export function createApp(deps: ApiDeps) {
         const { previewHash, accountId, capUsd } = c.req.valid('json');
         // The skill spends the builder's money only as the window's defaults would: the account 10db picks and
         // the default cap or a lower one. Picking an account or raising the cap is the builder's.
-        if (c.var.principal.kind === 'agent_skill') {
-          if (accountId !== undefined) return c.json(AGENT_SKILL_REFUSAL, 403);
+        if (!byBuilder(c)) {
+          if (accountId !== undefined) return c.json(onlyYours(Because.Limit), 403);
           if (capUsd !== undefined) {
             const billing = await deps.services.evalLiveBilling(projectId, suiteKey, undefined);
-            if (capUsd > billing.defaultCapUsd) return c.json(AGENT_SKILL_REFUSAL, 403);
+            if (capUsd > billing.defaultCapUsd) return c.json(onlyYours(Because.Limit), 403);
           }
         }
         try {
@@ -2906,13 +2720,11 @@ export function createApp(deps: ApiDeps) {
     .patch(
       '/accounts/:accountId',
       validator('json', (value): AccountPatch => AccountPatch.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.patchAccount(
-            AccountId.parse(c.req.param('accountId')),
-            c.req.valid('json'),
-          ),
-        ),
+      (c) => {
+        const patch = c.req.valid('json');
+        refuseYours(askedBy(c), accountPatchYours(patch));
+        return c.json(deps.services.patchAccount(AccountId.parse(c.req.param('accountId')), patch));
+      },
     )
     .get('/accounts/pauses', (c) => c.json(deps.services.listAccountPauses()))
     .post('/accounts/:accountId/resume', (c) =>
@@ -2932,9 +2744,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .get('/accounts/:accountId/signin', (c) =>
-      c.json(deps.services.accountSignIn(AccountId.parse(c.req.param('accountId')))),
-    )
     .get('/accounts/:accountId/identity', async (c) =>
       c.json(await deps.services.accountIdentity(AccountId.parse(c.req.param('accountId')))),
     )
@@ -2951,7 +2760,7 @@ export function createApp(deps: ApiDeps) {
     })
     .get(
       '/accounts/:accountId/usage',
-      validator('query', (query) => z.object({ month: Month.optional() }).parse(query)),
+      validator('query', (query) => AccountUsageQuery.parse(query)),
       (c) =>
         c.json(
           deps.services.accountUsage(
@@ -2984,34 +2793,13 @@ export function createApp(deps: ApiDeps) {
         ...(typeof query['goalId'] === 'string' ? { goalId: query['goalId'] } : {}),
       })),
       (c) => {
-        const { size, goalId } = c.req.valid('query');
+        const { size, goalId } = CandidatesQuery.parse(c.req.valid('query'));
         return c.json(
-          deps.services.proposeCandidates(
-            ProjectId.parse(c.req.param('projectId')),
-            PickSize.parse(size),
-            // Absent means the whole project; a malformed id is a 400, not the whole project.
-            goalId === undefined ? undefined : GoalId.parse(goalId),
-          ),
+          deps.services.proposeCandidates(ProjectId.parse(c.req.param('projectId')), size, goalId),
         );
       },
     )
     .get('/personas', (c) => c.json(deps.services.listPersonas()))
-    .post(
-      '/personas',
-      validator('json', (value): PersonaInput => PersonaInput.parse(value)),
-      (c) => c.json(deps.services.createPersona(c.req.valid('json')), 201),
-    )
-    .patch(
-      '/personas/:personaId',
-      validator('json', (value): PersonaPatch => PersonaPatch.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.patchPersona(
-            PersonaId.parse(c.req.param('personaId')),
-            c.req.valid('json'),
-          ),
-        ),
-    )
     .get('/people', (c) => c.json(deps.services.listPeople()))
     .post(
       '/people',
@@ -3058,15 +2846,15 @@ export function createApp(deps: ApiDeps) {
         await deps.services.removeSlackWorkspace(z.string().min(1).parse(c.req.param('teamId'))),
       ),
     )
-    .get('/projects/:projectId/integrations', async (c) =>
-      c.json(await deps.services.projectIntegrations(ProjectId.parse(c.req.param('projectId')))),
+    .get('/projects/:projectId/integrations', (c) =>
+      c.json(deps.services.projectIntegrations(ProjectId.parse(c.req.param('projectId')))),
     )
     .put(
       '/projects/:projectId/integrations',
       validator('json', (value): ProjectIntegrationsInput => ProjectIntegrationsInput.parse(value)),
-      async (c) =>
+      (c) =>
         c.json(
-          await deps.services.setProjectIntegrations(
+          deps.services.setProjectIntegrations(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
           ),
@@ -3099,6 +2887,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.importFromLinear(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json').issueIds,
+            askedBy(c),
           ),
         ),
     )
@@ -3133,9 +2922,9 @@ export function createApp(deps: ApiDeps) {
     .put(
       '/projects/:projectId/integrations/linear',
       validator('json', (value): LinearReporterSettings => LinearReporterSettings.parse(value)),
-      async (c) =>
+      (c) =>
         c.json(
-          await deps.services.setLinearReporter(
+          deps.services.setLinearReporter(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
           ),
@@ -3153,17 +2942,11 @@ export function createApp(deps: ApiDeps) {
         ),
     )
     .get('/settings/sign-ins/linear', async (c) => c.json(await deps.services.linearSignIns()))
-    .get('/projects/:projectId/integrations/linear/reads', (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
-      return c.json(deps.services.getLinearReads(ProjectId.parse(c.req.param('projectId'))));
-    })
+    .get('/projects/:projectId/integrations/linear/reads', (c) =>
+      c.json(deps.services.getLinearReads(ProjectId.parse(c.req.param('projectId')))),
+    )
     .put(
       '/projects/:projectId/integrations/linear/reads',
-      async (c, next) => {
-        if (!fromBuilder(c.var.principal)) return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
-        await next();
-        return undefined;
-      },
       validator('json', (value) => LinearReadsInput.parse(value)),
       async (c) =>
         c.json(
@@ -3174,7 +2957,6 @@ export function createApp(deps: ApiDeps) {
         ),
     )
     .post('/projects/:projectId/integrations/linear/reads/check', async (c) => {
-      if (!fromBuilder(c.var.principal)) return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
       return c.json(
         await deps.services.checkLinearReads(ProjectId.parse(c.req.param('projectId'))),
       );
@@ -3237,10 +3019,7 @@ export function createApp(deps: ApiDeps) {
         c.json(
           deps.services.composeFor(
             InboxItemId.parse(c.req.param('id')),
-            (c.req.valid('query').personIds ?? '')
-              .split(',')
-              .filter((id) => id !== '')
-              .map((id) => PersonId.parse(id)),
+            InboxComposeQuery.parse(c.req.valid('query')).personIds,
           ),
         ),
     )
@@ -3248,7 +3027,7 @@ export function createApp(deps: ApiDeps) {
     .put(
       '/playbook',
       validator('json', (value): PlaybookInput => PlaybookInput.parse(value)),
-      (c) => c.json(deps.services.setPlaybook(null, c.req.valid('json'))),
+      (c) => c.json(deps.services.setPlaybook(null, c.req.valid('json'), askedBy(c))),
     )
     .get('/projects/:projectId/playbook', (c) =>
       c.json(deps.services.getPlaybook(ProjectId.parse(c.req.param('projectId')))),
@@ -3258,19 +3037,18 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): PlaybookInput => PlaybookInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.setPlaybook(ProjectId.parse(c.req.param('projectId')), c.req.valid('json')),
+          deps.services.setPlaybook(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
-    .get('/playbook/move-report', (c) => c.json(deps.services.playbookMoveReport()))
-    .delete('/playbook/move-report', (c) => {
-      deps.services.dismissPlaybookMoveReport();
-      return c.body(null, 204);
-    })
     .get('/kinds', (c) => c.json(deps.services.listKinds()))
     .post(
       '/kinds',
       validator('json', (value): KindInput => KindInput.parse(value)),
-      (c) => c.json(deps.services.createKind(c.req.valid('json')), 201),
+      (c) => c.json(deps.services.createKind(c.req.valid('json'), askedBy(c)), 201),
     )
     .put(
       '/kinds/order',
@@ -3281,45 +3059,29 @@ export function createApp(deps: ApiDeps) {
       '/kinds/:kindId',
       validator('json', (value): KindPatch => KindPatch.parse(value)),
       (c) =>
-        c.json(deps.services.patchKind(KindId.parse(c.req.param('kindId')), c.req.valid('json'))),
-    )
-    .delete('/kinds/:kindId', (c) => {
-      deps.services.deleteKind(KindId.parse(c.req.param('kindId')));
-      return c.body(null, 204);
-    })
-    .get('/model-profiles', (c) => c.json(deps.services.listModelProfiles()))
-    .patch(
-      '/model-profiles/:profileId',
-      validator('json', (value): ModelProfilePatch => ModelProfilePatch.parse(value)),
-      (c) =>
         c.json(
-          deps.services.patchModelProfile(
-            ModelProfileId.parse(c.req.param('profileId')),
+          deps.services.patchKind(
+            KindId.parse(c.req.param('kindId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
         ),
     )
+    .delete('/kinds/:kindId', (c) => {
+      deps.services.deleteKind(KindId.parse(c.req.param('kindId')), askedBy(c));
+      return c.body(null, 204);
+    })
     .get('/judge', async (c) => c.json(await deps.services.judgeStatus()))
     .patch(
       '/judge',
       validator('json', (value): JudgeConfigPatch => JudgeConfigPatch.parse(value)),
       async (c) => {
         const patch = c.req.valid('json');
-        // How the limits judge decides is the builder's; which account answers stays open.
-        if (
-          builderOnlyJudgePatch(patch) &&
-          !isBuilderCall(c.req.header(ANSWERER_HEADER), c.var.principal)
-        )
-          return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
+        refuseYours(askedBy(c), judgePatchYours(patch));
         return c.json(await deps.services.patchJudge(patch));
       },
     )
     .get('/judge/models', async (c) => c.json(await deps.services.listDecisionModels()))
-    .get(
-      '/judge/calls',
-      validator('query', (query) => JudgeCallsQuery.parse(query)),
-      (c) => c.json(deps.services.listJudgeCalls(c.req.valid('query').limit)),
-    )
     .get(
       '/judge/calls/page',
       validator('query', (query) => JudgeCallsPageQuery.parse(query)),
@@ -3345,7 +3107,6 @@ export function createApp(deps: ApiDeps) {
     )
     .delete('/benchmarks/key', async (c) => c.json(await deps.services.removeBenchmarkKey()))
     .post('/benchmarks/sync', async (c) => c.json(await deps.services.syncBenchmarks()))
-    .get('/benchmarks/models', (c) => c.json(deps.services.listAaModels()))
     .get(
       '/models',
       validator('query', (query) => ModelsQuery.parse(query)),
@@ -3375,7 +3136,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): TaskPatch => TaskPatch.parse(value)),
       async (c) =>
         c.json(
-          await deps.services.patchTask(TaskId.parse(c.req.param('taskId')), c.req.valid('json')),
+          await deps.services.patchTask(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
     .post(
@@ -3442,6 +3207,7 @@ export function createApp(deps: ApiDeps) {
               mentions: mention,
               pictures: await pastedPictures(picture),
             },
+            askedBy(c),
             { reviewNoteIds: reviewNoteId, redo: redo === 'true' },
           ),
           201,
@@ -3500,7 +3266,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): TaskLinkInput => TaskLinkInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.addTaskLink(TaskId.parse(c.req.param('taskId')), c.req.valid('json').path),
+          deps.services.addTaskLink(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('json').path,
+            askedBy(c),
+          ),
           201,
         ),
     )
@@ -3578,7 +3348,7 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/dev-ui/connection', (c) =>
       deps.devUi
-        ? c.json(DevUiConnectionDto.parse({ token: deps.devUi.token }))
+        ? c.json({ token: deps.devUi.token })
         : c.json({ error: 'not_found', message: 'No dev UI origin is opted in' }, 404),
     )
     .get('/projects/:projectId/pictures', (c) =>
@@ -3704,46 +3474,28 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .get('/projects/:projectId/onboarding/file', async (c) =>
-      c.json(
-        OnboardingFileDto.parse(
-          await deps.services.onboardingFile(ProjectId.parse(c.req.param('projectId'))),
-        ),
-      ),
+      c.json(await deps.services.onboardingFile(ProjectId.parse(c.req.param('projectId')))),
     )
     .get('/projects/:projectId/onboarding/log', (c) =>
-      c.json(
-        OnboardingLogDto.parse(
-          deps.services.onboardingLog(ProjectId.parse(c.req.param('projectId'))),
-        ),
-      ),
+      c.json(deps.services.onboardingLog(ProjectId.parse(c.req.param('projectId')))),
     )
-    .get('/app-status', (c) =>
-      c.json(deps.services.appStatuses().map((status) => ProjectAppStatusDto.parse(status))),
-    )
+    .get('/app-status', (c) => c.json(deps.services.appStatuses()))
     .post('/projects/:projectId/commands/test', async (c) => {
       const body = AppAnswerBody.parse(await optionalJson(c.req));
       deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')), body.answer);
       return c.body(null, 202);
     })
     .post('/projects/:projectId/preview/sign-in', async (c) =>
-      c.json(
-        PreviewSignInDto.parse(
-          await deps.services.previewSignIn(ProjectId.parse(c.req.param('projectId'))),
-        ),
-      ),
+      c.json(await deps.services.previewSignIn(ProjectId.parse(c.req.param('projectId')))),
     )
     .post('/projects/:projectId/browser-sign-in', async (c) => {
       const body = BrowserSignInBody.parse(await optionalJson(c.req));
       return c.json(
-        BrowserSignInDto.parse(
-          await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
-        ),
+        await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
       );
     })
     .get('/tasks/:taskId/preview', async (c) =>
-      c.json(
-        TaskPreviewDto.parse(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
-      ),
+      c.json(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
     )
     .post('/tasks/:taskId/preview', async (c) => {
       const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
@@ -3757,10 +3509,17 @@ export function createApp(deps: ApiDeps) {
         ),
       );
     })
+    .delete('/tasks/:taskId/preview', async (c) => {
+      const taskId = TaskId.parse(c.req.param('taskId'));
+      await deps.services.stopTaskPreview(taskId);
+      return c.json(await deps.services.taskPreview(taskId));
+    })
+    .post('/tasks/:taskId/open-in-editor', async (c) => {
+      await deps.services.openTaskInEditor(TaskId.parse(c.req.param('taskId')), c.req.raw.signal);
+      return c.body(null, 204);
+    })
     .get('/projects/:projectId/app', (c) =>
-      c.json(
-        ProjectAppDto.parse(deps.services.projectApp(ProjectId.parse(c.req.param('projectId')))),
-      ),
+      c.json(deps.services.projectApp(ProjectId.parse(c.req.param('projectId')))),
     )
     .post('/projects/:projectId/app', async (c) => {
       const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
@@ -3790,16 +3549,12 @@ export function createApp(deps: ApiDeps) {
       await deps.services.restartPreview(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);
     })
-    .get('/tasks/:taskId/step-plan', (c) =>
-      c.json(deps.services.stepPlan(TaskId.parse(c.req.param('taskId')))),
-    )
     .post('/tasks/:taskId/remove', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
-      if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       const input = await releaseInput(c.req);
       // Saved work is the builder's to drop, as `DELETE /tasks/:taskId/kept-work` is.
-      if (input.discardSavedWork === true && c.var.principal.kind === 'agent_skill')
-        return c.json(AGENT_SKILL_REFUSAL, 403);
+      if (input.discardSavedWork === true && !byBuilder(c))
+        return c.json(onlyYours(Because.Limit), 403);
       return c.json(
         input.discardSavedWork === true
           ? await deps.taskRemoval.removeTaskDiscardingSavedWork(taskId, input)
@@ -3807,22 +3562,15 @@ export function createApp(deps: ApiDeps) {
       );
     })
     .post('/tasks/:taskId/hold', (c) =>
-      c.json(
-        deps.services.holdTask(
-          TaskId.parse(c.req.param('taskId')),
-          c.var.principal.kind === 'agent_skill',
-        ),
-      ),
+      c.json(deps.services.holdTask(TaskId.parse(c.req.param('taskId')), !byBuilder(c))),
     )
     .post('/tasks/:taskId/close', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
-      if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       const by = answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
       return c.json(deps.taskRemoval.closeTask(taskId, await releaseInput(c.req), by));
     })
     .post('/tasks/:taskId/reopen', (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
-      if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.taskRemoval.reopenTask(taskId));
     })
     .post('/tasks/:taskId/start', async (c) => {
@@ -3832,7 +3580,10 @@ export function createApp(deps: ApiDeps) {
       // An empty body is a plain start.
       const input = StartTaskInput.parse(await optionalJson(c.req));
       // A refusal of the start itself goes back in this answer, so it needs no card.
-      const started = deps.services.startTask(taskId, input, { refusalAnswered: true });
+      const started = deps.services.startTask(taskId, input, {
+        refusalAnswered: true,
+        byAgent: !byBuilder(c),
+      });
       // A pull-request start answers before its branch is cut: 202, as a batch start does.
       switch (started.kind) {
         case 'workstream':
@@ -3877,10 +3628,9 @@ export function createApp(deps: ApiDeps) {
     )
     .get(
       '/workstreams/:id/changes',
-      validator('query', (query): { scope?: ChangesScope } => {
-        const scope = query['scope'];
-        return scope === undefined ? {} : { scope: z.enum(ChangesScope).parse(scope) };
-      }),
+      validator('query', (query): { scope?: ChangesScope | undefined } =>
+        WorkstreamChangesQuery.parse(query),
+      ),
       async (c) =>
         c.json(
           await deps.services.workstreamChanges(
@@ -3920,9 +3670,8 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/workstreams/:id/skips/run',
-      // `?routine=true` is Run and Make Routine.
       validator('query', (query): { routine: boolean } => ({
-        routine: z.enum(['true', 'false']).optional().parse(query['routine']) === 'true',
+        routine: SkipsRunQuery.parse(query).routine === 'true',
       })),
       (c) =>
         c.json(
@@ -3939,7 +3688,9 @@ export function createApp(deps: ApiDeps) {
         typeof query['state'] === 'string' ? { state: query['state'] } : {},
       ),
       (c) =>
-        c.json(deps.services.listInbox({ states: StateList.parse(c.req.valid('query').state) })),
+        c.json(
+          deps.services.listInbox({ states: InboxListQuery.parse(c.req.valid('query')).state }),
+        ),
     )
     .get(
       '/inbox/page',
@@ -3964,6 +3715,7 @@ export function createApp(deps: ApiDeps) {
     .post('/activity/:seq/undo', async (c) => {
       await deps.services.undoActivity(
         ActivityRowRef.parse({ seq: Number(c.req.param('seq')) }).seq,
+        askedBy(c),
       );
       return c.body(null, 204);
     })
@@ -3984,6 +3736,12 @@ export function createApp(deps: ApiDeps) {
     .get('/inbox/:id/context', (c) =>
       c.json(deps.services.inboxCardContext(InboxItemId.parse(c.req.param('id')))),
     )
+    .get('/inbox/:id/discussion', (c) =>
+      c.json(deps.services.cardDiscussion(InboxItemId.parse(c.req.param('id')))),
+    )
+    .post('/inbox/:id/discuss', (c) =>
+      c.json(deps.services.discussCard(InboxItemId.parse(c.req.param('id')))),
+    )
     .post(
       '/inbox/:id/answer',
       validator('json', (value): InboxAnswer => InboxAnswer.parse(value)),
@@ -3996,14 +3754,10 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .get('/events', (c) =>
-      c.json(
-        deps.services.eventsAfter(
-          Cursor.parse(c.req.query('after')),
-          Limit.parse(c.req.query('limit')),
-        ),
-      ),
-    )
+    .get('/events', (c) => {
+      const { after, limit } = EventsQuery.parse(c.req.query());
+      return c.json(deps.services.eventsAfter(after, limit));
+    })
     .get('/events/head', (c) => c.json(EventsHead.parse({ seq: deps.services.eventsHead() })))
     .get(
       '/system',
@@ -4035,14 +3789,12 @@ export function createApp(deps: ApiDeps) {
       c.json(CodexFeaturesDto.parse(await deps.services.codexFeatures())),
     )
     .get('/settings/self-update', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.selfUpdate.selfUpdateStatus());
     })
     .put(
       '/settings/self-update',
       validator('json', (value): SelfUpdateInput => SelfUpdateInput.parse(value)),
       (c) => {
-        if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
         return c.json(deps.selfUpdate.setSelfUpdate(c.req.valid('json').enabled));
       },
     )
@@ -4050,17 +3802,11 @@ export function createApp(deps: ApiDeps) {
       '/settings/self-update/wait',
       validator('json', (value): SelfUpdateWaitInput => SelfUpdateWaitInput.parse(value)),
       (c) => {
-        if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
         return c.json(deps.selfUpdate.setSelfUpdateWait(c.req.valid('json').minutes));
       },
     )
     .post('/settings/self-update/install-now', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.selfUpdate.installNow());
-    })
-    .post('/settings/self-update/dismiss-updated', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.selfUpdate.dismissUpdated());
     })
     .get('/settings/band-trial', (c) => c.json(deps.services.bandTrial()))
     .get('/settings/keep-awake', (c) => c.json(deps.services.keepAwake()))
@@ -4075,21 +3821,10 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): OffsiteBackupInput => OffsiteBackupInput.parse(value)),
       (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
     )
-    .get('/settings/agent-os', (c) => c.json(deps.services.agentOs()))
-    .put(
-      '/settings/agent-os',
-      validator('json', (value): AgentOsInput => AgentOsInput.parse(value)),
-      (c) => c.json(deps.services.setAgentOsFolder(c.req.valid('json').folder)),
-    )
-    .post(
-      '/agent-os/apply',
-      validator('json', (value): AgentOsApply => AgentOsApply.parse(value)),
-      (c) => c.json(deps.services.applyAgentOs(c.req.valid('json'))),
-    )
     .post(
       '/settings/export',
       validator('json', (value): ExportInput => ExportInput.parse(value)),
-      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir)),
+      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir, askedBy(c))),
     )
     .post(
       '/settings/restore',
@@ -4154,11 +3889,6 @@ export function createApp(deps: ApiDeps) {
       (c) => c.json(deps.services.fixUpdate(c.req.valid('json')), 201),
     )
     .get('/settings/sessions', (c) => c.json(deps.services.sessionsSettings()))
-    .put(
-      '/settings/sessions',
-      validator('json', (value): SessionsSettingsDto => SessionsSettingsDto.parse(value)),
-      (c) => c.json(deps.services.setSessionsSettings(c.req.valid('json'))),
-    )
     .patch(
       '/settings/sessions',
       validator('json', (value): SessionsSettingsPatch => SessionsSettingsPatch.parse(value)),
@@ -4210,7 +3940,7 @@ export function createApp(deps: ApiDeps) {
     .get(
       STREAM_PATH,
       deps.upgradeWebSocket((c: Context<ApiEnv>) => {
-        const after = Cursor.parse(c.req.query('after'));
+        const { after } = EventsAfter.parse(c.req.query());
         // A token held by code an agent may edit gets a conversation's live words only where it is a
         // Plan's, as for its reads. A conversation's owner never changes, so each is looked up once.
         // The credential middleware spent the ticket and set its owner; the stream route always has one.
@@ -4287,6 +4017,8 @@ export function createApp(deps: ApiDeps) {
     if (error instanceof SyntaxError)
       return c.json({ error: 'invalid', message: 'The body is not valid JSON' }, 400);
     deps.onUnexpectedError(error);
+    if (error instanceof UntrimmedAnswerError)
+      return c.json({ error: 'internal', message: error.message }, 500);
     return c.json({ error: 'internal' }, 500);
   });
   return app;

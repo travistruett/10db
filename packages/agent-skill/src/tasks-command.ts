@@ -3,16 +3,21 @@ import { z } from 'zod';
 import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
-import { AppUnreachableError, TendbError } from './errors';
+import { fixedRefusal, TendbError } from './errors';
 import { clean } from './local-paths';
 import { parkedOf } from './parked';
-import { projectsNamed } from './project-ref';
+import { requireNamedProject } from './project-ref';
 
 /** The shape `tasks` prints; it goes up when a field is renamed or removed. */
 const TASKS_FORMAT = 1;
 /** The most matches one answer lists; `total` counts them all. */
 const MAX_MATCHES = 20;
 const UNREADABLE = 'The 10db app answered tasks in a form this skill does not read.';
+
+const REFUSALS = {
+  unreadable: UNREADABLE,
+  failed: 'The 10db app could not answer the tasks read.',
+};
 
 /** Enough of every project to choose one. */
 const Projects = z.array(z.looseObject({ id: ProjectId, name: z.string() }));
@@ -76,40 +81,23 @@ function lookupOf(args: readonly string[]): Lookup {
   return { ref, title, all };
 }
 
-/** Fixed words for each way a read can fail: a server's body or message is never shown. */
-function refusalOf(e: TendbError): TendbError {
-  if (e instanceof AppUnreachableError) return e;
-  switch (e.status) {
-    case 401:
-      return new TendbError('10db refused the token (401). Restart the app or rerun.', 401);
-    case 409:
-      return new TendbError(
-        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
-        409,
-      );
-    case null:
-      return new TendbError(UNREADABLE);
-    default:
-      return new TendbError('The 10db app could not answer the tasks read.', e.status);
-  }
-}
-
-/** A list read whole, with no ID on two of its rows. */
+/** A list read whole, with no ID on two of its rows; `words` are what its failures say. */
 export async function readList<Row extends { id: string }>(
   deps: CommandDeps,
   path: string,
   schema: z.ZodType<Row[]>,
+  words: { readonly unreadable: string; readonly failed: string } = REFUSALS,
 ): Promise<Row[]> {
   let raw: unknown;
   try {
     raw = await deps.api('GET', path);
   } catch (e) {
-    if (e instanceof TendbError) throw refusalOf(e);
+    if (e instanceof TendbError) throw fixedRefusal(e, words);
     throw e;
   }
   const rows = schema.safeParse(raw);
   if (!rows.success || new Set(rows.data.map((row) => row.id)).size !== rows.data.length) {
-    throw new TendbError(UNREADABLE);
+    throw new TendbError(words.unreadable);
   }
   return rows.data;
 }
@@ -138,11 +126,7 @@ function matchOf(row: TaskRowDto) {
  */
 export async function tasksCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const { ref, title, all } = lookupOf(args);
-  const [project, ...others] = projectsNamed(await readList(deps, '/projects', Projects), ref);
-  if (!project) throw new TendbError('No project has that ID or name. Run context to list them.');
-  if (others.length > 0) {
-    throw new TendbError('More than one project has that name. Give the ID, as context lists it.');
-  }
+  const project = requireNamedProject(await readList(deps, '/projects', Projects), ref);
   const reach = listReachSearch({ history: all });
   const rows = await readList(deps, `/projects/${project.id}/tasks${reach}`, rowsOf(project.id));
   const wanted = title.toLowerCase();

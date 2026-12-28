@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ProjectId, ConversationFileId, ShapeId } from './ids';
+import { ProjectId, ConversationFileId } from './ids';
 
 // Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §5.4, §5.6. The files a
 // builder drops into a conversation, and the text a terminal session hands over with start_shape.
@@ -45,15 +45,12 @@ export type ShapeImageKind =
   | typeof ShapeFileKind.Jpeg
   | typeof ShapeFileKind.Webp;
 
-/** Whether Claude sees the file as an image content block rather than a path to read. */
-export const isShapeImage = (kind: ShapeFileKind): kind is ShapeImageKind =>
+/**
+ * Whether a file's kind, or a stored file's media type, is a picture (PNG, JPEG or WebP): Claude sees one
+ * as an image content block rather than a path to read, and a mock-up image may be one.
+ */
+export const isShapeImage = (kind: string): kind is ShapeImageKind =>
   kind === ShapeFileKind.Png || kind === ShapeFileKind.Jpeg || kind === ShapeFileKind.Webp;
-
-/** Whether a stored file's media type is a picture (PNG, JPEG or WebP): what a mock-up image may be. */
-export const isShapePictureType = (mediaType: string): boolean =>
-  mediaType === ShapeFileKind.Png ||
-  mediaType === ShapeFileKind.Jpeg ||
-  mediaType === ShapeFileKind.Webp;
 
 /**
  * Why a dropped file is refused, in the words the input shows, or null. `held` is how many files the
@@ -74,7 +71,6 @@ export function shapeFileRefusal(file: {
 
 export const ShapeFileDto = z.object({
   id: ConversationFileId,
-  shapeId: ShapeId,
   name: z.string(),
   mediaType: z.string(),
   size: z.int().min(0),

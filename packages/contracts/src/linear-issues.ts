@@ -4,7 +4,6 @@ import { TaskId } from './ids';
 /** The most open issues one list carries; past it `truncated` is true. */
 export const LINEAR_ISSUE_LIST_MAX = 2000;
 
-/** The most issues one import takes. */
 export const LINEAR_IMPORT_MAX = 500;
 
 const Named = z.strictObject({ id: z.string().min(1), name: z.string() });
@@ -48,11 +47,9 @@ export const LinearIssuesDto = z.strictObject({
   /** What cut the list short: the list's own size, Linear's rate limit, or Linear not answering in time; null when whole. */
   cutBy: z.enum(['count', 'rate', 'time']).nullable(),
   workspaceName: z.string(),
-  keyOwnerName: z.string(),
 });
 export type LinearIssuesDto = z.infer<typeof LinearIssuesDto>;
 
-/** Why an issue was not imported. */
 export const LinearSkipReason = {
   /** A live task in this project already is the issue. */
   AlreadyTask: 'already_task',

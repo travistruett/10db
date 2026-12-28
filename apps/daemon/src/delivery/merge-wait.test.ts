@@ -9,21 +9,18 @@ import {
   recordPullRequestStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { settlePrerequisiteCards } from '../stalls';
-import { recoverBatches } from './index';
 
 let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Starts one task as its own batch and waits for any cut. */
 async function started(task: TaskDto, ...more: TaskDto[]) {
   const batch = h.only(
@@ -81,18 +78,7 @@ describe('a start behind a prerequisite whose pull request is open', () => {
     expect(states(held.id)).toEqual(['QUEUED', 'QUEUED']);
     expect(h.cards()).toEqual([]);
 
-    const recovered = await recoverBatches({
-      folderHold: h.ctx.folderHold,
-      jobs: h.jobs,
-      state: h.state,
-      git: h.git,
-      inbox: h.inbox,
-      processes: systemProcesses,
-      shipper: h.shipper,
-      starter: h.starter,
-      logger: silentLogger,
-      worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-    });
+    const recovered = await recoverOn(h);
     await advance();
     expect(recovered).toMatchObject({ recut: [], deleted: [] });
     expect(getBatch(h.store.db, held.id).state).toBe('CUTTING');

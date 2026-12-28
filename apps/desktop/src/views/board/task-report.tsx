@@ -11,11 +11,23 @@ import { gist } from './gist';
  * only result a task that changed nothing has. Its text is agent output, drawn by the conversation's safe markdown. Nothing
  * when the run has no report.
  */
-export function TaskReport({ steps }: { readonly steps: readonly WorkstreamStep[] }) {
+export function TaskReport({
+  steps,
+  onTop = false,
+}: {
+  readonly steps: readonly WorkstreamStep[];
+  /** The top of the drawer says how it begins already, so the row says who wrote it. */
+  readonly onTop?: boolean;
+}) {
   const report = reportOf(steps);
   if (report === null) return null;
   return (
-    <BriefRow label="Build report" value={gist(report.summary)} testId="task-report">
+    <BriefRow
+      label="Build report"
+      value={onTop ? `By ${report.personaName || 'the build session'}` : gist(report.summary)}
+      opening
+      testId="task-report"
+    >
       <Stack gap="xs">
         <Author name={report.personaName} at={report.at} />
         <CollapsedMarkdown text={report.summary} />

@@ -1,0 +1,16 @@
+/* One distance from a modal's content to its buttons, whatever the gap of the Stack they sit in: Mantine gives a Stack's
+   gap to its children as `--stack-gap`. */
+.root {
+  margin-top: calc(40px - var(--stack-gap, 0px));
+}
+
+/* Beside the buttons while there is room for a readable line, else on its own line above them. */
+.start {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  margin-left: auto;
+}

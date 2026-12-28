@@ -1,27 +1,14 @@
-import { WatchpointCardDetail, WatchpointChoice, type InboxItemDto } from '@10db/contracts';
+import { WatchpointCardDetail, WatchpointChoice } from '@10db/contracts';
 import { Stack, Text } from '@mantine/core';
-import type { ReactNode } from 'react';
 import { useWatchpointHits } from '../../daemon/watchpoint-queries';
 import { WatchpointFolds, WholeDiff } from '../board/watchpoint-folds';
 import { CardActions } from './card-actions';
-import { CardSurface } from './card-surface';
+import { CardSurface, type SendBackCardProps } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { PullRequestLink } from './pull-request-link';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
-
-export interface WatchpointCardProps {
-  readonly item: InboxItemDto;
-  /** The kind badge and title, laid out as on every other expanded card. */
-  readonly header: ReactNode;
-  /** The Send Back note, kept by the Inbox so deselecting the card does not lose it. */
-  readonly note: string;
-  readonly onNote: (note: string) => void;
-  /** Called when the card turned out to be answered elsewhere; without it the card says so itself. */
-  readonly onAnsweredElsewhere?: () => void;
-  readonly framed?: boolean;
-}
 
 /**
  * A change that hit a watchpoint set to Hold: the daemon's summary, the pull request it holds, then the folds of the
@@ -36,7 +23,7 @@ export function WatchpointCard({
   onNote,
   onAnsweredElsewhere,
   framed = true,
-}: WatchpointCardProps) {
+}: SendBackCardProps) {
   const answer = useCardAnswer(item, {
     onAnswered: () => {
       onNote('');

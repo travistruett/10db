@@ -1,5 +1,5 @@
 import { isAbsolute, posix, resolve, sep } from 'node:path';
-import { ClaimKind, JudgeKind, type HazardDef } from '@10db/contracts';
+import { ClaimKind, clipText, JudgeKind, type HazardDef } from '@10db/contracts';
 import { z } from 'zod';
 import { ENDLESS_FILES, runsInBackground, startsEndlessBackgroundLoop } from './background-loops';
 import { isOwnFile } from './account-rules';
@@ -7,7 +7,7 @@ import { editPathOf, isEditTool } from './edit-path';
 import { hazardHit } from './hazards';
 import { judgeToolUse, type GuardInput, type GuardVerdict } from './judge';
 import { JudgedRule, judgedRuleApplies } from './judged-rules';
-import { foldPathCase, realPathOf, resolveInRepoReadings } from './paths';
+import { foldPathCase, joinedAsWritten, realPathReadings, resolveInRepoReadings } from './paths';
 import { laneReadOnlyWords } from './read-only';
 import { splitCommand, stripCommandPrefixes } from './shell-words';
 import { CLAUDE_TOOLS_REVIEWED } from './reviewed-tools';
@@ -42,7 +42,11 @@ const BROKER_JUDGES: Readonly<Record<string, string>> = {
  * Bash's checks. Any other input key (`ws` opens a socket from Claude Code's own process, outside the
  * sandbox's network proxy), or no command, goes to the broker.
  */
-const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
+export const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set([
+  'command',
+  'description',
+  'timeout_ms',
+]);
 
 /**
  * Tools that reach a host or an MCP server from Claude Code's own process, outside the sandbox's
@@ -97,25 +101,45 @@ function actsOutsideSandboxProxy(toolName: string): boolean {
   return toolName.startsWith('mcp__') && !toolName.startsWith('mcp__10db__');
 }
 
-/** A command nested deeply enough to overflow the stack in a shell scanner is one nothing can read. */
-function isTooDeep(cause: unknown): boolean {
+/**
+ * A command nested deeply enough to overflow the stack in a shell scanner is one nothing can read. The
+ * name is checked because the error may come from another realm.
+ */
+export function isTooDeep(cause: unknown): boolean {
   return cause instanceof Error && cause.name === 'RangeError';
 }
 
+/** What may run a hazard: a part of the command, and why 10db can't read it when only that is known. */
+interface HazardDoubt {
+  readonly part: string;
+  readonly why: string | null;
+}
+
 /** The part of the command that may run a hazard in `hazards`, or null when it can run none. */
-function mayRunHazard(command: string, hazards: readonly HazardDef[]): string | null {
+function mayRunHazard(command: string, hazards: readonly HazardDef[]): HazardDoubt | null {
   try {
     const hit = hazardHit(command, hazards);
-    if (hit !== null) return hit.words.join(' ');
+    if (hit !== null) return { part: hit.words.join(' '), why: null };
     const unread = firstUnread(command, hazards)?.text;
-    if (unread !== undefined) return unread;
+    if (unread !== undefined) return { part: unread, why: null };
     // The checks `firstUnread` lacks: a word the shell fills in after a program with hazard forms,
     // a wrapper or feeder in front of one, a parse that is uncertain, and eval's text.
-    return unreadableHazard(command, hazards);
+    const why = unreadableHazard(command, hazards);
+    return why === null ? null : { part: command, why };
   } catch (cause) {
-    if (isTooDeep(cause)) return command;
+    if (isTooDeep(cause)) return { part: command, why: null };
     throw cause;
   }
+}
+
+/** How much of a command an ask's words quote. */
+const QUOTED_COMMAND_MAX = 120;
+
+/** A command for an ask's words: its first line, cut when long and said to be. The card shows all of it. */
+function quoted(command: string): string {
+  const [first = ''] = command.split('\n');
+  const shown = clipText(first, QUOTED_COMMAND_MAX);
+  return shown === command ? `"${command}"` : `"${shown}" (cut short)`;
 }
 
 /** What an unattended lane is told of a docker call while the project has Docker off. */
@@ -265,12 +289,13 @@ function brokerAsk(input: GuardInput, onlyReads: boolean): BrokerAsk | null {
   // A line made only of read-only commands names no program outside that closed set, so none of
   // them is a hazard, however a word such as `"[v]itest"` looks to the scanner.
   if (unclaimed.length === 0 || onlyReads) return null;
-  const part = mayRunHazard(command, unclaimed);
-  if (part === null) return null;
+  const doubt = mayRunHazard(command, unclaimed);
+  if (doubt === null) return null;
+  const { part, why } = doubt;
   const names = unclaimed.map((hazard) => `"${hazard.name}"`).join(', ');
   return {
     kind: AskKind.UnreadHazard,
-    reason: `10db can't read whether "${part}" runs a hazard this task hasn't claimed (${names}), so the builder is asked. Spell the command out in plain words, or claim the hazard first.`,
+    reason: `10db can't read whether ${quoted(part)} runs a hazard this task hasn't claimed (${names}), so the builder is asked.${why === null ? '' : ` ${why}`} Spell the command out in plain words, or claim the hazard first.`,
   };
 }
 
@@ -331,12 +356,10 @@ function holdsEndlessFile(real: string): boolean {
 function isEndlessFile(path: string, cwd: string): boolean {
   if (holdsEndlessFile(posix.normalize(path))) return true;
   try {
-    const base = resolve(cwd);
-    return [
-      realPathOf(isAbsolute(path) ? path : `${base}${sep}${path}`),
-      realPathOf(resolve(base, path)),
-    ].some(holdsEndlessFile);
+    const { paths, complete } = realPathReadings(joinedAsWritten(resolve(cwd), path));
+    return !complete || paths.some(holdsEndlessFile);
   } catch {
+    // A relative `cwd` can't be resolved once the daemon's own directory is gone.
     return true;
   }
 }

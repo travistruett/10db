@@ -24,7 +24,7 @@ const ROOM_SHARE_OF_REMAINDER = 0.6;
 export const BRIEFED_HANDOFF_CEILING_PCT = 85;
 export const BRIEFED_NUDGE_CEILING_PCT = 92;
 
-/** A copy's setup session hands off only near the end of its window: it is a short errand, not a task's work. */
+/** An app setup session hands off only near the end of its window: it is a short errand, not a task's work. */
 export const SETUP_LANE_LINES: HandoffLines = {
   handoffAt: BRIEFED_HANDOFF_CEILING_PCT,
   nudgeAt: BRIEFED_NUDGE_CEILING_PCT,

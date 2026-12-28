@@ -5,6 +5,7 @@ import {
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TASK_PICTURE_MAX_BYTES,
   type ImageFormat,
+  orList,
 } from '@10db/contracts';
 import { nameImage } from './dropped-files';
 
@@ -38,9 +39,7 @@ export function pickerAccept(images: readonly ImageFormat[]): Record<string, str
 
 /** "PNG, JPEG or WebP". */
 function formatsInWords(images: readonly ImageFormat[]): string {
-  const names = images.map((format) => WORDS[format]);
-  const last = names.pop();
-  return names.length === 0 ? (last ?? '') : `${names.join(', ')} or ${last ?? ''}`;
+  return orList(images.map((format) => WORDS[format]));
 }
 
 /** Whether the model takes this file as a picture in one of `images`' formats. */

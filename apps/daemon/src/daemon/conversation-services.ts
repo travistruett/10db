@@ -133,7 +133,7 @@ function offerOf(db: DbReader, row: ConversationItemRow): NoticeOffer | null {
 export function createConversationServices(deps: {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
-  readonly chat: Pick<ChatService, 'send' | 'post' | 'sendNow' | 'stop' | 'redo' | 'waiting'>;
+  readonly chat: Pick<ChatService, 'send' | 'sendNow' | 'stop' | 'redo' | 'waiting'>;
   /** The tracked files of the conversation's checkout an `@` query matches. */
   readonly files: (id: ConversationId, q: string) => Promise<ProjectFileMatchDto[]>;
   readonly dataDir: string;
@@ -220,24 +220,24 @@ export function createConversationServices(deps: {
         waitingForFolder: deps.chat.waiting(id),
       };
     },
-    async postConversationMessage(id, message) {
+    async postConversationMessage(id, message, by) {
       const owner = ownerOf(id);
       switch (owner.kind) {
         case 'chat':
-          return dtoOf(id, deps.chat.send(id, message, message.folder).id);
+          return dtoOf(id, deps.chat.send(id, message, by, message.folder).id);
         case 'task': {
           refuseTaskFiles(message.fileIds);
-          const posted = await deps.task.post(owner.taskId, {
-            text: message.text,
-            mentions: message.mentions,
-            pictures: message.pictures,
-          });
+          const posted = await deps.task.post(
+            owner.taskId,
+            { text: message.text, mentions: message.mentions, pictures: message.pictures },
+            by,
+          );
           return dtoOf(id, posted.id);
         }
       }
     },
-    sendConversationNow(id) {
-      deps.chat.sendNow(explore(id));
+    sendConversationNow(id, by) {
+      deps.chat.sendNow(explore(id), by);
       return engine.view(id);
     },
     async stopConversation(id) {
@@ -245,7 +245,7 @@ export function createConversationServices(deps: {
       else await engine.stop(id);
       return engine.view(id);
     },
-    async redoConversation(id, message) {
+    async redoConversation(id, message, by) {
       const owner = ownerOf(id);
       switch (owner.kind) {
         case 'chat': {
@@ -257,6 +257,7 @@ export function createConversationServices(deps: {
               pictures: message.pictures,
               fileIds: message.fileIds,
             },
+            by,
             message.folder,
           );
           return dtoOf(id, edit.id);
@@ -267,6 +268,7 @@ export function createConversationServices(deps: {
           const posted = await deps.task.post(
             owner.taskId,
             { text: message.text, mentions: message.mentions, pictures: message.pictures },
+            by,
             { redo: true },
           );
           return dtoOf(id, posted.id);

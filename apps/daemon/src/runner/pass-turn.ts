@@ -14,6 +14,7 @@ import {
 import {
   clearLease,
   endPassTurn,
+  getPassTurn,
   getTask,
   getWorkstreamRow,
   insertPassTurn,
@@ -159,6 +160,8 @@ function settleTurn(
 ): void {
   const id = turn.workstreamId;
   deps.state.write((ctx) => {
+    // A stop and the session's own end can carry one turn through at once: the first to get here moved the page.
+    if (getPassTurn(ctx.tx, turn.id).settledAt !== null) return;
     settlePassTurn(ctx, turn.id);
     const row = getWorkstreamRow(ctx.tx, id);
     const task = getTask(ctx.tx, row.taskId);
@@ -194,7 +197,6 @@ function settleTurn(
         toWaitingHuman(ctx, id, settle.fence);
         const flag = raiseTurnFailed(ctx, {
           pass,
-          task,
           workstreamId: id,
           turnId: turn.id,
           reason: settle.reason,

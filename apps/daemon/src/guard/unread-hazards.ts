@@ -1,5 +1,6 @@
 import type { HazardDef } from '@10db/contracts';
-import { redirectionViews, shellScripts, SHELLS, withoutRedirections } from './judge';
+import { redirectionViews } from './judge';
+import { SHELLS, shellScripts } from './shell-scripts';
 import {
   hazardPatterns,
   mayStartWith,
@@ -9,7 +10,7 @@ import {
   UNREAD_WORD,
 } from './command-forms';
 import { isNumericArithmetic, numericNames } from './numeric-names';
-import { leadingWords, parseShell, stripCommandPrefixes } from './shell-words';
+import { leadingWords, parseShell, stripCommandPrefixes, withoutRedirections } from './shell-words';
 import { executableTails, FEEDERS, takesDataArguments } from './wrapped-commands';
 
 /** A character that makes the shell replace a word with text 10db cannot read from the command. */
@@ -58,7 +59,7 @@ const FIXED_SCRIPTS: ReadonlySet<string> = new Set([
  * might take the next word, so the subcommand could be a different word), or a value flag is
  * followed by a word starting with `-` (pnpm may read that word as a flag, not as the value).
  */
-export function fixedPnpmCommand(line: readonly string[]): string[] | null {
+function fixedPnpmCommand(line: readonly string[]): string[] | null {
   let at = 1;
   while (at < line.length && (line[at] ?? '').startsWith('-')) {
     const flag = line[at] ?? '';

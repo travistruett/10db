@@ -26,7 +26,6 @@ export const refusingLoader: Loader = Object.freeze({
   file: refuse,
 });
 
-/** An SVG string as an image source. */
 export function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

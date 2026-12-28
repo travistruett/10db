@@ -1,6 +1,7 @@
 # A project declares its generated paths and the command that rebuilds them
 
 - **Date:** 2026-12-01
+- **Amended by:** `decisions/2026-12-24-generated-files-are-kept-only-when-something-reads-them.md`, 10db has one generated directory of its own
 
 ## Decision
 

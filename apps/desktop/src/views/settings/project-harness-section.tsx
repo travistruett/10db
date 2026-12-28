@@ -249,8 +249,8 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
           searchTerms={['Account', 'Billing', 'Harness']}
           stacked
         >
-          <Group wrap="nowrap" gap="sm" align="center">
-            <Box flex={1}>
+          <Group gap="xs" align="center">
+            <Box flex="1 1 200px">
               <HarnessSelect
                 label="Harness"
                 accounts={accounts}
@@ -263,7 +263,7 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
             <Text size="sm" c="dimmed">
               billed to
             </Text>
-            <Box flex={1}>
+            <Box flex="1 1 200px">
               <AccountSelect
                 aria-label="Account"
                 placeholder="Pick an account"
@@ -285,8 +285,8 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
           searchTerms={['Backup Account', 'Fallback']}
           stacked
         >
-          <Group wrap="nowrap" gap="sm" align="center">
-            <Box flex={1}>
+          <Group gap="xs" align="center">
+            <Box flex="1 1 200px">
               <HarnessSelect
                 label="Backup Harness"
                 accounts={accounts}
@@ -302,7 +302,7 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
             <Text size="sm" c="dimmed">
               billed to
             </Text>
-            <Box flex={1}>
+            <Box flex="1 1 200px">
               <AccountSelect
                 aria-label="Backup Account"
                 placeholder="None"

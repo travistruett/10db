@@ -1,15 +1,8 @@
-import { Effort, ModelTier, type ModelProfileDto } from '@10db/contracts';
+import { Effort, ModelTier, type ModelProfileDto, MODEL_TIERS } from '@10db/contracts';
 
-/** Tiers, weakest first. */
-export const TIERS: readonly ModelTier[] = [
-  ModelTier.Efficient,
-  ModelTier.Balanced,
-  ModelTier.Capable,
-  ModelTier.Frontier,
-];
 const EFFORTS: readonly Effort[] = Object.values(Effort);
 
-export const tierLevel = (tier: ModelTier): number => TIERS.indexOf(tier);
+export const tierLevel = (tier: ModelTier): number => MODEL_TIERS.indexOf(tier);
 
 /**
  * The tiers whose models a top pick from the tier chooses among. Capable and Frontier split what was one
@@ -89,7 +82,7 @@ export function tierOrBelow(
 ): TierPool | undefined {
   const pickable = profiles.filter(automatic);
   const target = tierLevel(tier);
-  const present = TIERS.filter((t) => pickable.some((p) => p.tier === t));
+  const present = MODEL_TIERS.filter((t) => pickable.some((p) => p.tier === t));
   const nearest =
     present.filter((t) => tierLevel(t) <= target).at(-1) ??
     present.find((t) => tierLevel(t) > target);

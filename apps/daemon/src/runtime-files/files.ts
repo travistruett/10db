@@ -1,4 +1,13 @@
-import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { AGENT_SKILL_TOKEN_FILE } from '@10db/contracts';
 import { z } from 'zod';
@@ -15,15 +24,32 @@ export type RuntimeInfo = z.infer<typeof RuntimeInfo>;
 
 /** Write-then-rename, so a reader (the crash test, the desktop shell) never sees a half-written file. */
 function writeAtomically(path: string, content: string, mode: number): void {
-  const tmp = `${path}.${String(process.pid)}.tmp`;
-  writeFileSync(tmp, content, { mode });
-  chmodSync(tmp, mode);
-  renameSync(tmp, path);
+  const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+  // `wx` never follows a link or reuses a file someone else left at the name.
+  const fd = openSync(tmp, 'wx', mode);
+  try {
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(tmp, mode);
+    renameSync(tmp, path);
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // The first error is the one to report.
+    }
+    throw error;
+  }
 }
 
 /**
- * `daemon.json` tells the UI and the 10db-task skill where to connect; `ui-token` (0600) holds the window's
- * bearer token and `agent-skill-token` (0600) the skill's.
+ * `daemon.json` tells the UI and the agent tools where to connect; `agent-skill-token` (0600) holds the agents'
+ * bearer token. `ui-token` (0600) holds the window's only when the daemon made that token itself (a run from
+ * source, a fixed development token). When the app handed the window's token over (`readWindowToken`), no file holds
+ * it, and `uiToken` here is the agents' token, for an agent tool from before an update that still reads this file.
  *
  * A crashed daemon leaves its `daemon.json` behind, so that goes before the new tokens are written:
  * a reader that sees a new token then finds no `daemon.json`, or the new one, and never pairs

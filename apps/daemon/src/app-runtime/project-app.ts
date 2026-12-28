@@ -57,7 +57,6 @@ export function createProjectApp(deps: {
         ? {
             ok: true,
             url: opened.url,
-            signedIn: opened.signedIn,
             copyId: opened.copyId,
             signedOutBecause: opened.signedOutBecause,
             route: '/',

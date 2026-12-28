@@ -8,6 +8,7 @@ import {
 import { Anchor, Badge, Box, Group, Stack, Text } from '@mantine/core';
 import dayjs from 'dayjs';
 import { openWebLink } from '../../desktop/tauri';
+import { showPageNotOpened } from '../../shell/page-not-opened';
 import type { RecordRef } from '../../daemon/knowledge-queries';
 
 const KIND_LABELS: Readonly<Record<SourceRole, string>> = {
@@ -27,7 +28,10 @@ function knowledgeRecord(url: string): RecordRef | null {
 
 function hostOf(url: string): string | null {
   const parsed = URL.parse(url);
-  return parsed?.protocol === 'https:' ? parsed.host.replace(/^www\./, '') : null;
+  // `openWebLink` refuses an address with a user name in it, so that source is text and not a link.
+  return parsed?.protocol === 'https:' && parsed.username === '' && parsed.password === ''
+    ? parsed.host.replace(/^www\./, '')
+    : null;
 }
 
 const KIND_COLORS: Readonly<Record<SourceRole, string>> = {
@@ -67,7 +71,9 @@ function SourceRow({
             ta="left"
             style={{ overflowWrap: 'anywhere' }}
             onClick={() => {
-              openWebLink(source.url).catch(() => undefined);
+              openWebLink(source.url).catch(() => {
+                showPageNotOpened(source.url);
+              });
             }}
           >
             {source.title}

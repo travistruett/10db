@@ -33,3 +33,5 @@
 - The nightly run, after the copy and the old-copy cleanup, prunes session events (`session.context` and
   `session.activity` of tasks done or cancelled more than 14 days ago) in batches, so a failed copy deletes nothing.
   A copy keeps the freed pages (SQLite's backup copies every page), so the copies stop growing but do not shrink.
+- The nightly run also removes the Icebox tasks 10db filed that nobody touched (`retireUntouchedFiled`, `inbox/`),
+  after the copy, so the night's backup always holds what it removes.

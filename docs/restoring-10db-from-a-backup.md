@@ -55,8 +55,9 @@ Never invent a progress record, discard a log or combine files by guessing.
 ## What the copy holds
 
 - `10db Backup/database/10db-offsite-<date>.sqlite`: the newest few nightly database backups. Before each
-  one leaves the Mac, 10db removes review-link addresses, the review builds' sign-in cookies and the phone
-  push subscriptions, then rewrites the file so the removed values don't survive in it.
+  one leaves the Mac, 10db removes review-link addresses and keys, the review builds' sign-in cookies, what
+  makes a paired phone yours, `env` values in harness settings, what a sign-in printed, the keys in a project's
+  hooks and the config a card spells out, then rewrites the file so the removed values don't survive in it.
 - `10db Backup/notes/`: a copy of `~/Agents/notes`. A file you delete from your notes stays in the copy,
   so a deletion on the old Mac never deletes the backup. Links inside the notes folder are left out.
 

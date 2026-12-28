@@ -35,8 +35,6 @@ const note = (id: string, words: string, element: boolean) =>
     route: '/settings',
     pick: element ? { tag: 'h1', text: 'Title' } : null,
     text: words,
-    generation: 1,
-    receivedAt: '2026-11-29T10:00:00.000Z',
     late: false,
     closed: false,
     crop: 'none',

@@ -7,8 +7,7 @@ import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 import { createTempRepo, tempDir, waitFor } from './fixtures';
 
-// T4 call 12, through the composition root: a run that ends raises its item from the daemon's own
-// subscriber.
+// Through the composition root: a run that ends raises its item from the daemon's own subscriber.
 describe('the daemon lists an ended run', () => {
   it("raises the item when a run nobody watched fails, through the daemon's own subscriber", async () => {
     const data = tempDir('skipped card daemon');

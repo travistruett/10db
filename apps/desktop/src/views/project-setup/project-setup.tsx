@@ -52,11 +52,7 @@ interface Prefilled {
 }
 
 /** The state, fields and submit for adding a project; the first run and the New Project modal share it. */
-export function useProjectSetup(
-  onCreated: (project: ProjectDto) => void,
-  options: { readonly proposalMs?: number } = {},
-): ProjectSetup {
-  const proposalMs = options.proposalMs ?? PROPOSAL_MS;
+export function useProjectSetup(onCreated: (project: ProjectDto) => void): ProjectSetup {
   const inspect = useInspectFolder();
   const propose = useProposeAreas();
   const create = useCreateProject();
@@ -122,8 +118,8 @@ export function useProjectSetup(
     const timer = window.setTimeout(() => {
       if (inFlight.current?.abort !== abort) return;
       stopProposal();
-      wholeRepository(`the proposal took longer than ${String(proposalMs / 1000)} s.`);
-    }, proposalMs);
+      wholeRepository(`the proposal took longer than ${String(PROPOSAL_MS / 1000)} s.`);
+    }, PROPOSAL_MS);
     inFlight.current = { abort, timer };
     // Settled answers are used only while this request is still the one in flight.
     const current = () => inFlight.current?.abort === abort;
@@ -192,7 +188,8 @@ export function useProjectSetup(
   const chooseAccount = agentAccounts.length > 1;
 
   // Null areas with a folder chosen means the proposal is still out: the builder need not wait for it.
-  const areasReady = areas === null || (areas.length > 0 && draftProblems(areas).rows.size === 0);
+  const problems = areas === null ? null : draftProblems(areas);
+  const areasReady = problems === null || (problems.rows.size === 0 && problems.whole === null);
   const canSubmit =
     inspection !== null &&
     areasReady &&

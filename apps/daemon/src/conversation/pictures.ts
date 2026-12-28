@@ -15,6 +15,7 @@ import {
 import { getFile, type DbReader } from '@10db/db';
 import { refuseMislabelledBytes, safeFileName } from './file-check';
 import { keptPath, partPath, settleKept, type KeptFile } from './kept-file';
+import { isMissing } from '../error-code';
 
 // Workbench spec §4.3, §11, §12, §13. A picture pasted with a builder's message: what it must be,
 // and how the daemon keeps it.
@@ -84,9 +85,6 @@ export function keepPicture(
   return settleKept(dir, temporary, sha256, EXTENSION[picture.mediaType]);
 }
 
-const isMissingFile = (error: unknown) =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
-
 /**
  * A picture the builder sent with a message of this conversation, its bytes and media type. Throws
  * NotFoundError for a file of another conversation, one that is no picture, or one whose bytes are gone
@@ -105,7 +103,7 @@ export function readConversationPicture(
     return { bytes: readFileSync(row.storedPath), mediaType: kind.data };
   } catch (error) {
     // A picture removed from the data directory by hand is gone, not a fault of the daemon.
-    if (isMissingFile(error)) throw new NotFoundError('conversation file', fileId);
+    if (isMissing(error)) throw new NotFoundError('conversation file', fileId);
     throw error;
   }
 }

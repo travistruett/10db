@@ -3,7 +3,7 @@ import { lstat, open } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { PlanBundle, type PlanImportIssue } from '@10db/contracts';
 import { equalOrUnder } from '../git';
-import { realPathOf } from '../guard';
+import { resolvedOrNull } from '../guard';
 import { daemonRoots, forbiddenPlaceOf, liesAtOrUnder } from './forbidden-places';
 
 // Reading a bundle from disk: only regular files, the bundle and its bodies anywhere outside 10db's
@@ -25,15 +25,6 @@ const refOf = (document: string, number: number): string => `${document}#${Strin
 
 /** Decodes UTF-8, refusing invalid bytes and keeping a byte order mark. */
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
-/** The real path a path names, or null when it can't be resolved. */
-function realOrNull(path: string): string | null {
-  try {
-    return realPathOf(path);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Opens a real path without following a last link and without blocking on a FIFO, refuses a file with
@@ -66,7 +57,7 @@ async function readCapped(
     // O_NOFOLLOW guards only the last name: a folder above it swapped for a link after the real path
     // was read would open another file, so the path must still be real and name the file opened.
     const named = await lstat(realPath);
-    if (realOrNull(realPath) !== realPath || named.dev !== stat.dev || named.ino !== stat.ino)
+    if (resolvedOrNull(realPath) !== realPath || named.dev !== stat.dev || named.ino !== stat.ino)
       return { ok: false, why: 'moved' };
     if (stat.size > budget) return { ok: false, why: 'too_big' };
     const buffer = Buffer.alloc(Math.min(stat.size, budget) + 1);
@@ -156,7 +147,7 @@ export interface BundleReadRules {
 /** Reads a bundle file and its body files under the rules above. */
 export async function readBundleFile(path: string, rules: BundleReadRules): Promise<BundleRead> {
   if (!isAbsolute(path)) return refuse('bundlePath', 'The bundle path must be absolute');
-  const real = realOrNull(path);
+  const real = resolvedOrNull(path);
   if (real === null) return refuse('bundlePath', `${path} could not be resolved`);
   const forbidden = daemonRoots(rules);
   const bundlePlace = forbiddenPlaceOf([resolve(path), real], forbidden);
@@ -189,7 +180,7 @@ export async function readBundleFile(path: string, rules: BundleReadRules): Prom
         });
         continue;
       }
-      const target = realOrNull(join(folder, bodyPath));
+      const target = resolvedOrNull(join(folder, bodyPath));
       if (target === null || !equalOrUnder(target, folder)) {
         errors.push({ path: where, message: `${bodyPath} lies outside the bundle's folder` });
         continue;

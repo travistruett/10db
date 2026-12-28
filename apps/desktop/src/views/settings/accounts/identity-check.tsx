@@ -7,8 +7,7 @@ import {
   type AccountIdentityDto,
 } from '@10db/contracts';
 import { Alert, Button, Stack, Text } from '@mantine/core';
-import { useEffect } from 'react';
-import { useCheckAccountIdentity, usePatchAccount } from '../../../daemon/account-queries';
+import { usePatchAccount, type useCheckAccountIdentity } from '../../../daemon/account-queries';
 
 interface Offer {
   readonly label: 'Confirm' | 'Require';
@@ -29,18 +28,13 @@ function identityOffer(account: AccountDto, result: AccountIdentityDto): Offer |
   const { refusal } = result;
   if (signsInWithLogin(account.kind)) {
     if (refusal?.seenIdentity == null) return null;
-    if (refusal.problem === AccountProblem.Unconfirmed)
-      return {
-        label: 'Confirm',
-        value: refusal.seenIdentity,
-        effect: `Sessions on this account will run as ${refusal.seenIdentity}.`,
-      };
-    if (refusal.problem === AccountProblem.IdentityMismatch)
+    const { problem } = refusal;
+    if (problem === AccountProblem.Unconfirmed || problem === AccountProblem.IdentityMismatch)
       return {
         label: 'Confirm',
         value: refusal.seenIdentity,
         effect:
-          account.expectedIdentity === null
+          problem === AccountProblem.Unconfirmed || account.expectedIdentity === null
             ? `Sessions on this account will run as ${refusal.seenIdentity}.`
             : `Sessions on this account will run as ${refusal.seenIdentity} from now on.`,
       };
@@ -82,26 +76,21 @@ function refusalColor(problem: AccountProblem): 'yellow' | 'red' {
  */
 export function IdentityCheck({
   account,
-  checkRequests = 0,
+  check,
   withButton = true,
 }: {
   readonly account: AccountDto;
-  /** Counts the requests to check (a finished sign-in, a click elsewhere); each increase runs the check. */
-  readonly checkRequests?: number;
+  /** The identity check, which the drawer also runs after a finished sign-in and from the steps' button. */
+  readonly check: ReturnType<typeof useCheckAccountIdentity>;
   /** Whether it draws its own Check button; off where the sign-in steps carry one. */
   readonly withButton?: boolean;
 }) {
-  const check = useCheckAccountIdentity();
   const patch = usePatchAccount(account.id);
   const isSubscription = signsInWithLogin(account.kind);
   // The result belongs to the account it was read for.
   const result = check.data?.accountId === account.id ? check.data : null;
   const offer = result === null ? null : identityOffer(account, result);
   const refusal = result?.refusal ?? null;
-  const { mutate: runCheck } = check;
-  useEffect(() => {
-    if (checkRequests > 0) runCheck(account.id);
-  }, [checkRequests, account.id, runCheck]);
 
   return (
     <Stack gap="xs">

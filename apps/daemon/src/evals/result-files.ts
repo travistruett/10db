@@ -13,8 +13,6 @@ const RESULT_ROOTS = ['reports', 'lane-pipeline/baselines'] as const;
 export interface ResultFiles {
   /** Repository-relative paths of the `.json` files found, in a stable order. */
   readonly paths: readonly string[];
-  /** Files left out: past a cap, or over the size of one. */
-  readonly skipped: number;
   /** Changes when a result file is added, removed or rewritten. */
   readonly signature: string;
   read(path: string): Promise<string | null>;
@@ -72,13 +70,12 @@ export async function findResultFiles(
 ): Promise<ResultFiles> {
   const repoReal = await realpath(repoPath).catch(() => null);
   const found = new Map<string, string>();
-  let skipped = 0;
   if (repoReal !== null) {
     for (const dir of dirs) {
       for (const sub of RESULT_ROOTS) {
         const rel = `${dir}/${sub}`;
         const real = await realRoot(repoReal, rel);
-        if (real !== null && (await walk(real, rel, found, 0))) skipped += 1;
+        if (real !== null) await walk(real, rel, found, 0);
       }
     }
   }
@@ -87,14 +84,12 @@ export async function findResultFiles(
     (a, b) =>
       (b.split('/').at(-1) ?? '').localeCompare(a.split('/').at(-1) ?? '') || a.localeCompare(b),
   );
-  skipped += Math.max(0, ordered.length - MAX_FILES);
   const paths: string[] = [];
   const sizes = new Map<string, number>();
   let newest = 0;
   for (const path of ordered.slice(0, MAX_FILES)) {
     const stat = await lstat(found.get(path) ?? '').catch(() => null);
     if (stat === null || !stat.isFile() || stat.size > MAX_FILE_BYTES) {
-      skipped += 1;
       continue;
     }
     paths.push(path);
@@ -104,7 +99,6 @@ export async function findResultFiles(
   let total = 0;
   return {
     paths,
-    skipped,
     signature: `${String(paths.length)}:${String(newest)}`,
     async read(path) {
       total += sizes.get(path) ?? 0;

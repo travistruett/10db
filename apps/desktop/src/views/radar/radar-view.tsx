@@ -82,7 +82,6 @@ export function RadarView({
         />
       ) : runId === undefined ? (
         <RadarHome
-          topics={topics.data?.topics}
           runs={{
             data: runs.data?.runs,
             isPending: runs.isPending || projects.isPending,

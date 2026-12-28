@@ -18,6 +18,7 @@ import {
   safeFileName,
   unsupportedOffice,
 } from '../conversation';
+import { errorCode } from '../error-code';
 
 // Shape spec §5.4, plan-in-sessions spec §6. What a dropped file must be to reach the session, and
 // where the daemon keeps it. What a file is comes from its bytes, never its name or declared type, and
@@ -29,7 +30,6 @@ export interface CheckedFile {
   /** The name it is kept under, its extension agreeing with its bytes. */
   readonly storedName: string;
   readonly mediaType: ShapeFileKind;
-  /** The file's own bytes. */
   readonly bytes: Uint8Array;
   /** Set for a .docx or .pptx, which `readyToKeep` turns into Markdown. */
   readonly office: 'docx' | 'pptx' | null;
@@ -145,9 +145,6 @@ export function storeFile(
     writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
   });
 }
-
-const errorCode = (error: unknown): string | undefined =>
-  error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
 
 /**
  * Copies dropped files into another conversation's files directory, a PDF's text with it, and answers them as

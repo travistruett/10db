@@ -1,18 +1,17 @@
 import {
   FigmaVia,
   McpSignInState,
-  harnessesOf,
   type Provider,
   type AccountId,
   type SupportedAccountKind,
   type FigmaSignInRowDto,
   type FigmaSignInsDto,
 } from '@10db/contracts';
-import { listAccounts } from '@10db/db';
-import { harnessReadsServer, type McpSignIns } from '../accounts';
+import type { McpSignIns } from '../accounts';
 import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
+import { signInReads } from './sign-in-reads';
 
 const FIGMA_HOST = 'mcp.figma.com';
 
@@ -26,6 +25,7 @@ const VIA_CONNECTOR = 'Through the claude.ai Figma connector';
 const VIA_CODEX = 'Signed in through Codex';
 const NOT_CHECKED = 'Checked when the agent first uses Figma';
 const NOT_READ = "Couldn't read this account's claude.ai connectors.";
+const STATUS_NOT_READ = "Couldn't read this account's sign-in status.";
 
 /** Whether a remote server's url is Figma's own host. */
 export function isFigmaServer(url: string): boolean {
@@ -54,28 +54,10 @@ export function createFigmaSignIns(deps: {
 }): { list(): Promise<FigmaSignInsDto> } {
   return {
     async list() {
-      const figma = Object.entries(deps.plan().remote).filter(([, remote]) =>
-        isFigmaServer(remote.url),
-      );
-      /** The Figma servers an account's agent reads: Claude Code's file and plugins, or Codex's file. */
-      const serversOf = (harness: Provider): string[] =>
-        figma.filter(([, remote]) => harnessReadsServer(harness, remote.key)).map(([name]) => name);
+      const { accounts, readBy, serversOf, drivenRows } = await signInReads(deps, isFigmaServer);
       // Only a plugin's server carries a Claude name of its own (`plugin:<plugin>:<server>`).
       const noteOf = (harness: Provider): string =>
-        figma
-          .filter(([, remote]) => harnessReadsServer(harness, remote.key))
-          .every(([, remote]) => remote.claudeName !== null)
-          ? VIA_PLUGIN
-          : VIA_SERVER;
-      const accounts = listAccounts(deps.state.db).flatMap((account) => {
-        const harness = harnessesOf(account.kind)[0];
-        return harness === undefined ? [] : [{ ...account, harness }];
-      });
-      const drivenRows = accounts.some(
-        (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,
-      )
-        ? (await deps.mcpSignIns.list()).rows
-        : [];
+        readBy(harness).every(([, remote]) => remote.claudeName !== null) ? VIA_PLUGIN : VIA_SERVER;
       const rows = accounts.map((account): FigmaSignInRowDto => {
         const servers = serversOf(account.harness);
         const serverNote = noteOf(account.harness);
@@ -91,12 +73,17 @@ export function createFigmaSignIns(deps: {
           );
           if (own.length === 0)
             return { ...base, via: FigmaVia.None, signedIn: null, note: NOT_SIGNED_IN_CODEX };
-          const signedIn = own.some((r) => r.state === McpSignInState.SignedIn);
+          // Null while a status is unread or a sign-in is under way: neither is "not signed in".
+          const signedIn = own.some((r) => r.state === McpSignInState.SignedIn)
+            ? true
+            : own.every((r) => r.state === McpSignInState.NotSignedIn)
+              ? false
+              : null;
           return {
             ...base,
             via: FigmaVia.Server,
             signedIn,
-            note: signedIn ? VIA_CODEX : NOT_SIGNED_IN_CODEX,
+            note: signedIn === null ? STATUS_NOT_READ : signedIn ? VIA_CODEX : NOT_SIGNED_IN_CODEX,
             serverKey: own[0]?.key ?? null,
           };
         }

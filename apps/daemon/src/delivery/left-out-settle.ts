@@ -29,7 +29,6 @@ export function keptRevertOf(
 ): KeptRevert | null {
   const open = findOpenByFoldKey(db, batch.projectId, leftOutFoldKey(batch.id));
   if (open === undefined) return null;
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const card = BatchCardDetail.safeParse(open.detail?.[BATCH_CARD_DETAIL]);
   if (card.success && card.data.revert !== undefined)
     return { revert: card.data.revert, covers: card.data.covers ?? [] };
@@ -81,7 +80,6 @@ export function settleLeftOutCards(write: WriteContext, batch: BatchDto): void {
   if (batch.state !== BatchState.Open && batch.state !== BatchState.Failed) return;
   const open = findOpenByFoldKey(write.tx, batch.projectId, leftOutFoldKey(batch.id));
   if (open === undefined) return;
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const kept = LeftOutKept.safeParse(open.detail?.[LEFT_OUT_KEPT_DETAIL]);
   if (!kept.success) return;
   const { revert, why, ...attempt } = kept.data;

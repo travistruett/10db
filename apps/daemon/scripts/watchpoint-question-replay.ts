@@ -21,12 +21,10 @@ import {
   readYourWatchpoints,
 } from '@10db/db';
 import { z } from 'zod';
-import { systemClock } from '../src/clock';
 import { diffOfRanges, runCommits } from '../src/delivery';
 import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
-import { createJudge, type Judge, type JudgeCredential } from '../src/judge';
-import { silentLogger } from '../src/log';
+import type { Judge } from '../src/judge';
 import {
   askWatchpointQuestions,
   questionDiff,
@@ -34,6 +32,7 @@ import {
   type QuestionCandidates,
   type WatchpointChangeReader,
 } from '../src/watchpoints';
+import { judgeCredentialFromEnv, replayJudge } from './replay-judge';
 
 /**
  * Replays the watchpoint question over a project's finished runs, before it acts: for each question watchpoint, the
@@ -55,13 +54,7 @@ import {
  * Sample: each Done run of the project at its last recorded commit, read from its base as the runner reads it (its
  * own commits only). Runs whose commits are no longer in the checkout are skipped.
  */
-const Env = z.object({
-  OPENROUTER_API_KEY: z.string().min(1).optional(),
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
-  AWS_PROFILE: z.string().min(1).optional(),
-  AWS_REGION: z.string().min(1).optional(),
-});
-const env = Env.parse(process.env);
+const credential = judgeCredentialFromEnv(process.env);
 const { values: args } = parseArgs({
   options: {
     db: { type: 'string' },
@@ -90,21 +83,6 @@ const starterKey = z
   .optional()
   .parse(args.starter);
 
-function credentialOf(): JudgeCredential | null {
-  if (env.OPENROUTER_API_KEY !== undefined)
-    return { kind: AccountKind.OpenRouter, key: env.OPENROUTER_API_KEY };
-  if (env.ANTHROPIC_API_KEY !== undefined)
-    return { kind: AccountKind.AnthropicApiKey, key: env.ANTHROPIC_API_KEY };
-  if (env.AWS_PROFILE !== undefined && env.AWS_REGION !== undefined)
-    return {
-      kind: AccountKind.Bedrock,
-      region: env.AWS_REGION,
-      awsProfile: env.AWS_PROFILE,
-      bearerToken: null,
-    };
-  return null;
-}
-const credential = credentialOf();
 if (credential !== null && credential.kind !== AccountKind.OpenRouter && args.model === undefined)
   throw new Error(`--model names the ${credential.kind} model to ask`);
 
@@ -250,15 +228,7 @@ state.write((ctx) => {
     },
   });
 });
-const judge: Judge = createJudge({
-  state,
-  clock: systemClock,
-  fetch,
-  readCredential: () => Promise.resolve(credential),
-  decisionModelIds: () => null,
-  off: false,
-  logger: silentLogger,
-});
+const judge: Judge = replayJudge(state, credential);
 
 const answers: (number | null)[] = [];
 let unreadable = 0;

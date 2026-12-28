@@ -1,4 +1,5 @@
 import {
+  agentWordsOf,
   Answerer,
   CARD_RESOLUTION,
   InboxAnswerRefused,
@@ -44,7 +45,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { CardTier, fitSentence, fitTitle, postNotice } from '../inbox';
+import { fitSentence, fitTitle, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
 import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
 
@@ -133,7 +134,6 @@ export function announceWatchpointReading(
     input.detail?.hits.filter((h) => h.watchpoint.loudness !== WatchpointLoudness.Hold) ?? [];
   if (shows.length > 0)
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: input.projectId,
       taskId: input.taskId,
       key: `watchpoint:${input.workstreamId}`,
@@ -158,7 +158,6 @@ export function raiseWarnedLookCard(
   input: {
     workstreamId: WorkstreamId;
     projectId: ProjectId;
-    taskTitle: string;
     landing: HeldLanding | null;
     /** What the step that was at the limit found wrong, per file. */
     warnings: ReadonlyMap<string, string>;
@@ -258,7 +257,6 @@ export function raiseLookCard(
   input: {
     workstreamId: WorkstreamId;
     projectId: ProjectId;
-    taskTitle: string;
     detail: WatchpointDetail | null;
     landing: HeldLanding | null;
     /**
@@ -480,7 +478,7 @@ export function applyWatchpointAnswer(
         ? `Did the changes in ${task} look right?`
         : `Did the changes to ${labels.join(', ')} in ${task} look right?`,
     choice: 'Looks right',
-    rationale: note === '' ? 'Looked at in the Inbox' : note,
+    rationale: note === '' ? 'Looked at in the Inbox' : agentWordsOf(note),
     // An agent's answer is recorded as its own decision, never as the builder's.
     decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     sourceId: insertSource(ctx, SourceKind.InboxAnswer, { inboxId: item.id }),

@@ -12,7 +12,6 @@ import { indexSections } from './sections';
 // Every rule a bundle must keep before anything is written, each broken one its own issue, so the
 // builder fixes a bundle in one go. Pure: what the project and an earlier import stored comes in.
 
-/** The most tasks one imported goal may hold. */
 export const IMPORT_MAX_TASKS_PER_GOAL = 100;
 
 /** What a key names in a Plan's record. */

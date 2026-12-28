@@ -6,6 +6,7 @@ import {
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeReviewer,
+  type Answerer,
   type AreaDef,
   type ProjectDto,
   type ShapeId,
@@ -127,7 +128,8 @@ async function mockupPictureOf(
 /**
  * Takes the pictures for each target, keeps one design check per task, and queues the review note with
  * where the pictures are. The page's shots are taken once for every route the targets share. With `separate`,
- * the note starts no turn, and the answer is the job of the design reviewer session 10db starts.
+ * the note starts no turn, and the answer is the job of the design reviewer session 10db starts. `press` says who
+ * asked, and refuses them in the write that stores the note.
  */
 export async function runDesignReview(
   deps: DesignReviewDeps,
@@ -135,7 +137,8 @@ export async function runDesignReview(
   project: ProjectDto,
   targets: readonly DesignTarget[],
   say: (line: string) => void,
-  separate = false,
+  separate: boolean,
+  press: { readonly by: Answerer; readonly refuse: () => void },
 ): Promise<ReviewerJob> {
   const routes = [...new Set(targets.flatMap((t) => t.routes))];
   const taken = await deps.pictures.shootNow({
@@ -175,14 +178,17 @@ export async function runDesignReview(
   }
   const { note, instruction, brief } = designReviewNote(read, designMd);
   // Where 10db starts the reviewer itself the note only records the press: it starts no turn of the plan's session.
-  deps.state.write((ctx) =>
+  deps.state.write((ctx) => {
+    // Taking the pictures took a while, and the session's access may have changed under it.
+    press.refuse();
     insertShapeMessage(ctx, shapeId, {
       author: ShapeMessageAuthor.Note,
       kind: ShapeMessageKind.DesignReview,
       body: note,
       ...(separate ? {} : { prompt: instruction }),
-    }),
-  );
+      askedBy: press.by,
+    });
+  });
   return {
     slot: ShapeReviewer.Design,
     brief,

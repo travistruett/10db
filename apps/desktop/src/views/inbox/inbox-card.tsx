@@ -17,8 +17,9 @@ import {
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
   type InboxItemDto,
+  andList,
 } from '@10db/contracts';
-import { Anchor, Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
+import { Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
 import { Fragment, type ReactNode, type RefObject } from 'react';
@@ -27,7 +28,6 @@ import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
-import { agentOsRows, AgentOsRows } from './agent-os-rows';
 import { blockRowsOf, CallBlock } from './call-block';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
@@ -58,12 +58,13 @@ import { CardSurface } from './card-surface';
 import classes from './inbox-card.module.css';
 import { KIND_ICONS } from './kind-icons';
 import { optionLabel } from './permission-labels';
-import { usePrincipleOf } from './principle-card';
+import { landedCard, usePrincipleOf } from './principle-card';
 import { RecordDecision } from './record-decision';
 import { whyYou } from './why-you';
 import { PRINCIPLE_KIND_LABELS } from '../knowledge/knowledge-labels';
 import { SettingsSectionKey } from '../settings/sections';
 import { usePeople } from '../../daemon/people';
+import { useProjects } from '../../daemon/queries';
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { OpenTaskLink } from '../sessions/open-task-link';
 import { useTaskSession } from '../../daemon/task-session-queries';
@@ -81,7 +82,8 @@ import {
   SendInsteadLink,
   SentNotice,
 } from './stakeholder-extras';
-import { copyPeople, joinNames, StakeholderMode, stakeholderMode } from './route-line';
+import { copyRecipients, StakeholderMode, stakeholderMode } from './route-line';
+import { SettingsLink } from '../settings/settings-link';
 
 export interface InboxCardProps {
   readonly item: InboxItemDto;
@@ -103,7 +105,6 @@ export interface InboxCardProps {
   readonly onSendBackNote: (note: string) => void;
   /** A check or plan card found it was answered elsewhere. */
   readonly onAnsweredElsewhere?: () => void;
-  readonly onNoteFocus: () => void;
   readonly onSubmit: () => void;
   /** Dismisses the row's flags; only offered for a flag with no options. */
   readonly onDismiss: () => void;
@@ -276,7 +277,7 @@ function cardLink(item: InboxItemDto): string | null {
 
 // Destructured: reading `props.x` in render, with a ref among the props, trips react-hooks/refs.
 export function InboxCard({
-  item,
+  item: stored,
   count,
   selected,
   choice,
@@ -291,7 +292,6 @@ export function InboxCard({
   sendBackNote,
   onSendBackNote,
   onAnsweredElsewhere,
-  onNoteFocus,
   onSubmit,
   onDismiss,
   framed = true,
@@ -304,6 +304,14 @@ export function InboxCard({
   // A touch screen has no keys, so its cards show no key hints.
   const touch = useMediaQuery('(pointer: coarse)', false);
   const shortcuts = shortcutsWanted && !touch;
+  // A principle card is shown as it would be accepted now: its area may have gone since it was written.
+  const principle = usePrincipleOf(stored, selected);
+  const projects = useProjects().data;
+  const item = landedCard(
+    stored,
+    principle,
+    projects?.find((p) => p.id === stored.projectId)?.areas,
+  );
   const people = usePeople().data ?? [];
   const slackTeam = useProjectIntegrations(item.projectId).data?.slack.teamId ?? null;
   const mode = stakeholderMode(item, people, slackTeam);
@@ -311,7 +319,6 @@ export function InboxCard({
   const hooks = hookReview(item);
   const noHookPicked = useNoHookPicked(item, choice);
   const rejection = reviewRejection(item);
-  const principle = usePrincipleOf(item, selected);
   const session = useSessionOfCard(item);
   const taskOfCard = useTaskOfCard(item);
   // OpenTaskLink draws nothing for a task no chat made; asked here too, so the bar knows it has nothing there.
@@ -340,17 +347,16 @@ export function InboxCard({
     />
   );
 
+  const sendBack = {
+    item,
+    framed,
+    note: sendBackNote,
+    onNote: onSendBackNote,
+    ...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere }),
+  };
+
   if (item.kind === InboxKind.Plan) {
-    return (
-      <PlanCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <PlanCard {...sendBack} header={header()} />;
   }
 
   if (isPrecedentCard(item)) {
@@ -358,29 +364,11 @@ export function InboxCard({
   }
 
   if (item.kind === InboxKind.Acceptance) {
-    return (
-      <AcceptanceCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <AcceptanceCard {...sendBack} header={header()} />;
   }
 
   if (item.kind === InboxKind.Watchpoint) {
-    return (
-      <WatchpointCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <WatchpointCard {...sendBack} header={header()} />;
   }
 
   if (item.kind === InboxKind.Feedback) {
@@ -395,16 +383,7 @@ export function InboxCard({
   }
 
   if (item.kind === InboxKind.Check) {
-    return (
-      <CheckCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <CheckCard {...sendBack} header={header()} />;
   }
 
   if (
@@ -430,8 +409,6 @@ export function InboxCard({
   // The answers about waiting tasks sit under a small heading that counts and names them.
   const waitingHeading = waitingTasksOf(item);
   const firstWaitingAnswer = item.options.findIndex((o) => WAITING_TASK_ANSWERS.has(o.label));
-  // Its rows are what the card is for, so they stay open rather than folding under Details.
-  const principleRows = agentOsRows(item);
   const brief = briefOf(item);
   // The chosen answer asks for the builder's note: the field says so, and Send Answer waits for it.
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
@@ -454,8 +431,8 @@ export function InboxCard({
   const recordable =
     item.kind === InboxKind.Question && hasOptions && !(choice !== null && isParkChoice(choice));
 
-  // A card's own rows or listing take the body's place, so it has none to fold.
-  const replacesBody = principleRows !== null || review !== null || hooks !== null;
+  // A card's own listing takes the body's place, so it has none to fold.
+  const replacesBody = review !== null || hooks !== null;
   const lane = laneQuestionOf(item);
   // What an answer approves, or says in words nothing else does, stays above the answers: a permission's command or
   // paths, a run's skipped calls, and the body of any card with answers and no brief, which has no other words for
@@ -507,9 +484,7 @@ export function InboxCard({
           </>,
           sentence,
         )}
-        {principleRows !== null ? (
-          <AgentOsRows rows={principleRows} />
-        ) : review ? (
+        {review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
@@ -613,33 +588,17 @@ export function InboxCard({
         {recordable ? <RecordDecision item={item} value={recording} onChange={onRecord} /> : null}
         {needsAccountModels(item) ? (
           // The account's drawer has no route of its own, so this opens the section that lists its accounts.
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Accounts }}
-              />
-            )}
-          >
+          <SettingsLink section={SettingsSectionKey.Accounts}>
             Open Accounts in Settings
-          </Anchor>
+          </SettingsLink>
         ) : null}
         {integrationsFocusOf(item) === null ? null : (
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Integrations }}
-                search={{ focus: integrationsFocusOf(item) ?? undefined }}
-              />
-            )}
+          <SettingsLink
+            section={SettingsSectionKey.Integrations}
+            focus={integrationsFocusOf(item) ?? undefined}
           >
             Open Integrations
-          </Anchor>
+          </SettingsLink>
         )}
         {opens === null || report !== null ? null : <CardOpensLink opens={opens} />}
         {report?.counts === undefined ? null : (
@@ -648,14 +607,14 @@ export function InboxCard({
           </Text>
         )}
         <StepLogLink item={item} />
-        <RouteLineRow item={item} people={people} mode={mode} />
+        <RouteLineRow item={item} people={people} mode={mode} teamId={slackTeam} />
         <SentNotice item={item} />
         {mode === StakeholderMode.Copy ? (
-          <ComposedMessage item={item} recipients={copyPeople(item, people)} />
+          <ComposedMessage item={item} recipients={copyRecipients(item, people, slackTeam)} />
         ) : null}
         {answeringMyself && item.send !== null ? (
           <SendInsteadLink
-            names={joinNames(item.send.people.filter((p) => p.recipient).map((p) => p.name))}
+            names={andList(item.send.people.filter((p) => p.recipient).map((p) => p.name))}
             onClick={() => {
               onAnswerMyself(false);
             }}
@@ -740,7 +699,6 @@ export function InboxCard({
             ? {
                 value: note,
                 onChange: onNote,
-                onFocus: onNoteFocus,
                 onSubmit,
                 required: noteRequired,
               }

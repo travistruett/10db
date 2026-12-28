@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,12 +20,19 @@ import {
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
+  insertPlanSession,
+  insertShapeAttachment,
+  insertShapeFile,
+  insertTaskAttachment,
+  linkShapeAttachments,
+  setShapeAttachmentApproved,
   insertInboxItem,
   insertKind,
   insertSession,
   insertTask,
   insertWorkstream,
   keepStoryRehearsal,
+  insertBuilderMessage,
   listEventsAfter,
   listInbox,
   listTaskPageReports,
@@ -49,14 +57,17 @@ import {
   type Store,
 } from '@10db/db';
 import {
+  Answerer,
   AppUrl,
   AreaRole,
   ConflictError,
   currentStep,
   DecisionRule,
   EventType,
+  fromAgent,
   HandoffCause,
   InboxState,
+  MAX_FOLLOW_UPS,
   JudgeKind,
   mintId,
   PermissionChoice,
@@ -67,6 +78,7 @@ import {
   SkipSource,
   StepRole,
   Urgency,
+  TaskFiledBy,
   TaskId,
   TaskStatus,
   ToolAccess,
@@ -74,6 +86,9 @@ import {
   type BatchId,
   type ProjectDto,
   type WorkstreamId,
+  type InboxKind,
+  type ProjectId,
+  type SessionId,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -85,18 +100,19 @@ import {
   isolatedGitEnv,
   seedWorkstream,
   waitFor,
+  gitIn,
 } from '../../test/fixtures';
 import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
-import type { DependencyChanges, MigrationsBase } from '../delivery';
 import type { Pictures } from '../pictures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createGit } from '../git';
 import { judgeToolUse, protectedPaths } from '../guard';
 import { createActivityActions, createInboxService, type InboxService } from '../inbox';
-import type { Logger } from '../log';
+import { silentLogger } from '../log';
 import { createSkipRecorder, type AwayLane } from '../trust';
 import { buildContextPack, compactionReinjection, LaneBrief } from '../briefing';
+import { pathsOf } from './not-now-match';
 import { readPair, takenFrom } from './claim-deadlock-pairs';
 import { DEADLOCK_DETAIL, DEADLOCK_TITLE } from './claim-deadlock';
 import { DEADLOCK_YIELD_AFTER_MS } from './claim-deadlock-rule';
@@ -132,18 +148,10 @@ let inbox: InboxService;
 let server: ReturnType<typeof serve>;
 let url: string;
 const git = createGit();
-/** The branch each test's workstream was pinned to at its first session, as the runner records it. */
-let workstreamBranch: string | null = 'main';
-/** The signal every session's waits listen to; a test aborts it to end the session. */
-let sessionAbort = new AbortController();
-/** One session's own stop, beside `sessionAbort`; a test aborts it to end only that session. */
-const sessionStops = new Map<string, AbortController>();
 /** The sessions of lanes nobody watches, with the recorder their questions are kept by. */
 const awaySessions = new Map<string, AwayLane>();
 /** Why the runner says each live session's handoff was asked for; a session it does not hold has none. */
 const handoffCauses = new Map<string, HandoffCause>();
-/** How long one request_claim call waits before answering "still waiting"; a test shortens it. */
-let claimWaitSliceMs = 60_000;
 /** Waits for the story rehearsals of these reports, as pictures does; a test replaces it. */
 let awaitRehearsals: Pictures['awaitRehearsals'];
 /** The handler's claim waits, which the daemon also hands the scheduler. */
@@ -154,20 +162,10 @@ let stopForgetting: () => void;
 let answerDeadlock: ReturnType<typeof createClaimDeadlockAnswers>;
 /** The workstreams the builder's answers cancelled, in order. */
 let cancelled: WorkstreamId[] = [];
-/** What bringing the base in before the migrations hazard answers; a test replaces it. */
-let takeMigrationsBase: MigrationsBase['take'];
-/** The workstreams the base was brought in for, in order. */
-let migrationsBaseTaken: WorkstreamId[] = [];
-/** What installing a lane's dependency change answers; a test replaces it. */
-let installDependencies: DependencyChanges['install'];
-/** The batches a dependency change was installed for, in order. */
-let dependencyInstalls: BatchId[] = [];
 /** The batches a lane asked to have its base merged into, in order. */
 let baseMerges: BatchId[] = [];
 /** The prerequisites the daemon was asked to start, in order. */
 let startedPrerequisites: TaskId[] = [];
-/** Holders the update drain has parked, as far as the claim waits are told. */
-let parkedHolders = new Set<WorkstreamId>();
 /** The clock a claim wait reads for a deadlock's age; a test moves it on. */
 let nowMs = 0;
 /** The title of the open work the fake judge says a proposal repeats; null answers that none does. */
@@ -195,34 +193,37 @@ const judge: Judge = {
   },
 };
 
-interface LogEntry {
-  readonly obj: object;
-  readonly msg: string | undefined;
+/** Puts a session in a lane nobody watches, whose questions are kept by the real skip recorder. */
+function watchNobody(
+  sessionId: SessionId,
+  workstreamId: WorkstreamId,
+  taskId: TaskId,
+  projectId: ProjectId,
+  block: AwayLane['block'],
+): void {
+  awaySessions.set(sessionId, {
+    skips: createSkipRecorder({ state, log: silentLogger }, { workstreamId, sessionId }),
+    taskId,
+    projectId,
+    block,
+  });
 }
-const logged: LogEntry[] = [];
-const capturingLogger: Logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: (obj, msg) => {
-    logged.push({ obj, msg });
-  },
-  child: () => capturingLogger,
-};
+
+/** The project's open Inbox cards of one kind. */
+function openCards(projectId: ProjectId, kind: InboxKind) {
+  return listInbox(state.db, { states: [InboxState.Open], projectId }).filter(
+    (i) => i.kind === kind,
+  );
+}
 
 const ToolContent = z.array(z.object({ type: z.string(), text: z.string() }));
 const JsonObject = z.record(z.string(), z.unknown());
 
 beforeEach(async () => {
-  logged.length = 0;
-  sessionAbort = new AbortController();
-  sessionStops.clear();
-  claimWaitSliceMs = 60_000;
   awaitRehearsals = () => Promise.resolve(true);
   nowMs = 0;
   repeatsTitle = null;
   judgeOff = false;
-  workstreamBranch = 'main';
   repo = createTempRepo();
   const test = createTestStore();
   close = test.close;
@@ -264,44 +265,30 @@ beforeEach(async () => {
     get waits() {
       return claimWaits;
     },
-    log: capturingLogger,
+    log: silentLogger,
   });
-  migrationsBaseTaken = [];
-  takeMigrationsBase = () => Promise.resolve({ kind: 'ready' });
-  dependencyInstalls = [];
   baseMerges = [];
   startedPrerequisites = [];
-  installDependencies = () =>
-    Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log', uncovered: [] });
-  parkedHolders = new Set();
-  claimWaits = new ClaimWaits({
-    onWait: () => undefined,
-    parked: (id) => parkedHolders.has(id),
-  });
+  claimWaits = new ClaimWaits();
   stopForgetting = forgetEndedYields(bus, claimWaits);
   const handler = createMcpHandler({
     protectedPaths: GUARDED,
     state,
     inbox,
     git,
-    log: capturingLogger,
+    log: silentLogger,
     judge,
     waitObserverFor: () => undefined,
     askedToHandOff: () => undefined,
     awayFor: (id) => awaySessions.get(id),
     handoffCauseOf: (id) => handoffCauses.get(id) ?? null,
-    sessionSignal: (id) => {
-      const own = sessionStops.get(id);
-      return own ? AbortSignal.any([sessionAbort.signal, own.signal]) : sessionAbort.signal;
-    },
+    sessionSignal: () => undefined,
     claimWaits,
     handOverClaim: (handover) => handOverEdits({ state, git }, handover),
     ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
     claimPollMs: 5,
     now: () => nowMs,
-    get claimWaitSliceMs() {
-      return claimWaitSliceMs;
-    },
+    claimWaitSliceMs: 60_000,
     startPrerequisite: (id) => {
       startedPrerequisites.push(id);
     },
@@ -315,16 +302,11 @@ beforeEach(async () => {
       takeStoryNotes: () => [],
     },
     migrationsBase: {
-      take: (id, signal) => {
-        migrationsBaseTaken.push(id);
-        return takeMigrationsBase(id, signal);
-      },
+      take: () => Promise.resolve({ kind: 'ready' }),
     },
     dependencyChanges: {
-      install: (batchId, signal) => {
-        dependencyInstalls.push(batchId);
-        return installDependencies(batchId, signal);
-      },
+      install: () =>
+        Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log', uncovered: [] }),
     },
     laneBaseMerges: {
       merge: (batchId) => {
@@ -395,12 +377,11 @@ async function seedSession(
       projectId: seeded.project.id,
       workstreamId: seeded.workstream.id,
       requests: areas.map((name) => ({ kind: 'area' as const, name })),
-      leaseExpiresAt: ctx.now,
       ...(seeded.areaScope ? { areaScope: seeded.areaScope } : {}),
     });
     patchWorkstream(ctx, seeded.workstream.id, null, {
       baseHead: head,
-      ...(workstreamBranch === null || worktree ? {} : { branch: workstreamBranch }),
+      ...(worktree ? {} : { branch: 'main' }),
     });
   });
   return { ...seeded, ...(await connectSession(seeded.workstream.id)) };
@@ -424,8 +405,6 @@ async function connectSession(workstreamId: WorkstreamId, provider: Provider = P
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   await client.connect(transport);
-  const stop = new AbortController();
-  sessionStops.set(session.id, stop);
   const call = async (name: string, args: Record<string, unknown>) => {
     const result = await client.callTool({ name, arguments: args });
     const text = ToolContent.parse(result.content)
@@ -437,12 +416,64 @@ async function connectSession(workstreamId: WorkstreamId, provider: Provider = P
       json: result.isError === true ? null : JsonObject.parse(JSON.parse(text)),
     };
   };
-  /** Ends this session only, as a lane stop or handoff does. */
-  const stopSession = (): void => {
-    stop.abort();
-  };
-  return { session, token, client, call, stopSession };
+  return { session, token, client, call };
 }
+
+const ContextMockups = z.object({
+  mockups: z.array(z.object({ image: z.object({ lanePath: z.string().nullable() }) })),
+});
+
+describe('get_context', () => {
+  it('writes nothing into the checkout and names only a mock-up picture that is there', async () => {
+    const s = await seedSession();
+    const bytes = Buffer.from('a picture');
+    const storedPath = join(mkdtempSync(join(tmpdir(), 'mcp-mockup-')), 'home.png');
+    writeFileSync(storedPath, bytes);
+    const file = {
+      name: 'mockup-home.png',
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      storedPath,
+      description: 'the home screen',
+    };
+    state.write((ctx) => {
+      const { shape } = insertPlanSession(ctx, {
+        projectId: s.project.id,
+        title: 'Home',
+        origin: 'app',
+        tabPosition: null,
+      });
+      const picture = insertShapeFile(ctx, {
+        shapeId: shape.id,
+        name: 'home.png',
+        mediaType: 'image/png',
+        size: bytes.length,
+        storedPath,
+      });
+      const mockup = insertShapeAttachment(ctx, {
+        shapeId: shape.id,
+        kind: 'image',
+        key: 'home',
+        body: picture.id,
+        goalId: null,
+        taskId: null,
+      });
+      setShapeAttachmentApproved(ctx, shape.id, mockup.id, true);
+      linkShapeAttachments(ctx, shape.id, 'home', { taskId: s.task.id });
+      insertTaskAttachment(ctx, s.task.id, { ...file, mediaType: 'image/png' });
+    });
+    const lanePath = async () =>
+      ContextMockups.parse((await s.call('get_context', {})).json).mockups[0]?.image.lanePath;
+
+    expect(await lanePath()).toBeNull();
+    expect(existsSync(join(repo.path, '.10db'))).toBe(false);
+
+    mkdirSync(join(repo.path, '.10db/attachments'), { recursive: true });
+    writeFileSync(join(repo.path, '.10db/attachments/mockup-home.png'), 'another file');
+    writeFileSync(join(repo.path, '.10db/attachments/mockup-home-2.png'), bytes);
+    expect(await lanePath()).toBe('.10db/attachments/mockup-home-2.png');
+  });
+});
 
 describe('MCP auth', () => {
   it('rejects a missing token and an ended session', async () => {
@@ -690,6 +721,7 @@ describe('edits left behind in a shared checkout', () => {
         moveProject: () => undefined,
         cancelSignInRepair: () => Promise.resolve(),
         restoreWorktree: () => Promise.resolve(),
+        restoreProjectFields: () => Promise.resolve(),
         forgetClaimDeadlock: (a, b) => {
           const found = state.write((ctx) => dropPair(ctx, a, b));
           if (!found) throw new ConflictError('This claim deadlock has no record any more');
@@ -716,7 +748,6 @@ describe('edits left behind in a shared checkout', () => {
         projectId: alpha.project.id,
         workstreamId: alpha.workstream.id,
         requests: [{ kind: 'area', name: 'web' }],
-        leaseExpiresAt: ctx.now,
       });
     });
     expect(takenFrom(state.db, alpha.workstream.id).map((record) => record.to)).toEqual([
@@ -819,7 +850,7 @@ describe('claim records after a task ends or the daemon stops', () => {
       transitionWorkstream(ctx, id, { to: WorkstreamState.Cancelled, fence: null }),
     );
 
-  it('withdraws the wait and deadlock cards a stopped daemon left and clears its notices, keeping other cards', () => {
+  it('withdraws the deadlock cards a stopped daemon left and clears its notices, keeping other cards', () => {
     const waiter = seedWorkstream(base, { repoPath: repo.path, title: 'Waiter' });
     const card = (title: string, detail: Record<string, Json>) =>
       state.write((ctx) =>
@@ -837,7 +868,6 @@ describe('claim records after a task ends or the daemon stops', () => {
           targets: [],
         }),
       );
-    const waitCard = card('Waiting for api', { waitingFor: 'api' });
     const deadlock = card(DEADLOCK_TITLE, {
       [DEADLOCK_DETAIL]: { choices: [] },
     });
@@ -854,8 +884,7 @@ describe('claim records after a task ends or the daemon stops', () => {
     withdrawStaleClaimWaits(state, inbox);
 
     expect(getWorkstreamRow(state.db, waiter.workstream.id).notice).toBeNull();
-    const stateOf = (id: typeof waitCard.id) => getInboxItem(state.db, id).state;
-    expect(stateOf(waitCard.id)).toBe(InboxState.Cancelled);
+    const stateOf = (id: typeof deadlock.id) => getInboxItem(state.db, id).state;
     expect(stateOf(deadlock.id)).toBe(InboxState.Cancelled);
     expect(stateOf(unrelated.id)).toBe(InboxState.Open);
   });
@@ -910,11 +939,7 @@ describe('wait_on_prerequisite for a commit', () => {
   it('carries on, adding no prerequisite, when the commit is already on the run’s batch branch', async () => {
     const copy = createTempRepo();
     try {
-      const git = (...args: string[]) =>
-        execFileSync('git', ['-C', copy.path, ...args], {
-          env: isolatedGitEnv(),
-          encoding: 'utf8',
-        }).trim();
+      const git = (...args: string[]) => gitIn(copy.path, ...args);
       // The batch's branch holds the commit; the copy's own branch (main) does not.
       const s = await seedSession(['api'], { path: copy.path, branch: 'batch/greetings' });
       const commit = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'The readers');
@@ -1096,10 +1121,7 @@ describe('a proposal that repeats open work', () => {
         areas: ['api'],
       }),
     );
-    const proposalCards = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
-        (i) => i.kind === 'proposal',
-      );
+    const proposalCards = () => openCards(project.id, 'proposal');
     const propose = (s: typeof a, opId: string, title: string) =>
       s.call('propose', {
         opId,
@@ -1144,13 +1166,20 @@ describe('a proposal that repeats open work', () => {
   });
 });
 
+describe('the paths a text names', () => {
+  it('drops the full stop that ends a sentence and keeps a dot segment', () => {
+    expect([...pathsOf('Read ~/Projects/agent-os. Then src/a/..')]).toEqual([
+      '~/Projects/agent-os',
+      'src/a/..',
+    ]);
+    expect([...pathsOf('As https://github.com/o/r/pull/12 says')]).toEqual([]);
+  });
+});
+
 describe('a proposal that overlaps work the builder answered Not Now', () => {
   it('holds a reworded ask of the other kind with the earlier answer and no card, and still raises different work', async () => {
     const lane = await seedSession(['api']);
-    const proposalCards = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
-        (i) => i.kind === 'proposal',
-      );
+    const proposalCards = () => openCards(lane.project.id, 'proposal');
     const first = await lane.call('propose', {
       opId: 'held-first',
       kind: 'new_task',
@@ -1203,10 +1232,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
   it('holds a narrower prerequisite that shares its words with no card, and still files one that overlaps nothing', async () => {
     const lane = await seedSession(['api']);
     const other = await seedSession(['api'], undefined, { project: lane.project, title: 'Lane B' });
-    const proposalCards = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
-        (i) => i.kind === 'proposal',
-      );
+    const proposalCards = () => openCards(lane.project.id, 'proposal');
     const first = await lane.call('propose', {
       opId: 'not-now-first',
       kind: 'new_task',
@@ -1300,15 +1326,9 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
     // With no judge a report_blocked is never refused: a step that is really blocked still stops.
     const blocked: string[] = [];
-    awaySessions.set(lane.session.id, {
-      skips: createSkipRecorder(
-        { state, log: capturingLogger },
-        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
-      ),
-      taskId: lane.task.id,
-      projectId: lane.project.id,
-      block: (reason) => blocked.push(reason),
-    });
+    watchNobody(lane.session.id, lane.workstream.id, lane.task.id, lane.project.id, (reason) =>
+      blocked.push(reason),
+    );
     // A call 10db's judge only doubted names no limit: the run finishes without it and never waits on the builder.
     state.write((ctx) => {
       recordSkip(ctx, {
@@ -1354,15 +1374,9 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
     // A later session of the same step, after a handoff, is still blocked by what an earlier one skipped.
     const next = await connectSession(lane.workstream.id);
-    awaySessions.set(next.session.id, {
-      skips: createSkipRecorder(
-        { state, log: capturingLogger },
-        { workstreamId: lane.workstream.id, sessionId: next.session.id },
-      ),
-      taskId: lane.task.id,
-      projectId: lane.project.id,
-      block: (reason) => blocked.push(reason),
-    });
+    watchNobody(next.session.id, lane.workstream.id, lane.task.id, lane.project.id, (reason) =>
+      blocked.push(reason),
+    );
     const later = await next.call('report_blocked', { reason: 'make gate was skipped.' });
     expect(later.json).toMatchObject({ ok: true });
   });
@@ -1416,10 +1430,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
   it('files a prerequisite once, and asks the builder once, filing nothing, for a prerequisite of that prerequisite', async () => {
     const root = await seedSession(['api']);
     const other = await seedSession(['api'], undefined, { project: root.project, title: 'Lane B' });
-    const proposalCards = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: root.project.id }).filter(
-        (i) => i.kind === 'proposal',
-      );
+    const proposalCards = () => openCards(root.project.id, 'proposal');
     const prerequisite = (s: Pick<typeof root, 'call'>, opId: string, title: string) =>
       s.call('propose', {
         opId,
@@ -1458,15 +1469,9 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     });
     const linkLane = await connectSession(ownLane.id);
     const blocked: string[] = [];
-    awaySessions.set(linkLane.session.id, {
-      skips: createSkipRecorder(
-        { state, log: capturingLogger },
-        { workstreamId: ownLane.id, sessionId: linkLane.session.id },
-      ),
-      taskId: link.id,
-      projectId: root.project.id,
-      block: (reason) => blocked.push(reason),
-    });
+    watchNobody(linkLane.session.id, ownLane.id, link.id, root.project.id, (reason) =>
+      blocked.push(reason),
+    );
     const first = await prerequisite(
       linkLane,
       'chain-link-3',
@@ -1483,10 +1488,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     // Four prerequisite proposals in all, one task filed, no proposal card and one question.
     expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
     expect(proposalCards()).toEqual([]);
-    const questions = listInbox(state.db, {
-      states: [InboxState.Open],
-      projectId: root.project.id,
-    }).filter((i) => i.kind === 'question');
+    const questions = openCards(root.project.id, 'question');
     expect(questions).toHaveLength(1);
     expect(blocked).toHaveLength(2);
     const [question] = questions;
@@ -1513,19 +1515,10 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
     });
     const blocked: string[] = [];
-    awaySessions.set(lane.session.id, {
-      skips: createSkipRecorder(
-        { state, log: capturingLogger },
-        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
-      ),
-      taskId: lane.task.id,
-      projectId: lane.project.id,
-      block: (reason) => blocked.push(reason),
-    });
-    const questions = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
-        (i) => i.kind === 'question',
-      );
+    watchNobody(lane.session.id, lane.workstream.id, lane.task.id, lane.project.id, (reason) =>
+      blocked.push(reason),
+    );
+    const questions = () => openCards(lane.project.id, 'question');
     const tasksAtStart = listTasks(state.db, lane.project.id).length;
 
     const repeated = await lane.call('propose', {
@@ -1645,10 +1638,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
   it('replays the Ampsio writer fence of 2026-12-06 with no judge: one task, and one card for a repeated optional ask', async () => {
     judgeOff = true;
     const lane = await seedSession(['api']);
-    const proposalCards = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
-        (i) => i.kind === 'proposal',
-      );
+    const proposalCards = () => openCards(lane.project.id, 'proposal');
     const tasksAtStart = listTasks(state.db, lane.project.id).length;
     const ask = (opId: string, title: string, prerequisite: boolean) =>
       lane.call('propose', {
@@ -1691,19 +1681,14 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
   it('files the prerequisite a lane question names, and waits on it, when its choice is picked', async () => {
     const lane = await seedSession(['api']);
-    awaySessions.set(lane.session.id, {
-      skips: createSkipRecorder(
-        { state, log: capturingLogger },
-        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
-      ),
-      taskId: lane.task.id,
-      projectId: lane.project.id,
-      block: () => undefined,
-    });
-    const questions = () =>
-      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
-        (i) => i.kind === 'question',
-      );
+    watchNobody(
+      lane.session.id,
+      lane.workstream.id,
+      lane.task.id,
+      lane.project.id,
+      () => undefined,
+    );
+    const questions = () => openCards(lane.project.id, 'question');
     const tasksAtStart = listTasks(state.db, lane.project.id).length;
     const title = 'Add a tenant-scoped write fence';
     const ask = {
@@ -1761,6 +1746,20 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     );
     expect(assumed.json?.['note']).toContain(`wait_on_prerequisite with taskId ${filed?.id ?? ''}`);
     expect(filed).toBeDefined();
+
+    // Parking can't be the assumption: the lane would be told to go on and nothing would be parked.
+    const parked = await lane.call('ask_human', {
+      ...ask,
+      opId: 'fence-ask-3',
+      question: 'The export needs its schema settled. Carry on?',
+      options: [
+        { label: 'Use the old schema', description: 'Keep going' },
+        { label: 'Park this task', description: 'Leave it' },
+      ],
+      assume: 'Park this task',
+      undo: 'Nothing to undo',
+    });
+    expect(parked.isError).toBe(true);
   });
 
   it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {
@@ -1787,6 +1786,80 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(answer.json).toMatchObject({ taskId: owner.task.id });
     expect(answer.json?.['note']).toContain('was cancelled');
     expect(listTasks(state.db, owner.project.id)).toHaveLength(tasksAtStart);
+  });
+});
+
+describe('what a lane may file by itself', () => {
+  it('files a problem only for a harm it can show, and counts only what it filed', async () => {
+    const lane = await seedSession(['api']);
+    const atStart = listTasks(state.db, lane.project.id).length;
+    const filedNow = () => listTasks(state.db, lane.project.id).length - atStart;
+    const file = (opId: string, more: Readonly<Record<string, string>>) =>
+      lane.call('file_follow_up', {
+        opId,
+        title: `The import keeps every row ${opId}`,
+        description: 'Start in src/api/import.ts.',
+        ...more,
+      });
+
+    // More calls than a step may file: one that files nothing is not counted.
+    for (let i = 0; i <= MAX_FOLLOW_UPS; i += 1) {
+      const answer = await file(`bar-none-${String(i)}`, i % 2 === 0 ? {} : { harm: 'none' });
+      expect(answer.json).toMatchObject({ taskId: null });
+      expect(answer.json?.['note']).toContain('10db filed nothing');
+    }
+    const unshown = await file('bar-unshown', { harm: 'lost_work' });
+    expect(unshown.isError).toBe(true);
+    expect(unshown.text).toContain('evidence');
+    expect(filedNow()).toBe(0);
+
+    const evidence = 'Importing a file of 3 rows stores 2; seen in the gate output.';
+    const filed = await file('bar-shown', { harm: 'lost_work', evidence });
+    const task = getTask(state.db, TaskId.parse(filed.json?.['taskId']));
+    expect(task.description).toContain(evidence);
+    expect(filedNow()).toBe(1);
+    const filedBy = (id: string) =>
+      listEventsAfter(state.db, 0, 10_000).find(
+        (e) => e.type === EventType.TaskCreated && e.entityId === id,
+      )?.data['filedBy'];
+    expect(filedBy(task.id)).toBe(TaskFiledBy.FollowUp);
+
+    // What the builder asked for needs no harm and is theirs, but only in words they really wrote.
+    const asked = { builderAsked: 'File the  rename as a follow-up' };
+    expect((await file('bar-claimed', asked)).isError).toBe(true);
+    // An agent's answer on the task, or a message marked as an agent's, holds the words and is not the builder's.
+    const words = 'Looks good. File the rename as a follow-up, please.';
+    const { item } = inbox.ask({
+      projectId: lane.project.id,
+      workstreamId: lane.workstream.id,
+      sessionId: lane.session.id,
+      kind: 'question',
+      title: 'Anything else?',
+      body: 'Anything else?',
+      options: [{ label: 'Yes', description: 'See the note' }],
+      recommendation: null,
+      category: QuestionCategory.Other,
+      urgency: 'normal',
+      detail: null,
+      signal: new AbortController().signal,
+    });
+    inbox.answer(item.id, { choice: 'Yes', note: words }, Answerer.Agent);
+    state.write((ctx) =>
+      insertBuilderMessage(ctx, lane.task.id, { body: fromAgent(words), files: [] }),
+    );
+    expect((await file('bar-agent', asked)).isError).toBe(true);
+    state.write((ctx) => insertBuilderMessage(ctx, lane.task.id, { body: words, files: [] }));
+    const theirs = TaskId.parse((await file('bar-asked', asked)).json?.['taskId']);
+    expect(filedBy(theirs)).toBeUndefined();
+    expect(filedNow()).toBe(2);
+
+    const proposal = { kind: 'new_task', title: 'Reword the import note', body: 'It is unclear.' };
+    const dropped = await lane.call('propose', { ...proposal, opId: 'bar-propose' });
+    expect(dropped.json).toMatchObject({ taskId: null });
+    expect(dropped.json?.['note']).toContain('10db filed nothing');
+    // The question above is the only card: filing raises none.
+    expect(listInbox(state.db, { projectId: lane.project.id }).map((c) => c.id)).toEqual([item.id]);
+    expect(filedNow()).toBe(2);
   });
 });
 

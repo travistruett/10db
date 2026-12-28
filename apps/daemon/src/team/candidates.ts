@@ -15,7 +15,7 @@ import {
   getGoal,
   getProject,
   getTask,
-  listTasks,
+  listOpenTasks,
   listWorkstreams,
   type DbReader,
 } from '@10db/db';
@@ -53,7 +53,9 @@ export function proposeCandidates(
   if (goalId !== undefined && getGoal(db, goalId).projectId !== projectId) {
     throw new InvalidError(`Goal ${goalId} is not in this project`);
   }
-  const tasks = listTasks(db, projectId).filter((t) => goalId === undefined || t.goalId === goalId);
+  const tasks = listOpenTasks(db, projectId).filter(
+    (t) => goalId === undefined || t.goalId === goalId,
+  );
   const plans = new Map<TaskId, StepPlanDto>();
   const planErrors = new Map<TaskId, string>();
   const ruledOut = new Map<TaskId, string>();

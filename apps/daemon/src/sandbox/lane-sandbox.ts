@@ -26,12 +26,7 @@ import {
   type GateContainerEngine,
   type GateContainerWork,
 } from './gate-container-work';
-import {
-  endSessionContainers,
-  socketEngine,
-  type ContainerEngine,
-  type EngineContainer,
-} from './lane-containers';
+import { endSessionContainers, socketEngine, type EngineContainer } from './lane-containers';
 import { claudeProtectedPaths, SYSTEM_DOC_ROOTS, type FileAccessContext } from './file-access';
 import {
   sandboxMcpServers,
@@ -94,7 +89,7 @@ import {
   type YourMcpServer,
 } from './your-mcp-launch';
 
-/** `env` with `PORT` and the app address set for a copy setup's port, left as it is for any other session. */
+/** `env` with `PORT` and the app address set for a pass's app port, left as it is for any other session. */
 function withAppPort(
   env: Readonly<Record<string, string>>,
   port: number | null,
@@ -285,7 +280,7 @@ export interface LaneSessionInput {
   readonly onComposeStacks?: (stacks: readonly ComposeStack[]) => void;
   /** The copy the session's batch runs in (`copyIdForBatch`); absent or null for any other session. */
   readonly copyId?: CopyId | null;
-  /** The port 10db picked for the pass's copy app, set as `PORT` and the app address for a copy's setup session. */
+  /** The port 10db picked for the pass's copy app, set as `PORT` and the app address for a pass's QA step that starts it. */
   readonly appPort?: number | null;
   /**
    * The pictures pasted into the lane's task's thread, which its file tools may read though the data
@@ -394,11 +389,6 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    * in the session's own copy.
    */
   readonly worktreeRoot: string;
-  /**
-   * The container engine behind a session's Docker sockets, which its end stops containers through;
-   * the engine's own sockets by default. Tests pass a fake.
-   */
-  readonly containers?: (sockets: readonly string[]) => ContainerEngine;
   /**
    * The engine behind a session's Docker sockets as the end of its marked `docker compose exec` and
    * `run` commands reaches it (`stopGateContainerWork`); the engine's own sockets by default. Tests
@@ -722,7 +712,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
         // copy, is stopped (never removed). One tied only to a folder others share is named in the
         // log, since the builder runs their own containers there; so is a compose stack in the
         // checkout, which the task's later steps reuse and a read-only step could not start again.
-        const engine = docker === null ? null : (deps.containers ?? socketEngine)(docker.sockets);
+        const engine = docker === null ? null : socketEngine(docker.sockets);
         const ownCopy =
           input.copyId != null ||
           isEqualOrUnder(checkout, deps.worktreeRoot) ||
@@ -801,7 +791,6 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           ...(input.allowUnsandboxedCommands === true ? { allowUnsandboxedCommands: true } : {}),
           checkout,
           tmpDir,
-          home: deps.home,
           protectedReads: protectedList,
           secretFiles: access.checkoutSecrets,
           setupSecrets,
@@ -940,7 +929,6 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           env: input.env,
           copyId: input.copyId ?? null,
           copyName: deps.copyName ?? noCopyName,
-          checkouts: input.checkouts,
           servers: input.mcpServers,
           ...(deps.log === undefined ? {} : { log: deps.log }),
           ...(deps.clock === undefined ? {} : { clock: deps.clock }),
@@ -1193,7 +1181,6 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           env: input.env,
           copyId: input.copyId ?? null,
           copyName: deps.copyName ?? noCopyName,
-          checkouts: input.checkouts,
           servers: input.projectStdio,
           ...(deps.log === undefined ? {} : { log: deps.log }),
           ...(deps.clock === undefined ? {} : { clock: deps.clock }),

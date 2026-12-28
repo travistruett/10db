@@ -1,9 +1,9 @@
 import { PassLackKind, type PassLackDto, type PassStartDto } from '@10db/contracts';
-import { Anchor, Text } from '@mantine/core';
+import { Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { GridLine } from '../../shell/line-grid';
 import { SettingsSectionKey } from '../settings/sections';
+import { SettingsLink } from '../settings/settings-link';
 
 export interface StartLinesProps {
   readonly start: PassStartDto;
@@ -67,14 +67,7 @@ export function StartLines({ start }: StartLinesProps) {
           }
           link={
             lack.section === null ? undefined : (
-              <Anchor
-                size="sm"
-                renderRoot={(props) => (
-                  <Link {...props} to="/settings/$section" params={{ section: lack.section }} />
-                )}
-              >
-                {lack.fix}
-              </Anchor>
+              <SettingsLink section={lack.section}>{lack.fix}</SettingsLink>
             )
           }
         />

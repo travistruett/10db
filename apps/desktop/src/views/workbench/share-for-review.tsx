@@ -15,6 +15,7 @@ import { snapshotLabel } from './review-snapshot';
 import { ShareForm, type ShareTarget } from './share-form';
 import { ShareBuilding, ShareGone, ShareReady } from './share-progress';
 import { START_OVER_ASK } from './start-over-ask';
+import { ModalActions } from '../../shell/modal-actions';
 
 /**
  * Share for Review: the form, the three steps while the link's app comes up, and the address once it is Ready,
@@ -192,7 +193,7 @@ function SnapshotChooser({
           </Button>
         </Group>
       ))}
-      <Group justify="flex-end">
+      <ModalActions>
         <Button
           onClick={() => {
             onChoose('form');
@@ -200,7 +201,7 @@ function SnapshotChooser({
         >
           New snapshot
         </Button>
-      </Group>
+      </ModalActions>
     </>
   );
 }

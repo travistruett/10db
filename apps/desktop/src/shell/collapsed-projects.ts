@@ -3,7 +3,6 @@ import { z } from 'zod';
 // The projects and sessions the builder folded away in a panel, kept per window in `localStorage` under a key of
 // their own. The read and the write are the only effects, each in try/catch.
 
-/** Sessions' stored key. */
 export const SESSIONS_COLLAPSED_KEY = 'tendb.sessions.collapsed';
 /** The sessions folded over those nested in them, by row key. */
 export const SESSIONS_FOLDED_KEY = 'tendb.sessions.folded';

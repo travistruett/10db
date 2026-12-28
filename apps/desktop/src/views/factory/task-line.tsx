@@ -1,4 +1,4 @@
-import { endedOnBranch, RunStopState, WorkstreamState } from '@10db/contracts';
+import { endedOnBranch, RunStopState, WorkstreamState, STEP_LABEL } from '@10db/contracts';
 import { Badge, Box, Tooltip, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { RunWithSteps } from '../../daemon/run-steps';
@@ -7,8 +7,7 @@ import { heldWords } from '../board/task-state';
 import { ClippedText } from './clipped-text';
 import classes from './factory-overview.module.css';
 import { ModelBadge, StepProgress, stepLabel } from './stacked-bar';
-import { StatusDot } from './status-dot';
-import { STEP_LABEL } from './task-rows';
+import { StatusDot } from '../../shell/status-dot';
 
 const S = WorkstreamState;
 

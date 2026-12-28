@@ -12,6 +12,12 @@ const MAX_PX = 760;
 const FULL_UNDER_PX = 640;
 
 /**
+ * How much of the surface the drawer covers from the right, for a view that keeps clear of it: a CSS length to use
+ * inside a container (`container-type: inline-size`) as wide as the surface.
+ */
+export const SURFACE_DRAWER_COVERS = `clamp(${String(MIN_PX)}px, 50cqw, ${String(MAX_PX)}px)`;
+
+/**
  * A slide-out drawer from the content surface's right edge: half the surface (480 to 760 px, all of it
  * when the surface is under 640), in the surface's own tone with a hairline left edge. It is not modal:
  * the view beside it stays usable. A click outside leaves it open unless `closeOnClickOutside` is set;

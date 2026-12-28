@@ -105,11 +105,6 @@ export const batchStallKey = (id: BatchId): string => `stuck:batch:${id}`;
 /** The app setting that holds when the builder last answered a stall's card Keep Waiting. */
 export const stallKeptKey = (stallKey: string): string => `stall_kept:${stallKey}`;
 
-const ACTIVE: ReadonlySet<string> = new Set([
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-]);
 const MOVING_BATCH: ReadonlySet<string> = new Set([BatchState.Shipping, BatchState.Cutting]);
 
 /** `ms` as whole minutes: "1 minute", "25 minutes". */
@@ -251,7 +246,6 @@ export function findStalls(input: StallInput): Stall[] {
   for (const [id, s] of runStalls) if (!folded.has(id)) stalls.push(s);
 
   for (const run of input.active) {
-    if (!ACTIVE.has(run.state)) continue;
     const { gate, wait } = run;
     // Waiting its turn for a gate is not idle, however long the gate ahead runs.
     if (wait !== undefined && wait !== null && !wait.endless && UNCOUNTED_WAITS.has(wait.kind))

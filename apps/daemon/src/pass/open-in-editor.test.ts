@@ -5,10 +5,6 @@ import { ConflictError, InvalidError } from '@10db/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { fileInCopy, pathInFolder } from './open-in-editor';
 
-// Value: protects=Open in Editor on a turn's file opens only a file inside the pass's copy;
-// fails_when=a path that is absolute, climbs out with `..` or links out is opened, or a deleted file is sent on;
-// why_new=core: the sandbox's edge, a builder-facing route that names a path;
-// no_claim=the editor opens or honours the line.
 describe('fileInCopy', () => {
   const root = mkdtempSync(join(tmpdir(), 'file-in-copy-'));
   const copy = join(root, 'copy');

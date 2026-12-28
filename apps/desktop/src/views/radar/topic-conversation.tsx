@@ -3,9 +3,10 @@ import {
   type ChatDto,
   type ConversationItemDto,
   type Effort,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { Alert, Box, Group, Text } from '@mantine/core';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { ModelMenu } from '../../conversation/model-menu';
@@ -14,13 +15,13 @@ import { ConversationLayout } from '../../conversation/conversation-layout';
 import { hasContent, type Draft } from '../../conversation/drafts';
 import type { ConversationEntry } from '../../conversation/entry';
 import { itemEntries } from '../../conversation/item-entries';
+import { streamingOf } from '../../conversation/live-items';
 import {
   DockedAsk,
   PermissionRequest,
   pendingAsks,
   useConversationCards,
 } from '../../conversation/permission-request';
-import type { Streaming } from '../../conversation/working-line';
 import { useChatModels, usePatchChat } from '../../daemon/chat-queries';
 import {
   useConversation,
@@ -34,39 +35,6 @@ import { useDaemonStatus } from '../../daemon/provider';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { DockedWorkChoice } from './docked-work-choice';
 import { draftKey, useSessionDraft } from '../sessions/session-drafts';
-
-/** What a docked conversation says about itself, and which setup message it hides. */
-export interface DockedCopy {
-  /** The conversation region's name. */
-  readonly label: string;
-  /** 10db's own setup message, which the builder did not write: the first message and nothing else. */
-  readonly setup: RegExp;
-  /** What the composer asks, given the agent's name when known. */
-  readonly placeholder: (assistant: string | null) => string;
-  /** What shows above the first reply; null for nothing. */
-  readonly intro: ((assistant: string | null) => ReactNode) | null;
-  /** The model chip in the composer, for a conversation the builder may run on another model. */
-  readonly modelChip: boolean;
-}
-
-export const TOPIC_COPY: DockedCopy = {
-  label: 'New Topic conversation',
-  setup: /^New Topic draft/,
-  placeholder: (assistant) =>
-    assistant === null ? 'Ask about this topic' : `Ask ${assistant} about this topic`,
-  intro: (assistant) => (
-    <Box px="md" pt="md">
-      <Text size="sm" c="var(--mantine-color-bright)">
-        Ask for suggestions: measures, files to read first, sources or a rhythm.
-      </Text>
-      <Text size="xs" c="dimmed" mt={6}>
-        {assistant ?? 'It'} proposes in its reply and writes a field into the form only after you
-        agree.
-      </Text>
-    </Box>
-  ),
-  modelChip: true,
-};
 
 /** The Sessions model chip for a docked chat: a change takes effect between turns. */
 export function DockedModel({
@@ -111,31 +79,22 @@ export function DockedModel({
   );
 }
 
-const WORKING_STATES: ReadonlySet<string> = new Set([
-  'starting',
-  'running',
-  'waiting_card',
-  'stopping',
-]);
-
 /**
  * A chat docked beside a Radar page, drawn without the session's own bar. New Topic's is a Plan-style chat in
  * the draft's first project: the agent suggests, the builder agrees, and an agreed field is written into the
- * form. A report's or a finding's is an ordinary chat about it. Either hides its setup message.
+ * form. It hides its setup message.
  */
 export function TopicConversation({
   chat,
   assistant,
-  copy = TOPIC_COPY,
 }: {
   readonly chat: ChatDto;
   /** Claude or Codex; null while unknown. */
   readonly assistant: string | null;
-  readonly copy?: DockedCopy;
 }) {
-  /** Hides the setup message; every other item is the conversation kit's to draw. */
+  /** Hides 10db's own setup message, which the builder did not write; the conversation kit draws the rest. */
   const ownItem = (item: ConversationItemDto): ConversationEntry | null | undefined =>
-    item.kind === 'message' && copy.setup.test(item.text) ? null : undefined;
+    item.kind === 'message' && item.text.startsWith('New Topic draft') ? null : undefined;
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items, loading } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
@@ -148,7 +107,7 @@ export function TopicConversation({
   const asks = pendingAsks(open);
   const [sendError, setSendError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
-  const working = WORKING_STATES.has(conversation.state);
+  const working = IN_TURN_STATES.has(conversation.state);
   const caps = conversation.capabilities;
   const post = async (d: Draft): Promise<void> => {
     await send.mutateAsync({
@@ -173,15 +132,7 @@ export function TopicConversation({
     own: ownItem,
   });
   const ended = conversation.state === ConversationState.EndedError;
-  const lastLive = [...live.values()].at(-1);
-  const streaming: Streaming =
-    lastLive === undefined
-      ? null
-      : lastLive.kind === 'agent_message'
-        ? 'text'
-        : lastLive.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
+  const { streaming } = streamingOf(live, new Set(items.map((item) => item.id)));
   const phase = composerPhase({
     state: conversation.state,
     hasText: hasContent(draft),
@@ -192,7 +143,7 @@ export function TopicConversation({
   });
   return (
     <ConversationLayout
-      label={copy.label}
+      label="New Topic conversation"
       footer={
         <>
           <WorkingLine conversation={conversation} streaming={streaming} agentLabel={caps.label} />
@@ -220,8 +171,18 @@ export function TopicConversation({
                 setDraft(next);
               }}
               capabilities={caps}
-              phase={working ? phase : { ...phase, placeholder: copy.placeholder(assistant) }}
-              {...(copy.modelChip && caps.modelSwitch !== 'none'
+              phase={
+                working
+                  ? phase
+                  : {
+                      ...phase,
+                      placeholder:
+                        assistant === null
+                          ? 'Ask about this topic'
+                          : `Ask ${assistant} about this topic`,
+                    }
+              }
+              {...(caps.modelSwitch !== 'none'
                 ? {
                     modelControl: (
                       <DockedModel
@@ -265,7 +226,17 @@ export function TopicConversation({
           <PageLoading shape={PageLoadingShape.Lines} label="Loading the conversation" />
         </Box>
       ) : null}
-      {agentSpoke || copy.intro === null ? null : copy.intro(assistant)}
+      {agentSpoke ? null : (
+        <Box px="md" pt="md">
+          <Text size="sm" c="var(--mantine-color-bright)">
+            Ask for suggestions: measures, files to read first, sources or a rhythm.
+          </Text>
+          <Text size="xs" c="dimmed" mt={6}>
+            {assistant ?? 'It'} proposes in its reply and writes a field into the form only after
+            you agree.
+          </Text>
+        </Box>
+      )}
       <ConversationList
         entries={entries}
         highlight={null}

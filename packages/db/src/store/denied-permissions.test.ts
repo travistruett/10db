@@ -47,7 +47,8 @@ function answer(id: ReturnType<typeof permissionCard>['id'], choice: string, not
 }
 
 describe('deniedPermissionsForWorkstream', () => {
-  it('lists the calls the builder denied for the workstream, oldest first, with their notes', () => {
+  it('lists the calls denied for the workstream, oldest first, with their notes and who denied them', () => {
+    const given = { answerer: Answerer.Builder };
     const project = seedProject(store);
     const ws = mintId('Workstream');
     const first = permissionCard(project.id, ws, 'yes > /dev/null &');
@@ -55,8 +56,8 @@ describe('deniedPermissionsForWorkstream', () => {
     answer(first.id, 'deny', 'no CPU load');
     answer(second.id, 'deny');
     expect(deniedPermissionsForWorkstream(store.db, ws)).toEqual([
-      { toolName: 'Bash', summary: 'yes > /dev/null &', note: 'no CPU load' },
-      { toolName: 'WebFetch', summary: 'curl https://example.com', note: null },
+      { toolName: 'Bash', summary: 'yes > /dev/null &', note: 'no CPU load', given },
+      { toolName: 'WebFetch', summary: 'curl https://example.com', note: null, given },
     ]);
   });
 

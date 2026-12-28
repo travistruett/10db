@@ -51,7 +51,7 @@ flowchart LR
 Every command an agent runs, and everything that command starts, runs inside macOS's kernel sandbox
 (Seatbelt). For a task's agent the sandbox is always on; there is no switch to forget. A Claude Code lane runs
 under Anthropic's [`sandbox-runtime`](https://github.com/anthropics/sandbox-runtime); a Codex lane runs under
-Codex's own Seatbelt sandbox, which 10db builds from the same rules, with the gaps listed below.
+Codex's own Seatbelt sandbox, which 10db gives the same paths and hosts, with the gaps listed below.
 
 Inside it, an agent:
 
@@ -62,7 +62,8 @@ Inside it, an agent:
 - **writes**, from its commands, only its checkout and its own temporary folder. Package caches are per agent and deleted
   afterwards, so one agent can't plant code that another later runs.
 - **sees no credentials.** Its environment is rebuilt from an allowlist: no GitHub token, no SSH agent,
-  no cloud keys.
+  no cloud keys. Under Claude Code, and in every check, it can't read the environment of your other running programs
+  either (see what it doesn't cover).
 - **reaches, from its commands, only the project's allowed hosts.** Every other connection goes to a proxy
   that refuses it.
 - **can't touch git's internals.** `.git` is read-only to every agent, for every project, so it can't move
@@ -158,11 +159,15 @@ and loads none of the project's settings or hooks into it.
 - **No open ports by default.** 10db listens only on `127.0.0.1`, so nothing off your Mac can reach it.
 - **Sharing your Mac is off until you turn it on.** Share this Mac puts 10db on your Tailscale network
   through `tailscale serve`: HTTPS, your tailnet only, never the public internet. Only paired devices get in,
-  each with its own token. **A paired device can do what the 10db window can**, except connect review
-  links, and it can pair another device. **A device token doesn't expire**; it works until you revoke the
-  device, which closes its connections at once. A laptop keeps its token in the login Keychain; a phone keeps
-  it in the browser's storage for the 10db page. Treat a paired phone as a key to 10db, and revoke it if you
-  lose it.
+  each with its own token. **A paired device can do what the 10db window can**, running commands on your Mac
+  included, and it can pair another device. Three things stay with the window on the Mac: the Cloudflare sign-in that
+  sets up review links, getting the Mac's certificate and turning Tailscale on. **A device token doesn't expire**; it
+  works until you revoke the device, which closes its connections at once. A laptop keeps its token in the login
+  Keychain; a phone keeps it in the browser's storage for the 10db page.
+- **Treat a paired phone as a key to 10db, and revoke it if you lose it** (Settings › Devices). Revoking doesn't undo
+  what it did, and a session with Full access could have run anything on your Mac. In 10db, look for three things: a device you don't know in Devices, a link you didn't make in
+  Settings › Remote Access, and, under Review Links there, a link service that isn't yours. Remove, revoke or
+  disconnect what you find.
 - **Phone notifications** carry only a card's kind and a short headline, never its body, options or paths,
   because a lock screen is public. 10db posts them only to the browsers' own push services (Google,
   Mozilla, Apple, Microsoft), never to an address a device names.
@@ -188,7 +193,8 @@ What to know:
   `localhost`, your dev database included. Give copies data of their own.
 - **Port 7844 is open to any host.** The tunnel runs in its own sandbox, but Seatbelt can't name Cloudflare's
   servers, so its outbound port 7844 is open to any address. A device listening on 7844 on a network your Mac
-  is on could be reached by a tunnel someone repointed from Cloudflare's side. A forwarder that closes this is
+  is on could be reached by a tunnel someone repointed, from Cloudflare's side or by connecting your Mac to a link
+  service of theirs with a paired device. A forwarder that closes this is
   designed, not built.
 - **A link lasts at most 30 days.** Its address is kept in 10db's database so you can copy it again, so a
   copied database or backup holds working links until they expire. New Link and End All kill one at once.
@@ -233,7 +239,9 @@ Being honest about the edges is part of the design:
   agents and checks can reach outside the sandbox.
 - **The web tools are judged, not walled.** With the Web switch on (the default), an agent's web fetch and
   search run from the agent itself, outside the proxy, and its judge decides each one. A search Codex runs
-  itself is not judged. Whether DNS lookups can carry data out is not yet measured.
+  itself is not judged.
+- **DNS lookups are refused** in the checks and in Codex's default sandbox. In Claude Code lanes that is not yet
+  measured.
 - **Local servers can listen beyond your Mac.** With a project's local-servers switch on, a server an agent
   starts can listen on every network interface, not only `localhost`, so other machines on your network can
   reach it unless the macOS firewall stops them.
@@ -241,6 +249,9 @@ Being honest about the edges is part of the design:
   every Codex command can read and write `/private/tmp`, and a file installed in a toolchain folder after a
   session starts is readable to it. Its hooks see less: no separate read check, and no
   input an agent types into a running command.
+- **Your other programs' environments.** macOS shows a program the starting arguments and environment of every
+  other program you run, unless a sandbox refuses it. The checks, a repository's MCP servers and Claude Code lanes
+  refuse it. A Codex lane's sandbox is Codex's own, so 10db doesn't promise it there.
 - **Testing touches your dev data.** A check in your own project folder signs in as a test user and can write
   test data into your local dev database. A cookie on `localhost` is sent to every local port, so a server the
   agent starts can receive that test user's session.

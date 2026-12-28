@@ -1,20 +1,17 @@
 import {
   BuilderOwns,
   CARD_NO_PUSH,
-  CARD_RESOLUTION,
   clipText,
-  InboxState,
   Urgency,
   type CardBrief,
-  type CardResolution,
   type InboxItemDto,
   type InboxOption,
   type ProjectId,
+  counted,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getAppSetting,
-  getInboxItem,
   getProject,
   setAppSetting,
   updateInboxItem,
@@ -25,7 +22,7 @@ import {
 import { z } from 'zod';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { CAUSE_SYMPTOMS, causeSymptomsOf, withHoldingUp, withSymptom } from './cause-detail';
-import { flagCard } from './service';
+import { flagCard, resolveCard } from './service';
 
 /** The answers a gate-crash card offers; the first is what the card recommends. */
 export const GateCrashAnswer = {
@@ -54,7 +51,6 @@ export function crashedFoldKey(key: string): string {
   return `gate-crash:${key}`;
 }
 
-/** The project's open gate-crash card, if any. */
 export function openGateCrashCause(db: DbReader, projectId: ProjectId): InboxItemDto | undefined {
   return findOpenByFoldKey(db, projectId, gateCrashKey(projectId));
 }
@@ -71,7 +67,7 @@ export interface GateCrashSymptom {
 }
 
 /** Whether the card already holds `foldKey`, and whether its line is unchanged. */
-export function lookupCrash(
+function lookupCrash(
   detail: Readonly<Record<string, Json>> | null | undefined,
   foldKey: string,
   line: string,
@@ -95,9 +91,6 @@ const OPTIONS: readonly InboxOption[] = [
   },
 ];
 
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 interface Rendered {
   readonly title: string;
   readonly body: string;
@@ -108,7 +101,7 @@ interface Rendered {
 function render(name: string, detail: Readonly<Record<string, Json>>): Rendered {
   const runs = causeSymptomsOf(detail)?.keys.length ?? 0;
   const label = z.string().safeParse(detail[CAUSE_CRASH_LABEL]).data ?? 'the check machinery';
-  const title = `${name}'s gate keeps crashing: ${label} (${plural(runs, 'run', 'runs')})`;
+  const title = `${name}'s gate keeps crashing: ${label} (${counted(runs, 'run', 'runs')})`;
   const body = withHoldingUp(
     `Tasks’ checks failed the same way within the hour: ${label}. That is the machinery, not their code, so they are not sent back and lose no attempt. Held gates run again every 15 minutes, and this card closes after two checks of the project pass.`,
     detail,
@@ -208,15 +201,6 @@ export function attachToGateCrashCause(
  */
 export function closeGateCrashCause(ctx: WriteContext, projectId: ProjectId, reason: string): void {
   const open = openGateCrashCause(ctx.tx, projectId);
-  if (open !== undefined) {
-    const item = getInboxItem(ctx.tx, open.id);
-    if (item.state === InboxState.Open) {
-      const resolution: CardResolution = { by: '10db', reason };
-      updateInboxItem(ctx, item.id, {
-        state: InboxState.Resolved,
-        detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
-      });
-    }
-  }
+  if (open !== undefined) resolveCard(ctx, open.id, reason);
   setAppSetting(ctx, closedKey(projectId), ctx.now);
 }

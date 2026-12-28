@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { TaskId, type BatchDto, type RequiredCheckJobDto } from '@10db/contracts';
+import { TaskId, type BatchDto, type RequiredCheckJobDto, clipText } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   getProject,
   getTask,
   insertTask,
@@ -46,9 +46,7 @@ function baseFixKey(root: BatchDto, branch: string): string {
 }
 
 function readBaseFixes(db: DbReader, root: BatchDto, branch: string): BaseFix[] {
-  // Read from the database: parsed, as at every boundary.
-  const stored = BaseFixes.safeParse(getAppSetting(db, baseFixKey(root, branch)));
-  return stored.success ? stored.data : [];
+  return readAppSetting(db, baseFixKey(root, branch), BaseFixes, []);
 }
 
 /** Whether the batch is itself the fix of its base, so its failing checks are its own to fix. */
@@ -149,7 +147,7 @@ export async function fileBaseFix(input: {
     ];
     const title = `Fix ${oneLine(branch)}: ${checks.map(oneLine).join(', ')} is failing`;
     const task = insertTask(w, project.id, {
-      title: title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title,
+      title: clipText(title, TITLE_MAX),
       description: baseFixDescription({
         branch,
         checks,

@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { InboxItemDto } from '@10db/contracts';
+import { OutOfMovesKind, type InboxItemDto } from '@10db/contracts';
 
 /** The kinds of card whose answers are Spend More Attempts, Change the Task and Drop It. */
 const OutOfMoves = z.object({
-  kind: z.enum(['gate', 'run', 'recovery', 'ci', 'stall', 'nothing_built', 'unproven']),
+  kind: z.enum(OutOfMovesKind),
   batchId: z.string().nullable(),
 });
 
@@ -53,7 +53,6 @@ const WORDS: Readonly<
  * any other card or answer. A task in a batch is left out of it rather than cancelled.
  */
 export function outOfMovesWords(item: InboxItemDto, label: string): string | null {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const parsed = OutOfMoves.safeParse(item.detail?.['outOfMoves']);
   if (!parsed.success) return null;
   const { kind, batchId } = parsed.data;

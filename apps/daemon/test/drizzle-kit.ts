@@ -21,6 +21,18 @@ export default defineConfig({
 });
 `;
 
+/** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
+export function journal(...tags: string[]): string {
+  const entries = tags.map((tag, idx) => ({
+    idx,
+    version: '6',
+    when: idx,
+    tag,
+    breakpoints: true,
+  }));
+  return `${JSON.stringify({ version: '7', dialect: 'sqlite', entries }, null, 2)}\n`;
+}
+
 /** What one generate wrote, by path under its package, and what it printed. */
 interface Generated {
   readonly files: ReadonlyMap<string, Buffer>;

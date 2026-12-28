@@ -1,6 +1,7 @@
 # A chat's start lists only the folders that changed
 
 - **Date:** 2026-12-17
+- **Amended by:** `decisions/2026-12-24-a-full-folder-memory-keeps-what-it-has.md`, how many folders are remembered and what a full memory does
 - **Amends:** `decisions/2026-12-08-an-attended-chat-reads-like-claude-code.md` (how its start walk reads the
   projects; what the walk looks for and denies is unchanged)
 

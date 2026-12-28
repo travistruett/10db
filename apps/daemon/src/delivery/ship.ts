@@ -7,7 +7,6 @@ import {
   ConflictError,
   endedOnBranch,
   INSTALL_NOW_ENDS_WAIT,
-  NotFoundError,
   COPY_NEEDS_REVIEW,
   EvidenceKind,
   InvalidError,
@@ -34,6 +33,7 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
   type TaskId,
+  RUNNING_BATCH_STATES,
 } from '@10db/contracts';
 import {
   getLocalCopy,
@@ -68,7 +68,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { pause as waitFor, type Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import {
   comparablePath,
   existsAsEntry,
@@ -133,15 +133,12 @@ import { heldCopyStop } from './held-copy';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import {
-  autoMergeOffKey,
-  autoMergeRefusedKey,
   detailOf,
   leftOutCards,
   LEFT_OUT_HELD_DETAIL,
   leftOutFoldKey,
   type LeftOutAttempt,
   nothingToWaitFor,
-  preCheckOnlyKey,
   prCardKey,
   prCards,
   shipCards,
@@ -237,7 +234,7 @@ import {
 import { measurementsOfRuns } from './pr-measurements';
 import { readPrScopes, scopeOf } from './pr-scopes';
 import { watchpointsOfRuns } from './pr-watchpoints';
-import type { RetryMergeOptions } from './pr-watch';
+import type { PullRequestLanding, RetryMergeOptions } from './pr-watch';
 import {
   bodyWithForYou,
   bodyWithMeasurements,
@@ -253,6 +250,8 @@ import {
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import type { LineBranchCheck } from './landing-line';
+import { landsItself } from './landing-line-round';
+import { findBatch } from './shared-ci-fix';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { removeComposeStacks } from './compose-stack-removal';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
@@ -278,13 +277,6 @@ interface ResolveWanted {
   /** The batch's own worktree that holds the branch and stays, for the session to be given it. */
   readonly kept: KeptWorktree | null;
 }
-
-/** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
-const RUNNING_BATCH: readonly BatchState[] = [
-  BatchState.Cutting,
-  BatchState.Open,
-  BatchState.Shipping,
-];
 
 /** True when GitHub says the open pull request conflicts with its base. */
 const conflicting = (status: PullRequestStatus): boolean =>
@@ -351,7 +343,7 @@ export interface ShipperDeps extends DeliveryContext {
   readonly startFlakyFix?: (taskId: TaskId) => void;
 }
 
-export interface Shipper {
+export interface Shipper extends PullRequestLanding {
   checkBatch(batchId: BatchId): void;
   checkOpenBatches(): void;
   /**
@@ -396,47 +388,6 @@ export interface Shipper {
    * against the batch's budget.
    */
   fixWithNote(batchId: BatchId, note: string, failure: string): void;
-  /**
-   * The open pull request of a shipped batch that merges by itself conflicts with its base: merges the
-   * base into its branch in a worktree made for it, checks the result as shipping does, pushes it onto
-   * the pull request and retires the worktree. A conflict 10db can't settle, or a check that fails,
-   * is one card that names the files. Queued in the ship queue; a call for a pull request already
-   * queued, or not one 10db lands, does nothing.
-   */
-  catchUp(batchId: BatchId): void;
-  /**
-   * The open pull request of a batch that merges by itself has had minutes to get its required
-   * checks and its head has none: merges the base into it the same way and pushes it, so GitHub
-   * starts its workflows on a new head. Pushes nothing when the head has any check by the time the
-   * job runs, when the branch already holds the base, or when the merge or its check fails; none of
-   * those raises a card, since the watch's notice says the checks never started.
-   */
-  restartCi(batchId: BatchId): boolean;
-  /**
-   * The open pull request failed required checks the base failed too, and the base passes them
-   * again: merges the base into it the same way and pushes it, so its checks run on a head that holds
-   * the base's fix. Pushes nothing when the branch already holds the base, and, as for a conflict, when
-   * the pull request is in the merge queue, a running CI fix holds the branch, or it does not merge by
-   * itself. Returns false when the shipper holds the ask (a drain is on) and did nothing.
-   */
-  catchUpToBase(batchId: BatchId): boolean;
-  /**
-   * The open pull request merges cleanly: merges it again, or turns auto-merge on again, when GitHub
-   * refused that earlier, 10db just pushed to it, or the watch just withdrew the card of a catch-up
-   * that stopped (`catchUpCardWasOpen`). Does nothing when no merge is due.
-   */
-  retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
-  /**
-   * Why the landing line must not move this pull request's branch now, or null when it is free: a
-   * catch-up or merge retry is running, a CI fix or resolve step works on it, or a merge 10db wrote
-   * is not yet pushed. Reads memory and the database only.
-   */
-  lineBusyNow(batchId: BatchId): string | null;
-  /**
-   * `lineBusyNow`, and whether the local branch holds a commit GitHub's head `head` lacks. Asked of
-   * the one pull request the line chose, right before it asks GitHub to update it.
-   */
-  lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<LineBranchCheck>;
   /**
    * The builder answered Merge on a held pull request's card: reads its diff at its head now and turns
    * auto-merge on for the root batch when the approval covers it, or raises the card again for a diff that
@@ -651,23 +602,6 @@ export async function runGate(
   return { ...result, timeoutMs };
 }
 
-/** Waits `ms` on the injected clock; a shutdown (the signal) ends the wait early. */
-function pause(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = clock.setTimeout(done, ms);
-    function done(): void {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }
-    function onAbort(): void {
-      timer.cancel();
-      done();
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /**
  * Logs the push's duration and output, landed or refused, so what git printed is on record. A push
  * GitHub's server fails (`GitNetworkFailure.ServerError`) is pushed again, at most
@@ -707,7 +641,9 @@ export async function pushBranch(
         attempt < PUSH_SERVER_RETRIES &&
         !signal.aborted;
       if (!retry) throw error;
-      await pause(deps.clock, deps.limits.pushRetryWaitMs, signal);
+      // No wait sets no timer: a manual clock would never fire one.
+      if (deps.limits.pushRetryWaitMs > 0)
+        await pause(deps.clock, deps.limits.pushRetryWaitMs, signal);
     }
   }
 }
@@ -1149,7 +1085,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
             timedOut: gate.timedOut,
             ownFiles: own.files,
             ownShas: own.shas,
-            baseChanged: [],
             rerunUsed: crashRerun,
             heldClaims: [],
           }),
@@ -1299,14 +1234,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
    * included, so a later fix never takes an earlier task's numbers out of the body.
    */
   function measurementsFor(batch: BatchDto): MeasuredCriterion[] {
+    return measurementsOfRuns(db, pullRequestRunsOf(batch));
+  }
+
+  /** The runs whose work is in the pull request `batch` ships into: its own and its fixes'. */
+  function pullRequestRunsOf(batch: BatchDto): WorkstreamId[] {
     const root = getBatch(db, holdRootOf(batch));
-    const runs = [root, ...fixesOf(db, root)]
+    return [root, ...fixesOf(db, root)]
       .flatMap((b) => members(db, b.id))
-      .filter((w) => !leftOut(w));
-    return measurementsOfRuns(
-      db,
-      runs.map((w) => w.id),
-    );
+      .filter((w) => !leftOut(w))
+      .map((w) => w.id);
   }
 
   /**
@@ -1320,10 +1257,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     signal: AbortSignal,
   ): Promise<void> {
     try {
-      const hits = watchpointsOfRuns(
-        db,
-        members(db, batch.id).map((w) => w.id),
-      );
+      const hits = watchpointsOfRuns(db, pullRequestRunsOf(batch));
       const section = forYouSection(hits);
       const measured = measurementsFor(batch);
       const call = ghCall(deps, signal);
@@ -1427,10 +1361,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         ci: { repo: target.repo, sha },
         template: await readPrTemplate(deps.git, target.checkout, sha, deps.logger),
         testBudget: await testBudgetFor(batch, target, sha),
-        watchpoints: watchpointsOfRuns(
-          db,
-          members(db, batch.id).map((w) => w.id),
-        ),
+        watchpoints: watchpointsOfRuns(db, pullRequestRunsOf(batch)),
         measurements: measurementsFor(batch),
       }),
     );
@@ -1468,18 +1399,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * Shows on the batch's tasks why its pull request waits for the builder, or clears that with null once
-   * it is set to merge (or merged). The cards an earlier build raised for it close too: the batch's
-   * refusal card and its pre-check-only card always, and the project's auto-merge-is-off card once a
-   * pull request was set to merge, which shows the setting is on.
+   * it is set to merge (or merged).
    */
   function tellMerge(batch: BatchDto, notice: Notice | null): void {
     if (notice === null) hideNotices(deps.state, batch.id, [NOTICE_KEY.merge]);
     else showNotice(deps.state, batch.id, notice);
-    withdraw(deps.state, deps.inbox, batch.projectId, [
-      autoMergeRefusedKey(batch.id),
-      preCheckOnlyKey(batch.id),
-      ...(notice === null ? [autoMergeOffKey(batch.projectId)] : []),
-    ]);
   }
 
   /**
@@ -1543,14 +1467,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     batch: BatchDto,
     checkout: string,
     head: string | null,
-  ): Promise<{
-    guardrail: GuardrailReading;
-    watchpoints: ReturnType<typeof watchpointHoldOf>;
-    held: boolean;
-  }> {
+  ): Promise<{ guardrail: GuardrailReading; held: boolean }> {
     const guardrail = await readHold(batch, checkout, head);
     const watchpoints = watchpointHoldOf(db, getBatch(db, holdRootOf(batch)));
-    return { guardrail, watchpoints, held: guardrail.action === 'hold' || watchpoints.held };
+    return { guardrail, held: guardrail.action === 'hold' || watchpoints.held };
   }
 
   /**
@@ -1856,24 +1776,14 @@ export function createShipper(deps: ShipperDeps): Shipper {
         }),
       );
       if (gate === null) {
-        if (before.update?.kind === 'not_merged' && afterBase !== undefined && !stopped())
-          fail(
-            batch,
-            shipCards.baseConflict(batch, before.update.held?.paths ?? [], before.update.note),
-          );
-        if (before.update?.kind === 'conflicted' && !stopped()) sendToMerge(batch, before.update);
-        if (before.update?.kind === 'install_broken' && !stopped())
-          fail(
-            batch,
-            shipCards.installBroken(
-              batch,
-              before.update.note,
-              before.update.noPnpm === true,
-              before.update.noNode === true,
-            ),
-          );
-        if (before.update?.kind === 'uncarried' && !stopped())
-          fail(batch, shipCards.migrationsLost(batch, before.update));
+        // Without `afterBase`, a base that did not merge in is not what stopped this gate.
+        const { update } = before;
+        if (
+          update !== null &&
+          !stopped() &&
+          (update.kind !== 'not_merged' || afterBase !== undefined)
+        )
+          stopForBase(batch, update);
         return null;
       }
       return {
@@ -1892,21 +1802,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (!load) return run.note;
       return run.note === null ? overloadNote(load) : `${run.note}\n\n${overloadNote(load)}`;
     };
-    const first = await gateOnce();
-    if (first === null) return false;
-    if (first.gate.timedOut) {
+    // Fails the batch with its card when the run ran out of time.
+    const timedOut = (run: NonNullable<Awaited<ReturnType<typeof gateOnce>>>): boolean => {
+      if (!run.gate.timedOut) return false;
       fail(
         batch,
-        shipCards.gateTimedOut(
-          batch,
-          first.gate.timeoutMs,
-          first.gate.logPath,
-          cardNote(first),
-          name,
-        ),
+        shipCards.gateTimedOut(batch, run.gate.timeoutMs, run.gate.logPath, cardNote(run), name),
       );
-      return false;
-    }
+      return true;
+    };
+    const first = await gateOnce();
+    if (first === null || timedOut(first)) return false;
     // A check that failed only in tests is run again on just the failing files, once, before any
     // card. A pass lets the batch ship with the flakes on record; a fail is the failure it was.
     let flakesPassed = false;
@@ -1992,23 +1898,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
         // The gate runs once more after a hold or a crash, and the table is read afresh. A crash's
         // rerun is not the base's: a crash followed by a failure outside the batch still gets the
         // base's own rerun.
-        const runAgain = async (reranNow: boolean, crashRerunNow: boolean): Promise<boolean> => {
+        const runAgain = async (
+          reranNow: boolean,
+          crashRerunNow: boolean,
+          onPass?: () => void,
+        ): Promise<boolean> => {
           const next = await gateOnce();
-          if (next === null) return false;
-          if (next.gate.timedOut) {
-            fail(
-              batch,
-              shipCards.gateTimedOut(
-                batch,
-                next.gate.timeoutMs,
-                next.gate.logPath,
-                cardNote(next),
-                name,
-              ),
-            );
-            return false;
+          if (next === null || timedOut(next)) return false;
+          if (next.gate.exitCode === 0) {
+            onPass?.();
+            return true;
           }
-          if (next.gate.exitCode === 0) return true;
           return decide(
             next,
             await readGateFailures(checkout, next.gate.tail),
@@ -2031,7 +1931,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             // Reread until no run is left that can settle the files, as a lane's gate does.
             const settled = await releases.hold(batch, signal, async (held) => {
               for (;;) {
-                if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, held))) return false;
+                if (!(await pause(deps.clock, GATE_FILES_POLL_MS, held))) return false;
                 const now = await shipBlame(
                   batch,
                   checkout,
@@ -2064,7 +1964,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             if (
               timed &&
               !(await releases.hold(batch, signal, (held) =>
-                waitFor(deps.clock, INFRA_RERUN_MS, held),
+                pause(deps.clock, INFRA_RERUN_MS, held),
               ))
             )
               return false;
@@ -2077,31 +1977,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
               { batchId, tests: steps.flatMap((s) => s.tests).length },
               'ship gate failed only in tests the batch did not change; running it again',
             );
-            const second = await gateOnce();
-            if (second === null) return false;
-            if (second.gate.timedOut) {
-              fail(
-                batch,
-                shipCards.gateTimedOut(
-                  batch,
-                  second.gate.timeoutMs,
-                  second.gate.logPath,
-                  cardNote(second),
-                  name,
-                ),
-              );
-              return false;
-            }
-            if (second.gate.exitCode === 0) {
+            return runAgain(true, crashRerun, () => {
               showNotice(deps.state, batchId, gateNotices.rerunPassed(steps));
-              return true;
-            }
-            return decide(
-              second,
-              await readGateFailures(checkout, second.gate.tail),
-              true,
-              crashRerun,
-            );
+            });
           }
           case 'fix':
             await sendToFix(batch, steps, run.gate, signature, name, cardNote(run), reran);
@@ -2124,6 +2002,22 @@ export function createShipper(deps: ShipperDeps): Shipper {
       };
       return decide(first, await readGateFailures(checkout, first.gate.tail), false, false);
     }
+    return true;
+  }
+
+  /**
+   * Sends the batch to its merge or fails it with its card when bringing the base in left a branch
+   * that cannot ship. True when it did.
+   */
+  function stopForBase(batch: BatchDto, update: BaseUpdate): boolean {
+    if (update.kind === 'conflicted') sendToMerge(batch, update);
+    else if (update.kind === 'uncarried') fail(batch, shipCards.migrationsLost(batch, update));
+    else if (update.kind === 'install_broken') {
+      const { note, noPnpm, noNode } = update;
+      fail(batch, shipCards.installBroken(batch, note, noPnpm === true, noNode === true));
+    } else if (update.kind === 'not_merged')
+      fail(batch, shipCards.baseConflict(batch, update.held?.paths ?? [], update.note));
+    else return false;
     return true;
   }
 
@@ -2255,31 +2149,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         const brought = await deps.baseUpdates.gate(batchId, signal, () =>
           deps.baseUpdates.beforeGate(batchId, signal, { inSession: true, raisesUncarried: true }),
         );
-        if (brought === null || brought.kind === 'aborted') return;
-        if (brought.kind === 'conflicted') {
-          sendToMerge(batch, brought);
-          return;
-        }
-        if (brought.kind === 'uncarried') {
-          fail(batch, shipCards.migrationsLost(batch, brought));
-          return;
-        }
-        if (brought.kind === 'install_broken') {
-          fail(
-            batch,
-            shipCards.installBroken(
-              batch,
-              brought.note,
-              brought.noPnpm === true,
-              brought.noNode === true,
-            ),
-          );
-          return;
-        }
-        if (brought.kind === 'not_merged') {
-          fail(batch, shipCards.baseConflict(batch, brought.held?.paths ?? [], brought.note));
-          return;
-        }
+        if (brought === null || brought.kind === 'aborted' || stopForBase(batch, brought)) return;
       } else {
         // No gate brings the base in here, but a lane's launch may have, and lost a migration.
         const standing = await deps.baseUpdates.beforeGate(batchId, signal, {
@@ -2371,16 +2241,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
     );
   }
 
-  /** The batch, or null when it is gone: a check that follows an event may run after its batch was deleted. */
-  function batchOrNull(reader: DbReader, batchId: BatchId): BatchDto | null {
-    try {
-      return getBatch(reader, batchId);
-    } catch (error) {
-      if (error instanceof NotFoundError) return null;
-      throw error;
-    }
-  }
-
   function checkBatch(batchId: BatchId): void {
     considerShipping(batchId, true);
   }
@@ -2431,7 +2291,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       leaving: [],
     };
     const moved = deps.state.write((w) => {
-      const batch = batchOrNull(w.tx, batchId);
+      const batch = findBatch(w.tx, batchId);
       if (batch?.state !== BatchState.Open) return false;
       // A pass's batch ships only when the pass closes: signing off its last page lands a commit and
       // nothing more (Workbench spec §5.5).
@@ -2489,7 +2349,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
    * made). Empty when any of it fails. With `failedShip` a failed run may remain, as Ship anyway ships it.
    */
   function leavingBySelf(reader: DbReader, batchId: BatchId, failedShip = false): WorkstreamId[] {
-    const batch = batchOrNull(reader, batchId);
+    const batch = findBatch(reader, batchId);
     if (batch?.state !== BatchState.Open || batch.passId != null) return [];
     const current = members(reader, batchId);
     const rest = current.filter((m) => !leftOut(m) && !leavesOutBySelf(reader, m));
@@ -2571,9 +2431,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * A separate copy whose landing may have written the builder's folder keeps its journal until it
-   * settles, so it takes no fix task that would reopen it; any other failed copy does.
+   * settles, so it is not abandoned and takes no fix task that would reopen it; any other failed copy does.
    */
-  function refuseLocalCopyFix(batch: BatchDto): void {
+  function refuseWhileSettling(batch: BatchDto): void {
     const copy = getLocalCopy(db, batch.id);
     if (copy !== null && isLivePromoting(copy))
       throw new ConflictError(
@@ -3199,21 +3059,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
     }
   }
 
-  /**
-   * A shipped batch whose pull request 10db keeps landing: the one that opened it (not a CI fix), set
-   * to merge by itself. A pull request held for the builder is the builder's to update.
-   */
-  function landsItself(batch: BatchDto): boolean {
-    return (
-      batch.state === BatchState.Shipped &&
-      batch.ciFixOf === null &&
-      batch.autoMerge &&
-      batch.prUrl !== null &&
-      batch.branch !== null &&
-      batch.repo !== null
-    );
-  }
-
   /** Pull requests being caught up or merged again, so a watch round that meets one again queues nothing twice. */
   const catchingUp = new Set<BatchId>();
   const retrying = new Set<BatchId>();
@@ -3307,10 +3152,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         deps.logger.warn({ batchId, prUrl, stop: why.kind }, 'checks not started again');
         return;
       }
-      raise(deps.inbox, batch.projectId, prCards.catchUpStopped(getBatch(db, batchId), why));
-      hideNotices(deps.state, batchId, [NOTICE_KEY.baseConflict, NOTICE_KEY.merge]);
-      mergeAgain.add(batchId);
-      deps.logger.warn({ batchId, prUrl, stop: why.kind }, 'pull request not caught up');
+      cardConflict(batchId, why);
     };
     let made = false;
     let before: string | null = null;
@@ -3680,7 +3522,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function fixStillRuns(fix: BatchDto): boolean {
     return readConflictResolve(db, fix.id) !== null
       ? resolveStanding(db, fix) === ResolveStanding.Running
-      : RUNNING_BATCH.includes(fix.state);
+      : RUNNING_BATCH_STATES.includes(fix.state);
   }
 
   /**
@@ -3996,7 +3838,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     moreFixes(batchId, more, forceInside) {
       const batch = getBatch(db, batchId);
       refusePassBatch(batch);
-      refuseLocalCopyFix(batch);
+      refuseWhileSettling(batch);
       deps.state.write((w) => {
         refuseUnlessFailed(getBatch(w.tx, batchId));
         grantMore(w, batchId, more, forceInside);
@@ -4006,7 +3848,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     fixWithNote(batchId, note, failure) {
       const batch = getBatch(db, batchId);
       refusePassBatch(batch);
-      refuseLocalCopyFix(batch);
+      refuseWhileSettling(batch);
       deps.state.write((w) => {
         refuseUnlessFailed(getBatch(w.tx, batchId));
         const tasks = members(w.tx, batchId).map((m) => getTask(w.tx, m.taskId));
@@ -4048,10 +3890,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         throw new ConflictError(
           `Batch "${batch.title}" is ${batch.state.toLowerCase()}; only an open or failed batch can be abandoned`,
         );
-      if (copy !== null && isLivePromoting(copy))
-        throw new ConflictError(
-          `Batch "${batch.title}": a landing is settling in your folder; press Retry on its card to settle it first`,
-        );
+      refuseWhileSettling(batch);
       const all = listWorkstreams(db, { batchId });
       const running = all.filter(
         (w) =>

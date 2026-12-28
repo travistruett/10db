@@ -70,7 +70,7 @@ export function BackgroundTasks({
   readonly open: boolean;
 }) {
   return (
-    <Box px="md" data-background-tasks style={{ flex: 'none' }}>
+    <Box px="md" style={{ flex: 'none' }}>
       <Collapse expanded={open && tasks.length > 0}>
         <Stack
           gap={2}

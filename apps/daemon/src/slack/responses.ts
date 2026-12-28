@@ -10,15 +10,10 @@ export interface SlackReaction {
 /** A message as 10db reads it from Slack, whatever call returned it. */
 export interface SlackMessage {
   readonly ts: string;
-  /** The thread a reply belongs to; null for a message typed at the top of a conversation. */
-  readonly threadTs: string | null;
   readonly user: string | null;
   readonly botId: string | null;
   readonly subtype: string | null;
   readonly text: string;
-  /** Slack marked it edited; the text is its latest. */
-  readonly edited: boolean;
-  readonly reactions: readonly SlackReaction[];
   readonly metadata: {
     readonly eventType: string;
     readonly eventPayload: Readonly<Record<string, unknown>>;
@@ -58,26 +53,20 @@ export const ReactionList = z.array(RawReaction).default([]);
 const RawMessage = z
   .object({
     ts: z.string().min(1),
-    thread_ts: z.string().optional(),
     user: z.string().optional(),
     bot_id: z.string().optional(),
     subtype: z.string().optional(),
     text: z.string().default(''),
-    edited: z.unknown().optional(),
-    reactions: ReactionList,
     metadata: z
       .object({ event_type: z.string(), event_payload: z.record(z.string(), z.unknown()) })
       .optional(),
   })
   .transform((m): SlackMessage => ({
     ts: m.ts,
-    threadTs: m.thread_ts ?? null,
     user: m.user ?? null,
     botId: m.bot_id ?? null,
     subtype: m.subtype ?? null,
     text: m.text,
-    edited: m.edited !== undefined,
-    reactions: m.reactions.map((r) => ({ name: r.name, users: r.users })),
     metadata: m.metadata
       ? { eventType: m.metadata.event_type, eventPayload: m.metadata.event_payload }
       : null,

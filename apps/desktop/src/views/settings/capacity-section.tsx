@@ -318,6 +318,7 @@ export function CapacitySection() {
           />
         </SettingRow>
       </SettingsCard>
+      {save.isError ? <Alert color="red">{save.error.message}</Alert> : null}
       <SettingsCard
         title="Other Caps"
         description={`The lowest of the three wins: ${host?.name ?? 'this Mac'}, the project and the account.`}

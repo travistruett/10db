@@ -20,9 +20,6 @@ const Numbers = z
 /** Only the fields 10db uses; everything else AA sends is ignored. */
 const AaEntry = z.looseObject({
   slug: z.string().min(1),
-  name: z.string(),
-  release_date: z.string().nullable().optional(),
-  model_creator: z.looseObject({ name: z.string() }),
   evaluations: Numbers.optional(),
   artificial_analysis_intelligence_index_cost: z
     .looseObject({
@@ -30,7 +27,6 @@ const AaEntry = z.looseObject({
     })
     .nullable()
     .optional(),
-  pricing: Numbers.optional(),
   // AA's speed and latency, measured under load over 1k, 10k and 100k-token prompts and a multi-turn agentic
   // workload. Null when the model has no measurement in AA's latest window. The older `performance` object
   // is ignored: AA nulls its fields from 2026-12-10.
@@ -50,14 +46,10 @@ export type AaFetchOutcome =
 function toModel(entry: z.infer<typeof AaEntry>, version: string | null, now: string): AaModelDto {
   return {
     slug: entry.slug,
-    name: entry.name,
-    creator: entry.model_creator.name,
-    releaseDate: entry.release_date ?? null,
     indexVersion: version,
     evaluations: entry.evaluations ?? {},
     costPerTaskUsd:
       entry.artificial_analysis_intelligence_index_cost?.cost_per_task?.total_cost ?? null,
-    pricing: entry.pricing ?? {},
     performance: entry.performance_v3 ?? {},
     fetchedAt: now,
   };

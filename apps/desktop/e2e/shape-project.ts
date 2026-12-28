@@ -1,5 +1,6 @@
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
@@ -9,7 +10,7 @@ import { E2E_DIR, E2E_TOKEN } from './paths';
 const Created = z.looseObject({ id: z.string() });
 
 /** The UI token's header, for the daemon's own routes. */
-export const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
+export const auth = { Authorization: `Bearer ${E2E_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder };
 
 /** A disposable repository for the project, with `files` committed; git config comes from nowhere but this repo. */
 export function createRepository(
@@ -17,6 +18,9 @@ export function createRepository(
   files: Readonly<Record<string, string>>,
   published = false,
 ): void {
+  // A retry runs this again, and only the worker's own folder is cleared between attempts.
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(`${repo}-origin.git`, { recursive: true, force: true });
   mkdirSync(repo, { recursive: true });
   const globalConfig = join(E2E_DIR, 'shape-gitconfig');
   writeFileSync(globalConfig, '');

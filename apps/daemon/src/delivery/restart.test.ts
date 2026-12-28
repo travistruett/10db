@@ -1,6 +1,8 @@
 import {
   BuilderOwns,
   ConflictError,
+  Delivery,
+  InvalidError,
   mintId,
   WorkspaceMode,
   type TaskDto,
@@ -22,7 +24,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { decidedByBuilder } from '../inbox';
 import { createFailedRestarts, type FailedRestarts } from './restart';
@@ -40,10 +42,6 @@ function boot(): void {
   });
 }
 beforeEach(boot);
-afterEach(() => {
-  h.close();
-});
-
 /** Alpha started in a batch of its own, one commit on the branch, then failed. */
 async function failedAlone() {
   const alpha = h.addTask('Alpha');
@@ -86,6 +84,18 @@ function failedCard(ws: { id: WorkstreamId }) {
 
 const cardState = (card: ReturnType<typeof failedCard>) => getInboxItem(h.store.db, card.id).state;
 
+/** Retries the run, which must be refused; answers the refusal's text. */
+function refusedRetry(id: WorkstreamId): string {
+  let refused: unknown;
+  try {
+    h.starter.retry(id);
+  } catch (error) {
+    refused = error;
+  }
+  expect(refused).toBeInstanceOf(ConflictError);
+  return String(refused);
+}
+
 describe('a task whose latest run failed in an open batch', () => {
   it('is not moved while it keeps its placement, and continues in the batch: the same workstream is queued again, the commits stay and its failed card closes', async () => {
     const { alpha, batchId, ws, commit } = await failedAlone();
@@ -120,6 +130,19 @@ describe('a task whose latest run failed in an open batch', () => {
     expect(getBatch(h.store.db, fresh.id).state).toBe('OPEN');
   });
 
+  it('keeps the attempt when a local project’s new start has no plan', async () => {
+    const { alpha, batchId } = await failedAlone();
+    h.state.write((w) => {
+      // A local project's batch is a separate copy's; its delivery is set on the row, past the
+      // refusal to change it while work is unfinished.
+      w.tx.update(schema.projects).set({ delivery: Delivery.Local }).run();
+      w.tx.update(schema.tasks).set({ areas: [] }).run();
+    });
+
+    expect(() => restarts.supersede(alpha.id, { refusalAnswered: true })).toThrow(InvalidError);
+    expect(getBatch(h.store.db, batchId).state).not.toBe('ABANDONED');
+  });
+
   it('refuses to start over while a prerequisite is unfinished, raising a card only for a caller with no answer to give', async () => {
     // Alpha's prerequisite was done when it started and has been opened again since.
     const gamma = h.addTask('Gamma', { areas: ['ui'] });
@@ -144,6 +167,37 @@ describe('a task whose latest run failed in an open batch', () => {
 
     expect(() => restarts.supersede(alpha.id)).toThrow(ConflictError);
     expect(needs()).toHaveLength(1);
+  });
+
+  // Value: protects=a failed separate copy when Start over is refused for a dependency; fails_when=the
+  // copy is abandoned before the refusal, so the attempt can no longer be retried; why_new=escaped bug in
+  // recovery of a failed run; no_claim=a task whose dependencies wait in another copy.
+  it('refuses to start a separate copy over while a prerequisite is unfinished, keeping the copy', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      { delivery: 'local', localCopies: true, defaultRigor: 'standard' },
+      { trigger: false },
+    );
+    const local = createFailedRestarts({
+      state: h.state,
+      starter: h.starter,
+      shipper: h.shipper,
+      inbox: h.inbox,
+    });
+    const gamma = h.addTask('Gamma', { areas: ['ui'] });
+    h.state.write((w) => {
+      setTaskStatus(w, gamma.id, 'done');
+    });
+    const alpha = h.addTask('Alpha', { dependsOn: [gamma.id], workspaceMode: 'worktree' });
+    const batch = h.starter.startTask(alpha.id);
+    await h.jobs.idle();
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: batch.id })).id, 'FAILED');
+    h.state.write((w) => {
+      setTaskStatus(w, gamma.id, 'open');
+    });
+
+    expect(() => local.supersede(alpha.id)).toThrow(ConflictError);
+    expect(getBatch(h.store.db, batch.id).state).not.toBe('ABANDONED');
   });
 
   it('leaves a batch that holds other work, and the failed card, as they are when the task starts over', async () => {
@@ -256,15 +310,9 @@ describe('a task whose placement no longer matches the batch its failed run is i
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
 
-    let refused: unknown;
-    try {
-      h.starter.retry(ws.id);
-    } catch (error) {
-      refused = error;
-    }
+    const refused = refusedRetry(ws.id);
 
-    expect(refused).toBeInstanceOf(ConflictError);
-    expect(String(refused)).toMatch(/Alpha.*a separate copy.*Your folder.*Start over/);
+    expect(refused).toMatch(/Alpha.*a separate copy.*Your folder.*Start over/);
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
     expect(getTask(h.store.db, alpha.id).workspaceMode).toBe('worktree');
@@ -279,16 +327,10 @@ describe('a task whose placement no longer matches the batch its failed run is i
     h.state.write((w) => patchTask(w, alpha.id, { workspaceMode: WorkspaceMode.Worktree }));
     h.state.write((w) => closeTask(w, alpha.id));
 
-    let refused: unknown;
-    try {
-      h.starter.retry(ws.id);
-    } catch (error) {
-      refused = error;
-    }
+    const refused = refusedRetry(ws.id);
 
-    expect(refused).toBeInstanceOf(ConflictError);
-    expect(String(refused)).toMatch(/Alpha was closed/);
-    expect(String(refused)).not.toMatch(/Start over/);
+    expect(refused).toMatch(/Alpha was closed/);
+    expect(refused).not.toMatch(/Start over/);
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
   });
@@ -301,16 +343,10 @@ describe('a task whose placement no longer matches the batch its failed run is i
     // Alpha is the project's only task, so the update needs no filter.
     h.store.db.update(schema.tasks).set({ boardColumnId: column.id }).run();
 
-    let refused: unknown;
-    try {
-      h.starter.retry(ws.id);
-    } catch (error) {
-      refused = error;
-    }
+    const refused = refusedRetry(ws.id);
 
-    expect(refused).toBeInstanceOf(ConflictError);
-    expect(String(refused)).toMatch(/Alpha is parked; move it to Backlog or Ready/);
-    expect(String(refused)).not.toMatch(/Start over/);
+    expect(refused).toMatch(/Alpha is parked; move it to Backlog or Ready/);
+    expect(refused).not.toMatch(/Start over/);
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
   });
@@ -462,13 +498,6 @@ describe('a failed task of a landing that moved', () => {
     restarts.supersede(alpha.id);
 
     expect(getBatch(h.store.db, batchId).state).toBe('ABANDONED');
-  });
-
-  it('retries as before when it never moved', async () => {
-    const { alpha, batchId, ws } = await failedBesideLandingWork(WorkspaceMode.Shared);
-
-    expect(restarts.placementMoved(alpha.id)).toBe(false);
-    expect(restarts.continueRun(alpha.id)).toMatchObject({ id: ws.id, batchId });
   });
 });
 

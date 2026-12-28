@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { BrowserAnswer, mintId } from '@10db/contracts';
+import { BrowserAnswer } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
 import { systemClock } from '../src/clock';
 import { loadDataDirEnv, loadEnv } from '../src/env';
@@ -15,6 +15,7 @@ import { BROWSER_PIN, createBrowserLaunches } from '../src/pictures';
 import { defaultDataDir } from '../src/runtime-files';
 import { createLedgerSweep, systemProcessTable } from '../src/sandbox';
 import { tempDir, waitForAsync } from './fixtures';
+import { laneBrowserSession } from './lane-browser-session';
 
 const PAGE = `<title>upload</title>
 <input id="hidden" type="file" style="display:none">
@@ -90,30 +91,10 @@ it.skipIf(loadEnv(process.env).TENDB_LIVE_BROWSER !== '1')(
       clock: systemClock,
       logger: silentLogger,
     });
-    const session = {
-      sessionId: mintId('Session'),
-      projectId: mintId('Project'),
-      taskId: mintId('Task'),
-      workstreamId: mintId('Workstream'),
-      copy,
-      tempDir: copy,
-      fileAccess: {
-        checkout: copy,
-        home,
-        protectedReads: [],
-        readList: [],
-        configDir: copy,
-        providerSessionId: null,
-        sandboxTemp: { roots: [], own: copy },
-      },
-      registeredCheckouts: [],
-      loopback: true,
-      docker: false,
-      builderApp: null,
-      runtimeApp: null,
-      copySignIn: null,
+    const session = laneBrowserSession(copy, {
+      fileAccess: { home, sandboxTemp: { roots: [], own: copy } },
       members: () => [{ pid: own.pid, startedAt: own.startedAt, pgid: own.pgid }],
-    };
+    });
     const store = createTestStore(() => new Date());
     const tools = browserTools({
       state: createStateStore(store.store, createEventBus()),

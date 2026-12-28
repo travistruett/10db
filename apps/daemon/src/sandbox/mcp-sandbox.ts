@@ -114,7 +114,6 @@ export interface McpSandboxInput {
   readonly runtime: SandboxRuntime;
   /** The session's launch env: only its allowlisted names reach a server. */
   readonly env: Readonly<Record<string, string>>;
-  readonly checkouts: readonly string[];
   readonly servers: Readonly<Record<string, StdioMcpServer>>;
   /** The copy the session's batch runs in: every server's env carries it, whatever its own `env` says. */
   readonly copyId?: CopyId | null;
@@ -194,7 +193,6 @@ function sandboxOne(
   const profile = buildLaneProfile({
     checkout: access.checkout,
     tmpDir,
-    home: input.home,
     protectedReads: access.protectedReads,
     secretFiles: access.checkoutSecrets,
     toolchainSecrets: access.toolchain.secretFiles,

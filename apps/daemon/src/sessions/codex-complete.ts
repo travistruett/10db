@@ -26,10 +26,11 @@ import {
   TurnStartResponse,
 } from './codex-protocol';
 import type { StdioRpc } from './stdio-rpc';
-import { createCodexRpc, spawnAppServer } from './codex-app-server';
+import { createCodexRpc, spawnAppServer, stopRpc } from './codex-app-server';
+import { codexAccountKey, codexKeyConfig, codexProcessEnv } from './codex-key-delivery';
 import { guardSocketPath } from './codex-session';
-import { stopLoginProcess } from './login-stop';
 import { CompletionError, type CompletionSpec } from './types';
+import { expiresAfter } from './login-stop';
 
 /**
  * What a tool-locked turn needs of the Codex adapter's own options, so the two never drift: the binary,
@@ -142,12 +143,12 @@ export async function completeWithCodex(
     }
 
     const child = (opts.spawn ?? spawnAppServer)(opts.codexPath, {
-      ...spec.env,
+      ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: false }),
       HOME: emptyHome,
       TENDB_GUARD_SOCKET: guard.path,
       TENDB_GUARD_MAX_SECONDS: '30',
     });
-    const proc = createCodexRpc(child, log);
+    const proc = createCodexRpc(child, log, [codexAccountKey(spec.account.kind, spec.env) ?? '']);
     rpc = proc;
     void proc.exited.then(({ code }) => {
       fail(`Codex exited (${String(code)}) before it answered.`);
@@ -192,17 +193,15 @@ export async function completeWithCodex(
     });
 
     const ask = async <T>(method: string, params: unknown, schema: z.ZodType<T>): Promise<T> => {
-      let wait = noWait();
-      const deadline = new Promise<never>((_, reject) => {
-        wait = clock.setTimeout(() => {
-          reject(new CompletionError(`Codex did not answer ${method} in time.`));
-        }, CALL_MS);
-      });
+      const deadline = expiresAfter(
+        clock,
+        CALL_MS,
+        new CompletionError(`Codex did not answer ${method} in time.`),
+      );
       try {
-        return await Promise.race([proc.call(method, params, schema), deadline, over]);
+        return await Promise.race([proc.call(method, params, schema), deadline.expired, over]);
       } finally {
-        wait.cancel();
-        deadline.catch(() => undefined);
+        deadline.done();
       }
     };
 
@@ -242,6 +241,7 @@ export async function completeWithCodex(
         approvalPolicy: 'never',
         developerInstructions: INSTRUCTIONS,
         config: {
+          ...codexKeyConfig(spec.account.kind, spec.env),
           permissions: noToolPermissions(spec.cwd),
           web_search: 'disabled',
           mcp_servers: {},
@@ -284,16 +284,7 @@ export async function completeWithCodex(
     timer.cancel();
     spec.signal?.removeEventListener('abort', onAbort);
     if (rpc !== null) {
-      const proc = rpc;
-      await stopLoginProcess(
-        {
-          kill: (signal) => {
-            proc.close(signal);
-          },
-          exited: proc.exited,
-        },
-        clock,
-      );
+      await stopRpc(rpc, clock);
     }
     // The caller removes the folder after this returns, so its path still resolves to the pinned key.
     if (prepared)

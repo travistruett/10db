@@ -6,7 +6,7 @@ import {
   type PlanRef,
   type TaskSize,
 } from '@10db/contracts';
-import { canonicalJson } from './lookup';
+import { canonicalJson } from '@10db/db';
 
 // A converted task as the Plan's proposals last stated it. A re-import compares the bundle's task with
 // this, not with the board, so an edit the builder made on the board is never proposed back.

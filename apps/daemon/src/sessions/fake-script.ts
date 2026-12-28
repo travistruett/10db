@@ -112,16 +112,6 @@ export const FakeStep = z.discriminatedUnion('do', [
   z.object({ do: z.literal('billing_refused'), message: z.string() }),
   /** The account cannot run the model the session was launched on; `wording` is an error's text alone. */
   z.object({ do: z.literal('model_refused'), basis: z.enum(ModelMarkBasis).optional() }),
-  z.object({
-    do: z.literal('auth_error'),
-    error: z.enum([
-      'authentication_failed',
-      'oauth_org_not_allowed',
-      'cloud_credential_error',
-      'billing_error',
-      'account_on_hold',
-    ]),
-  }),
   z.object({ do: z.literal('hang') }),
   z.object({ do: z.literal('end'), reason: z.enum(['completed', 'rate_limited']).optional() }),
 ]);

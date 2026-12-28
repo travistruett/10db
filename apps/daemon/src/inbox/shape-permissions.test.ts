@@ -24,7 +24,7 @@ import {
   shapeConversation,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { seedWorkstream } from '../../test/fixtures';
+import { seedWorkstream, NO_GIT } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
@@ -33,12 +33,6 @@ import { createInboxService, createPermissionBroker, type InboxService } from '.
 
 // A Plan conversation's session asks through the lanes' broker (Shape spec §5.2): a card with no lane
 // to wait on, offering no workstream rule, withdrawn when the conversation stops waiting on it.
-
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
 
 let close: () => void;
 let base: ReturnType<typeof createTestStore>['store'];
@@ -252,17 +246,6 @@ describe('a Plan conversation asks through the permission broker', () => {
     expect(card.body).toBe(command);
     inbox.answer(card.id, { choice: PermissionChoice.Deny });
     await pending;
-  });
-
-  it('runs a command a stored project rule covers without a card', async () => {
-    const owner = conversation();
-    const first = shapeBroker(owner)(request('Bash', { command: 'pnpm test' }));
-    inbox.answer(onlyOpenCard().id, { choice: PermissionChoice.AllowProject });
-    await first;
-    expect(await shapeBroker(owner)(request('Bash', { command: 'pnpm test' }))).toEqual({
-      behavior: 'allow',
-    });
-    expect(openCards()).toEqual([]);
   });
 
   it('withdraws its card when the conversation stops waiting, and the call is refused', async () => {

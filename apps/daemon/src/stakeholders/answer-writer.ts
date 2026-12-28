@@ -1,5 +1,6 @@
 import type { InboxItemId } from '@10db/contracts';
 import { z } from 'zod';
+import { modelJson } from '../judge';
 import { scanOutbound } from './outbound-scan';
 import type { QuestionContext } from './question-context';
 
@@ -55,16 +56,7 @@ export function answerPrompt(
 
 /** The model's raw output as a WrittenAnswer: parsed, sized and scanned. This is what may leave the laptop. */
 export function acceptWritten(raw: string): WrittenAnswer {
-  const block = /\{[\s\S]*\}/.exec(raw)?.[0];
-  let parsed: z.infer<typeof Written> | null = null;
-  if (block !== undefined) {
-    try {
-      const result = Written.safeParse(JSON.parse(block));
-      if (result.success) parsed = result.data;
-    } catch {
-      // Not JSON: unparseable.
-    }
-  }
+  const parsed = Written.safeParse(modelJson(raw)).data ?? null;
   if (parsed === null) return { kind: 'declined', reason: 'unparseable' };
   if (!parsed.answerable) return { kind: 'declined', reason: 'not_answerable' };
   const text = parsed.answer.trim();

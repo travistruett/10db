@@ -1,8 +1,9 @@
 # Deliver through pull requests
 
-A project delivers `local` by default: sessions commit on whatever branch the checkout has. Choose
-**One pull request per batch** when you create the project, or later in Settings, General (10db refuses
-the change while the project has unfinished work), and 10db instead:
+A project's **Delivery** is Pull Request or Commit Directly. New Project starts on Pull Request, and offers only
+Commit Directly when `gh` is missing or signed out, the folder has no GitHub remote or the repository has no
+commits. You can change it later in Settings, General (10db refuses while the project has unfinished work). With
+Commit Directly, finished work is committed to the branch the checkout has. With Pull Request, 10db:
 
 1. cuts `10db/<title>-<id>` from `origin/<base branch>` (default `main`) when you start a task or a set of
    tasks, provided the checkout is clean, no task runs in the project, `origin` exists and

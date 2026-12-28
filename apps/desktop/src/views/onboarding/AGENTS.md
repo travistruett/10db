@@ -5,8 +5,8 @@ The checklist that works out a project's app (`WorkItOut`), read from `GET /proj
 moves). The daemon owns the run (`apps/daemon/src/onboarding/AGENTS.md`); this view only draws it and posts its
 buttons.
 
-- **One component, three places.** `WorkItOut place=add_project|workbench|settings`: the New Project modal after Create
-  (`shell/new-project-modal.tsx`: closing it posts `background`), the Workbench start page inline (`work-it-out-line.tsx`
+- **One component, three places.** `WorkItOut`: the New Project modal after Create
+  (`shell/new-project-modal.tsx`: closing it posts `background`; `onBackground` shows Continue), the Workbench start page inline (`work-it-out-line.tsx`
   is its line: Set Up the App, Review, Show App Setup; `?workItOut=true` opens it), and the top of Settings › App Preview.
 - **Rows** (`rows.tsx`) are a Mantine `Accordion` (multiple, chevron right): each control has the step's mark, name, a
   one-line dimmed summary and its time; the panel holds the detail (facts under Read the repository, the live last line,
@@ -21,8 +21,8 @@ buttons.
   Not Now, See the File and Commit 10db.json on the right (Not Now and Commit on a proved run only). Inline on the
   Workbench the card closes itself (`onHide`, the ✕ named Hide App Setup), so the start bar's line shows only while
   it is closed. **Failure** (`failure.tsx`): where it stopped in a few words
-  (`stopped-at.ts`, which the start page's setup card shares), the full sentence dimmed, the masked tail and Set Up
-  Again. A step whose panel has nothing to show stays closed and has no chevron. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
+  (`stopped-at.ts`, which the start page's setup card shares), the full sentence dimmed, the masked tail, Set Up
+  Again and Open as a Task (`POST …/onboarding/task`, then the Board with the task open). A step whose panel has nothing to show stays closed and has no chevron. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
 - **Never blocking.** Setup runs on when the checklist closes; a new project's Continue posts `background`. While
   it runs the sidebar shows a ring (`shell/app-status-mark.tsx`, from `GET /app-status`); its end reaches one Inbox item (`opens.to === 'onboarding'` opens the start
   page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the

@@ -34,7 +34,12 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 16px 16px 4px 24px;
+  padding: 20px 16px 4px 24px;
+}
+
+/* A heading of its own under the top edge stands clear of it. */
+.head:has(+ .pinned) {
+  padding-bottom: 12px;
 }
 
 .title {
@@ -76,7 +81,7 @@
 
 /* Under a pinned heading the body's first line stands clear of the line the heading ends in. */
 .pinned + .body {
-  padding-top: 20px;
+  padding-top: 28px;
 }
 
 /* A body of panes that scroll on their own. */

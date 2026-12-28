@@ -77,7 +77,11 @@ import {
   type PreviewSignInDto,
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
+  pageAreaRoutes,
+  pageRouteLoads,
+  errorText,
 } from '@10db/contracts';
+import { valueOrWhenAborted } from '../abort-race';
 import { HARNESS_TRAITS } from '../environment';
 import { passAppProject } from '../project-file';
 import { pictureSignInFoldKey, signInSetupTaskOf, startSignInRepair } from '../inbox';
@@ -175,11 +179,9 @@ import {
   taskInPrCopy,
   type TaskCopy,
 } from './copy-task';
-import { pageAreaRoutes } from './kept-route';
 import {
   afterMayFollowChange,
   pageRoute,
-  pageRouteLoads,
   pictureRoutes,
   takesPictures,
   turnChangedSomething,
@@ -342,7 +344,17 @@ export interface PicturesDeps {
    */
   readonly appRuntime: Pick<
     AppRuntime,
-    'hold' | 'untilRoom' | 'open' | 'expect' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
+    | 'hold'
+    | 'untilRoom'
+    | 'open'
+    | 'expect'
+    | 'appUrlOf'
+    | 'runningAt'
+    | 'left'
+    | 'mayStop'
+    | 'quiesce'
+    | 'resume'
+    | 'waiting'
   >;
   readonly state: StateStore;
   readonly bus: EventBus;
@@ -436,6 +448,8 @@ export interface PicturesDeps {
    * from one to start; absent, no copy app is known to run.
    */
   readonly appAnswers?: (appUrl: string) => Promise<boolean>;
+  /** The end of a start's log, masked, for Try It to say what the start is doing; absent, it says only the step. */
+  readonly logTail?: (path: string) => Promise<string>;
 }
 
 /** What a QA lane's browser is seeded with. */
@@ -529,6 +543,8 @@ export interface Pictures {
     answer?: AppAnswer,
     how?: AppOpenHow,
   ): Promise<TaskPreviewOpenDto>;
+  /** Ends an open under way, with a start nothing else waits for; whether there was one. */
+  cancelTaskPreview(taskId: TaskId): Promise<boolean>;
   /**
    * A QA lane's sign-in to the project's shared app: the kept state, cut to the app host's cookies and
    * the app's origin, or the dev login run first (the app brought up before it) when none is kept, one
@@ -642,9 +658,6 @@ async function untilDropped(work: Promise<unknown>): Promise<void> {
  */
 const HOLDING: readonly PassState[] = [PassState.Abandoning];
 
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** The recorder of a run that is not the project's: a dev login not saved yet. */
 const noRecord: CommandRecorder = () => undefined;
 
@@ -653,7 +666,7 @@ function canSignIn(
   project: Pick<ProjectDto, 'devLoginCommand' | 'repoFile'>,
   copy: unknown,
 ): boolean {
-  return copy == null ? project.devLoginCommand !== null : hasCopySignIn(project);
+  return copy == null ? folderCommand(project.devLoginCommand) !== null : hasCopySignIn(project);
 }
 
 /** A pass takes its befores at opening. A task's befores must come from its first run or later. */
@@ -843,7 +856,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     readonly answer: (answer: StoryAnswer) => void;
     /** The tool call's wait ran out: the result is a note for the lane instead of an answer. */
     carried: boolean;
-    settled: boolean;
     timer: NodeJS.Timeout | undefined;
     /** Resolved when the waiter is settled. */
     readonly ended: PromiseWithResolvers<undefined>;
@@ -961,8 +973,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     note: (route: string) => string,
   ): void {
     const waiter = storyWaiters.get(request);
-    if (waiter === undefined || waiter.settled) return;
-    waiter.settled = true;
+    if (waiter === undefined) return;
     clearTimeout(waiter.timer);
     storyWaiters.delete(request);
     waiter.ended.resolve(undefined);
@@ -1369,12 +1380,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
         workstreamId: row.workstreamId,
         answer: resolve,
         carried: false,
-        settled: false,
         timer: undefined,
         ended: Promise.withResolvers<undefined>(),
       };
       waiter.timer = setTimeout(() => {
-        if (waiter.settled) return;
         waiter.carried = true;
         resolve({
           route: row.route,
@@ -1491,25 +1500,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
   ): r is CaptureRequest & { readonly kind: ScreenKind } =>
     r.kind !== StoryRun.Rehearsal && r.kind !== StoryRun.Replay;
 
-  /**
-   * A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
-   * so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
-   * rehearsal says it was not rehearsed.
-   */
-  function endStoryWaiter(request: CaptureRequest): void {
-    const replay = replayWaiters.get(request);
-    if (replay !== undefined) {
-      replayWaiters.delete(request);
-      replay.end({ kind: 'failed', why: StoryFailure.BrowserOff });
-      return;
-    }
-    const waiter = storyWaiters.get(request);
-    if (waiter === undefined) return;
-    settleStory(request, notRehearsed(waiter.route, 'the rehearsal could not run'), (route) =>
-      notRehearsedNote(route),
-    );
-  }
-
   function pump(): void {
     if (current !== null) return;
     const s = captureStep(queue, { kind: 'start' });
@@ -1545,7 +1535,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           'a capture ended',
         );
         current = null;
-        if (!abort.signal.aborted) endStoryWaiter(request);
+        // A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
+        // so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
+        // rehearsal says it was not rehearsed.
+        if (!abort.signal.aborted)
+          settleDropped(request, 'the rehearsal could not run', StoryFailure.BrowserOff);
         apply({ kind: 'done' });
         let askedAgain = false;
         if (request.kind === ScreenKind.After) {
@@ -1618,7 +1612,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
   });
   const copyPreview = createCopyPreview({
     db,
+    now: () => deps.clock.now().getTime(),
     runtime: deps.appRuntime,
+    ...(deps.logTail === undefined ? {} : { logTail: deps.logTail }),
     held: heldForTeardown,
     ...(deps.appAnswers === undefined ? {} : { answers: deps.appAnswers }),
   });
@@ -2174,15 +2170,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /** The daemon's API port once it listens; null when `signal` aborts first (a shutdown before it listens). */
   function awaitPort(signal: AbortSignal): Promise<number | null> {
+    // The listener goes once either side answers: one signal serves many calls.
+    const answered = new AbortController();
     return Promise.race([
       deps.daemonPort,
       new Promise<null>((resolve) => {
-        signal.addEventListener('abort', () => {
-          resolve(null);
-        });
+        signal.addEventListener(
+          'abort',
+          () => {
+            resolve(null);
+          },
+          { signal: answered.signal },
+        );
         if (signal.aborted) resolve(null);
       }),
-    ]);
+    ]).finally(() => {
+      answered.abort();
+    });
   }
 
   /** A session keyed only by copy id cannot authorize another launch of its Compose app. */
@@ -2339,7 +2343,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const why =
         changed === undefined
           ? 'the task names no page route that loads'
-          : 'the task changed no file, or none in a page area, it names no page and it reported none';
+          : changed === null
+            ? 'its changed files could not be read'
+            : pictureRoutes(atPictureSite(project, request.passId), task).length > 0
+              ? 'the task changed no file, or none in a page area, and it reported no page'
+              : 'the task changed no file, or none in a page area, it names no page and it reported none';
       if (request.kind === ScreenKind.After) noAfterWhy.set(task.id, why);
       return skip(why);
     }
@@ -3559,7 +3567,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
         now: deps.clock.now().toISOString(),
         ...stack,
         ledger,
-        notNowFor: ledger?.notNowFor ?? null,
         setupTaskOpen: signInSetupTaskOf(ctx.tx, projectId) !== null,
       };
       let verdict = signInRepairVerdict({ ...inputs, ruleAsking: false });
@@ -3901,21 +3908,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (found.kind === 'signedOut')
       return {
         ok: true,
-        signedIn: false,
         copyId: found.copyId,
         signedOutBecause: found.because,
       };
     const { project, copy, site } = found;
     const copyId = copy?.copyId ?? null;
-    if (!canSignIn(project, copy))
-      return { ok: true, signedIn: false, copyId, signedOutBecause: null };
-    if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
-      return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+    if (
+      !canSignIn(project, copy) ||
+      readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null
+    )
+      return { ok: true, copyId, signedOutBecause: null };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
       const state = await runSignIn(project, abort.signal, site);
-      if (state !== null) return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+      if (state !== null) return { ok: true, copyId, signedOutBecause: null };
       return {
         ok: false,
         problem: abort.signal.aborted
@@ -3963,30 +3970,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /** Resolves with `'ended'` when `signal` aborts first; the work itself is left running. */
-  function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T | 'ended'> {
-    return new Promise((resolve, reject) => {
-      if (signal.aborted) {
-        resolve('ended');
-        return;
-      }
-      const ended = (): void => {
-        resolve('ended');
-      };
-      signal.addEventListener('abort', ended, { once: true });
-      work.then(
-        (value) => {
-          signal.removeEventListener('abort', ended);
-          resolve(value);
-        },
-        (error: unknown) => {
-          signal.removeEventListener('abort', ended);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        },
-      );
-    });
-  }
-
   async function laneSignIn(projectId: ProjectId, signal: AbortSignal): Promise<LaneSignIn> {
     whileRunning();
     const problem = (text: string): LaneSignIn => ({
@@ -4021,7 +4004,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       run = { abort, done };
       laneRuns.set(projectId, run);
     }
-    const state = await untilEnded(run.done, signal);
+    const state = await valueOrWhenAborted(run.done, signal, 'ended' as const);
     if (state === 'ended') return problem('The dev login was stopped');
     if (state !== null) return signedIn(cutToApp(state, appUrl));
     return problem(
@@ -4166,6 +4149,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     browserSignIn,
     previewOfTask: (taskId) => copyPreview.stateOf(taskId),
     openTaskPreview,
+    cancelTaskPreview: (taskId) => copyPreview.cancel(taskId),
     laneSignIn,
     laneCopySignIn,
     bytesOf(sha256) {
@@ -4310,7 +4294,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     designCheck(taskId) {
       getTask(db, taskId);
-      return { taskId, checks: latestTaskDesignChecks(db, taskId) };
+      return { checks: latestTaskDesignChecks(db, taskId) };
     },
     designCheckFile(checkId, part) {
       const check = getDesignCheck(db, checkId);

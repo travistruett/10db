@@ -10,7 +10,6 @@ import {
   VerifyThrough,
   type AppBudgetAsk,
   type AppTarget,
-  type AppVerdict,
   type CopyProfile,
   type OnboardingFailure,
   type OnboardingProof,
@@ -20,6 +19,7 @@ import {
   type ProjectFileActions,
   type RunHost,
   type StartVariant,
+  andList,
 } from '@10db/contracts';
 import { verdictSentence } from '../app-verify';
 import type { AppRuntime, RetiredCopy } from '../app-runtime';
@@ -27,7 +27,6 @@ import type { Clock } from '../clock';
 import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
 import { checkConcreteHost, familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from '../permissions';
 import type { RunHosts } from './run-hosts';
-import type { TakeoverWatch } from './takeover';
 
 // The proof of a draft 10db.json: the app starts in a throwaway copy the runtime cuts, signs in, loads its first
 // page and is photographed; then the copy is torn down and removed, and what it left behind is looked for. It
@@ -44,7 +43,7 @@ export interface ProveInput {
   readonly profile: CopyProfile | null;
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
-  readonly background: () => boolean;
+  readonly teardownRisk: string | null;
   readonly onRow: (row: RowUpdate) => void;
   readonly onWait: (wait: OnboardingRunDto['wait']) => void;
   /** The live log of the setup action or the start, while one runs. */
@@ -58,7 +57,6 @@ export type Proved =
   | {
       readonly ok: false;
       readonly failure: OnboardingFailure;
-      readonly verdict: AppVerdict | null;
       /** Set when the start took over a stack of the builder's, which no repair may try again as it was. */
       readonly tookOver: boolean;
       /** Set when the project's files can't fix it: the machine or 10db's own environment (no browser, no Docker). */
@@ -76,10 +74,8 @@ export interface Prover {
 }
 
 export interface ProverDeps {
-  readonly runtime: Pick<AppRuntime, 'hold' | 'retire' | 'resources'>;
+  readonly runtime: Pick<AppRuntime, 'hold' | 'retire' | 'resources' | 'takenStack'>;
   readonly leftovers: (copy: RetiredCopy) => Promise<readonly string[]>;
-  /** Watches the stacks started from the project's folder (`roots`) for a start that reaches them. */
-  readonly stacks: (roots: readonly string[]) => TakeoverWatch;
   /** Whether this daemon's browser for pictures is refused, so no first page can be proved. */
   readonly browserRefused?: () => boolean;
   readonly clock: Clock;
@@ -102,8 +98,6 @@ export interface ProverDeps {
 /** What the judge is told of a refused host: the project and the step that asked for it. */
 export interface UnlistedContext {
   readonly project: ProjectDto;
-  readonly step: OnboardingStep;
-  readonly sentence: string;
   /** The command of the step that was refused; empty when the step has none (the copy's cut, the page). */
   readonly command: string;
 }
@@ -327,7 +321,6 @@ export function createProver(deps: ProverDeps): Prover {
       step: OnboardingStep,
       sentence: string,
       tail: string,
-      verdict: AppVerdict | null,
       tookOver = false,
     ): Proved => ({
       ok: false,
@@ -336,25 +329,25 @@ export function createProver(deps: ProverDeps): Prover {
         `${sentence}${tookOver ? '' : variantNote(`${sentence}\n${tail}`, step)}`,
         tail,
       ),
-      verdict,
       tookOver,
       environment: dockerRefused || deps.browserRefused?.() === true,
       refusalFailed: false,
     });
 
     say(OnboardingStep.Copy, OnboardingRowState.Running);
-    if (input.fixedComposeName !== null) {
+    const refusal =
+      input.fixedComposeName !== null
+        ? fixedNameSentence(input.fixedComposeName)
+        : input.teardownRisk;
+    if (refusal !== null) {
       say(OnboardingStep.Copy, OnboardingRowState.Failed);
       for (const step of STEPS.slice(STEPS.indexOf(OnboardingStep.Setup)))
         say(step, OnboardingRowState.Skipped);
-      return failed(OnboardingStep.Copy, fixedNameSentence(input.fixedComposeName), '', null);
+      return failed(OnboardingStep.Copy, refusal, '');
     }
 
     // No copy of an earlier try stands in for this one.
     await deps.runtime.retire(target);
-    // The builder's own stacks are read when the copy is cut, so what they did before it is not the start's.
-    const watch = deps.stacks([input.project.repoPath]);
-    let watching: Promise<void> = Promise.resolve();
 
     const placed: { copy: RetiredCopy | null } = { copy: null };
     const phases: { last: AppPhase } = { last: AppPhase.Cut };
@@ -372,7 +365,6 @@ export function createProver(deps: ProverDeps): Prover {
           answer: { choice: AppStartChoice.Wait, stops: null },
           onPhase: (phase) => {
             phases.last = phase;
-            if (phase === AppPhase.Cut) watching = watch.before();
             // The runs from here on are this step's: a step that fails before its command runs has none.
             if (placed.copy !== null) deps.runHosts.step(placed.copy.copyId, phaseStep(phase));
             if (phase === AppPhase.Wait) {
@@ -393,18 +385,11 @@ export function createProver(deps: ProverDeps): Prover {
       );
       dockerRefused = (held.ok ? held.lease.dockerRefused : held.dockerRefused) === true;
       signal.throwIfAborted();
-      await watching;
-      const took = placed.copy === null ? null : await watch.after(placed.copy.folder);
+      const took = await deps.runtime.takenStack(target);
       if (held.ok) lease = held.lease;
       if (took !== null) {
         failAt(OnboardingStep.Copy);
-        result = failed(
-          OnboardingStep.Copy,
-          tookOverSentence(took),
-          '',
-          held.ok ? held.lease.verdict : held.verdict,
-          true,
-        );
+        result = failed(OnboardingStep.Copy, tookOverSentence(took), '', true);
       } else if (!held.ok) {
         // A setup that fails fails the start's check; it belongs to the Setup row, with the setup's own words.
         const setupFailed =
@@ -427,7 +412,6 @@ export function createProver(deps: ProverDeps): Prover {
                 ? held.problem
                 : verdictSentence(held.verdict),
           held.verdict?.tail ?? held.output,
-          held.verdict,
         );
       } else {
         const { verdict, shot, signedIn } = held.lease;
@@ -442,7 +426,7 @@ export function createProver(deps: ProverDeps): Prover {
           (verdict.failed === null && loginPath(shot?.landedUrl ?? null));
         if (asksToSignIn && noLogin) {
           failAt(OnboardingStep.SignIn);
-          result = failed(OnboardingStep.SignIn, NO_LOGIN_SENTENCE, '', verdict);
+          result = failed(OnboardingStep.SignIn, NO_LOGIN_SENTENCE, '');
         } else if (verdict.failed !== null) {
           const step = verdictStep(verdict.failed);
           failAt(step);
@@ -452,7 +436,6 @@ export function createProver(deps: ProverDeps): Prover {
               ? STOPPED_AFTER_ANSWER
               : verdictSentence(verdict),
             verdict.tail,
-            verdict,
           );
         } else if (
           !signedIn &&
@@ -461,10 +444,10 @@ export function createProver(deps: ProverDeps): Prover {
             input.project.devLoginCommand !== null)
         ) {
           failAt(OnboardingStep.SignIn);
-          result = failed(OnboardingStep.SignIn, DEV_LOGIN_DID_NOT_RUN, '', verdict);
+          result = failed(OnboardingStep.SignIn, DEV_LOGIN_DID_NOT_RUN, '');
         } else if (shot === null || shot.outcome !== ShotOutcome.Clean || shot.png === null) {
           failAt(OnboardingStep.Page);
-          result = failed(OnboardingStep.Page, 'The picture could not be taken', '', verdict);
+          result = failed(OnboardingStep.Page, 'The picture could not be taken', '');
         } else {
           shotPng = shot.png;
           enter(OnboardingStep.Page);
@@ -480,7 +463,7 @@ export function createProver(deps: ProverDeps): Prover {
         throw error;
       }
       failAt(current);
-      result = failed(current, error instanceof Error ? error.message : String(error), '', null);
+      result = failed(current, error instanceof Error ? error.message : String(error), '');
     }
 
     const refused = placed.copy === null ? null : deps.runHosts.release(placed.copy.copyId);
@@ -507,9 +490,7 @@ export function createProver(deps: ProverDeps): Prover {
         )
           say(step, OnboardingRowState.Skipped);
     say(OnboardingStep.CleanUp, OnboardingRowState.Running);
-    // A start that took over the builder's stack is not torn down: its teardown would resolve to that stack too.
-    const tookOver = result !== null && !result.ok && result.tookOver;
-    const retired = await deps.runtime.retire(target, tookOver ? { teardown: false } : undefined);
+    const retired = await deps.runtime.retire(target);
     signal.throwIfAborted();
     // A removal cut short, or an entry already gone, still leaves the copy that was placed to look for.
     const gone = retired ?? placed.copy;
@@ -518,12 +499,11 @@ export function createProver(deps: ProverDeps): Prover {
       say(OnboardingStep.CleanUp, OnboardingRowState.Failed, leftoverSentence(left));
       return result?.ok === false
         ? result
-        : failed(OnboardingStep.CleanUp, leftoverSentence(left), '', null);
+        : failed(OnboardingStep.CleanUp, leftoverSentence(left), '');
     }
     say(OnboardingStep.CleanUp, OnboardingRowState.Passed, 'nothing left after teardown');
     if (result !== null && !result.ok) return result;
-    if (shotPng === null)
-      return failed(OnboardingStep.Page, 'The picture could not be taken', '', null);
+    if (shotPng === null) return failed(OnboardingStep.Page, 'The picture could not be taken', '');
     const copyName = placed.copy?.copyName ?? '';
     return {
       ok: true,
@@ -538,11 +518,6 @@ export function createProver(deps: ProverDeps): Prover {
       },
     };
   }
-
-  const named = (names: readonly string[]): string =>
-    names.length < 2
-      ? (names[0] ?? '')
-      : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 
   const allowable = (host: string, removed: ReadonlySet<string>): boolean =>
     !removed.has(host) && concrete(host);
@@ -581,8 +556,6 @@ export function createProver(deps: ProverDeps): Prover {
           ? []
           : ((await deps.decideUnlisted?.(unlisted, {
               project: input.project,
-              step: failure.step,
-              sentence: failure.sentence,
               command: commandOf(input.file, failure.step),
             })) ?? []);
       signal.throwIfAborted();
@@ -611,8 +584,8 @@ export function createProver(deps: ProverDeps): Prover {
         step: failure.step,
         state: OnboardingRowState.Running,
         lastLine: `Allowing ${[
-          ...(places.length > 0 ? [`downloads from ${named(places)}`] : []),
-          ...(judgedHosts.length > 0 ? [named(judgedHosts)] : []),
+          ...(places.length > 0 ? [`downloads from ${andList(places)}`] : []),
+          ...(judgedHosts.length > 0 ? [andList(judgedHosts)] : []),
         ].join(' and ')} and trying again`,
         startedAt: at(),
       });

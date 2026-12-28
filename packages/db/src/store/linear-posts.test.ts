@@ -78,8 +78,6 @@ describe('the Linear post queue', () => {
     store.write((ctx) => {
       recordLinearPosts(ctx, [recorded.id], {
         state: 'recorded',
-        commentIds: ['c1'],
-        statusSet: null,
         attachmentUrl: null,
       });
       recordLinearPosts(ctx, [withheld.id], { state: 'withheld', pattern: 'aws_key' });

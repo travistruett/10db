@@ -6,6 +6,7 @@ import {
   type ProjectDto,
   type TaskId,
   type WorkstreamId,
+  firstFew,
 } from '@10db/contracts';
 import { getTask, listToolActivity, listWorkstreams, type DbReader } from '@10db/db';
 import { findCompanions, MAX_COMPANIONS, type Companion } from './folder-companions';
@@ -13,7 +14,6 @@ import { keptRoot, saveKept } from './kept-files';
 import { lanesInProjectCheckout, checkoutOf } from './checkout';
 import { post, type DeliveryContext } from './context';
 import { listPaths } from './cards';
-import { CardTier } from '../inbox';
 
 // The files in the builder's folder that stop a landing: who wrote them, and the answer that saves them
 // and puts the folder back as its branch has it.
@@ -90,9 +90,10 @@ export function attributeFolderEdits(
 
 /** The first few companions' paths, with how many more there are. */
 function listCompanions(companions: readonly Companion[]): string {
-  const shown = companions.slice(0, 3).map((c) => c.path);
-  const more = companions.length - shown.length;
-  return more > 0 ? `${shown.join(', ')} and ${String(more)} more` : shown.join(', ');
+  return firstFew(
+    companions.map((c) => c.path),
+    3,
+  );
 }
 
 /** `- path (goes with other)` for each. */
@@ -100,7 +101,6 @@ function listPartners(companions: readonly Companion[]): string {
   return listPaths(companions.map((c) => `${c.path} (goes with ${c.with})`));
 }
 
-/** What `saveAndClearFolderEdits` did. */
 export type FolderCleared =
   /** Nothing was saved or removed, and `why` says so. */
   | { readonly kind: 'refused'; readonly why: string }
@@ -232,7 +232,6 @@ export function postFolderCleared(
   const key = `folder-cleared:${batch.id}`;
   if (result.kind === 'refused') {
     post(ctx.inbox, project.id, {
-      tier: CardTier.Notice,
       taskId: null,
       key,
       tone: 'warning',
@@ -271,7 +270,6 @@ export function postFolderCleared(
       : `Put back as your branch has them:\n${listPaths(result.cleared)}`;
   const count = result.cleared.length + result.alsoCleared.length;
   post(ctx.inbox, project.id, {
-    tier: CardTier.Notice,
     taskId: null,
     key,
     tone:

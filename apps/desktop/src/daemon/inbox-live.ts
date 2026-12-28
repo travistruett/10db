@@ -120,6 +120,18 @@ function enqueue(queryClient: QueryClient, query: Query, job: () => Promise<void
   });
 }
 
+/** A queued merge into one list: one that fails reads the list whole, which no later event would. */
+function enqueueMerge(queryClient: QueryClient, query: Query, merge: () => Promise<void>): void {
+  enqueue(queryClient, query, async () => {
+    try {
+      await merge();
+    } catch {
+      // The list may now be wrong in a way no merge can tell.
+      await queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    }
+  });
+}
+
 /**
  * Resolves once the list is not being fetched, its first page included, or is no longer cached. A page that
  * read the daemon before an event would otherwise land over the merge; the merge goes after it.
@@ -201,7 +213,7 @@ export function dropCard(
   for (const query of queryClient.getQueryCache().findAll({ queryKey: ROWS_KEY })) {
     const list = listOf(query);
     if (list === null) continue;
-    enqueue(queryClient, query, async () => {
+    enqueueMerge(queryClient, query, async () => {
       await whenIdle(queryClient, query);
       const before = rowHolding(queryClient, query, cardId);
       patch(queryClient, query, list.state, { cardId, row: null });
@@ -248,14 +260,7 @@ export function applyInboxEvent(
       });
       continue;
     }
-    enqueue(queryClient, query, async () => {
-      try {
-        await lookUp(queryClient, client, query, list, cardId);
-      } catch {
-        // The list may now be wrong in a way no merge can tell: read it whole.
-        await queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
-      }
-    });
+    enqueueMerge(queryClient, query, () => lookUp(queryClient, client, query, list, cardId));
   }
 }
 

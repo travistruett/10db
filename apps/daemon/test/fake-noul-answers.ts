@@ -40,3 +40,29 @@ export function noulAnswer(url: string, body: unknown): Response | null {
     usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
   });
 }
+
+/**
+ * A fake OpenRouter whose nth call answers `answers[n]`, a probability of yes per question id, and
+ * `otherwise` for a question it names no answer for. `asked` keeps each call's question ids.
+ */
+export function openRouterReading(answers: readonly Record<string, number>[], otherwise = 0.99) {
+  const asked: string[][] = [];
+  const fetchFake: typeof fetch = (_input, init) => {
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+      questions?: Record<string, unknown>;
+    };
+    const ids = Object.keys(body.questions ?? {});
+    asked.push(ids);
+    const given = answers[asked.length - 1] ?? {};
+    return Promise.resolve(
+      Response.json({
+        model: 'typesafe/jev-1.13-20260917',
+        answers: Object.fromEntries(
+          ids.map((id) => [id, { type: 'noul', noul: given[id] ?? otherwise }]),
+        ),
+        usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
+      }),
+    );
+  };
+  return { asked, openRouter: { fetch: fetchFake } };
+}

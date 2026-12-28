@@ -1,7 +1,6 @@
 import {
   BoardStatus,
   RunStopState,
-  StepRole,
   TaskStatus,
   WorkstreamState,
   type BatchDto,
@@ -9,6 +8,8 @@ import {
   type TaskDto,
   type TaskId,
   type WorkstreamSummaryDto,
+  LANE_STATES,
+  STEP_LABEL,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import { withSteps, type RunSteps, type RunWithSteps } from '../../daemon/run-steps';
@@ -17,17 +18,6 @@ import { cardName } from '../board/task-card';
 import { canCloseRun, canRetryRun, taskState } from '../board/task-state';
 
 const S = WorkstreamState;
-
-/** What a running row says of its step: its role, its place in the plan, then the model it runs on. */
-export const STEP_LABEL: Readonly<Record<StepRole, string>> = {
-  [StepRole.Plan]: 'Plan',
-  [StepRole.PlanReview]: 'Plan Review',
-  [StepRole.Implement]: 'Implement',
-  [StepRole.Review]: 'Review',
-  [StepRole.Qa]: 'QA',
-};
-
-const RUNNING_STATES: ReadonlySet<WorkstreamState> = new Set([S.Starting, S.Running, S.Verifying]);
 
 /** Where a task stands, as a goal's list groups its rows and its bar splits them. */
 export const TaskGroup = {
@@ -80,7 +70,6 @@ export interface TaskRow {
   readonly activity: string | null;
   /** Where the task is in the bar. */
   readonly bucket: 'merged' | 'in_review' | 'in_progress' | 'ready' | 'not_started';
-  readonly workstream: RunWithSteps | undefined;
 }
 
 export interface TaskRowsInput {
@@ -110,6 +99,7 @@ export function latestRuns(
   return latest;
 }
 
+/** What a running row says of its step: its role, its place in the plan, then the model it runs on. */
 function runningStep(ws: RunWithSteps): string {
   const step = ws.steps[ws.stepIndex];
   if (!step) return `Building · ${ws.model}`;
@@ -186,7 +176,6 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
       next,
       prUrl: batch?.prUrl ?? null,
       bucket,
-      workstream: ws,
       activity: ws?.lastActivityAt ?? null,
     };
 
@@ -211,7 +200,7 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
         retryable: false,
       };
     }
-    if (RUNNING_STATES.has(ws.state)) {
+    if (LANE_STATES.includes(ws.state)) {
       return {
         ...common,
         color: 'blue',

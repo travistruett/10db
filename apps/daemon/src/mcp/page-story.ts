@@ -6,6 +6,8 @@ import {
   type ProjectDto,
   type TaskDto,
   type WorkstreamId,
+  isUnshownFile,
+  pageAreaRoutes,
 } from '@10db/contracts';
 import {
   listTaskPageReports,
@@ -15,7 +17,7 @@ import {
 } from '@10db/db';
 import { taskChangedFiles } from '../delivery';
 import type { Git } from '../git';
-import { isUnshownFile, pageAreaRoutes, taskInLocalCopy } from '../pictures';
+import { taskInLocalCopy } from '../pictures';
 
 /** Whether 10db pictures the task's pages: it runs in Your folder, or in a copy whose app 10db can run. */
 export function picturesTaken(db: TendbDatabase, project: ProjectDto, task: TaskDto): boolean {

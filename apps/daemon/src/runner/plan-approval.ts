@@ -30,7 +30,6 @@ import { fitSentence, fitTitle, raisedAsCardLine } from '../inbox';
 export interface PlanApproval {
   readonly workstreamId: WorkstreamId;
   readonly projectId: ProjectId;
-  readonly taskTitle: string;
   readonly plan: string;
   /** Why the plan did not go ahead by itself: a clause after "Raised as a card because". */
   readonly reason?: string;
@@ -122,7 +121,12 @@ export type PlanGate =
   | { readonly kind: 'replan'; readonly reason: string };
 
 const callLines = (calls: readonly BuilderCall[]): string =>
-  calls.map((c) => `${c.call} (${BUILDER_OWNS_LABELS[c.owns]})`).join('; ');
+  calls
+    .map((c) => {
+      const owns = BUILDER_OWNS_LABELS[c.owns];
+      return owns === null ? c.call : `${c.call} (${owns})`;
+    })
+    .join('; ');
 
 const cardFor = (reason: string, owns: BuilderOwns = BuilderOwns.ProductAndTaste): PlanGate => ({
   kind: 'card',

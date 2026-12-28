@@ -1,13 +1,12 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Delivery, ProjectDto, TaskDto, TaskId } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, Delivery, ProjectDto, TaskDto, TaskId } from '@10db/contracts';
 import { getTaskKeptWork, listTaskThread, listWorkstreams, setTaskKeptWork } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitFor } from './fixtures';
+import { createTempRepo, tempDir, waitFor, gitIn } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
 // Workbench spec §5.4, call 33: a task taken out of a pass keeps its work saved. Starting it from the
@@ -51,10 +50,7 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-const git = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
+const git = (...args: string[]) => gitIn(repo.path, ...args);
 
 function commitFile(path: string, content: string): string {
   const file = join(repo.path, path);
@@ -94,7 +90,11 @@ describe('POST /tasks/:id/start of a task with saved UI Workbench work', () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/start`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: '{}',
     });
 

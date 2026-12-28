@@ -6,6 +6,7 @@ import {
   type JudgeReplayPreviewDto,
   type JudgeReplayResultDto,
   type ReplayDecision,
+  counted,
 } from '@10db/contracts';
 import {
   Button,
@@ -18,7 +19,7 @@ import {
   Text,
 } from '@mantine/core';
 import { useState } from 'react';
-import { DaemonRequestError } from '../../daemon/client';
+import { daemonMessage } from '../../daemon/client';
 import { useJudgeReplays, useReplayPreview, useStartReplay } from '../../daemon/judge-queries';
 import { formatDecisionUsd } from './decision-numbers';
 import { byAgreement } from './replay-series';
@@ -46,11 +47,6 @@ const SENDS: Readonly<Record<ReplayDecision, string>> = {
   [JudgeDecision.ThreadAnswer]:
     'these questions and up to 50 Slack messages about each, with the names of the people who wrote them,',
 };
-
-const messageOf = (error: unknown): string =>
-  error instanceof DaemonRequestError ? error.message : "Couldn't reach the daemon.";
-
-const counted = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
 
 /** Each maker a replay can ask, with how many models it has and the most they could cost together. */
 function makersOf(models: JudgeReplayPreviewDto['models']) {
@@ -142,7 +138,7 @@ function Replay({
   if (preview.isError)
     return (
       <Text size="xs" c="red" role="alert">
-        {messageOf(preview.error)}
+        {daemonMessage(preview.error)}
       </Text>
     );
   const data = preview.data;
@@ -228,7 +224,7 @@ function Replay({
       {controls()}
       {start.isError ? (
         <Text size="xs" c="red" role="alert">
-          {messageOf(start.error)}
+          {daemonMessage(start.error)}
         </Text>
       ) : null}
       {running === null ? null : running.decision === decision ? (

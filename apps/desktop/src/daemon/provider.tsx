@@ -193,6 +193,7 @@ export function DaemonProvider({
     let current: DaemonValue | null = null;
     let healthy = false;
     let everConnected = false;
+    let mismatched = false;
     let downSince: number | null = null;
     let attempts = 0;
     let ticking = false;
@@ -263,8 +264,9 @@ export function DaemonProvider({
           }
         }
         setValue(active);
+        mismatched = health.protocolVersion !== PROTOCOL_VERSION;
         setStatus(
-          health.protocolVersion === PROTOCOL_VERSION
+          !mismatched
             ? {
                 kind: 'connected',
                 startedAt: health.startedAt,
@@ -284,17 +286,20 @@ export function DaemonProvider({
         downSince ??= Date.now();
         const reason = error instanceof Error ? error.message : String(error);
         if (!everConnected) noteTry(reason);
-        setStatus(
-          everConnected
-            ? {
-                kind: 'reconnecting',
-                since: downSince,
-                retry: () => {
-                  retryNow.current();
-                },
-              }
-            : { kind: 'connecting', lastError: reason, since: downSince },
-        );
+        // A daemon of another version that stops answering keeps the mismatch screen: the app mounts
+        // only for one that matches.
+        if (!mismatched)
+          setStatus(
+            everConnected
+              ? {
+                  kind: 'reconnecting',
+                  since: downSince,
+                  retry: () => {
+                    retryNow.current();
+                  },
+                }
+              : { kind: 'connecting', lastError: reason, since: downSince },
+          );
       }
       // Both branches above return when the effect stopped during an await; nothing since can stop it.
       ticking = false;

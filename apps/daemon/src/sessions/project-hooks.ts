@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { type HookReview, TENDB_CLAUDE_HOOK_EVENTS } from '@10db/contracts';
 import { z } from 'zod';
+import { canonical } from '../trust';
 import {
   readRepoConfigFileIn,
   RepoConfigFileError,
@@ -39,17 +40,6 @@ export interface ProjectHook {
 export interface ProjectHooks {
   readonly hooks: readonly ProjectHook[];
   readonly problem: string | null;
-}
-
-/** The same value with every object's keys sorted, so equal hooks hash the same however they are written. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value === null || typeof value !== 'object') return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .toSorted()
-      .map((key) => [key, canonical(Reflect.get(value, key))]),
-  );
 }
 
 function hookHash(event: string, matcher: string, hook: object): string {

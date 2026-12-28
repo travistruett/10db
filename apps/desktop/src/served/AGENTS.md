@@ -25,18 +25,22 @@ share listener. It reaches only what a paired device may (`api/auth-matrix.ts`).
   the answer, then makes Turn On Notifications its main button (a tap, which Chrome needs to ask; `usePushSwitchFor`
   with a client built from the stored token, since no daemon is connected yet), then Install
   (`beforeinstallprompt`) and Open Inbox. The fragment is cleaned from the address on first read.
-- `served-frame.tsx`: the narrow layout with none of the window's chrome (no traffic lights, drag regions or rail):
-  views draw into the same `FrameSlotsContext`. A view's panel (the Inbox's list) is a sheet that shows first; picking
-  a row closes it. The routes keep the window's ids (`/inbox`, `/factory`, `/settings/$section`) so views that read
-  `from: '/inbox'` work. An address the phone lacks says it is in the window.
-- Factory is `FactoryGlance`: the window's five figures, read-only, counting Workbench passes as the window does
-  (`views/factory/live-passes.ts`). Its first tile counts runs that wait on the builder ("runs wait on
-  you"), not cards: a flag or a Look card holds no run, so it can read 0 beside an Inbox of cards, and only the Inbox
-  badge says "need you". Settings is `ThisDevice`: Forget This Device calls
-  `DELETE /devices/me`, then clears the token.
+- `served-frame.tsx`: the phone's layout, one page at a time with none of the window's chrome. Views draw into the same
+  `FrameSlotsContext`, and `routes.tsx` gives both frames one route tree, so a route added there is on the phone too.
+  - Sessions, Inbox, Radar and Settings are list-first (`list-page.ts`): the view's `Panel` is a whole page, and what a
+    row opens is the page after it, with a Back and no bottom bar. `listFirst` in the slots says the frame works this
+    way, so a view with nothing in its address opens nothing by itself.
+  - Each step is a history entry, so the phone's Back and the bar's do the same. Where an address can't say which
+    page is showing (an Inbox card has none of its own), the entry's state does: `phoneList`, and `phoneMore` for More.
+    The bar's Back pops only when the entry before is a step up from this one; opened from a notification, it replaces.
+  - `places.tsx` is the bottom bar, `more-page.tsx` every section not on it. A new rail section shows up in More.
+  - Hover tips are off where there is no hover: a tap leaves its button hovered and the tip would stay.
+- Settings › This Device (`this-device.tsx`) is the phone's own: Forget This Device calls `DELETE /devices/me`, then
+  clears the token. A section that is the window's alone (Host) goes to it (`sectionOffered`).
+- See the views at 360 and 412 px before calling a change done: nothing scrolls sideways but the Board, code and a
+  strip of tabs, and no words are cut that a tap doesn't open.
 - `cant-reach-mac.tsx`: once the status has been `reconnecting` for 10 s, a card above the push banner says the
-  phone can't reach the Mac and what to check (Tailscale on the phone, the Mac awake); the list sheet's foot moves
-  up by `--cant-reach-space`. Android gets Open Tailscale (`intent://#Intent;package=com.tailscale.ipn;end`); iOS
+  phone can't reach the Mac and what to check (Tailscale on the phone, the Mac awake). Android gets Open Tailscale (`intent://#Intent;package=com.tailscale.ipn;end`); iOS
   can't be sent to another app from a web page, so it gets words only. The same help shows on the connecting screen
   once the first connection has failed and 6 s have passed (`CONNECTING_HELP_AFTER_MS`; `App`'s `connectingHelp`,
   passed to `DaemonProvider`).
@@ -46,7 +50,7 @@ share listener. It reaches only what a paired device may (`api/auth-matrix.ts`).
   address and the request hangs for the OS's TCP timeout, so without the bound the installed app shows only its
   launch screen and the help above never runs. `service-worker.test.ts` runs the worker's source against a fake scope.
 - `push-banner.tsx`: on the Inbox, while push is Off (not blocked or unsupported), a card sits
-  in the flow above the nav (the content ends above it; the list sheet's foot moves up by `--push-banner-space`)
+  in the flow above the nav (the page ends above it)
   with Turn On and a Not Now that keeps it away on this phone (`tendb.pushBannerDismissed`). Its hook mounts only
   on the Inbox, so it reads the state again on each visit.
 - Push (`push-subscription.ts`, the switch on This Device): permission, then `GET /push/key`,
@@ -54,7 +58,7 @@ share listener. It reaches only what a paired device may (`api/auth-matrix.ts`).
   reads "can't show notifications" in a dev page, which registers none.
 - `sw.js` keeps the page and `assets/` for no signal and never caches a daemon answer. A push shows the card's kind
   and headline only. A tap on `/app/inbox/<id>` opens the matching Open row, including grouped or later rows
-  (`deep-link.ts` keeps the list sheet from covering it). For a stale tap show its own read-only resolution
+  (its page shows over the list). For a stale tap show its own read-only resolution
   or explain why the card is unavailable. Never substitute another card.
 - `notification-cleanup.ts` snapshots this worker's tagged notifications before a complete current open-Inbox read.
   A fresh request after the snapshot checks which cards still qualify for builder or returned pushes.

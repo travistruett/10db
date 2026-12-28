@@ -7,6 +7,7 @@ import {
   skillMailboxSigningText,
   type SkillMailboxRequest,
 } from '@10db/contracts';
+import { parseJson } from './read-json';
 
 /** How long a request may sit unread before the daemon counts as gone; it reads each one as it lands. */
 const PICKUP_MS = 5_000;
@@ -20,9 +21,14 @@ export class MailboxNotWritableError extends Error {
   override readonly name = 'MailboxNotWritableError';
 }
 
-/** The daemon never read the request, or never answered it. */
+/** The request never reached the daemon. */
 export class MailboxNoAnswerError extends Error {
   override readonly name = 'MailboxNoAnswerError';
+}
+
+/** The daemon read the request, so the call may have run, and no answer it wrote can be read. */
+export class MailboxMayHaveRunError extends Error {
+  override readonly name = 'MailboxMayHaveRunError';
 }
 
 export interface MailboxCall {
@@ -30,8 +36,12 @@ export interface MailboxCall {
   readonly path: string;
   /** Every header but `authorization`: the token signs the request and is never written to the folder. */
   readonly headers: Record<string, string>;
-  /** The body: a file on disk, copied into the mailbox, or text. */
-  readonly body: { readonly file: string } | { readonly text: string } | null;
+  /** The body: a file on disk, copied into the mailbox, or its content. */
+  readonly body:
+    | { readonly file: string }
+    | { readonly text: string }
+    | { readonly bytes: Uint8Array<ArrayBuffer> }
+    | null;
 }
 
 export interface MailboxClock {
@@ -78,7 +88,12 @@ export async function sendThroughMailbox(
     let bodySha256 = '';
     if (call.body !== null) {
       if ('file' in call.body) copyFileSync(call.body.file, at(SkillMailboxFile.Body));
-      else writeFileSync(at(SkillMailboxFile.Body), call.body.text, { mode: 0o600 });
+      else
+        writeFileSync(
+          at(SkillMailboxFile.Body),
+          'text' in call.body ? call.body.text : call.body.bytes,
+          { mode: 0o600 },
+        );
       // Hashed from the copy, which is what the daemon reads.
       bodySha256 = createHash('sha256')
         .update(readFileSync(at(SkillMailboxFile.Body)))
@@ -125,7 +140,7 @@ export async function sendThroughMailbox(
       rmSync(at(SkillMailboxFile.Response), { force: true });
       const answer = SkillMailboxResponse.safeParse(parseJson(raw));
       if (!answer.success || answer.data.status < 200)
-        throw new MailboxNoAnswerError('the answer is not one 10db writes');
+        throw new MailboxMayHaveRunError('the answer is not one 10db writes');
       const { status } = answer.data;
       // A Response with one of these statuses must have no body at all.
       const bodyless = status === 204 || status === 205 || status === 304;
@@ -135,7 +150,8 @@ export async function sendThroughMailbox(
     const waited = clock.now() - started;
     if (waited > (pickedUp ? ANSWER_MS : PICKUP_MS)) {
       cleanUp();
-      throw new MailboxNoAnswerError(pickedUp ? 'no answer' : 'nobody read the request');
+      if (pickedUp) throw new MailboxMayHaveRunError('no answer');
+      throw new MailboxNoAnswerError('nobody read the request');
     }
     await clock.wait(poll);
     poll = Math.min(poll * 2, LAST_POLL_MS);
@@ -147,13 +163,5 @@ function readAnswer(path: string): string | null {
     return readFileSync(path, 'utf8');
   } catch {
     return null;
-  }
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
   }
 }

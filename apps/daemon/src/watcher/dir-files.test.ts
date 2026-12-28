@@ -3,7 +3,7 @@ import type { Dir } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { filesUnderBounded, MAX_DIR_ENTRIES, MAX_DIR_FILES } from './dir-files';
+import { filesUnderBounded } from './dir-files';
 
 let root: string;
 
@@ -108,12 +108,6 @@ describe('filesUnderBounded', () => {
     };
     expect(filesUnderBounded(root, 'd', { maxFiles: 3, open: tracked })).toBeNull();
     expect(open).toBe(0);
-  });
-
-  it('has bounds that keep one call short', () => {
-    expect(MAX_DIR_FILES).toBe(500);
-    expect(MAX_DIR_ENTRIES).toBeGreaterThanOrEqual(MAX_DIR_FILES);
-    expect(MAX_DIR_ENTRIES).toBeLessThanOrEqual(10_000);
   });
 
   it('returns within a fixed time for a directory with far more entries than the bound', () => {

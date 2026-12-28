@@ -10,13 +10,25 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AccountDto, AccountInput, ProjectDto, ProjectInput } from '@10db/contracts';
+import {
+  BatchState,
+  type AccountDto,
+  type AccountInput,
+  type BatchId,
+  type ProjectDto,
+  type ProjectId,
+  type ProjectInput,
+  type TaskDto,
+  type TaskId,
+} from '@10db/contracts';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { z } from 'zod';
 import { DB_MIGRATIONS_DIR, migrateDatabase, openDatabase, type TendbDatabase } from '../database';
 import { insertAccount, seedDefaultAccount } from './accounts';
+import { insertBatch, transitionBatch } from './batches';
 import { insertProject } from './projects';
 import { createStore, type Store } from './store';
+import { insertTask } from './tasks';
 
 const TEMPLATE_DIR = '10db-test-db-templates';
 /** The template for each temp directory this process has used, or null when that one isn't safe. */
@@ -181,6 +193,31 @@ export function seedProject(store: Store, overrides: Partial<ProjectInput> = {})
       workspaceMode: 'shared',
       ...overrides,
     });
+  }).value;
+}
+
+/** A task in `api` with one criterion. */
+export function seedTask(
+  store: Store,
+  projectId: ProjectId,
+  title: string,
+  dependsOn: TaskId[] = [],
+): TaskDto {
+  return store.write((ctx) =>
+    insertTask(ctx, projectId, { title, acceptanceCriteria: ['x'], areas: ['api'], dependsOn }),
+  ).value;
+}
+
+/** An Open batch whose copy is at `/tmp/<title>`. */
+export function openBatch(store: Store, projectId: ProjectId, title: string): BatchId {
+  return store.write((ctx) => {
+    const batch = insertBatch(ctx, {
+      projectId,
+      title,
+      baseBranch: 'main',
+      worktreePath: `/tmp/${title}`,
+    });
+    return transitionBatch(ctx, batch.id, { to: BatchState.Open }).id;
   }).value;
 }
 

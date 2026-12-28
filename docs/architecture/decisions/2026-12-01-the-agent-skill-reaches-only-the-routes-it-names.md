@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-01
 - **Amends:** `decisions/2026-12-01-the-agent-skill-has-its-own-token.md`
+- **Amended by:** `decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`, for the routes the builder MCP's tools stand for
 
 ## Decision
 

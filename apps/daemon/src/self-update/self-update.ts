@@ -11,21 +11,15 @@ import {
   Urgency,
   StatusKind,
   UPDATE_WAIT_STATUS_KEY,
+  errorText,
 } from '@10db/contracts';
-import {
-  deleteAppSetting,
-  findOpenByFoldKey,
-  getAppSetting,
-  listProjects,
-  setAppSetting,
-} from '@10db/db';
+import { deleteAppSetting, getAppSetting, setAppSetting } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import { GhError, GhFailure, SIGN_IN_IN_SETTINGS } from '../github';
 import { cardsResolvedByEvent, resolveStaleCards, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { StatusService } from '../status';
-import { GATE_TIMEOUT_CAP_MS } from '../verify';
 import {
   CardTier,
   decidedByBuilder,
@@ -63,19 +57,12 @@ export const SHAPE_HOLD_ALERT_MS = 5 * 60_000;
  */
 const DRAIN_LIMIT_MS = 10 * 60_000;
 /**
- * How long past the drain limit a running gate may hold the install: a gate is stopped by its own
- * timeout, which never exceeds this, so the wait is bounded even when a gate row is left behind.
- */
-const GATE_WAIT_MAX_MS = GATE_TIMEOUT_CAP_MS;
-/**
  * How long after a stage found no build to install before another one looks. A stage asks GitHub
  * several things, and a build takes far longer than a check, so each check asking again would spend
  * the account's rate limit for the same answer.
  */
 const UNBUILT_RECHECK_MS = 5 * 60_000;
 const GATE_HOLD_STATUS_KEY = 'update-gate';
-/** The card an earlier version raised for the shaping hold; one left open is withdrawn at start. */
-export const SHAPE_HOLD_FOLD_KEY = 'self-update-shape-turn';
 const SHAPE_HOLD_STATUS_KEY = 'update-shape-turn';
 const DRAIN_STATUS_KEY = 'update-drain';
 
@@ -95,8 +82,6 @@ export const SELF_UPDATE_REFUSED_KEY = 'self_update.refused_over';
  * update while main's head is still that commit, until the builder touches the switch.
  */
 export const SELF_UPDATE_ROLLED_BACK_KEY = 'self_update.rolled_back_from';
-/** The commit an install took the app to, which the app says until the builder dismisses it. */
-const SELF_UPDATE_UPDATED_TO_KEY = 'self_update.updated_to';
 
 /** The GitHub repository (`owner/name`) the builds come from: the one the app was built for. */
 export interface UpdateTarget {
@@ -310,8 +295,6 @@ export interface SelfUpdate {
    * update that failed again. Does nothing when no update is available.
    */
   installNow(): void;
-  /** The builder has read that 10db updated. */
-  dismissUpdated(): void;
   status(): SelfUpdateProgress;
 }
 
@@ -322,8 +305,6 @@ export interface SelfUpdateProgress {
   readonly readyCommit: string | null;
   /** The builder asked for the update, and it has neither installed nor failed. */
   readonly installRequested: boolean;
-  /** The running build, when an install put it there and the builder has not dismissed that. */
-  readonly updatedTo: string | null;
   /** When the build was staged and began to wait for an idle moment; null with no staged build. */
   readonly waitingSince: Date | null;
   readonly draining: boolean;
@@ -406,7 +387,7 @@ const CUT_OFF = /\bEOF$/i;
 function unreachableMessage(cause: unknown): string {
   const again = '10db tries again every minute.';
   // gh with nothing on stderr leaves "failed (exit 1):"; drop the dangling colon and full stop.
-  const detail = messageOf(cause)
+  const detail = errorText(cause)
     .trim()
     .replace(/[\s:.]+$/, '');
   if (cause instanceof GhError) {
@@ -442,8 +423,6 @@ const short = (commit: string): string => commit.slice(0, 12);
 /** Why a failed-update card closes: the Resolved tab shows this beside it. */
 const installedReason = (commit: string): string =>
   `Resolved because a later update installed: 10db ${short(commit)} is installed.`;
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** What a failure is about: the head of main it was found for, and the build chosen for it. */
 interface Attempt {
@@ -700,16 +679,12 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
 
   /**
    * Whether a running gate keeps the install from starting past the drain limit, and, if so, the
-   * status line says what it waits for. A gate that outlives its own timeout stops holding.
+   * status line says what it waits for.
    */
   function gateHoldsInstall(): boolean {
     holdDrainLine();
-    const since = drainingSince;
     const gates = deps.gates();
-    const expired =
-      since !== null &&
-      deps.clock.now().getTime() - since.getTime() >= DRAIN_LIMIT_MS + GATE_WAIT_MAX_MS;
-    if (gates.length === 0 || expired) {
+    if (gates.length === 0) {
       releaseGateHold();
       return false;
     }
@@ -724,7 +699,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         kind: StatusKind.UpdateHold,
         label: 'Update waiting on a gate',
         line: `Holding new work: an update waits for the gate of ${names}`,
-        details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit or Install Now, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends, or at its timeout. Nothing new starts meanwhile.`,
+        details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit or Install Now, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends. Nothing new starts meanwhile, but after ${String(DRAIN_HOLD_CAP_MS / 60_000)} minutes work starts again and the update waits for a quiet moment.`,
         busiest: [],
         culprits: [],
       });
@@ -778,21 +753,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     ].join('\n\n');
   }
 
-  /**
-   * The hold is only in memory, so a card an earlier version raised for it would say for good that
-   * lanes are paused. Every project, because the one that placed the cards could change.
-   */
-  function closeShapeHoldCards(): void {
-    for (const project of listProjects(state.db)) {
-      try {
-        const stale = findOpenByFoldKey(state.db, project.id, SHAPE_HOLD_FOLD_KEY);
-        if (stale) inbox.resolve(stale.id, '10db restarted, so that turn is over.');
-      } catch (error) {
-        logger.error({ err: error }, 'could not close a shaping card left from before a restart');
-      }
-    }
-  }
-
   function endDrain(): void {
     releaseShapeHold();
     releaseGateHold();
@@ -843,6 +803,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
    */
   function noBuildYet(): void {
     waitingSince = null;
+    // The wait for a pass copy belongs to the build that was staged.
+    copyWaitSince = null;
     endDrain();
   }
 
@@ -1291,7 +1253,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       result = await deps.apply(build);
     } catch (error) {
       if (isStopped()) return TickResult.Working;
-      return notStarted(runningCommit, attempt, 'start-install', messageOf(error));
+      return notStarted(runningCommit, attempt, 'start-install', errorText(error));
     }
     if (isStopped()) return TickResult.Working;
     if (!result.ok) return notStarted(runningCommit, attempt, result.step, result.message);
@@ -1468,7 +1430,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   return {
     tick,
     settle() {
-      closeShapeHoldCards();
       takeInRollback();
       const status = deps.outcome.read();
       deps.outcome.clear();
@@ -1482,7 +1443,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         // The merges of the next window come in one install, counted from this one.
         state.write((ctx) => {
           setAppSetting(ctx, SELF_UPDATE_INSTALLED_AT_KEY, deps.clock.now().getTime());
-          setAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY, marker.commit);
           // Failures in a row end with an install that took.
           deleteAppSetting(ctx, SELF_UPDATE_FAILURES_KEY);
         });
@@ -1546,20 +1506,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         if (!stopped) logger.error({ err: error }, 'the self-update check failed');
       });
     },
-    dismissUpdated() {
-      state.write((ctx) => {
-        deleteAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY);
-      });
-    },
     status: () => ({
       availableCommit: available,
       readyCommit: available === null ? null : (staged?.commit ?? null),
       installRequested: requested,
-      updatedTo:
-        deps.runningCommit !== null &&
-        getAppSetting(state.db, SELF_UPDATE_UPDATED_TO_KEY) === deps.runningCommit
-          ? deps.runningCommit
-          : null,
       waitingSince,
       draining: drainingSince !== null,
       drainingSince,

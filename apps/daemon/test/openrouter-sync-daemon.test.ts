@@ -1,7 +1,6 @@
 import { AccountCreatedDto, AccountDto, BenchmarkStatusDto, JudgeStatusDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
-import type { Keychain } from '../src/environment';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -82,19 +81,15 @@ function answer(url: string, body: unknown): Response {
   });
 }
 
-async function start(
-  opts: { judgeOff?: boolean; benchmarksOff?: boolean; keychain?: Keychain } = {},
-) {
+async function start() {
   daemon = await startDaemonWithProfiles({
     sandbox: null,
     dataDir: data.path,
     port: 0,
     logLevel: 'warn',
     adapter: new FakeAdapter({}),
-    keychain: opts.keychain ?? createMemoryKeychain(),
+    keychain: createMemoryKeychain(),
     openRouterSync: true,
-    ...(opts.judgeOff === undefined ? {} : { judgeOff: opts.judgeOff }),
-    ...(opts.benchmarksOff === undefined ? {} : { benchmarksOff: opts.benchmarksOff }),
     fetch: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       requests.push({ url, authorization: new Headers(init?.headers).get('authorization') });

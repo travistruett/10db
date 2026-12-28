@@ -9,14 +9,6 @@ export const DecisionGroup = {
 } as const;
 export type DecisionGroup = (typeof DecisionGroup)[keyof typeof DecisionGroup];
 
-export const DECISION_GROUP_ORDER: readonly DecisionGroup[] = [
-  DecisionGroup.Delivery,
-  DecisionGroup.Trust,
-  DecisionGroup.Sizing,
-  DecisionGroup.Plan,
-  DecisionGroup.Stakeholders,
-];
-
 export const DECISION_GROUP_LABEL: Readonly<Record<DecisionGroup, string>> = {
   [DecisionGroup.Delivery]: 'Delivery',
   [DecisionGroup.Trust]: 'Trust',
@@ -31,9 +23,7 @@ export type DecisionMode = (typeof DecisionMode)[keyof typeof DecisionMode];
 
 export interface DecisionEntry {
   readonly group: DecisionGroup;
-  /** The row's name. */
   readonly label: string;
-  /** What it asks, in plain words. */
   readonly asks: string;
   /** What 10db does on each answer at or above Sure enough. */
   readonly onAnswer: string;
@@ -51,15 +41,6 @@ const SHADOW_NOTE =
   'Plan asks these only for a project with “Send brainstorm messages to fast models” on in its settings, and only logs the answers until each has 20 scored answers with 75% agreeing.';
 
 export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
-  [JudgeDecision.ReviewSize]: {
-    group: DecisionGroup.Delivery,
-    label: 'Skip Review for Small Changes',
-    asks: 'After a step’s checks pass: is this change small and well tested enough to skip the independent review?',
-    onAnswer: 'Skip: the review is skipped. Review: it runs.',
-    whenUnsure: 'The review runs.',
-    fellBack: 'the review ran',
-    mode: DecisionMode.Acting,
-  },
   [JudgeDecision.Acceptance]: {
     group: DecisionGroup.Delivery,
     label: 'Whether Work Meets Its Criteria',
@@ -146,7 +127,7 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     label: 'Tests a Step Added',
     asks: 'For each test a step’s commits added: does it earn its place, or does it duplicate a test that exists, fold into one, or belong at a cheaper level?',
     onAnswer:
-      'Keep: nothing happens. Anything else: a task with no review gets one follow-up task for each; with a review, the reviewer is told. It never blocks or fails a step.',
+      'Keep: nothing happens. Anything else: the reviewer is told. A task with no review is not asked about, no task is filed, and it never blocks or fails a step.',
     whenUnsure: 'Counted as Keep.',
     fellBack: 'nothing was flagged',
     mode: DecisionMode.Acting,
@@ -154,10 +135,10 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
   },
   [JudgeDecision.FindingSort]: {
     group: DecisionGroup.Delivery,
-    label: 'Fix Now or Follow Up',
-    asks: 'When a Review or QA step rejects work: can each blocking finding wait for a follow-up task, or should it be fixed now? One yes/no question for each finding.',
+    label: 'Fix Now or Let It Wait',
+    asks: 'When a Review or QA step rejects work: can each blocking finding wait, or should it be fixed now? One yes/no question for each finding.',
     onAnswer:
-      'Every finding can wait: each is filed as a task and the work goes on without being sent back. Any other answer sends the work back. A new security or data-loss problem is never asked about.',
+      'Every finding can wait: they stay on the review, no task is filed, and the work goes on without being sent back. Any other answer sends the work back. A new security or data-loss problem is never asked about.',
     whenUnsure: 'The work is sent back.',
     fellBack: 'the work was sent back',
     mode: DecisionMode.Acting,
@@ -267,16 +248,6 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'The model reads the goal’s title and objective and each task’s title, why, description, criteria and areas. A task is never asked about if you edited it, it has a plan section, an issue, a question, a diagram or a landing, or you split it back before.',
   },
-  [JudgeDecision.ShapeReady]: {
-    group: DecisionGroup.Plan,
-    label: 'Enough to Propose',
-    asks: 'After each message, until the first Propose: have you said enough to propose?',
-    onAnswer: SHADOW_ON_ANSWER,
-    whenUnsure: SHADOW_WHEN_UNSURE,
-    fellBack: 'nothing shown',
-    mode: DecisionMode.Shadow,
-    note: SHADOW_NOTE,
-  },
   [JudgeDecision.ShapeRecord]: {
     group: DecisionGroup.Plan,
     label: 'Record as a Decision?',
@@ -350,10 +321,8 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
 export function groupedDecisions<D extends JudgeDecision>(
   configured: readonly D[],
 ): readonly { readonly group: DecisionGroup; readonly decisions: readonly D[] }[] {
-  const order: readonly JudgeDecision[] = Object.values(JudgeDecision);
-  const inOrder = [...configured].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  return DECISION_GROUP_ORDER.flatMap((group) => {
-    const decisions = inOrder.filter((d) => DECISIONS[d].group === group);
+  return Object.values(DecisionGroup).flatMap((group) => {
+    const decisions = configured.filter((d) => DECISIONS[d].group === group);
     return decisions.length > 0 ? [{ group, decisions }] : [];
   });
 }

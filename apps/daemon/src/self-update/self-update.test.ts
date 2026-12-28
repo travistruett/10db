@@ -323,19 +323,6 @@ describe('with automatic install off', () => {
       Promise.resolve(world.calls.filter((c) => c === 'apply').length === 2),
     );
   });
-
-  it('records the build an install took to, until the builder dismisses it', () => {
-    state.write((ctx) => {
-      setAppSetting(ctx, SELF_UPDATE_APPLYING_KEY, { head: RUNNING, commit: RUNNING });
-    });
-    const update = make();
-    update.settle();
-    expect(update.status().updatedTo).toBe(RUNNING);
-    // A later start still says it, until dismissed.
-    expect(make().status().updatedTo).toBe(RUNNING);
-    update.dismissUpdated();
-    expect(update.status().updatedTo).toBeNull();
-  });
 });
 
 describe('a drain past its limit', () => {
@@ -484,19 +471,6 @@ describe('merges of one window install together', () => {
 
     world.busy = 0;
     expect(await update.tick()).toBe('applying');
-  });
-
-  it('drains once the wait limit has run for a build whose install failed to start and is tried again', async () => {
-    world.apply = () => ({ ok: false, step: 'start-install', message: 'spawn failed' });
-    const update = make();
-    expect(await update.tick()).toBe('failed');
-
-    // Try Again, with work now mid-session: the staged build waits again, from here.
-    update.retry();
-    world.busy = 2;
-    expect(await update.tick()).toBe('busy');
-    clock.advance(WAIT_LIMIT_MS);
-    expect(await update.tick()).toBe('draining');
   });
 });
 

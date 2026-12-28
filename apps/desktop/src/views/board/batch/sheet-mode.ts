@@ -1,4 +1,4 @@
-import { BatchState, Delivery, WorkspaceMode, type ProjectViewDto } from '@10db/contracts';
+import { BatchState, Delivery, WorkspaceMode, type ProjectViewDto, counted } from '@10db/contracts';
 
 /** How the sheet starts work, from the project's delivery mode and current batch (delivery spec §5). */
 export type SheetMode =
@@ -52,8 +52,6 @@ export function sheetMode(
   }
 }
 
-const tasks = (n: number, word = 'task') => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
-
 const inCopies = (n: number) =>
   n === 1 ? '1 task in a separate copy' : `${String(n)} tasks in copies`;
 
@@ -64,16 +62,16 @@ const withCopies = (label: string, copies: number) =>
 export function submitLabel(mode: SheetMode, count: number, copies = 0): string {
   switch (mode.kind) {
     case 'local':
-      return `Start ${tasks(count)}`;
+      return `Start ${counted(count, 'task')}`;
     case 'worktrees':
       // Several may share one copy, so the button doesn't promise a copy each.
-      return count === 1 ? `Start ${inCopies(count)}` : `Start ${tasks(count)}`;
+      return count === 1 ? `Start ${inCopies(count)}` : `Start ${counted(count, 'task')}`;
     case 'new_batch':
-      return withCopies(`Start a batch of ${tasks(count - copies)}`, copies);
+      return withCopies(`Start a batch of ${counted(count - copies, 'task')}`, copies);
     case 'join':
     case 'busy':
-      return withCopies(`Add ${tasks(count - copies)} to ${mode.title}`, copies);
+      return withCopies(`Add ${counted(count - copies, 'task')} to ${mode.title}`, copies);
     case 'fix':
-      return withCopies(`Add ${tasks(count - copies, 'fix task')} to ${mode.title}`, copies);
+      return withCopies(`Add ${counted(count - copies, 'fix task')} to ${mode.title}`, copies);
   }
 }

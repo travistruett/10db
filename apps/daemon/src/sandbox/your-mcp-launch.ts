@@ -1,7 +1,8 @@
 import { accessSync, constants } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { foldPathCase } from '../guard';
 import { shellAssignments } from './env-file';
-import { underLaneWritable, type LaneWritableRoot } from './lane-writable';
+import { underLaneWritable, type LaneWritableKind, type LaneWritableRoot } from './lane-writable';
 import type { McpLaunch } from './mcp-sandbox';
 import { SandboxProfileError } from './profile';
 import { createSealedFile, removeSealedFile, type SealedFileKind } from './sealed-file';
@@ -80,7 +81,60 @@ const SUFFIX =
   ", which an agent can write. Run it from a project's .mcp.json instead, where 10db sandboxes it.";
 
 /** Characters a path can be set off by inside an option, a list or a variable's value. */
-const SEPARATORS = /[=,:;"'`()[\]{}<>|&!\s]+/;
+const SEPARATOR = /[=,:;"'`()[\]{}<>|&!\s]/;
+const SEPARATORS = new RegExp(`${SEPARATOR.source}+`);
+
+/** The home as a shell spells it: `~` only where a path can start, the variable anywhere. */
+const HOME_SPELLING = /(?:(?<![\w./~-])~|\$HOME|\$\{HOME\})(?=\/)/g;
+
+/** One word of a command: quoted runs and backslash escapes keep what they hold together. */
+const SHELL_WORD = /(?:\\.|"[^"]*"|'[^']*'|[^\s"'\\])+/gs;
+
+const withoutQuoting = (word: string): string =>
+  word.replaceAll(/\\(.)|["']/gs, (_all, escaped: string | undefined) => escaped ?? '');
+
+function decoded(url: string): string {
+  try {
+    return decodeURIComponent(url);
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * `text` as each program that reads it could see it: as written, as the words of a command without their
+ * quotes and escapes, and with a `file:` URL as the path it opens. The home is spelled out in each.
+ */
+function readings(text: string, home: string): string[] {
+  const words = [...text.matchAll(SHELL_WORD)].map(([word]) => withoutQuoting(word));
+  const spelled = new Set<string>();
+  for (const reading of [text, ...words]) {
+    const path = reading.replaceAll(HOME_SPELLING, () => home);
+    spelled.add(path);
+    if (/file:/i.test(path))
+      spelled.add(decoded(path).replaceAll(/file:(?:\/\/(?:localhost)?)?(?=\/)/gi, ' '));
+  }
+  return [...spelled];
+}
+
+/**
+ * The kind of the lane-writable root `text` names in full, or null. The root is looked for whole, since its own
+ * path can hold the characters that set a path off. It counts only where a path starts, so `/tmp` inside
+ * `https://example.com/tmp` is not one.
+ */
+function rootNamedIn(text: string, roots: readonly LaneWritableRoot[]): LaneWritableKind | null {
+  const folded = foldPathCase(text);
+  for (const root of roots) {
+    const path = foldPathCase(root.path);
+    for (let at = folded.indexOf(path); at !== -1; at = folded.indexOf(path, at + 1)) {
+      const before = folded.slice(0, at).split(SEPARATORS).at(-1) ?? '';
+      const after = folded.charAt(at + path.length);
+      if (!before.includes('/') && (after === '' || after === '/' || SEPARATOR.test(after)))
+        return root.kind;
+    }
+  }
+  return null;
+}
 
 /**
  * Every path `text` could name: each piece split on separators and quotes, as written (so a bare relative
@@ -126,7 +180,7 @@ function canHold(name: string, value: string): boolean {
 /**
  * Prepares one of the builder's stdio servers to run outside the sandbox, from the builder's home. It
  * refuses a server whose command, a path argument, an argument holding a lane-writable root, its working
- * folder or a declared code-loading variable lies where a lane can write, existing or not, naming the field
+ * folder, a declared HOME or a declared code-loading variable lies where a lane can write, existing or not, naming the field
  * and never its value. It cleans what the login environment brought: PATH keeps only absolute entries no
  * lane can write, and a code-loading variable that points where a lane can write, or a variable a sealed
  * file can't hold, is dropped and named.
@@ -140,12 +194,21 @@ export function prepareYourMcpRun(
     path.startsWith('~/') ? join(home, path.slice(2)) : path;
   const declared = new Set(server.declaredEnv);
   const cwd = server.cwd === null ? home : resolve(home, fromHome(server.cwd));
+  // `$HOME` in an argument is the server's own where it declares one.
+  const declaredHome = declared.has('HOME') ? server.env['HOME'] : undefined;
+  const homes = [...new Set([home, declaredHome ?? home])];
   const under = (path: string): string | null =>
     underLaneWritable(fromHome(path), laneWritable, cwd);
   const pointsInto = (value: string): string | null => {
-    for (const part of pathPieces(value)) {
-      const kind = under(part);
-      if (kind !== null) return kind;
+    for (const text of homes.flatMap((spelled) => readings(value, spelled))) {
+      // A path with a space is only whole in the text itself, an option's value or a list's entry.
+      const whole = [text, text.slice(text.indexOf('=') + 1), ...text.split(':')];
+      for (const part of [...whole, ...pathPieces(text)]) {
+        const kind = under(part);
+        if (kind !== null) return kind;
+      }
+      const named = rootNamedIn(text, laneWritable);
+      if (named !== null) return named;
     }
     return null;
   };
@@ -171,7 +234,8 @@ export function prepareYourMcpRun(
       );
     env['PATH'] = kept.length === 0 ? HOST_PATH : kept.join(':');
   }
-  env['HOME'] = home;
+  // Only the login's HOME gives way to the builder's home: a declared one is the server's.
+  if (declaredHome === undefined) env['HOME'] = home;
 
   const refuse = (
     field: string,
@@ -210,7 +274,8 @@ export function prepareYourMcpRun(
   for (const name of server.declaredEnv) {
     const value = server.env[name];
     if (value === undefined) continue;
-    if (loadsCode(name)) {
+    // A server reads its config, and runs what it names, from its HOME.
+    if (loadsCode(name) || name === 'HOME') {
       const kind = pointsInto(value);
       if (kind !== null) return refuse(name, kind);
     }

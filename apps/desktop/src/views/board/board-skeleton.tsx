@@ -51,6 +51,7 @@ function OpenPlaceholder({ cards }: { readonly cards: number }) {
       radius="md"
       style={{
         flex: '1 1 0',
+        width: COLUMN_MIN_WIDTH,
         minWidth: COLUMN_MIN_WIDTH,
         maxWidth: COLUMN_MAX_WIDTH,
         border: '1px solid var(--tendb-color-column-border)',

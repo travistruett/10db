@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { CommitSha } from '@10db/contracts';
+import { CommitSha, errorText } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
@@ -15,6 +15,7 @@ import type {
   StageResult,
   UpdateTarget,
 } from './self-update';
+import { killGroup } from '../kill-group';
 
 /** The branch whose build an app built from main follows. */
 const BRANCH = 'main';
@@ -67,17 +68,14 @@ export interface ScriptInstallerOptions {
   readonly logger: Logger;
   readonly clock?: Clock;
   readonly stageTimeoutMs?: number;
-  /**
-   * The processes that are the running 10db, which the install waits to see gone before it touches
-   * /Applications: this daemon, and the window that supervises it. Default: this process, and its
-   * parent when the shell holds its stdin (`TENDB_PARENT_STDIN`). Handed over by pid as a second
-   * check beside the script's process listing, whose failure to see its own ancestors once let an
-   * install go on over the running app.
-   */
-  readonly quitPids?: () => readonly number[];
 }
 
-/** The pids of this daemon and, when the app's window started it, of that window. */
+/**
+ * The processes that are the running 10db, which the install waits to see gone before it touches
+ * /Applications: this daemon and, when the app's window started it (`TENDB_PARENT_STDIN`), that
+ * window. Handed over by pid as a second check beside the script's process listing, whose failure to
+ * see its own ancestors once let an install go on over the running app.
+ */
 function ownQuitPids(): number[] {
   return process.env['TENDB_PARENT_STDIN'] === '1' ? [process.pid, process.ppid] : [process.pid];
 }
@@ -114,9 +112,6 @@ interface StageRun {
   readonly kill: () => void;
   readonly ended: Promise<StageResult>;
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 function readStatus(path: string): ScriptStatus | null {
   try {
@@ -200,7 +195,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
     keep: string | null,
   ): StageRun {
     const timeout = options.stageTimeoutMs ?? DEFAULT_STAGE_TIMEOUT_MS;
-    let killGroup = (): void => undefined;
+    let stopGroup = (): void => undefined;
     /**
      * Marks a failure that left the kept build: the script builds the new one beside it and swaps
      * it in whole, so a folder that still names `keep` is that build, whole. A stage killed by a
@@ -239,7 +234,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         const failure = failedKeeping({
           ok: false,
           step: 'stage',
-          message: `Could not run the install script: ${messageOf(error)}`,
+          message: `Could not run the install script: ${errorText(error)}`,
         });
         tidy(failure.kept === true);
         resolve(failure);
@@ -247,16 +242,12 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
       }
       let stderr = '';
       let timedOut = false;
-      killGroup = () => {
-        try {
-          if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          // The group is already gone.
-        }
+      stopGroup = () => {
+        killGroup(child.pid);
       };
       const deadline = clock.setTimeout(() => {
         timedOut = true;
-        killGroup();
+        stopGroup();
       }, timeout);
       child.stderr.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_KEPT);
@@ -264,7 +255,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
       /** Whatever ended the script, nothing of it is left running or on disk but its status. */
       const finish = (ended: StageResult): void => {
         deadline.cancel();
-        killGroup();
+        stopGroup();
         const result = ended.ok ? ended : failedKeeping(ended);
         // Only a build keeps its folder: one just staged, or the kept one a failure left alone.
         // "current" and "skipped" mean no build is wanted, the kept one included.
@@ -313,7 +304,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
     });
     return {
       kill: () => {
-        killGroup();
+        stopGroup();
       },
       ended,
     };
@@ -357,7 +348,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         const failure: Extract<StageResult, { ok: false }> = {
           ok: false,
           step: 'stage',
-          message: `Could not make a place for the build in ${options.workDir}: ${messageOf(error)}`,
+          message: `Could not make a place for the build in ${options.workDir}: ${errorText(error)}`,
         };
         return Promise.resolve(
           kept !== null && stagedCommit() === kept ? { ...failure, kept: true } : failure,
@@ -394,7 +385,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         return Promise.resolve({
           ok: false,
           step: 'start-install',
-          message: `Could not make a place for the install's log in ${options.workDir}: ${messageOf(error)}`,
+          message: `Could not make a place for the install's log in ${options.workDir}: ${errorText(error)}`,
         });
       }
       let logOpen = true;
@@ -409,7 +400,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
           resolve({
             ok: false,
             step: 'start-install',
-            message: `Could not start ${script}: ${messageOf(error)}`,
+            message: `Could not start ${script}: ${errorText(error)}`,
           });
         };
         let child: ReturnType<typeof spawn>;
@@ -422,7 +413,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
               staged.dir,
               '--quit-first',
               '--relaunch',
-              ...(options.quitPids ?? ownQuitPids)()
+              ...ownQuitPids()
                 .filter((pid) => Number.isInteger(pid) && pid > 1)
                 .flatMap((pid) => ['--quit-pid', String(pid)]),
               '--status-file',

@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   EventType,
   ConversationOwnerKind,
@@ -6,6 +7,7 @@ import {
   ConversationItemKind,
   ConversationProfile,
   ConversationState,
+  ForbiddenError,
   ModelSwitch,
   TurnMarker,
   type ConversationDto,
@@ -23,6 +25,7 @@ import {
   listPushedTurnStarters,
   listQueuedTurnStarters,
   hasItemOfKind,
+  markItemsDelivered,
   markItemsHandedBack,
   openTurnMarker,
   patchConversation,
@@ -30,6 +33,7 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import { projectAgentOf } from '../environment';
+import { AGENT_MESSAGE_NOT_SENT, askedByAgent, ONLY_BUILDER_WRITES } from './agent-starters';
 import { pushedAgainAfter } from './delivery-rules';
 import type { ExploreLaunch, ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
@@ -78,9 +82,13 @@ export const stoppedJobsNotice = (jobs: readonly { readonly description: string 
   const count = jobs.length === 1 ? 'a background job' : `${String(jobs.length)} background jobs`;
   return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
 };
-/** What a conversation paused for the account's usage limit reads, naming when it resumes. */
-export const pausedNotice = (until: Date): string =>
-  `Paused for the account's usage limit until ${until.toISOString()}. What you send waits, and runs then.`;
+export const pausedNotice = (until: Date, now: Date): string => {
+  // The Mac's own time, with the day when it isn't today.
+  const time = until.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const day = until.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const when = until.toDateString() === now.toDateString() ? time : `${day} at ${time}`;
+  return `Paused for the account's usage limit until ${when}. What you send waits, and runs then.`;
+};
 /** What a conversation paused at a metered account's monthly cap reads; it has no time to name. */
 export const CAPPED_NOTICE =
   'Paused: the account reached its monthly limit. What you send waits, and runs once the account can run again.';
@@ -109,8 +117,12 @@ export interface ExploreEngine {
   /** A turn starter was stored; reduces `builder_message`, or parks it behind a hold. */
   queued(id: ConversationId): void;
   stop(id: ConversationId): Promise<void>;
-  /** Stop, then the edited message as the next turn. */
-  redo(id: ConversationId, post: () => ConversationItemRow): Promise<ConversationItemRow>;
+  /** Stop, then the edited message as the next turn; `byAgent` when an agent wrote it. */
+  redo(
+    id: ConversationId,
+    byAgent: boolean,
+    post: () => ConversationItemRow,
+  ): Promise<ConversationItemRow>;
   /** Refused with the state's words when nothing would run. */
   sendNow(id: ConversationId): void;
   modelChanged(id: ConversationId, model: string | null): Promise<void>;
@@ -124,13 +136,19 @@ export interface ExploreEngine {
   openLaunch(id: ConversationId): ExploreLaunch | null;
   /** The Full access the owner gave the conversation's starting turn; null where it gave none. */
   turnAccess(id: ConversationId): boolean | null;
+  /**
+   * Refuses an agent what would start or go on with a turn that has Full access: the next one, or the one that runs.
+   * Called in the write that stores what it asks. A session left open between turns is closed before a turn of other
+   * access starts, so it doesn't count. Throws ForbiddenError.
+   */
+  refuseAgent(id: ConversationId, by: Answerer): void;
   live(id: ConversationId): ConversationLiveDto;
   /**
    * Conversations `starting`, `running`, `waiting_card` or `stopping`: what an update drain waits for. A
    * Linear reporter's is left out: a run the drain cuts leaves its rows pending.
    */
   busy(): readonly ConversationId[];
-  /** A queue waits on a hold; Plan's view reads it for `waitingForUpdate`. */
+  /** A queue waits on a hold. */
   parked(id: ConversationId): boolean;
   /** Resolves once the conversation runs no turn and has no effect left to apply. */
   settled(id: ConversationId): Promise<void>;
@@ -144,15 +162,10 @@ export interface ExploreEngine {
   /**
    * A chat's work moved to another folder: a turn still running is stopped (its stop, not its end, is awaited as
    * far as the grace allows), then the warm session is closed so the next start opens in the new root, resuming
-   * the same provider session. Nothing else changes; starts held by the caller stay held.
+   * the same provider session. Agents' messages leave the queue where the next turn has Full access. Nothing else
+   * changes; starts held by the caller stay held.
    */
   relocate(id: ConversationId): Promise<void>;
-  /**
-   * Do It hands the conversation's work to a task (sessions spec §7.3): a start is cancelled, a turn stopped
-   * with its partial text kept, a card withdrawn, and a warm session closed with its row ended, so its token
-   * reaches nothing. The conversation is `sealed` and its owner hears it. Refused while it is taken over.
-   */
-  seal(id: ConversationId): Promise<void>;
   /**
    * Takes the chat to the builder's terminal: `taken_over`, with its session closed. `closed` settles once the
    * close has run. Throws `ConflictError` for a retired chat or the state's busy words.
@@ -169,8 +182,6 @@ export interface ExploreEngine {
 export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const { state, adapter, clock, log } = deps;
   const idleMs = deps.idleMs ?? IDLE_MS;
-  const stopGraceMs = deps.stopGraceMs ?? STOP_GRACE_MS;
-  const warmCap = deps.warmCap ?? WARM_CAP;
   const owners = new Map<ConversationOwnerKind, ExploreOwnerHooks>();
   const runtimes = new Map<ConversationId, Runtime>();
   let closed = false;
@@ -252,6 +263,29 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     };
   };
 
+  /**
+   * Full access is the builder's alone: where the next turn has it, what agents wrote leaves the queue. Each
+   * message stays in the thread as it was written, with a notice that it wasn't sent. Whether any left.
+   */
+  const withdrawAgents = (rt: Runtime): boolean => {
+    const conv = conversation(rt.id);
+    if (hooksOf(conv).fullAccess?.(conv) !== true) return false;
+    const waiting = unpushed(rt).filter(askedByAgent);
+    if (waiting.length === 0) return false;
+    state.write((ctx) => {
+      for (const item of waiting) {
+        markItemsDelivered(ctx, rt.id, [item.id]);
+        insertItem(ctx, rt.id, {
+          author: ConversationItemAuthor.System,
+          kind: ConversationItemKind.Notice,
+          body: { text: AGENT_MESSAGE_NOT_SENT },
+        });
+      }
+    });
+    if (unpushed(rt).length === 0) turns.resolveSendNow(rt);
+    return true;
+  };
+
   const beginTurn = (rt: Runtime): void => {
     rt.turnStartedAt = clock.now();
     // Not stored: the view reads it from the runtime, and this tells the screen to read the view.
@@ -291,7 +325,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   };
 
   /**
-   * At most `warmCap` sessions stay open app-wide: a session going idle past it closes the one idle
+   * At most `WARM_CAP` sessions stay open app-wide: a session going idle past it closes the one idle
    * longest, never one in a turn, with no notice (it resumes on its next message).
    */
   const enforceWarmCap = (): void => {
@@ -303,7 +337,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         ? [{ id: rt.id, idleSince: rt.idleSince }]
         : [],
     );
-    const close = warmToClose(idle, Math.max(0, warmCap - busy));
+    const close = warmToClose(idle, Math.max(0, WARM_CAP - busy));
     if (close === null) return;
     // A session past its context limit closes as a full one does, so its next start is fresh.
     const rt = runtimeOf(close);
@@ -331,6 +365,14 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const reduce = (rt: Runtime, event: ExploreEvent): ExploreOutcome => {
     const conv = conversation(rt.id);
     const hooks = hooksOf(conv);
+    // With only agents' messages waiting, and none of them for a turn with Full access, no turn begins.
+    if (
+      event.type === 'builder_message' &&
+      !BUSY.has(rt.state) &&
+      withdrawAgents(rt) &&
+      unpushed(rt).length === 0
+    )
+      return { next: rt.state, effects: [] };
     // A warm session of another account or harness is closed before a builder message reaches it: the
     // message waits and starts a fresh session from the digest.
     if (
@@ -448,9 +490,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
 
   const core: EngineCore = {
     deps,
-    stopGraceMs,
-    owners,
-    runtimes,
+    stopGraceMs: STOP_GRACE_MS,
     isClosed: () => closed,
     conversation,
     hooksOf,
@@ -481,8 +521,6 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     turns.handBack(rt);
     rt.inTurn = false;
     await stops.stopSession(rt, session, why);
-    // A seal landed while the handle ended: the messages handed back stay queued, as a seal leaves them.
-    if (rt.state === S.Sealed) return;
     // A Stop (Stopping) or an archive landed meanwhile: its interrupt found no session and armed no grace,
     // so the chat settles here. It is cold, and an archived one starts nothing.
     setState(rt, S.IdleCold);
@@ -540,9 +578,12 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         else reduce(rt, { type: 'builder_message' });
         return;
       case E.Inject: {
-        // One push each, under its own uuid, so a receipt can name each one.
+        // One push each, under its own uuid, so a receipt can name each one. A turn takes only what the hand
+        // that began it wrote: the rest waits for a turn of its own.
         const session = rt.session;
-        if (session !== null) for (const item of unpushed(rt)) turns.handTo(rt, session, [item]);
+        if (session === null) return;
+        for (const item of unpushed(rt))
+          if (askedByAgent(item) === rt.agentsTurn) turns.handTo(rt, session, [item]);
         return;
       }
       case E.CancelStart: {
@@ -562,7 +603,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         rt.grace?.cancel();
         rt.grace = clock.setTimeout(() => {
           stops.graceOver(rt, session);
-        }, stopGraceMs);
+        }, STOP_GRACE_MS);
         const receipt = session.open.handle.interrupt().catch(() => null);
         rt.receipt = receipt;
         void receipt.then((answered) => {
@@ -609,7 +650,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             author: ConversationItemAuthor.System,
             kind: ConversationItemKind.Notice,
             body: {
-              text: hooksOf(conversation(rt.id)).words?.freshSession ?? FRESH_SESSION_NOTICE,
+              text: FRESH_SESSION_NOTICE,
             },
           });
         });
@@ -626,7 +667,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         return;
       case E.PausedNotice: {
         const until = rt.pausedUntil;
-        notice(rt, until === null ? CAPPED_NOTICE : pausedNotice(until));
+        notice(rt, until === null ? CAPPED_NOTICE : pausedNotice(until, clock.now()));
         pauses.armPause(rt);
         return;
       }
@@ -640,12 +681,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             });
           });
         return;
-      // Stored or cleared when reduced; this engine stores no takeover or archive.
+      // Stored or cleared when reduced.
       case E.StorePartial:
       case E.DropPendingStart:
       case E.WithdrawCard:
-      case E.Archive:
-      case E.ArchiveAfterStop:
         return;
     }
   };
@@ -781,7 +820,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
           enqueue(rt, resolve);
         });
     },
-    redo: (id, post) => stops.redo(id, post, queued),
+    redo: (id, byAgent, post) => stops.redo(id, byAgent, post, queued),
     sendNow(id) {
       const rt = runtimeOf(id);
       if (openTurnMarker(state.db, id) === null)
@@ -865,6 +904,18 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       const conv = conversation(id);
       return hooksOf(conv).turnAccess?.(conv) ?? null;
     },
+    refuseAgent(id, by) {
+      if (by === Answerer.Builder) return;
+      const rt = runtimeOf(id);
+      const conv = conversation(id);
+      const hooks = hooksOf(conv);
+      // The open session says what the turn runs with; before one opens, what the turn was given as it started.
+      const launch = rt.session?.open.launch;
+      const running =
+        launch === undefined ? hooks.turnAccess?.(conv) === true : launch.fullAccess === true;
+      if (hooks.fullAccess?.(conv) === true || (BUSY.has(rt.state) && running))
+        throw new ForbiddenError(ONLY_BUILDER_WRITES);
+    },
     view(id) {
       const rt = runtimeOf(id);
       const conv = conversation(id);
@@ -877,6 +928,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         model: conv.model,
         effort: conv.effort,
         contextPct: conv.contextPct,
+        contextMakeup: rt.makeup,
         queued: unpushed(rt).length,
         costUsd: capabilities.costUsd ? (conversationCostUsd(state.db, id) ?? 0) : null,
         sendNow: openTurnMarker(state.db, id) !== null,
@@ -905,7 +957,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       const rt = runtimeOf(id);
       rt.retired = true;
       rt.parked = false;
-      reduce(rt, { type: 'archive', confirmed: true });
+      reduce(rt, { type: 'archive' });
       await settled(id);
       // A stop leaves its session warm; an archived conversation keeps none.
       if (rt.session !== null) reduce(rt, { type: 'idle_close' });
@@ -929,23 +981,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       if (rt.session !== null) reduce(rt, { type: 'idle_close' });
       await rt.chain;
       await rt.closing;
-    },
-    async seal(id) {
-      const rt = runtimeOf(id);
-      // Refused before anything is touched: a taken-over conversation keeps what waits in it.
-      const would = reduceExplore(rt.state, { type: 'do_it' }, factsOf(rt, { type: 'do_it' }));
-      if ('refused' in would) throw new ConflictError(would.refused);
-      rt.parked = false;
-      reduce(rt, { type: 'do_it' });
-      await settled(id);
-      // A stop leaves its session warm, and a sealed conversation keeps none.
-      const session = rt.session;
-      if (session !== null) {
-        turns.handBack(rt);
-        await stops.stopSession(rt, session, 'stopped');
-      }
-      await rt.chain;
-      await rt.closing;
+      withdrawAgents(rt);
     },
     openTerminal(id) {
       const rt = runtimeOf(id);

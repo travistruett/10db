@@ -245,6 +245,33 @@ describe('install-app.sh --apply', () => {
     expect(box.marker(app())).toBe('new build');
   });
 
+  it('waits for a process that is on its way out, and then installs', () => {
+    // Still listed and alive for three looks after the quit, with no executable to tell it by.
+    const leaving = box.startObserver('while :; do sleep 0.05; done');
+    const result = apply({
+      STUB_RUNNING: String(leaving.pid),
+      STUB_RUNNING_UNTIL_CALL: '4',
+      STUB_LSOF_SILENT_AFTER_QUIT: '1',
+    });
+    expect(result.stderr).toBe('');
+    expect(status()).toMatchObject({ ok: true, mode: 'apply', commit: HEAD_SHA });
+    expect(box.marker(app())).toBe('new build');
+    expect(opened()).toEqual([`open ${app()}`]);
+  });
+
+  it('installs nothing over a process it can never tell', () => {
+    const unknown = box.startObserver('while :; do sleep 0.05; done');
+    const result = apply({
+      STUB_RUNNING: String(unknown.pid),
+      STUB_RUNNING_UNTIL_CALL: '999',
+      STUB_LSOF_SILENT_AFTER_QUIT: '1',
+      TENDB_INSTALL_QUIT_SECONDS: '2',
+    });
+    expect(result.status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, mode: 'apply', step: 'quit' });
+    expect(box.marker(app())).toBe('old build');
+  });
+
   it('sees the app that started it, and installs nothing over it', () => {
     const result = apply({
       STUB_APP_IS_ANCESTOR: '1',

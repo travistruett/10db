@@ -1,6 +1,5 @@
-import { AreaRole, type AreaDef } from '@10db/contracts';
+import { AreaRole, type AreaDef, isUnshownFile } from '@10db/contracts';
 import { areaMatches } from '../guard';
-import { isUnshownFile } from '../pictures';
 
 /** What a file with these extensions is made of when the project has not marked its pages: the frontend. */
 const UI_EXTENSIONS = ['tsx', 'jsx', 'vue', 'svelte', 'astro', 'html', 'css', 'scss'] as const;

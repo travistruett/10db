@@ -57,7 +57,7 @@ function refusedHead(batch: BatchDto): string | null {
 
 export interface StalledAutoMerge {
   /**
-   * Merges the pull request, with squash, when it is ready for auto-merge and still open `afterMs` after
+   * Merges the pull request, with squash, when it is ready for auto-merge and still open `STALLED_AUTO_MERGE_MS` after
    * its last check finished, and says so in a notice on the batch. Does nothing otherwise. A refusal
    * from GitHub is a notice and is not asked again for the same head. Throws gh's failure only
    * when gh itself is down (`isDown`) or the call was aborted, so the next round asks again.
@@ -77,13 +77,11 @@ export interface StalledAutoMerge {
 export function createStalledAutoMerge(input: {
   readonly ctx: DeliveryContext;
   readonly clock: Clock;
-  readonly afterMs?: number;
   readonly isDown: (error: unknown) => boolean;
   /** Called as a merge is asked of GitHub: what was read before it is then old. */
   readonly onWork: () => void;
 }): StalledAutoMerge {
   const { ctx, clock, isDown, onWork } = input;
-  const afterMs = input.afterMs ?? STALLED_AUTO_MERGE_MS;
   const logger = ctx.logger.child({ module: 'stalled-auto-merge' });
   const readySince = new Map<BatchId, { readonly head: string | null; readonly at: number }>();
 
@@ -100,7 +98,7 @@ export function createStalledAutoMerge(input: {
       const first = seen?.head === read.headSha ? seen.at : nowMs;
       readySince.set(root.id, { head: read.headSha, at: first });
       const since = read.checksFinishedAt ?? first;
-      if (nowMs - since < afterMs) return;
+      if (nowMs - since < STALLED_AUTO_MERGE_MS) return;
       // The merge is pinned to the head whose checks were read; with none named there is nothing to pin.
       const headSha = read.headSha;
       if (headSha === null) return;

@@ -8,7 +8,7 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { AwsCredentialsError, type AwsCredentialsExporter } from '../environment';
-import { describeIssues } from './config-issues';
+import { describeIssues, shownText } from './config-issues';
 import { MCP_HOSTS_FILE, McpHostsFileError, readMcpHosts } from './mcp-hosts-file';
 import { McpServerName } from './mcp-server-name';
 import {
@@ -160,7 +160,8 @@ function parseMcpFile(path: string, text: string): z.infer<typeof McpFile> {
     json = JSON.parse(text);
   } catch (error) {
     throw new ProjectMcpError(
-      `${path} is not valid JSON (${error instanceof Error ? error.message : String(error)}). ` +
+      // The parser quotes the file.
+      `${path} is not valid JSON (${shownText(error instanceof Error ? error.message : String(error))}). ` +
         'Fix it, or remove it, so 10db can start sessions in this repo.',
     );
   }
@@ -398,7 +399,7 @@ function expand(
           'Approve the server again from its card to allow it.',
       );
     }
-    const found = scope.env[name];
+    const found = Object.hasOwn(scope.env, name) ? scope.env[name] : undefined;
     if (found !== undefined) return found;
     if (fallback !== undefined) return fallback;
     throw new ProjectMcpError(

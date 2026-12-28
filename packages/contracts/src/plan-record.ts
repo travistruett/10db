@@ -46,7 +46,6 @@ export const AnchorResult = {
 } as const;
 export type AnchorResult = ValueOf<typeof AnchorResult>;
 
-/** What a named thing in a plan is. */
 export const PlanNameKind = {
   Type: 'type',
   Route: 'route',
@@ -186,7 +185,6 @@ export const PlanRef = z.strictObject({
 });
 export type PlanRef = z.infer<typeof PlanRef>;
 
-/** An option a decision turned down, and why. */
 export const PlanAlternative = z.strictObject({ option: Text, whyNot: Text });
 export type PlanAlternative = z.infer<typeof PlanAlternative>;
 

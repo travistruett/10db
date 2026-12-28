@@ -32,6 +32,10 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.regenerateCommand === seed.regenerateCommand
         ? next.regenerateCommand
         : current.regenerateCommand,
+    flakeQuarantineAfter:
+      current.flakeQuarantineAfter === seed.flakeQuarantineAfter
+        ? next.flakeQuarantineAfter
+        : current.flakeQuarantineAfter,
     maxLanes: current.maxLanes === seed.maxLanes ? next.maxLanes : current.maxLanes,
     autoStart: current.autoStart === seed.autoStart ? next.autoStart : current.autoStart,
     autoStartPerDay:
@@ -75,9 +79,9 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.sandboxLoopback === seed.sandboxLoopback
         ? next.sandboxLoopback
         : current.sandboxLoopback,
+    prPictures: current.prPictures === seed.prPictures ? next.prPictures : current.prPictures,
     sandboxDocker:
       current.sandboxDocker === seed.sandboxDocker ? next.sandboxDocker : current.sandboxDocker,
-    prPictures: current.prPictures === seed.prPictures ? next.prPictures : current.prPictures,
     workspaceMode:
       current.workspaceMode === seed.workspaceMode ? next.workspaceMode : current.workspaceMode,
     worktreeSeed: sameList(current.worktreeSeed, seed.worktreeSeed)

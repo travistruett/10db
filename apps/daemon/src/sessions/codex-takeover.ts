@@ -1,5 +1,5 @@
 import { parse, stringify, type TomlValue } from 'smol-toml';
-import { CODEX_VERIFIED_ON } from '../environment';
+import { CODEX_VERIFIED_ON, OPENROUTER_KEY_VAR } from '../environment';
 import { McpServerName } from './mcp-server-name';
 import {
   TakeoverRefusedError,
@@ -152,6 +152,10 @@ export function codexTakeoverCommand(spec: TakeoverSpec): TakeoverCommand {
     ...override('agents.enabled', defaults.agentsEnabled),
     ...override('skills.include_instructions', defaults.skillsIncludeInstructions),
     ...override('web_search', spec.web ? 'live' : 'disabled'),
+    // The account home names no variable for the key, so a terminal that fills one is told to read it.
+    ...(launch.keychain.some((key) => key.variable === OPENROUTER_KEY_VAR)
+      ? override('model_providers.openrouter.env_key', OPENROUTER_KEY_VAR)
+      : []),
     ...servers.flatMap((server) => override(`mcp_servers.${server.name}`, serverEntry(server))),
     ...(spec.instructionsFile === null
       ? []

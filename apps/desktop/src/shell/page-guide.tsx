@@ -1,6 +1,7 @@
-import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Box, Button, Modal, Stack, Text } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import classes from './page-guide.module.css';
+import { ModalActions } from './modal-actions';
 
 /** One step of a guide: a few words, a line on what happens, and a still of the interface it happens in. */
 export interface GuideStep {
@@ -112,30 +113,29 @@ export function PageGuide({
           ))}
         </Stack>
         {example === undefined ? null : <Box className={classes['example']}>{example}</Box>}
-        <Group justify="space-between" align="center" wrap="nowrap" gap="xl" mt={4}>
-          {scope === undefined ? (
-            <span />
-          ) : (
-            <Text size="xs" c="dimmed" style={{ textWrap: 'pretty' }}>
-              {scope}
-            </Text>
-          )}
-          <Group gap="xs" wrap="nowrap" style={{ flex: 'none' }}>
-            {action === undefined ? null : (
-              <Button
-                onClick={() => {
-                  guide.close();
-                  action.onClick();
-                }}
-              >
-                {action.label}
-              </Button>
-            )}
-            <Button variant={action === undefined ? 'filled' : 'default'} onClick={guide.close}>
-              Got It
+        <ModalActions
+          start={
+            scope === undefined ? undefined : (
+              <Text size="xs" c="dimmed" style={{ textWrap: 'pretty' }}>
+                {scope}
+              </Text>
+            )
+          }
+        >
+          {action === undefined ? null : (
+            <Button
+              onClick={() => {
+                guide.close();
+                action.onClick();
+              }}
+            >
+              {action.label}
             </Button>
-          </Group>
-        </Group>
+          )}
+          <Button variant={action === undefined ? 'filled' : 'default'} onClick={guide.close}>
+            Got It
+          </Button>
+        </ModalActions>
       </Stack>
     </Modal>
   );

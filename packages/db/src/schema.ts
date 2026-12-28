@@ -79,6 +79,7 @@ import type {
   JudgeCallId,
   KindId,
   KnowledgeScope,
+  KnowledgeTags,
   LandingGroupId,
   LinearEventKind,
   LinearPostId,
@@ -220,10 +221,8 @@ import type {
   ReviewGenerationState,
   ReviewLabel,
   ReviewLinkId,
-  ReviewLinkMode,
   ReviewLinkState,
   ReviewNoteId,
-  ReviewNoteStatus,
   ReviewPick,
   ReviewSendId,
   FindingConfidence,
@@ -269,6 +268,14 @@ import type { Json } from './json';
 
 const createdAt = () => text('created_at').notNull();
 const updatedAt = () => text('updated_at').notNull();
+/** A record's `KnowledgeTags`; a record written before it had any applies everywhere in its scope. */
+const tags = () =>
+  text('tags', { mode: 'json' })
+    .$type<KnowledgeTags>()
+    .notNull()
+    .default({ parts: [], kinds: [], stages: [] });
+/** When someone last said what a record applies to, everywhere included; null while nobody has. */
+const tagsCheckedAt = () => text('tags_checked_at');
 
 /**
  * A workstream's step plan, as JSON text. A step stored before a field was added reads back with
@@ -662,7 +669,7 @@ export const tasks = sqliteTable(
       .$type<TaskKind[]>()
       .notNull()
       .default(sql`'[]'`),
-    /** Keys of kinds the builder took off the task; sizing never puts one back. */
+    /** Keys of kinds taken off the task by hand; sizing never puts one back. */
     kindsOff: text('kinds_off', { mode: 'json' })
       .$type<string[]>()
       .notNull()
@@ -732,8 +739,8 @@ export const tasks = sqliteTable(
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
     /**
-     * The pass whose copy this task sets up an app for (spec §5.3): a task 10db makes and runs itself, in
-     * that pass's copy, never listed on the Board. Null for every other task.
+     * The pass whose copy an earlier release ran this task's setup session in; no task is given one any more.
+     * Such a task is never listed on the Board. Null for every other task.
      */
     copySetupPassId: text('copy_setup_pass_id')
       .$type<PassId>()
@@ -911,8 +918,6 @@ export const workstreams = sqliteTable(
     notice: text('notice', { mode: 'json' }).$type<Notice>(),
     /** 10db filed and started the run's task by itself (a fix task, a CI fix); every session of it counts against the daily ceiling. */
     selfStarted: integer('self_started', { mode: 'boolean' }).notNull().default(false),
-    /** Unused: nothing reads or writes it. The column stays until a migration drops it. */
-    autoRerun: integer('auto_rerun', { mode: 'boolean' }).notNull().default(false),
     /**
      * How the run's sessions are told to hand off: `control`, the band a project that had tuned
      * nothing runs, or the project's percent pair when the run was made (`percent:35/50`). `percent`
@@ -1101,8 +1106,6 @@ export const claims = sqliteTable(
       .default(sql`''`),
     kind: text('kind').$type<ClaimKind>().notNull(),
     name: text('name').notNull(),
-    exclusive: integer('exclusive', { mode: 'boolean' }).notNull(),
-    leaseExpiresAt: text('lease_expires_at').notNull(),
     releasedAt: text('released_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1292,6 +1295,9 @@ export const decisions = sqliteTable(
     decidedBy: text('decided_by').notNull(),
     scope: text('scope').$type<KnowledgeScope>().notNull(),
     area: text('area'),
+    /** What it applies to inside its scope: parts of the repository, kinds of work, stages. */
+    tags: tags(),
+    tagsCheckedAt: tagsCheckedAt(),
     supersedesId: text('supersedes_id').$type<DecisionId>(),
     sourceId: text('source_id')
       .$type<SourceId>()
@@ -1331,6 +1337,9 @@ export const principles = sqliteTable(
       .references(() => projects.id),
     scope: text('scope').$type<KnowledgeScope>().notNull(),
     area: text('area'),
+    /** What it applies to inside its scope: parts of the repository, kinds of work, stages. */
+    tags: tags(),
+    tagsCheckedAt: tagsCheckedAt(),
     statement: text('statement').notNull(),
     /** Why the rule holds; shown beside the statement, not searched. */
     rationale: text('rationale'),
@@ -1531,8 +1540,6 @@ export const personContacts = sqliteTable(
     sendMode: text('send_mode').$type<SendMode>().notNull(),
     /** New questions a day; null is no limit. */
     dailyLimit: integer('daily_limit'),
-    /** The `ts` the reply watch has read this person's DM through. */
-    dmCursor: text('dm_cursor'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1601,7 +1608,6 @@ export const stakeholderSends = sqliteTable(
     readAs: text('read_as').$type<'option' | 'own_words' | 'approved'>(),
     answeredBy: text('answered_by').$type<PersonId>(),
     answeredAt: text('answered_at'),
-    closedReason: text('closed_reason').$type<'builder' | 'taken_back' | 'cancelled'>(),
     error: text('error'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1735,8 +1741,6 @@ export const kinds = sqliteTable('kinds', {
   description: text('description').notNull().default(''),
   minimumRigor: text('minimum_rigor').$type<Rigor>(),
   alwaysReviewed: integer('always_reviewed', { mode: 'boolean' }).notNull().default(false),
-  // Unread: every kind fails at the review limit. The column stays so no migration is needed.
-  failsAtLimit: integer('fails_at_limit', { mode: 'boolean' }).notNull().default(false),
   ownCopy: integer('own_copy', { mode: 'boolean' }).notNull().default(false),
   toInbox: integer('to_inbox', { mode: 'boolean' }).notNull().default(false),
   addsSteps: text('adds_steps', { mode: 'json' })
@@ -2179,8 +2183,6 @@ export const conversationItems = sqliteTable(
     pushUuids: text('push_uuids', { mode: 'json' }).$type<string[]>().notNull().default([]),
     /** When a turn took it in; a message pushed and not delivered is sent again. */
     deliveredAt: text('delivered_at'),
-    /** When a queued message was handed back to the builder untaken. */
-    handedBackAt: text('handed_back_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2308,7 +2310,6 @@ export const chats = sqliteTable(
     workPlace: text('work_place').$type<WorkPlace>(),
     /** The worktree a branch session works in, named before the worktree exists. */
     worktreePath: text('worktree_path'),
-    /** The branch the session works on. */
     branch: text('branch'),
     /** The commit the branch was cut from; the base of the session's changes. */
     baseHead: text('base_head'),
@@ -2328,11 +2329,16 @@ export const chats = sqliteTable(
     aboutTaskId: text('about_task_id')
       .$type<TaskId>()
       .references(() => tasks.id),
+    /** The Inbox card it was started to ask about, from under that card; null for any other chat. */
+    aboutCardId: text('about_card_id')
+      .$type<InboxItemId>()
+      .references(() => inboxItems.id),
   },
   (t) => [
     index('chats_project_idx').on(t.projectId),
     index('chats_parent_idx').on(t.parentChatId),
     index('chats_about_task_idx').on(t.aboutTaskId),
+    index('chats_about_card_idx').on(t.aboutCardId),
     uniqueIndex('chats_conversation_unique').on(t.conversationId),
     uniqueIndex('chats_worktree_path_unique')
       .on(t.worktreePath)
@@ -2760,7 +2766,6 @@ export const shapeShadowAnswers = sqliteTable(
       .notNull()
       .references((): AnySQLiteColumn => conversationItems.id),
     decision: text('decision').$type<JudgeDecision>().notNull(),
-    /** `yes` or `no`. */
     answer: text('answer').$type<'yes' | 'no'>().notNull(),
     confidence: real('confidence').notNull(),
     judgeCallId: text('judge_call_id').$type<JudgeCallId>().notNull(),
@@ -3772,7 +3777,6 @@ export const reviewLinks = sqliteTable(
   'review_links',
   {
     id: text('id').$type<ReviewLinkId>().primaryKey(),
-    ownerAccountId: text('owner_account_id').$type<AccountId>(),
     projectId: text('project_id').$type<ProjectId>().notNull(),
     passId: text('pass_id').$type<PassId>().notNull(),
     taskId: text('task_id').$type<TaskId>().notNull(),
@@ -3790,16 +3794,12 @@ export const reviewLinks = sqliteTable(
     url: text('url'),
     epoch: integer('epoch').notNull().default(0),
     passwordSet: integer('password_set', { mode: 'boolean' }).notNull().default(false),
-    mode: text('mode').$type<ReviewLinkMode>().notNull().default('builder'),
-    guestDecides: integer('guest_decides', { mode: 'boolean' }).notNull().default(false),
-    following: integer('following', { mode: 'boolean' }).notNull().default(true),
     state: text('state').$type<ReviewLinkState>().notNull(),
     /** Why the link is Failed or Broken. */
     failure: text('failure'),
     liveGeneration: integer('live_generation'),
     commands: text('commands', { mode: 'json' }).$type<ReviewLinkCommands>().notNull(),
     adapter: text('adapter', { mode: 'json' }).$type<GuestAdapter>().notNull(),
-    triageActing: integer('triage_acting', { mode: 'boolean' }).notNull().default(false),
     quotaFrom: text('quota_from').notNull(),
     bytesUsed: integer('bytes_used').notNull().default(0),
     bytesRun: integer('bytes_run').notNull().default(0),
@@ -3825,15 +3825,12 @@ export const reviewGenerations = sqliteTable(
     number: integer('number').notNull(),
     /** The review commit the generation's copy is cut at; null until it is made. */
     reviewSha: text('review_sha'),
-    keptSha: text('kept_sha'),
     throughTurn: text('through_turn')
       .$type<PassTurnId>()
       .references(() => passTurns.id),
     state: text('state').$type<ReviewGenerationState>().notNull(),
     /** When its copy was made and its app began to start; null before. */
     builtAt: text('built_at'),
-    liveAt: text('live_at'),
-    endedAt: text('ended_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -3858,13 +3855,6 @@ export const reviewNotes = sqliteTable(
     cropId: text('crop_id'),
     /** Whether the Mac still owes a picture of the element: `pending`, `taken` or `none`. */
     cropState: text('crop_state').$type<ReviewCropState>().notNull().default('none'),
-    state: text('state').$type<ReviewNoteStatus>().notNull(),
-    routedTo: text('routed_to'),
-    owns: text('owns'),
-    triageStep: text('triage_step'),
-    messageId: text('message_id'),
-    turnId: text('turn_id'),
-    statusSentAt: text('status_sent_at'),
     /** Arrived after its link ended on the Mac. */
     late: integer('late', { mode: 'boolean' }).notNull().default(false),
     receivedAt: text('received_at').notNull(),
@@ -3977,7 +3967,6 @@ export const researchFindings = sqliteTable(
       .$type<ResearchRunId>()
       .notNull()
       .references(() => researchRuns.id),
-    /** The finding's place in the report. */
     position: integer('position').notNull(),
     verdict: text('verdict').$type<FindingVerdict>().notNull(),
     title: text('title').notNull(),

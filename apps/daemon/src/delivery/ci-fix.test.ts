@@ -12,7 +12,11 @@ import {
   listWorkstreams,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  quietLanding,
+} from '../../test/delivery-harness';
 import { opened, pathOf, shipped } from '../../test/delivery-worlds';
 import { createAutoCeiling } from '../accounts';
 import { ManualClock } from '../clock';
@@ -47,7 +51,6 @@ function watcher(
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: true,
     ...extra,
   });
   watches.push(w);
@@ -595,11 +598,7 @@ describe('one check failing for one cause on several pull requests', () => {
   it('is fixed on one, and the others wait for it and then take it from the base', async () => {
     const caughtUp: string[] = [];
     const landing = {
-      catchUp: () => undefined,
-      lineBusyNow: () => null,
-      lineBusy: () => Promise.resolve({ kind: 'free' } as const),
-      retryMerge: () => undefined,
-      restartCi: () => true,
+      ...quietLanding,
       catchUpToBase: (id: BatchDto['id']) => {
         caughtUp.push(id);
         return true;
@@ -721,11 +720,7 @@ describe('a required check that sums up other jobs and fails on the base too', (
     const caughtUp: string[] = [];
     const w = watcher({
       landing: {
-        catchUp: () => undefined,
-        lineBusyNow: () => null,
-        lineBusy: () => Promise.resolve({ kind: 'free' } as const),
-        retryMerge: () => undefined,
-        restartCi: () => true,
+        ...quietLanding,
         catchUpToBase: (id) => {
           caughtUp.push(id);
           return true;
@@ -880,7 +875,6 @@ describe('a failing check a fix of this head owns', () => {
         projectId: h.project.id,
         workstreamId: holder.id,
         requests: [{ kind: 'hazard', name: 'api' }],
-        leaseExpiresAt: '2099-01-01T00:00:00.000Z',
       });
     });
     h.settle(holder.id, 'RUNNING');

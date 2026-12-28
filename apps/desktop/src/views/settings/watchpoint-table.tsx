@@ -1,4 +1,4 @@
-import type { WatchpointCostDto, WatchpointCoverage } from '@10db/contracts';
+import { counted, type WatchpointCostDto, type WatchpointCoverage } from '@10db/contracts';
 import { Box, Group, Switch, Text, Tooltip } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -66,10 +66,8 @@ export function useSortByLoudness(): readonly [boolean, (next: boolean) => void]
   return [sorted, set];
 }
 
-const count = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-
 function bandTotal(rows: readonly WatchpointTableRow[]): string {
-  return `${count(
+  return `${counted(
     rows.reduce((sum, row) => sum + (row.cost?.cards ?? 0), 0),
     'card',
   )} in 14 days`;
@@ -109,8 +107,8 @@ function Noise({ row, busiest }: { readonly row: WatchpointTableRow; readonly bu
     <Tooltip
       label={
         sentBack > 0
-          ? `${count(cards, 'card')}, ${String(sentBack)} sent back`
-          : count(cards, 'card')
+          ? `${counted(cards, 'card')}, ${String(sentBack)} sent back`
+          : counted(cards, 'card')
       }
       withinPortal
     >
@@ -162,13 +160,12 @@ function Row({
       }}
     >
       <Box style={{ minWidth: 0 }}>
-        <Group gap="md" wrap="nowrap" style={{ minWidth: 0, overflow: 'hidden' }}>
+        <Group gap="md" wrap="nowrap" className={classes['name']}>
           <Text
             size="sm"
             fw={600}
             title={row.why === '' ? undefined : row.why}
-            style={{ flex: '0 1 auto', minWidth: 0 }}
-            truncate
+            className={classes['label']}
             {...(off ? { c: 'dimmed' } : {})}
           >
             {row.label}
@@ -197,7 +194,7 @@ function Row({
           }}
         />
       </Box>
-      <Box>
+      <Box className={classes['noise']}>
         <Noise row={row} busiest={busiest} />
       </Box>
     </Box>
@@ -217,7 +214,6 @@ export function WatchpointTable({
   addedKey,
   pending,
   offWhere,
-  cardsTitle,
   onOpen,
   onLevel,
 }: {
@@ -231,8 +227,6 @@ export function WatchpointTable({
   readonly pending: boolean;
   /** Where Off applies, for the fold's name: "Off in Atlas". */
   readonly offWhere: string | null;
-  /** The cards column's title; says so when the counts reach beyond the page's scope. */
-  readonly cardsTitle: string;
   readonly onOpen: (key: string) => void;
   readonly onLevel: (key: string, level: FaderLevel) => void;
 }) {
@@ -254,7 +248,7 @@ export function WatchpointTable({
     <>
       <Box className={classes['tools']}>
         <Text size="sm" c="dimmed">
-          {`${count(rows.length, 'watchpoint')}, ${sorted ? 'loudest first' : 'in your order'}`}
+          {`${counted(rows.length, 'watchpoint')}, ${sorted ? 'loudest first' : 'in your order'}`}
         </Text>
         <Switch
           label="Sort by Loudness"
@@ -264,90 +258,92 @@ export function WatchpointTable({
           }}
         />
       </Box>
-      <Box className={classes['panel']}>
-        <Box className={classes['row']} data-head="">
-          <Text size="xs" fw={600} c="dimmed">
-            Watchpoint
-          </Text>
-          <Box style={{ width: FADER_WIDTH }}>
-            <Group gap={4} wrap="nowrap" mb={4}>
-              <Text size="xs" fw={600} c="dimmed">
-                When It Matches
-              </Text>
-              {help}
-            </Group>
-            <FaderNames />
+      <Box className={classes['frame']}>
+        <Box className={classes['panel']}>
+          <Box className={classes['row']} data-head="">
+            <Text size="xs" fw={600} c="dimmed">
+              Watchpoint
+            </Text>
+            <Box style={{ width: FADER_WIDTH }}>
+              <Group gap={4} wrap="nowrap" mb={4}>
+                <Text size="xs" fw={600} c="dimmed">
+                  When It Matches
+                </Text>
+                {help}
+              </Group>
+              <FaderNames />
+            </Box>
+            <Text size="xs" fw={600} c="dimmed">
+              Cards, 14 Days
+            </Text>
           </Box>
-          <Text size="xs" fw={600} c="dimmed">
-            {cardsTitle}
-          </Text>
+          {sorted ? (
+            <Box role="group" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
+              {BAND_ORDER.map((level) => {
+                const list = rows.filter((r) => r.level === level);
+                if (list.length === 0) return null;
+                const gets = LADDER.find((rung) => rung.value === level)?.gets ?? '';
+                return (
+                  <Box
+                    key={level}
+                    role="group"
+                    aria-label={levelLabel(level)}
+                    className={classes['band']}
+                  >
+                    <Box className={classes['bandHead']} style={{ '--tone': levelTone(level) }}>
+                      <Text size="sm" fw={650} style={{ flex: 'none' }}>
+                        {levelLabel(level)}
+                      </Text>
+                      <Text size="xs" c="dimmed" className={classes['gets']}>
+                        {gets}
+                      </Text>
+                      <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+                        {bandTotal(list)}
+                      </Text>
+                    </Box>
+                    <Box role="list" aria-label={`${levelLabel(level)} watchpoints`}>
+                      {list.map(draw)}
+                    </Box>
+                  </Box>
+                );
+              })}
+              {off.length === 0 ? null : (
+                <>
+                  <Box
+                    component="button"
+                    type="button"
+                    className={classes['fold']}
+                    aria-expanded={offOpen}
+                    onClick={() => {
+                      setOffOpen(!offOpen);
+                    }}
+                  >
+                    <IconChevronRight
+                      size={14}
+                      aria-hidden
+                      style={{ transform: offOpen ? 'rotate(90deg)' : undefined }}
+                    />
+                    <span>{offWhere === null ? 'Off' : `Off in ${offWhere}`}</span>
+                    {offOpen ? null : (
+                      <Text size="sm" truncate span>
+                        {off.map((r) => r.label).join(', ')}
+                      </Text>
+                    )}
+                  </Box>
+                  {offOpen ? (
+                    <Box role="list" aria-label="Off watchpoints">
+                      {off.map(draw)}
+                    </Box>
+                  ) : null}
+                </>
+              )}
+            </Box>
+          ) : (
+            <Box role="list" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
+              {rows.map(draw)}
+            </Box>
+          )}
         </Box>
-        {sorted ? (
-          <Box role="group" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
-            {BAND_ORDER.map((level) => {
-              const list = rows.filter((r) => r.level === level);
-              if (list.length === 0) return null;
-              const gets = LADDER.find((rung) => rung.value === level)?.gets ?? '';
-              return (
-                <Box
-                  key={level}
-                  role="group"
-                  aria-label={levelLabel(level)}
-                  className={classes['band']}
-                >
-                  <Box className={classes['bandHead']} style={{ '--tone': levelTone(level) }}>
-                    <Text size="sm" fw={650} style={{ flex: 'none' }}>
-                      {levelLabel(level)}
-                    </Text>
-                    <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
-                      {gets}
-                    </Text>
-                    <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
-                      {bandTotal(list)}
-                    </Text>
-                  </Box>
-                  <Box role="list" aria-label={`${levelLabel(level)} watchpoints`}>
-                    {list.map(draw)}
-                  </Box>
-                </Box>
-              );
-            })}
-            {off.length === 0 ? null : (
-              <>
-                <Box
-                  component="button"
-                  type="button"
-                  className={classes['fold']}
-                  aria-expanded={offOpen}
-                  onClick={() => {
-                    setOffOpen(!offOpen);
-                  }}
-                >
-                  <IconChevronRight
-                    size={14}
-                    aria-hidden
-                    style={{ transform: offOpen ? 'rotate(90deg)' : undefined }}
-                  />
-                  <span>{offWhere === null ? 'Off' : `Off in ${offWhere}`}</span>
-                  {offOpen ? null : (
-                    <Text size="sm" truncate span>
-                      {off.map((r) => r.label).join(', ')}
-                    </Text>
-                  )}
-                </Box>
-                {offOpen ? (
-                  <Box role="list" aria-label="Off watchpoints">
-                    {off.map(draw)}
-                  </Box>
-                ) : null}
-              </>
-            )}
-          </Box>
-        ) : (
-          <Box role="list" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
-            {rows.map(draw)}
-          </Box>
-        )}
       </Box>
     </>
   );

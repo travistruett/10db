@@ -1,10 +1,8 @@
 import {
   BuilderOwns,
-  CARD_RESOLUTION,
   clipText,
   ConflictError,
   DISMISS_CHOICES,
-  InboxState,
   InvalidError,
   LimitName,
   PRECEDENT_CARD_DETAIL,
@@ -18,7 +16,6 @@ import {
   PrecedentState,
   TrustPrecedentId,
   Urgency,
-  type CardResolution,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -36,7 +33,6 @@ import {
   listPrecedentStops,
   listPrecedents,
   setPrecedent,
-  updateInboxItem,
   type WriteContext,
 } from '@10db/db';
 import { LIMITS } from '../trust';
@@ -45,18 +41,16 @@ import { fitSentence, fitTitle, nameIn } from './card-words';
 import { storedBody } from './cause-detail';
 import { postNotice } from './notice';
 import { precedentAdvice } from './precedent-advice';
-import { flagCard } from './service';
+import { flagCard, resolveCard } from './service';
 
 // One card per project proposes the kinds of command 10db's judge keeps doubting. The answer writes the rows and
 // rewords or resolves the card in the same write; nothing here writes a trust grant.
 
-/** The fold key of a project's proposal card. */
 export const precedentFoldKey = (projectId: ProjectId): string => `precedent:${projectId}`;
 /** The fold key of the card raised when a precedent is paused. */
 export const precedentConflictFoldKey = (id: TrustPrecedentId): string =>
   `precedent-conflict:${id}`;
 
-/** The detail key naming the precedent a conflict card is about. */
 export const PRECEDENT_CONFLICT_DETAIL = 'precedentConflict';
 
 /** The answers of a conflict card; the card shows them as written. */
@@ -104,16 +98,6 @@ function candidateLines(c: PrecedentCandidateDto): string[] {
   return lines;
 }
 
-/** Closes an open card as 10db's own act, in the caller's write, as `InboxService.resolve` does. */
-function resolveInWrite(ctx: WriteContext, item: InboxItemDto, reason: string): void {
-  if (item.state !== InboxState.Open) return;
-  const resolution: CardResolution = { by: '10db', reason };
-  updateInboxItem(ctx, item.id, {
-    state: InboxState.Resolved,
-    detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
-  });
-}
-
 /**
  * The candidates the builder has not already waved off. A dismissed card means "not now" for the skips it showed,
  * so a kind comes back only with a skip of its key made after the newest dismissal; the same skips seen again
@@ -154,12 +138,14 @@ export function refreshPrecedentCard(
   );
   const existing = findOpenByFoldKey(ctx.tx, projectId, precedentFoldKey(projectId));
   if (offered.length === 0) {
-    if (existing !== undefined) resolveInWrite(ctx, existing, 'Nothing is left to make routine.');
+    if (existing !== undefined) resolveCard(ctx, existing.id, 'Nothing is left to make routine.');
     return;
   }
   const skips = offered.reduce((sum, c) => sum + c.skips, 0);
   const runs = offered.reduce((sum, c) => sum + c.runCount, 0);
   const only = offered.length === 1 ? offered[0] : undefined;
+  // One run can skip calls of several kinds, so their run counts don't add up: each kind's own line gives its count.
+  const inRuns = only === undefined ? '' : ` in ${String(runs)} ${plural(runs, 'run', 'runs')}`;
   const asked =
     only === undefined
       ? `${String(offered.length)} kinds of command`
@@ -173,7 +159,7 @@ export function refreshPrecedentCard(
   const body = [
     skips === 0
       ? PRECEDENT_NOTHING_SKIPPED
-      : `${String(skips)} skipped ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')}.`,
+      : `${String(skips)} skipped ${plural(skips, 'call', 'calls')}${inRuns}.`,
     ...Object.values(PrecedentChoice).map(
       (choice) => `${PRECEDENT_CHOICE_LABELS[choice]}: ${PRECEDENT_CHOICE_EFFECTS[choice]}`,
     ),
@@ -197,7 +183,7 @@ export function refreshPrecedentCard(
         skips === 0
           ? PRECEDENT_NOTHING_SKIPPED
           : fitSentence(
-              `10db's check was unsure about ${String(skips)} ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')} and skipped ${plural(skips, 'it', 'them')}.`,
+              `10db's check was unsure about ${String(skips)} ${plural(skips, 'call', 'calls')}${inRuns} and skipped ${plural(skips, 'it', 'them')}.`,
             ),
       yours:
         "Allowing a kind of command makes 10db's check weigh your yes; it never lets a call cross a hard limit.",
@@ -350,7 +336,7 @@ export function resolvePrecedentConflict(
   reason: string,
 ): void {
   const card = findOpenByFoldKey(ctx.tx, projectId, precedentConflictFoldKey(id));
-  if (card !== undefined) resolveInWrite(ctx, card, reason);
+  if (card !== undefined) resolveCard(ctx, card.id, reason);
 }
 
 /**
@@ -394,7 +380,6 @@ export function postPrecedentChanged(
   hash: string,
 ): void {
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId,
     taskId: null,
     key: `precedent-changed:${precedent.id}:${hash}`,

@@ -1,0 +1,22 @@
+ALTER TABLE `claims` DROP COLUMN `exclusive`;--> statement-breakpoint
+ALTER TABLE `claims` DROP COLUMN `lease_expires_at`;--> statement-breakpoint
+ALTER TABLE `conversation_items` DROP COLUMN `handed_back_at`;--> statement-breakpoint
+ALTER TABLE `kinds` DROP COLUMN `fails_at_limit`;--> statement-breakpoint
+ALTER TABLE `person_contacts` DROP COLUMN `dm_cursor`;--> statement-breakpoint
+ALTER TABLE `review_generations` DROP COLUMN `kept_sha`;--> statement-breakpoint
+ALTER TABLE `review_generations` DROP COLUMN `live_at`;--> statement-breakpoint
+ALTER TABLE `review_generations` DROP COLUMN `ended_at`;--> statement-breakpoint
+ALTER TABLE `review_links` DROP COLUMN `owner_account_id`;--> statement-breakpoint
+ALTER TABLE `review_links` DROP COLUMN `mode`;--> statement-breakpoint
+ALTER TABLE `review_links` DROP COLUMN `guest_decides`;--> statement-breakpoint
+ALTER TABLE `review_links` DROP COLUMN `following`;--> statement-breakpoint
+ALTER TABLE `review_links` DROP COLUMN `triage_acting`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `state`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `routed_to`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `owns`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `triage_step`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `message_id`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `turn_id`;--> statement-breakpoint
+ALTER TABLE `review_notes` DROP COLUMN `status_sent_at`;--> statement-breakpoint
+ALTER TABLE `stakeholder_sends` DROP COLUMN `closed_reason`;--> statement-breakpoint
+ALTER TABLE `workstreams` DROP COLUMN `auto_rerun`;

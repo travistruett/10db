@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
 import { sessionKey, type SessionKey } from './session-keys';
 
@@ -7,10 +7,7 @@ import { sessionKey, type SessionKey } from './session-keys';
  * the key; a key taken has its default action stopped, so ⌘W never closes the window nor ⌃Tab leaves the page.
  */
 export function useSessionKeys(onKey: (key: SessionKey) => boolean): void {
-  const latest = useRef(onKey);
-  useEffect(() => {
-    latest.current = onKey;
-  });
+  const latestKey = useEffectEvent(onKey);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const key = sessionKey(
@@ -24,7 +21,7 @@ export function useSessionKeys(onKey: (key: SessionKey) => boolean): void {
         { onSessions: true, escapeTaken: escapeIsTaken(event) || escapeHasOwner(event) },
       );
       if (key === null) return;
-      if (latest.current(key)) event.preventDefault();
+      if (latestKey(key)) event.preventDefault();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {

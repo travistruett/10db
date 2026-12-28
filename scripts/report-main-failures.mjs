@@ -32,6 +32,23 @@ function gh(args) {
   return result.stdout;
 }
 
+/**
+ * Whether the run failed only because GitHub had no machine for a job: each job that did not pass was
+ * cancelled before it began. Such a run says nothing about main.
+ */
+function gotNoMachine(run) {
+  const { jobs } = JSON.parse(
+    gh(['api', `repos/${repository}/actions/runs/${String(run.id)}/jobs?per_page=100`]),
+  );
+  const unfinished = jobs.filter(
+    (job) => job.conclusion !== PASSED && job.conclusion !== 'skipped',
+  );
+  return (
+    unfinished.length > 0 &&
+    unfinished.every((job) => job.conclusion === 'cancelled' && job.steps.length === 0)
+  );
+}
+
 /** What's wrong with a workflow on main, or undefined when nothing is. */
 function failureOf(workflow) {
   const query = `branch=main&status=completed&per_page=${String(RUNS_PER_WORKFLOW)}`;
@@ -44,13 +61,20 @@ function failureOf(workflow) {
   );
   const [newest] = ownRuns;
   if (newest === undefined) return undefined;
-  const latest = ownRuns.find((run) => run.conclusion === PASSED || FAILED.has(run.conclusion));
+  const latest = ownRuns.find(
+    (run) => run.conclusion === PASSED || (FAILED.has(run.conclusion) && !gotNoMachine(run)),
+  );
   if (latest === undefined) {
     const line = `- [${workflow.name}](${newest.html_url}): no recent run finished`;
     return { name: workflow.name, line };
   }
   if (latest.conclusion === PASSED) return undefined;
-  return { name: workflow.name, line: `- [${workflow.name}](${latest.html_url})` };
+  const line = `- [${workflow.name}](${latest.html_url})`;
+  return {
+    name: workflow.name,
+    line,
+    passed: ownRuns.find((run) => run.conclusion === PASSED)?.id,
+  };
 }
 
 const { workflows } = JSON.parse(gh(['api', `repos/${repository}/actions/workflows?per_page=100`]));
@@ -97,7 +121,7 @@ const body = `The latest run of these workflows on main failed:
 
 ${failures.map(({ line }) => line).join('\n')}
 
-This issue is rewritten hourly and closes by itself when they pass.
+This issue is rewritten every few hours and closes by itself when they pass.
 `;
 if (issue === undefined) {
   gh(['issue', 'create', '--repo', repository, '--title', ISSUE_TITLE, '--body', body]);
@@ -105,7 +129,13 @@ if (issue === undefined) {
   const number = String(issue.number);
   // Editing an issue notifies nobody. The comment goes first: the body is what says a workflow was
   // already announced, so a failed comment is sent again by the next run.
-  const added = failures.filter(({ name }) => !issue.body.includes(`[${name}](`));
+  const added = failures.filter(({ name, passed }) => {
+    const [, announced] = issue.body.split(`[${name}](`);
+    if (announced === undefined) return true;
+    // It broke again: it has passed since the failure the issue names, whose run may itself be the one that passed.
+    const run = Number(/\/runs\/(\d+)/.exec(announced)?.[1]);
+    return passed !== undefined && passed >= run;
+  });
   if (added.length > 0) {
     const comment = `Also failing now: ${added.map(({ name }) => name).join(', ')}.`;
     gh(['issue', 'comment', number, '--repo', repository, '--body', comment]);

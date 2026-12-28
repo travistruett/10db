@@ -21,6 +21,8 @@ const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 const VERSION_JSON_LINE = /^[+-]\s*"version":\s*"[^"]+",?$/;
 const VERSION_TOML_LINE = /^[+-]version = "[^"]+"$/;
+const VERSION_TS_LINE =
+  /^[+-]export const DAEMON_VERSION = '[^']+'; \/\/ x-release-please-version$/;
 // The manifest is one line, `{".":"0.1.0"}`, and may be pretty-printed over three.
 const MANIFEST_LINE = /^[+-]\s*(\{\s*)?"\.":\s*"[^"]+"(\s*\})?$|^[+-]\s*[{}]$/;
 
@@ -30,6 +32,7 @@ const RELEASE_FILES = new Map([
   ['CHANGELOG.md', null],
   ['.release-please-manifest.json', MANIFEST_LINE],
   ['package.json', VERSION_JSON_LINE],
+  ['apps/daemon/src/version.ts', VERSION_TS_LINE],
   ['apps/desktop/src-tauri/tauri.conf.json', VERSION_JSON_LINE],
   ['apps/desktop/src-tauri/Cargo.toml', VERSION_TOML_LINE],
   ['apps/desktop/src-tauri/Cargo.lock', VERSION_TOML_LINE],

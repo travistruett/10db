@@ -9,30 +9,19 @@ import {
   type AccountProbeSpec,
 } from './types';
 
-/** The part of a child process a sign-in uses, so a test can stand in for `claude`. */
-export interface LoginProcess {
-  /** Signals the process; it ends on SIGTERM unless it ignores it, and always on SIGKILL. */
-  kill(signal: NodeJS.Signals): void;
-  /** A process that could not start is reported as an exit with a null code. */
-  onExit(listener: (code: number | null) => void): void;
-}
-
-export type LoginSpawn = (
-  file: string,
-  args: readonly string[],
-  options: { readonly env: Readonly<Record<string, string>>; readonly cwd: string },
-) => LoginProcess;
-
 export interface ClaudeLoginOptions {
   /** The builder's installed claude, as the daemon resolved it; the login shell's PATH is never searched. */
   readonly claudePath: string;
   readonly logger: Pick<Logger, 'warn'>;
-  readonly spawn?: LoginSpawn;
   readonly clock?: Clock;
 }
 
 /** Runs the real `claude`; its environment is exactly `env`, it has no stdin and its output is dropped. */
-export const spawnLogin: LoginSpawn = (file, args, { env, cwd }) => {
+function spawnLogin(
+  file: string,
+  args: readonly string[],
+  { env, cwd }: { readonly env: Readonly<Record<string, string>>; readonly cwd: string },
+) {
   const child = spawn(file, [...args], { env: { ...env }, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
   // Nothing it prints is kept: it can hold a sign-in address or an email. Unread pipes would block it.
   child.stdout.resume();
@@ -49,14 +38,16 @@ export const spawnLogin: LoginSpawn = (file, args, { env, cwd }) => {
     end(null);
   });
   return {
-    kill: (signal) => {
+    /** Signals the process; it ends on SIGTERM unless it ignores it, and always on SIGKILL. */
+    kill: (signal: NodeJS.Signals): void => {
       child.kill(signal);
     },
-    onExit: (listener) => {
+    /** A process that could not start is reported as an exit with a null code. */
+    onExit: (listener: (code: number | null) => void): void => {
       listeners.push(listener);
     },
   };
-};
+}
 
 /**
  * Runs `claude auth login --claudeai` on the account's launch environment, so the login lands in the
@@ -71,7 +62,7 @@ export function startClaudeLogin(
   opts: ClaudeLoginOptions,
 ): Promise<AccountLogin> {
   const clock = opts.clock ?? systemClock;
-  const child = (opts.spawn ?? spawnLogin)(opts.claudePath, ['auth', 'login', '--claudeai'], {
+  const child = spawnLogin(opts.claudePath, ['auth', 'login', '--claudeai'], {
     env: login.env,
     cwd: login.cwd,
   });

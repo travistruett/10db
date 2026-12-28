@@ -1,6 +1,7 @@
 import type { JudgeKind, Provider } from '@10db/contracts';
 import type {
   AccountId,
+  ContextParts,
   ConversationId,
   AccountRefusal,
   DeniedBy,
@@ -26,6 +27,7 @@ import type { ClaudeOAuth } from './claude-oauth';
 import type { AgentCapabilities } from './capabilities';
 import type { McpAuthState } from './codex-mcp-auth';
 import type { RemoteMcpServer } from './project-mcp';
+import type { StartStep } from './start-steps';
 import type { TakeoverCommand, TakeoverSpec } from './takeover-command';
 import type { DeniedCall, PatchHunk, ReportedMode } from '../trust';
 
@@ -134,7 +136,6 @@ export interface SessionSetupDirs {
 export const AgentProfileKind = { Lane: 'lane', Explore: 'explore' } as const;
 export type AgentProfileKind = (typeof AgentProfileKind)[keyof typeof AgentProfileKind];
 
-/** What every session carries, whatever it is for. */
 export interface AgentSessionCore {
   readonly sessionId: SessionId;
   /** The conversation the session runs: Plan's, a task's thread, or null for a lane whose task has none. */
@@ -176,6 +177,8 @@ export interface AgentSessionCore {
    * human wait plus five minutes. Absent, the `/mcp` tool wait.
    */
   readonly hookWaitMs?: number;
+  /** Told as each step of the start finishes, so the time from Send to the first word can be read. */
+  readonly onStartStep?: (step: StartStep) => void;
   readonly mcp: {
     readonly url: string;
     readonly token: string;
@@ -455,6 +458,10 @@ export type SessionEvent =
       readonly percentage: number;
       readonly totalTokens: number;
       readonly maxTokens: number;
+      /** What the window holds; absent from an agent that doesn't say. */
+      readonly parts?: ContextParts;
+      /** The session loaded every connected tool at its start, not as each is needed. */
+      readonly toolsUpFront?: true;
     }
   | {
       readonly type: 'turn_complete';

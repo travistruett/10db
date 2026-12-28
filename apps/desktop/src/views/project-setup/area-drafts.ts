@@ -1,6 +1,8 @@
 import {
   AreaDef,
+  AreaRole,
   areaRolesProblem,
+  AreaRoute,
   atMostOneCatchAll,
   DEFAULT_HAZARDS,
   ONE_CATCH_ALL,
@@ -9,6 +11,7 @@ import {
   type ProposedArea,
 } from '@10db/contracts';
 import { roleFields, type RoleChoice } from '../settings/area-role-fields';
+import { lines } from '../settings/list-drafts';
 
 /** One area as the builder is editing it: the globs are the text of a box, one to a line. */
 export interface AreaDraft {
@@ -51,17 +54,11 @@ export function draftsFromAreas(areas: readonly ProposedArea[]): AreaDraft[] {
   }));
 }
 
-const globLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-
 /** The areas a project is created with: exactly what the builder left in the list. */
 export function areasOf(drafts: readonly AreaDraft[]): AreaDef[] {
   return drafts.map((d) => ({
     name: d.name.trim(),
-    globs: globLines(d.globs),
+    globs: lines(d.globs),
     ...(d.catchAll ? { catchAll: true } : {}),
     ...roleFields(d.role, d.route),
   }));
@@ -107,7 +104,7 @@ export function mergeDrafts(drafts: readonly AreaDraft[], from: number, into: nu
   const source = drafts.find((d) => d.key === from);
   const target = drafts.find((d) => d.key === into);
   if (source === undefined || target === undefined || from === into) return [...drafts];
-  const globs = [...new Set([...globLines(target.globs), ...globLines(source.globs)])].join('\n');
+  const globs = [...new Set([...lines(target.globs), ...lines(source.globs)])].join('\n');
   const role = target.role === source.role ? target.role : '';
   return removeDraft(
     change(drafts, into, { globs, catchAll: target.catchAll || source.catchAll, role, route: '' }),
@@ -125,6 +122,7 @@ export function addDraft(drafts: readonly AreaDraft[]): AreaDraft[] {
 export interface RowProblems {
   readonly name?: string;
   readonly globs?: string;
+  readonly route?: string;
 }
 
 export interface DraftProblems {
@@ -143,13 +141,20 @@ function nameProblem(name: string, shared: boolean): string | undefined {
 }
 
 function globProblem(text: string): string | undefined {
-  const lines = globLines(text);
-  if (lines.length === 0) return 'Give at least one glob.';
-  for (const line of lines) {
+  const globs = lines(text);
+  if (globs.length === 0) return 'Give at least one glob.';
+  for (const line of globs) {
     const parsed = PathPattern.safeParse(line);
     if (!parsed.success) return parsed.error.issues[0]?.message ?? 'This is not a glob.';
   }
   return undefined;
+}
+
+/** A route is sent only for a page, and only when one is typed. */
+function routeProblem({ role, route }: AreaDraft): string | undefined {
+  if (role !== AreaRole.Page || route.trim() === '') return undefined;
+  const parsed = AreaRoute.safeParse(route.trim());
+  return parsed.success ? undefined : (parsed.error.issues[0]?.message ?? 'This is not a route.');
 }
 
 /** Why the list can't be saved as it stands, per row and as a whole. The daemon checks again. */
@@ -160,10 +165,12 @@ export function draftProblems(drafts: readonly AreaDraft[]): DraftProblems {
   for (const d of drafts) {
     const name = nameProblem(d.name, (count.get(d.name.trim()) ?? 0) > 1);
     const globs = globProblem(d.globs);
-    if (name !== undefined || globs !== undefined)
+    const route = routeProblem(d);
+    if (name !== undefined || globs !== undefined || route !== undefined)
       rows.set(d.key, {
         ...(name === undefined ? {} : { name }),
         ...(globs === undefined ? {} : { globs }),
+        ...(route === undefined ? {} : { route }),
       });
   }
   return {

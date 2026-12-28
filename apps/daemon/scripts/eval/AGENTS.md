@@ -143,5 +143,4 @@ transcripts and spawns are unsupported until a follow-up adds them.
 Pick a merged squash commit of about 300 lines or fewer from `git log --first-parent main`. Add
 `apps/daemon/evals/lane-pipeline/cases/<id>.json` (`EvalCase` in `case.ts`): the task text and
 acceptance criteria from its pull request, its areas from `project.json`, `baseCommit` (the first
-parent), `mergedCommit` and any tags. `cases.test.ts` checks that the set parses, has 10 to 15 cases
-and keeps a case for every tag. A new case changes the set, so record a new baseline after it.
+parent), `mergedCommit` and any tags. A new case changes the set, so record a new baseline after it.

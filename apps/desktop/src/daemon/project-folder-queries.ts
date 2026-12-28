@@ -18,18 +18,15 @@ export const folderKeys = {
 } as const;
 
 /** The holders of the project's checkout and the branch it is on; absent until read. */
-export function useProjectFolder(projectId: ProjectId | null): FolderDto | null {
+export function useProjectFolder(projectId: ProjectId): FolderDto | null {
   const { client } = useDaemon();
   const query = useQuery({
-    queryKey: projectId === null ? ['project-folder', 'none'] : folderKeys.of(projectId),
+    queryKey: folderKeys.of(projectId),
     queryFn: async () =>
-      projectId === null
-        ? Promise.reject(new Error('No project'))
-        : readJson(
-            await client.projects[':projectId'].folder.$get({ param: { projectId } }),
-            FolderDto,
-          ),
-    enabled: projectId !== null,
+      readJson(
+        await client.projects[':projectId'].folder.$get({ param: { projectId } }),
+        FolderDto,
+      ),
     refetchInterval: FOLDER_REFRESH_MS,
   });
   return query.data ?? null;

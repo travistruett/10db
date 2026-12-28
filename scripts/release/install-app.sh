@@ -12,7 +12,8 @@
 # the fallback (another ref, or builds that failed). Then it checks the DMG against SHA256SUMS and its signature, backs up the database, zips the current app to
 # 10db-previous/10db-<stamp>.zip beside the data directory, copies the new app in, clears its
 # quarantine and registers it with Launch Services. Only then does it delete older zips and all
-# but the newest 3 database backups and those from the last 7 days. It refuses while 10db runs and never quits it.
+# but the newest 3 database backups and the newest of each day for the last 7 days. It refuses while
+# 10db runs and never quits it.
 # Exit 0: installed. Exit 1: refused or failed; the previous app is put back, and when it can't be,
 # the last message says where it is. Exit 2: bad argument.
 #
@@ -683,14 +684,15 @@ stamp_days_before() {
 }
 
 # Only backups these scripts made, 10db-backup-<UTC stamp>, newest first by that stamp; backups
-# named by hand are never removed and don't count. It keeps the newest $backups_kept and any from
-# the last $backups_kept_days days, counted from this install's stamp; this install's own backup
-# always stays. When the cutoff can't be worked out, it keeps the recent ones by count alone.
+# named by hand are never removed and don't count. It keeps the newest $backups_kept and, from the
+# last $backups_kept_days days, counted from this install's stamp, the newest of each UTC day; this
+# install's own backup always stays. When the cutoff can't be worked out, it keeps the recent ones by
+# count alone.
 # Each one removed is added to <data dir>/self-update/pruned-backups as "<KiB><tab><path>", the size
 # empty when du can't say; 10db counts the list in Settings › Capacity › Cleanup at its next start
 # and removes it (PRUNED_BACKUPS_FILE in apps/daemon/src/delivery/cleanup-report.ts).
 prune_backups() {
-  local prefix path name kib cutoff="" newest_first="" count=0 removed=""
+  local prefix path name kib cutoff="" newest_first="" count=0 day="" newest_of_day removed=""
   local pruned_list="$data_dir/self-update/pruned-backups"
   prefix="$(dirname "$data_dir")/$(basename "$data_dir")-backup-"
   cutoff="$(stamp_days_before "$stamp" "$backups_kept_days")" && is_stamp "$cutoff" || cutoff="$stamp"
@@ -702,7 +704,11 @@ prune_backups() {
     [ -n "$path" ] || continue
     name="${path#"$prefix"}"
     count=$((count + 1))
-    [ "$count" -gt "$backups_kept" ] && [ "$path" != "$backup_dir" ] && [[ ! "$name" > "$cutoff" ]] || continue
+    newest_of_day=0
+    if [ "${name%%T*}" != "$day" ]; then newest_of_day=1; fi
+    day="${name%%T*}"
+    if [ "$count" -le "$backups_kept" ] || [ "$path" = "$backup_dir" ]; then continue; fi
+    if [ "$newest_of_day" -eq 1 ] && [[ "$name" > "$cutoff" ]]; then continue; fi
     kib="$(du -sk "$path" 2> /dev/null | cut -f1)" && [[ "$kib" =~ ^[0-9]+$ ]] || kib=""
     rm -rf "$path" || continue
     removed="$removed $(basename "$path")"
@@ -710,7 +716,7 @@ prune_backups() {
     mkdir -p "$(dirname "$pruned_list")" 2> /dev/null \
       && printf '%s\t%s\n' "$kib" "$path" >> "$pruned_list" 2> /dev/null || true
   done <<< "$newest_first"
-  [ -z "$removed" ] || echo "  Removed older database backups, keeping the newest $backups_kept and any from the last $backups_kept_days days:$removed"
+  [ -z "$removed" ] || echo "  Removed older database backups, keeping the newest $backups_kept and the newest of each day for the last $backups_kept_days days:$removed"
 }
 
 step=done

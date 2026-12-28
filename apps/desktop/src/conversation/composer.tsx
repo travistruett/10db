@@ -1,6 +1,11 @@
 import type { AgentCapabilitiesDto } from '@10db/contracts';
 import { ActionIcon, Box, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconCornerDownLeft, IconPaperclip, IconPlayerStopFilled } from '@tabler/icons-react';
+import {
+  IconArrowUp,
+  IconCornerDownLeft,
+  IconPaperclip,
+  IconPlayerStopFilled,
+} from '@tabler/icons-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -9,6 +14,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { useFrameSlots } from '../shell/frame-slots';
 import { AttachOverlay, AttachRefusals, AttachTarget, type AttachArea, FileChip } from '../attach';
 import {
   walkAbandoned,
@@ -95,8 +101,6 @@ export interface ComposerProps {
   readonly label?: string;
   /** Attach's accessible name. */
   readonly attachLabel?: string;
-  /** The screen's own controls on the left of the bar, before Attach (a page's Open Page). */
-  readonly leading?: ReactNode;
   /** The screen's own buttons before Send (a page's Sign Off). */
   readonly actions?: ReactNode;
   /** The model chip and the context ring, beside Attach. */
@@ -137,7 +141,6 @@ export function Composer({
   mentions,
   label = 'Message',
   attachLabel = 'Attach',
-  leading,
   actions,
   modelControl,
   uploads,
@@ -150,6 +153,7 @@ export function Composer({
 }: ComposerProps) {
   // A send and a Stop are on their way on their own: each clears only its own mark. The refs answer a
   // second press before the screen has drawn the first.
+  const { listFirst } = useFrameSlots();
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState<'stop' | 'redo' | null>(null);
   const sendingNow = useRef(false);
@@ -255,6 +259,8 @@ export function Composer({
     // Stop and Redo is already carrying this draft.
     if (sendingNow.current || stoppingNow.current === 'redo') return;
     startSend(() => to(outgoing(draft)), draft);
+    // The keyboard goes down with the message, so the phone's screen is the answer's.
+    if (listFirst) field.current?.blur();
   };
   const startSend = (action: () => Promise<void> | void, sent: Draft | null): void => {
     sendingNow.current = true;
@@ -288,7 +294,7 @@ export function Composer({
   };
 
   const frame = (
-    <Stack gap={4} px="md" pb="md" pt="xs">
+    <Stack gap={4} px={listFirst ? 'sm' : 'md'} pb={quiet || listFirst ? 'xs' : 'md'} pt="xs">
       <AttachRefusals
         reasons={refused}
         onDismiss={() => {
@@ -299,7 +305,8 @@ export function Composer({
       <Box
         data-composer-frame
         bg="var(--tendb-color-panel)"
-        p="xs"
+        px="xs"
+        py={quiet ? 0 : 'xs'}
         pos="relative"
         style={{ borderRadius: 'var(--mantine-radius-md)' }}
       >
@@ -320,7 +327,7 @@ export function Composer({
           slashCommands={capabilities.slashCommands === true}
           label={label}
           describedBy={phase.hint === null || quiet ? undefined : 'composer-hint'}
-          minRows={quiet ? 1 : 2}
+          minRows={quiet || listFirst ? 1 : 2}
           placeholder={phase.placeholder}
           disabled={locked}
           inputRef={field}
@@ -359,6 +366,8 @@ export function Composer({
             }
             const nests = onSendNested !== undefined && isNestedSendKey(event);
             if (!nests && !isSendKey(event)) return;
+            // On the phone Return is a new line, as in its other chat apps, and Send is the button.
+            if (!nests && listFirst && !event.metaKey && !event.ctrlKey) return;
             // With a suggestion list open Enter belongs to the list, which picks the highlighted one.
             if (suggestionsOpen(event.currentTarget)) return;
             event.preventDefault();
@@ -371,7 +380,6 @@ export function Composer({
               <FileChip
                 key={`${String(index)}-${picture.name}`}
                 file={picture}
-                listItem
                 onRemove={() => {
                   onDraft((now) => ({
                     ...now,
@@ -385,7 +393,6 @@ export function Composer({
         {quiet ? null : (
           <Group justify="space-between" wrap="nowrap" gap="xs" pt={4}>
             <Group gap="xs" wrap="nowrap">
-              {leading}
               {canAttach ? (
                 <ActionIcon
                   variant="subtle"
@@ -434,8 +441,11 @@ export function Composer({
                   withinPortal
                 >
                   <ActionIcon
-                    variant={phase.send === 'filled' ? 'filled' : 'default'}
+                    variant={
+                      phase.send === 'filled' || (listFirst && filled) ? 'filled' : 'default'
+                    }
                     size="lg"
+                    {...(listFirst ? { radius: 'xl' } : {})}
                     loading={sending}
                     disabled={locked || disabledReason !== null || !filled}
                     aria-label="Send"
@@ -443,7 +453,12 @@ export function Composer({
                       send(event.altKey && onSendNested !== undefined ? onSendNested : onSend);
                     }}
                   >
-                    <IconCornerDownLeft size={18} stroke={1.5} />
+                    {/* The return glyph names the key that sends, which on the phone is only a new line. */}
+                    {listFirst ? (
+                      <IconArrowUp size={18} stroke={2} />
+                    ) : (
+                      <IconCornerDownLeft size={18} stroke={1.5} />
+                    )}
                   </ActionIcon>
                 </Tooltip>
               )}

@@ -1,4 +1,4 @@
-export { deniedEnvNames } from './env-allowlist';
+export { deniedEnvNames, looksSecret } from './env-allowlist';
 export {
   copyAppPort,
   noCopyName,
@@ -29,6 +29,7 @@ export {
   type ComposeStack,
 } from './compose-stacks';
 export { keepStacks, recordedStacks, recordStacks } from './compose-stack-marks';
+export type { ListedContainer } from './lane-containers';
 export {
   ContainerStart,
   copyContainers,
@@ -47,16 +48,8 @@ export {
   type StackContainer,
 } from './copy-stack';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
-export { packageCacheEnv } from './package-cache';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
-export {
-  claimSandboxRoots,
-  claimSandboxTempRoot,
-  processAlive,
-  sweepSystemTempDirs,
-  sweepSystemTempFiles,
-  type SweepReport,
-} from './stale-files';
+export { claimSandboxRoots, claimSandboxTempRoot, processAlive } from './stale-files';
 export {
   createLaneProcessWatch,
   createLedgerSweep,
@@ -68,6 +61,7 @@ export {
   reapLaneProcessLedgers,
   removeProcessLedger,
   type LaneProcessSetup,
+  type LaneProcessWatch,
   type ProcessMember,
   type LedgerSweep,
 } from './lane-processes';
@@ -81,7 +75,7 @@ export {
   type OpenReads,
 } from './open-reads';
 export { createDirectoryListings, type ListDirectory } from './directory-listings';
-export { systemProcessTable, type ProcessRow, type ProcessTable } from './process-table';
+export { sameStart, systemProcessTable, type ProcessRow, type ProcessTable } from './process-table';
 export {
   claudeCodeTmpPath,
   codexLaneTempRoot,

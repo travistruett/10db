@@ -1,20 +1,13 @@
 import {
+  Answerer,
   ConversationState,
-  ShapeFindingState,
   SecondOpinionState,
   TASK_MESSAGE_MAX_CHARS,
   type FinishSecondOpinionInput,
   type SecondOpinionBody,
   type SecondOpinionId,
 } from '@10db/contracts';
-import {
-  findAccountRow,
-  getConversation,
-  planOfChat,
-  settleShapeFinding,
-  getShapeFinding,
-  type ChatRow,
-} from '@10db/db';
+import { findAccountRow, getConversation, planOfChat, type ChatRow } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
@@ -65,7 +58,6 @@ export function weighMessage(opinion: SecondOpinionBody, accountLabel: string): 
   return message(answer.length <= room ? answer : `${answer.slice(0, room - CUT.length)}${CUT}`);
 }
 
-/** A chat that is archived or sealed gets no turn. */
 const takesTurns = (state: StateStore, chat: ChatRow): boolean =>
   chat.archivedAt === null &&
   getConversation(state.db, chat.conversationId).state !== ConversationState.Sealed;
@@ -79,16 +71,6 @@ export function createSecondOpinionReturn(deps: SecondOpinionReturnDeps): Second
         if (body.state !== SecondOpinionState.Running) return null;
         const chat = chatOfOpinion(ctx.tx, conversationId);
         const plan = planOfChat(ctx.tx, chat.id);
-        // An Ask Again replaces what the earlier answer stored on rows.
-        for (const earlier of body.landed) {
-          if (getShapeFinding(ctx.tx, earlier.findingId).state === ShapeFindingState.Open)
-            settleShapeFinding(
-              ctx,
-              earlier.findingId,
-              ShapeFindingState.Dismissed,
-              'Replaced by Ask Again',
-            );
-        }
         const landed = input.findings.flatMap((finding, index) => {
           if (plan === null || finding.rowKey === null) return [];
           const findingId = recordOpinionFinding(ctx, plan, {
@@ -122,6 +104,8 @@ export function createSecondOpinionReturn(deps: SecondOpinionReturnDeps): Second
           chat.id,
           weighMessage(settled, account?.label ?? 'another account'),
           'A second opinion came back',
+          // Only the builder asks for one.
+          Answerer.Builder,
         );
       } catch (error) {
         deps.log.warn({ err: error, opinionId: id }, 'a second opinion was not sent to be weighed');

@@ -33,6 +33,8 @@ import { RECORD_TABS, RecordTab, type RecordSearch } from './record-tabs';
 import { ReviewsTab } from './reviews-tab';
 import { TasksTab } from './tasks-tab';
 import { ContentWidth } from '../../../../shell/content-width';
+import { useFrameSlots } from '../../../../shell/frame-slots';
+import classes from './record-view.module.css';
 
 // The Plan page: the Plan the session's panel shows, full width, then its record: the documents an effort
 // wrote, what it decided, the evidence it read, its reviews, what it left open and the tasks made from it.
@@ -132,7 +134,7 @@ function RecordTabs({
       keepMounted={false}
       style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
     >
-      <Tabs.List>
+      <Tabs.List className={classes['tabs']}>
         {RECORD_TABS.map((t) => (
           <Tabs.Tab
             key={t.tab}
@@ -172,7 +174,7 @@ function RecordTabs({
 function RecordLoading({ tab }: { readonly tab: RecordTab }) {
   return (
     <Tabs value={tab} keepMounted={false}>
-      <Tabs.List>
+      <Tabs.List className={classes['tabs']}>
         {RECORD_TABS.map((t) => (
           <Tabs.Tab key={t.tab} value={t.tab}>
             {t.label}
@@ -195,6 +197,7 @@ export function RecordView({
   readonly search: RecordSearch;
   readonly onSearch: (next: RecordSearch) => void;
 }) {
+  const { listFirst } = useFrameSlots();
   const record = usePlanRecord(shapeId);
   const view = useShapeView(shapeId).data;
   const chatId = view?.chatId ?? null;
@@ -221,7 +224,13 @@ export function RecordView({
   // The Plan's rows, as the panel shows them. Where it came from and Ask for Changes go back to the
   // session, the second with its words in the session's draft.
   const plan = (
-    <Container size={ContentWidth.Reading} w="100%" h="100%" style={{ minHeight: 0 }}>
+    <Container
+      size={ContentWidth.Reading}
+      w="100%"
+      h="100%"
+      style={{ minHeight: 0 }}
+      {...(listFirst ? { px: 0 } : {})}
+    >
       <PlanPanel shapeId={shapeId} full onWhy={back} onAskForChanges={toSession} />
     </Container>
   );
@@ -231,35 +240,41 @@ export function RecordView({
       component="section"
       aria-label="Plan page"
       gap="sm"
-      p="md"
+      p={listFirst ? 0 : 'md'}
+      className={classes['page']}
       // A flex item of the shell's main column, as Plan's split pane is, so its height is the window's.
       style={{ flex: '1 1 0px', minHeight: 420 }}
     >
-      {/* Where the builder is: a back button to the session the plan belongs to, then the page's name. */}
+      {/* Where the builder is: a back button to the session the plan belongs to, then the page's name. The phone's
+          bar has its own Back, and Export is in the Plan's ⋯ menu there. */}
       <TitleRow
         title={
-          <Group gap={12} wrap="nowrap">
-            <Tooltip label={`Back to ${record.data?.title ?? 'the session'}`}>
-              <ActionIcon
-                variant="default"
-                size={28}
-                aria-label="Back to the session"
-                disabled={chatId === null}
-                onClick={back}
-              >
-                <IconArrowLeft size={16} stroke={1.5} />
-              </ActionIcon>
-            </Tooltip>
-            {/* The page's name and the session's title share one baseline. */}
-            <Group gap={8} align="baseline" wrap="nowrap" style={{ minWidth: 0 }}>
-              <span>{PLAN_PANEL_NAME}</span>
-              <Text component="span" fz={12} fw={400} c="dimmed" truncate="end">
-                {record.data?.title}
-              </Text>
+          listFirst ? (
+            PLAN_PANEL_NAME
+          ) : (
+            <Group gap={12} wrap="nowrap">
+              <Tooltip label={`Back to ${record.data?.title ?? 'the session'}`}>
+                <ActionIcon
+                  variant="default"
+                  size={28}
+                  aria-label="Back to the session"
+                  disabled={chatId === null}
+                  onClick={back}
+                >
+                  <IconArrowLeft size={16} stroke={1.5} />
+                </ActionIcon>
+              </Tooltip>
+              {/* The page's name and the session's title share one baseline. */}
+              <Group gap={8} align="baseline" wrap="nowrap" style={{ minWidth: 0 }}>
+                <span>{PLAN_PANEL_NAME}</span>
+                <Text component="span" fz={12} fw={400} c="dimmed" truncate="end">
+                  {record.data?.title}
+                </Text>
+              </Group>
             </Group>
-          </Group>
+          )
         }
-        actions={<ExportButton shapeId={shapeId} />}
+        {...(listFirst ? {} : { actions: <ExportButton shapeId={shapeId} /> })}
       />
       {notice}
       {imported === null ? null : (

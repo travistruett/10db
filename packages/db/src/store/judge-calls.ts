@@ -315,7 +315,6 @@ export interface PrecedentStop {
   readonly call: string | null;
   /** The limit the call was stopped at (the row's answer). */
   readonly limit: string;
-  readonly at: string;
 }
 
 /** Rows read before the precedent filter, so the few that matter are found among a busy key's calls. */
@@ -338,7 +337,6 @@ export function listPrecedentStops(
       state: schema.judgeCalls.state,
       answer: schema.judgeCalls.answer,
       probabilities: schema.judgeCalls.probabilities,
-      createdAt: schema.judgeCalls.createdAt,
     })
     .from(schema.judgeCalls)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.judgeCalls.workstreamId))
@@ -361,9 +359,7 @@ export function listPrecedentStops(
     .filter((row) => row.probabilities !== null && 'precedent_applies' in row.probabilities)
     .slice(0, max)
     .flatMap((row) =>
-      row.answer === null
-        ? []
-        : [{ call: commandOfState(row.state), limit: row.answer, at: row.createdAt }],
+      row.answer === null ? [] : [{ call: commandOfState(row.state), limit: row.answer }],
     );
 }
 

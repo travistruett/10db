@@ -168,7 +168,7 @@ export function listSkipsForWorkstream(
 
 /**
  * The skips of the run's current step, across every session of the step (those after its
- * `sessionFloor`, as `countStepToolOps` counts them); with `after`, only those recorded later.
+ * `sessionFloor`, as `listStepToolOpResults` counts them); with `after`, only those recorded later.
  */
 export function listStepSkips(
   db: DbReader,

@@ -29,7 +29,6 @@ export {
   KeptRefMovedError,
   PassFolderOffBranchError,
   PushedBranchDeletion,
-  COPY_RUN_FOLDER_PREFIX,
   WorktreeNotOursError,
   type BranchMerge,
   type FolderRead,
@@ -52,9 +51,9 @@ export {
   type SwitchBack,
   type UnresolvedConflict,
 } from './git';
+export type { HistoryCommit } from './inspect';
 export { GitNetworkError, GitNetworkFailure, type NetworkCall } from './network';
 export { SecretHandling, secretRefusal } from './secret-paths';
-export { unquotePath } from './quoted-path';
 export { GIT_REPO_ENV_VARS, withoutGitRepoEnv } from './repo-env';
 export { GitError, runGit, XCODE_SELECTORS } from './run';
 export {
@@ -66,7 +65,12 @@ export {
 } from './trust-card';
 export { shellWord } from './shell-word';
 export { GitTrustError, GitTrustFailure } from './trust-error';
-export { firstExecutable, installCandidates, INSTALL_PREFIXES_TEXT } from './install-prefixes';
+export {
+  executable,
+  firstExecutable,
+  installCandidates,
+  INSTALL_PREFIXES_TEXT,
+} from './install-prefixes';
 export { GitVersionError, resolveGit } from './version';
 export {
   lockedOwner,

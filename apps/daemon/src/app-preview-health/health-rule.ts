@@ -5,6 +5,7 @@ import {
   type AppPreviewHealthDto,
   type CommandRunDto,
   type ProjectCommandsDto,
+  andList,
 } from '@10db/contracts';
 import { loginOutputTail, maskedProse, signInFailsSentence } from '../pictures';
 
@@ -57,17 +58,12 @@ const OFF_SENTENCE =
 
 const done = (text: string): string => text.trim().replace(/\.+$/, '');
 
-function join(words: readonly string[]): string {
-  if (words.length <= 1) return words.join('');
-  return `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
-}
-
 const sentenceCase = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** "The app start hasn't been tried yet. Run Test in a Copy to try it.", or "them" for several. */
 function untriedSentence(intents: readonly AppCommandIntent[]): string {
   const many = intents.length > 1;
-  return `The ${join(intents.map((i) => STEP_NOUN[i]))} ${many ? "haven't" : "hasn't"} been tried yet. Run Test in a Copy to try ${many ? 'them' : 'it'}.`;
+  return `The ${andList(intents.map((i) => STEP_NOUN[i]))} ${many ? "haven't" : "hasn't"} been tried yet. Run Test in a Copy to try ${many ? 'them' : 'it'}.`;
 }
 
 function failing(
@@ -153,7 +149,7 @@ export function appPreviewHealth(inputs: AppPreviewHealthInputs): AppPreviewHeal
   return {
     state: AppPreviewHealthState.Working,
     step: null,
-    sentence: `${sentenceCase(join(passed.map((i) => STEP_NOUN[i])))} passed.`,
+    sentence: `${sentenceCase(andList(passed.map((i) => STEP_NOUN[i])))} passed.`,
     tail: '',
     at: latest === '' ? null : latest,
   };

@@ -75,10 +75,8 @@ export type EvalMarkersDto = z.infer<typeof EvalMarkersDto>;
 
 /** One result on either side of a task. */
 export const EvalCoverageSideDto = z.object({
-  path: z.string(),
   at: z.iso.datetime(),
   passed: z.boolean(),
-  fingerprint: z.string().nullable(),
   models: z.array(z.object({ model: z.string(), passed: z.boolean() })),
 });
 export type EvalCoverageSideDto = z.infer<typeof EvalCoverageSideDto>;
@@ -89,7 +87,7 @@ export const EvalCoverageSuiteDto = z.object({
   state: z.enum(EvalCoverageState),
   /** The changed files that matched the suite's covered globs. */
   paths: z.array(z.string()),
-  /** The paid command, for the builder to run in their checkout; 10db never runs it. */
+  /** The paid command. 10db runs it only when the builder presses Run. */
   liveCommand: z.string().nullable(),
   before: EvalCoverageSideDto.nullable(),
   after: EvalCoverageSideDto.nullable(),

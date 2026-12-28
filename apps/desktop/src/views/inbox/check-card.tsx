@@ -1,16 +1,10 @@
-import {
-  CheckChoice,
-  type InboxItemDto,
-  type WorkstreamChangesDto,
-  type WorkstreamId,
-} from '@10db/contracts';
+import { CheckChoice, type WorkstreamChangesDto, type WorkstreamId } from '@10db/contracts';
 import { Alert, Box, Code, Group, List, Stack, Text } from '@mantine/core';
 import type { UseQueryResult } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 import { z } from 'zod';
 import { useTask, useWorkstreamChanges, useWorkstreams } from '../../daemon/queries';
 import { CardActions } from './card-actions';
-import { CardSurface } from './card-surface';
+import { CardSurface, type SendBackCardProps } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { CODE_SURFACE } from './code-surface';
@@ -21,22 +15,6 @@ import { useViewTaskButton } from './view-task';
 const SHORT_SHA = 7;
 /** The part of a check card's detail the card reads: the head the work reached. */
 export const CheckDetail = z.object({ head: z.string() });
-
-export interface CheckCardProps {
-  readonly item: InboxItemDto;
-  /** The kind badge and title, laid out as on every other expanded card. */
-  readonly header: ReactNode;
-  /** The Send Back note, kept by the Inbox so deselecting the card does not lose it. */
-  readonly note: string;
-  readonly onNote: (note: string) => void;
-  /**
-   * Called when the card turned out to be answered elsewhere. The Inbox shows the notice itself, since the
-   * card goes with its row; without it the card says so on its own.
-   */
-  readonly onAnsweredElsewhere?: () => void;
-  /** Whether the card draws its own border; false where the Inbox's content area already frames it. */
-  readonly framed?: boolean;
-}
 
 /** The criteria the task set, so the builder checks the work against them. */
 function Criteria({ workstreamId }: { readonly workstreamId: WorkstreamId }) {
@@ -141,7 +119,7 @@ export function CheckCard({
   onNote,
   onAnsweredElsewhere,
   framed = true,
-}: CheckCardProps) {
+}: SendBackCardProps) {
   const answer = useCardAnswer(item, {
     onAnswered: () => {
       onNote('');

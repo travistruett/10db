@@ -1,7 +1,6 @@
 import { problemsOf } from './use-topic-form';
 import type { BriefField, BriefValues } from './brief-values';
 
-/** The wizard's steps, in order. */
 export const TopicStep = { Topic: 0, When: 1, Where: 2 } as const;
 export type TopicStep = (typeof TopicStep)[keyof typeof TopicStep];
 

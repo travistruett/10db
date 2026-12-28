@@ -3,6 +3,7 @@ import { Alert, Stack, Text } from '@mantine/core';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useRef } from 'react';
 import { PageIntro, PageTabs, type PageTab } from '../../shell/page-intro';
+import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { ProjectFilter } from '../../shell/project-filter';
 import { useSelectedProject } from '../../shell/selected-project';
 import { TitleRow } from '../../shell/title-row';
@@ -97,9 +98,12 @@ export function FactoryView() {
       ) : null}
       {mode === FactoryMode.Metrics ? (
         <Metrics shown={shown} />
-      ) : (
+      ) : projects.data !== undefined ? (
         <FactoryOverview projects={all} filter={filter ?? null} openTaskId={task} />
-      )}
+      ) : projects.isPending ? (
+        // With no projects read, every run would look closed and the page would say nothing runs.
+        <PageLoading shape={PageLoadingShape.List} rows={4} label="Loading the runs" />
+      ) : null}
     </Stack>
   );
 }

@@ -1,6 +1,6 @@
 import { AppCost, type ProjectId } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   setAppSetting,
   type DbReader,
   type Json,
@@ -11,7 +11,6 @@ import type { ProcessRow, ProcessSnapshot } from '../load';
 // What a copy's app costs in memory: sampled while it runs, and its peak over the first two minutes kept per
 // project, cold (first start) and warm (from stopped containers), the app's own processes and its containers apart.
 
-/** How often the running apps are measured. */
 export const SAMPLE_EVERY_MS = 30_000;
 /** How long after a start its peak is taken as the app's cost. */
 export const PEAK_WINDOW_MS = 120_000;
@@ -127,8 +126,7 @@ const costKey = (projectId: ProjectId): string => `app-cost:${projectId}`;
 
 /** What the project's copy app was last measured to cost; null before one was. */
 export function readAppCost(db: DbReader, projectId: ProjectId): AppCost | null {
-  const parsed = AppCost.safeParse(getAppSetting(db, costKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, costKey(projectId), AppCost, null);
 }
 
 export function writeAppCost(write: WriteContext, projectId: ProjectId, cost: AppCost): void {

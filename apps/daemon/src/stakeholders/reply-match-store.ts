@@ -9,7 +9,16 @@ const KEEP = 500;
 
 const Stored = z.object({
   assigned: z.record(z.string(), z.string()).default({}),
-  asked: z.record(z.string(), z.object({ postTs: z.string(), forTs: z.string() })).default({}),
+  asked: z
+    .record(
+      z.string(),
+      z.object({
+        postTs: z.string(),
+        forTs: z.string(),
+        sendIds: z.array(z.string()).default([]),
+      }),
+    )
+    .default({}),
 });
 
 /** What the watch decided about messages typed at the top of a DM, as it was left; empty when nothing is stored. */

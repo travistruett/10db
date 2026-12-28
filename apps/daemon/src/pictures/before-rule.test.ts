@@ -5,7 +5,6 @@ import { beforeAllowed, beforeHoldsSession, type BeforeFacts } from './before-ru
 const fresh: BeforeFacts = {
   inPass: false,
   inCopy: false,
-  turns: 0,
   sessions: 0,
   keptWorkSha: null,
   passTurns: 0,

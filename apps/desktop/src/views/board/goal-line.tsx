@@ -1,7 +1,8 @@
 import { BoardStatus, TaskStatus, type GoalSummaryDto, type TaskDto } from '@10db/contracts';
-import { ActionIcon, Box, Button, Group, Menu, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu, Text } from '@mantine/core';
 import { IconChevronRight, IconDots, IconTrash } from '@tabler/icons-react';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
+import { StatusDot } from '../../shell/status-dot';
 import { GOAL_STATUS_LOOK } from './goal-status';
 
 /** The goal's open tasks sitting in Ready: what Start Ready would propose. */
@@ -43,17 +44,7 @@ export function GoalLine({ summary, ready, onStartReady, onOpenGoal }: GoalLineP
   const removal = useRemoveDraftGoalAction(summary);
   return (
     <Group gap="sm" wrap="nowrap" data-testid="goal-line">
-      <Box
-        data-testid="goal-dot"
-        data-color={look.color}
-        w={8}
-        h={8}
-        style={{
-          flex: 'none',
-          borderRadius: '50%',
-          background: `var(--mantine-color-${look.color}-filled)`,
-        }}
-      />
+      <StatusDot color={look.color} />
       <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
         {goalLineText(summary, ready)}
       </Text>

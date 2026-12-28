@@ -1,6 +1,7 @@
 import { Button, Group, Kbd, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import {
   Fragment,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -10,6 +11,8 @@ import {
   type Ref,
 } from 'react';
 import classes from './card-actions.module.css';
+import { CardAskSlot } from './card-ask-slot';
+import { CardInTask } from './card-surface';
 
 /** The key a primary button names: Enter where the Inbox keys answer the card, ⌘↵ where a field sends it. */
 export const KeyHint = { Enter: '↵', CommandEnter: '⌘↵' } as const;
@@ -38,7 +41,6 @@ export interface BarPrimary extends BarButton {
 export interface BarNote {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly onFocus?: () => void;
   /** What ⌘↵ in the note does: the card's answer. */
   readonly onSubmit: () => void;
   /** The chosen answer needs the note, so the field says so before anything is sent. */
@@ -104,7 +106,9 @@ export function CardLinkButton({
  * Every card's one action bar: the ways out on the left, the answers on the right with one filled primary, and
  * the answer's error over them. Where the card stands alone it ends the card; in the Inbox's content it is held
  * at the pane's foot, so the answers stay in one place however long the card is. Send Back turns it into a
- * composer whose note grows up out of the bar. With nothing to offer it draws nothing.
+ * composer whose note grows up out of the bar. In the Inbox's content the box to ask about the card stands over the
+ * answers, and what was asked ends the card's text just above the bar (`CardAskSlot`). With nothing to offer it draws
+ * nothing.
  */
 export function CardActions({
   framed,
@@ -134,6 +138,9 @@ export function CardActions({
   /** One short line over the buttons saying what each answer does for this card. */
   readonly decision?: string | null;
 }) {
+  const inTask = useContext(CardInTask);
+  const slot = useContext(CardAskSlot);
+  const asking = framed ? null : slot;
   const [composing, setComposing] = useState(sendBack !== null && sendBack.note !== '');
   // Once the note's field has been shown for the builder's words it stays, however the note or the answer changes:
   // a field that went while they typed would leave the next key to the Inbox's shortcuts.
@@ -171,7 +178,12 @@ export function CardActions({
     primary === null &&
     error === null
   )
-    return null;
+    return asking === null ? null : (
+      <>
+        {asking.thread}
+        <div className={classes['bar']}>{asking.ask}</div>
+      </>
+    );
 
   const composer = composing ? sendBack : null;
   const trimmed = composer?.note.trim() ?? '';
@@ -212,7 +224,6 @@ export function CardActions({
               }}
               onFocus={() => {
                 setNoting(true);
-                note.onFocus?.();
               }}
               onKeyDown={(event) => {
                 if (!isSend(event)) return;
@@ -342,19 +353,34 @@ export function CardActions({
           })}
         </Stack>
       )}
-      <Group justify="space-between" align="flex-end" gap="sm">
-        <Group gap="sm">
-          {ways.map((node, place) => (
-            // Each card lists its ways in a fixed order, so a place names one.
-            <Fragment key={place}>{node}</Fragment>
-          ))}
-        </Group>
-        <Group justify="flex-end" align="flex-end" gap="sm" style={{ flex: '1 1 auto' }}>
+      <Group justify={inTask ? 'flex-start' : 'space-between'} align="flex-end" gap="sm">
+        {ways.length === 0 ? null : (
+          <Group gap="sm">
+            {ways.map((node, place) => (
+              // Each card lists its ways in a fixed order, so a place names one.
+              <Fragment key={place}>{node}</Fragment>
+            ))}
+          </Group>
+        )}
+        <Group
+          justify={inTask ? 'flex-start' : 'flex-end'}
+          align="flex-end"
+          gap="sm"
+          style={{ flex: '1 1 auto' }}
+        >
           {answers}
         </Group>
       </Group>
     </Stack>
   );
   if (framed) return <div style={{ marginTop: 'var(--mantine-spacing-sm)' }}>{bar}</div>;
-  return <div className={classes['bar']}>{bar}</div>;
+  return (
+    <>
+      {asking?.thread}
+      <div className={classes['bar']}>
+        {asking?.ask}
+        {bar}
+      </div>
+    </>
+  );
 }

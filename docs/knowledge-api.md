@@ -3,10 +3,9 @@
 The builder's decisions and principles over HTTP, for a script or a skill that runs outside 10db (the builder's
 `10db-knowledge` skill is the first). One request lists a project's decisions and principles together; the rest
 record, supersede, retire and withdraw them, decide a principle proposal, and say where a record came from. A
-script holding `agent-skill-token` reaches the list, record and supersede routes only (`AGENT_SKILL_ALLOWED` in
-`apps/daemon/src/api/agent-skill-access.ts`); the sections marked **Refused to agent-skill-token (403)** are the
-builder's, done in the Knowledge view, the Inbox, or the 10db-builder MCP ([builder-mcp.md](builder-mcp.md)). A
-managed session reaches knowledge through its own MCP tools instead.
+script holding `agent-skill-token` reaches every one of them but the two that decide a proposal, marked **Refused to
+agent-skill-token (403)**: those are the builder's, done in the Knowledge view or the Inbox. The 10db-builder MCP
+([builder-mcp.md](builder-mcp.md)) holds the same token and reaches the same routes. A managed session reaches knowledge through its own MCP tools instead.
 
 The decision behind the shapes is
 [decisions/2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md](architecture/decisions/2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md);
@@ -22,11 +21,11 @@ Every route needs `Authorization: Bearer <token>`. The app keeps two files in it
 - `agent-skill-token`: your token, as plain text. Both change whenever 10db restarts, so read them on every run.
 
 The daemon holds a call with this token as an agent's, never the builder's: `POST /inbox/:id/answer` takes its
-answer as an agent's whatever headers it sends, and it reaches only the routes the 10db-task skill's commands call:
-every other route answers 403. On this page that leaves list, record and supersede; its writes there still record
-the builder (`me`) as author, as the window's do. The `ui-token` beside it is
-the 10db window's own; a script or skill never reads it. An app too old to write `agent-skill-token` has none: update
-or restart 10db.
+answer as an agent's whatever headers it sends, and it reaches every route `GET /actions` doesn't give as the
+builder's: those answer 403. What it writes there is recorded as an agent's
+(`agent`), in effect at once like the builder's own. The installed app's window has a token of its own that no file
+holds, so nothing you can read makes a call the builder's; the `ui-token` beside yours holds the same token as yours.
+An app too old to write `agent-skill-token` has none: update or restart 10db.
 
 A development daemon keeps its data in its own directory (`.dev/data` for `pnpm dev`).
 
@@ -46,30 +45,35 @@ no fields, because an empty body is a 400. Times are ISO 8601 strings. Ids are `
 
 ## Vocabulary
 
-| Word       | Values                                                                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scope`    | `you` (the builder's own: applies in every project), `project`, or `area` (one of the project's areas; `area` names it).                                   |
-| `kind`     | An item is a `decision` or a `principle`. A principle's own kind, `principleKind`, is `policy` (must), `heuristic` (prefer) or `belief` (context).         |
-| `state`    | Worked out on read: `current`, `superseded`, `retired` (principles), `withdrawn`, or `proposed` (a principle waiting in the Inbox).                        |
-| `topicKey` | A principle's key, such as `testing.no-sleeps`: lowercase words joined by `.` or `-`, at most 80 characters. One current principle holds a key per place.  |
-| `source`   | Optional on every write: `{ "via": "claude_code", "sessionId": "…", "cwd": "…", "quote": "…" }`. Only `via` is required. See [Sources](#sources).          |
-| `dryRun`   | Optional `true` on every create, supersede, retire, withdraw and accept: nothing is written, and the answer says what would be. See [Dry runs](#dry-runs). |
+| Word       | Values                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scope`    | `you` (the builder's own: applies in every project), `project`, or `area` (one of the project's areas; `area` names it).                                                                                                                                                                                                                                                                     |
+| `kind`     | An item is a `decision` or a `principle`. A principle's own kind, `principleKind`, is `policy` (must), `heuristic` (prefer) or `belief` (context).                                                                                                                                                                                                                                           |
+| `state`    | Worked out on read: `current`, `superseded`, `retired` (principles), `withdrawn`, or `proposed` (a principle waiting in the Inbox).                                                                                                                                                                                                                                                          |
+| `tags`     | What narrows a record in its scope: `{ "parts": ["apps/desktop"], "kinds": ["ui"], "stages": ["building"] }`. `parts` are folders or files of the repository, each with everything under it, for scope `project` only; `kinds` are task kinds by key; `stages` are `planning`, `building`, `reviewing` or `outside_tasks` (sessions a person runs by hand). A list left out or empty is any. |
+| `topicKey` | A principle's key, such as `testing.no-sleeps`: lowercase words joined by `.` or `-`, at most 80 characters. One current principle holds a key per place.                                                                                                                                                                                                                                    |
+| `source`   | Optional on every write: `{ "via": "claude_code", "sessionId": "…", "cwd": "…", "quote": "…" }`. Only `via` is required. See [Sources](#sources).                                                                                                                                                                                                                                            |
+| `dryRun`   | Optional `true` on every create, supersede, retire, withdraw and accept: nothing is written, and the answer says what would be. See [Dry runs](#dry-runs).                                                                                                                                                                                                                                   |
 
 A record's target is its `scope` plus `projectId` (null for `you`) and `area` (null unless scope is `area`). A write
 names the place with `scope` and `area`; the project comes from the URL (a create) or from the record replaced.
+
+A project change (`PATCH /projects/:id`) that removes or renames an area moves that area's current and proposed records
+to scope `project`, with the area's folders as `tags.parts` (none, so the whole project, where they can't be named). A
+record still under an area the project lacks is **lost**: no session gets it.
 
 ## Errors
 
 Every refusal is JSON.
 
-| Status | Body                                                              | Means                                                                                                                  |
-| ------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 400    | `{ "error": "invalid", "message": "area: …" }`                    | A domain refusal. The message **starts with the field**: `area: Billing has no area named xx`, `projectId: …`.         |
-| 400    | `{ "error": "invalid", "issues": [{ "path": "…", "message" }] }`  | The body or query is malformed: `path` is the field (a misspelled one is named too, since unknown fields are refused). |
-| 401    | `{ "error": "unauthorized" }`                                     | No or a wrong token. Read `agent-skill-token` again: 10db makes a new one at each start.                               |
-| 403    | `{ "error": "forbidden", "message": "Only the builder's own …" }` | A route `agent-skill-token` doesn't reach: one marked **Refused to agent-skill-token** below. Nothing was written.     |
-| 404    | `{ "error": "not_found", "message": "…" }`                        | No such project, decision, principle or proposal, at any `scope`: a `you` record still needs a project that exists.    |
-| 409    | `{ "error": "conflict", "message": "…" }`                         | The record is not in a state for this. The message **says what to act on instead**; see below.                         |
+| Status | Body                                                             | Means                                                                                                                  |
+| ------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 400    | `{ "error": "invalid", "message": "area: …" }`                   | A domain refusal. The message **starts with the field**: `area: Billing has no area named xx`, `projectId: …`.         |
+| 400    | `{ "error": "invalid", "issues": [{ "path": "…", "message" }] }` | The body or query is malformed: `path` is the field (a misspelled one is named too, since unknown fields are refused). |
+| 401    | `{ "error": "unauthorized" }`                                    | No or a wrong token. Read `agent-skill-token` again: 10db makes a new one at each start.                               |
+| 403    | `{ "error": "forbidden", "message": "Only you can do this, …" }` | A route `agent-skill-token` doesn't reach: one marked **Refused to agent-skill-token** below. Nothing was written.     |
+| 404    | `{ "error": "not_found", "message": "…" }`                       | No such project, decision, principle or proposal, at any `scope`: a `you` record still needs a project that exists.    |
+| 409    | `{ "error": "conflict", "message": "…" }`                        | The record is not in a state for this. The message **says what to act on instead**; see below.                         |
 
 A 409 is final for that request: nothing was written. When the record named is not current, the message ends with
 one of these, so a script can match the bracket:
@@ -90,18 +94,20 @@ accepted` (or `rejected`).
 
 One call answers a project's decisions and principles together, **builder-wide (`you`) records included**.
 
-| Query      | Default        | Meaning                                                                                                                                                        |
-| ---------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`        | none           | Search text, read against a decision's question, choice and rationale, or a principle's statement and topic key. Best match first.                             |
-| `match`    | `all_prefixes` | `all_prefixes`: every word of `q` starts a word of the record, so `que lib` finds "queue library". `any_word`: the record shares any whole word of `q`.        |
-| `kind`     | both           | `decision`, `principle`, or one principle kind (`policy`, `heuristic`, `belief`; this leaves decisions out). Repeat it for several: `kind=policy&kind=belief`. |
-| `scope`    | all            | `you`, `project` or `area`.                                                                                                                                    |
-| `area`     | all            | One area's records. An area the project lacks is a 400 naming it.                                                                                              |
-| `shelf`    | `current`      | `current`; `past`: superseded, retired and withdrawn records, never proposed ones; `all`: every state, proposed included.                                      |
-| `sort`     | none           | `createdAt`; `kind`: policies, heuristics, beliefs, then decisions; `scope`: `you`, `project`, then `area` by name; `state`: by the state's name.              |
-| `dir`      | `asc`          | `asc` or `desc`, for `sort`.                                                                                                                                   |
-| `page`     | `1`            | Which page, from 1. A page past the end answers the last page.                                                                                                 |
-| `pageSize` | `25`           | 1 to 100.                                                                                                                                                      |
+| Query        | Default        | Meaning                                                                                                                                                        |
+| ------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`          | none           | Search text, read against a decision's question, choice and rationale, or a principle's statement and topic key. Best match first.                             |
+| `match`      | `all_prefixes` | `all_prefixes`: every word of `q` starts a word of the record, so `que lib` finds "queue library". `any_word`: the record shares any whole word of `q`.        |
+| `kind`       | both           | `decision`, `principle`, or one principle kind (`policy`, `heuristic`, `belief`; this leaves decisions out). Repeat it for several: `kind=policy&kind=belief`. |
+| `scope`      | all            | `you`, `project` or `area`.                                                                                                                                    |
+| `area`       | all            | One area's records. An area the project lacks is a 400 naming it.                                                                                              |
+| `part`       | all            | Records that name this part of the repository, hold it or are in it: `part=apps/desktop`. Repeat it for several.                                               |
+| `everywhere` | none           | `true`: only records of no part, which reach work anywhere in the project.                                                                                     |
+| `shelf`      | `current`      | `current`; `past`: superseded, retired and withdrawn records, never proposed ones; `all`: every state, proposed included.                                      |
+| `sort`       | none           | `createdAt`; `kind`: policies, heuristics, beliefs, then decisions; `scope`: `you`, `project`, then `area` by name; `state`: by the state's name.              |
+| `dir`        | `asc`          | `asc` or `desc`, for `sort`.                                                                                                                                   |
+| `page`       | `1`            | Which page, from 1. A page past the end answers the last page.                                                                                                 |
+| `pageSize`   | `25`           | 1 to 100.                                                                                                                                                      |
 
 Without `sort` or `q` the newest come first; with `q` the best matches of each kind alternate, so neither buries
 the other. A `sort` applies with `q` too; ties go to the newest. A `q` with no letter or digit, such as `-`, is no
@@ -166,12 +172,45 @@ search. The daemon narrows, sorts, pages and counts in one query, so no page cos
 }
 ```
 
-Every item has `kind` (`decision` or `principle`), `id`, `scope`, `area`, `state`, `createdAt` and its text: a
+Every item has `kind` (`decision` or `principle`), `id`, `scope`, `area`, `tags`, `state`, `createdAt` and its text: a
 decision's `question`, `choice` and `rationale`; a principle's `statement`, `principleKind`, `topicKey` and
 `rationale` (null when none was given). `projectId` is null for a `you` record. `total` is how many records match
 on every page together, and `page` the page answered; ask for the next while `page × pageSize` is under `total`.
-`me` in `decidedBy`, `speaker` and `confirmedBy` is the builder; an agent shows as
-`agent:<session>`, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
+`me` in `decidedBy`, `speaker`, `confirmedBy`, `retiredBy` and `withdrawnBy` is the builder. `agent` is an agent that
+called this API or the 10db-builder MCP, `agent:<session>` one of 10db's own sessions, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
+
+`GET /projects/:projectId/parts` answers the project's tree of parts, as the
+Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
+it), `recentChanges`, `records` (each current record's `tags` and the parts its area covers) and `gone`, the parts a
+record names that the repository no longer has. A record's `untagged` is true while nobody has said what it applies to,
+and `lost` while its area is one the project no longer has.
+
+`GET /projects/:projectId/paths` answers the repository's folders and files that
+are not parts of that tree. With `within=<folder>` it lists the folder's direct children, at most 500; with `q=<text>` the
+paths that hold that text, whatever its case, at most 50. Each of `paths` has its `path` and `file`; `more` counts those
+left out.
+
+`GET /projects/:projectId/applies` says which current records an agent gets and
+why, from the code that writes a briefing. It takes `path=<folder or file>`, or `task=<id>&stage=building` (or
+`planning`, `reviewing`). `applies`, `might`, `hidden` (a more specific principle on the same topic stands in) and
+`leftOut` (a task's, when its briefing is full) each list records with their `words` and `because`. `searchOnly` counts
+those that reach an agent only by a search or a task's words, `elsewhere` those for other work, and `found` is false for
+a path the repository doesn't have.
+
+`POST /projects/:projectId/tag-suggestions` asks a model on the project's account
+what records are about, and writes nothing. The body is `{ "text": "…", "ofProject": true }` for one being written, or
+`{ "untagged": "principle" }` (or `"decision"`) for the newest 40 that nobody has said the place of, or
+`{ "lost": "decision" }` (or `"principle"`) for the newest 80 lost ones. Each of `suggestions` has its `record` (null
+for a text), `tags`, and `sure`, false for a guess. When the account can't answer, `unavailable` says why and the list
+is empty, except for lost records: those are all listed, the ones with no answer unsure and with only their own
+`kinds` and `stages`.
+
+`PATCH /projects/:projectId/tags` sets the tags of up to 80 current records in
+place, with no new version: `records` (each a `kind`, `id` and `tags`) and `suggested`, how many `sure` suggestions were
+shown and how many were `kept` as they were (left out: none). A lost record given here also moves to scope `project`. It answers
+`{ "tagged": 36 }`; a record replaced or withdrawn meanwhile is passed over, and so is
+one given parts whose area exists again. With `"dryRun": true` it writes nothing and answers
+`{ "dryRun": true, "wouldTag": 36 }`, or the refusal the write would meet.
 
 **Search can be unavailable.** If a search index was damaged and the daemon could not rebuild it at start,
 `search` is `{ "available": false, "message": "Search is unavailable: …" }` and a request with `q` answers an
@@ -190,6 +229,7 @@ empty `items`. A list without `q` still works. Say so to the person rather than 
 | `rationale` | yes                  | Why, 1 to 4000.                                                 |
 | `scope`     | no                   | `you`, `project` or `area`. Default `project`.                  |
 | `area`      | with `scope: "area"` | The area's name. Refused (400, `area: …`) with any other scope. |
+| `tags`      | no                   | Where, for what work and when it applies. Default: any.         |
 | `source`    | no                   | See [Sources](#sources).                                        |
 | `dryRun`    | no                   | See [Dry runs](#dry-runs).                                      |
 
@@ -200,17 +240,14 @@ A decision never replaces another on its own; to change one, supersede it.
 `POST /decisions/:id/supersede` → **201** with the new decision, whose `supersedesId` is `:id`. The old one
 becomes `superseded` and leaves the default list.
 
-Name the fields to change; the rest are kept: `question`, `choice`, `rationale`, `scope`, `area`, `source`,
-`dryRun`. At least one of the first five is required (400 otherwise). Changing `scope` moves the decision: `scope:
+Name the fields to change; the rest are kept: `question`, `choice`, `rationale`, `scope`, `area`, `tags`,
+`source`, `dryRun`. At least one of the first six is required (400 otherwise). `tags` replaces all three lists. Changing `scope` moves the decision: `scope:
 "area"` needs `area`; moving a `you` decision into a project needs `projectId` (a `prj_…`) too.
 
 409 if `:id` is not current, naming the current decision: `Decision dec_a is superseded; only a current decision can
 be superseded (the current one is dec_b)`. A withdrawn decision says the same of the one that is current again.
 
 ### Withdraw a decision
-
-**Refused to agent-skill-token (403).** The builder withdraws in the Knowledge view, or through the 10db-builder MCP's
-`withdraw_knowledge`.
 
 `POST /decisions/:id/withdraw` → **200** with the decision item, now `withdrawn`, with `withdrawnAt`,
 `withdrawnBy` (who) and `withdrawnReason`. Nothing is deleted: the tombstone shows with `shelf=past`.
@@ -229,8 +266,6 @@ supersedes it (`A later decision (dec_b) supersedes this one; withdraw that one 
 
 ### Provenance of a decision
 
-**Refused to agent-skill-token (403).** The Knowledge view shows it.
-
 `GET /decisions/:id/provenance`: see [Provenance](#provenance).
 
 ## Principles
@@ -240,14 +275,14 @@ supersedes it (`A later decision (dec_b) supersedes this one; withdraw that one 
 `POST /projects/:projectId/principles` → **201** with the principle item (`kind: "principle"`). It is confirmed at
 once, by the builder.
 
-| Field                               | Required | Meaning                                                            |
-| ----------------------------------- | -------- | ------------------------------------------------------------------ |
-| `statement`                         | yes      | One rule, phrased as an instruction, 1 to 500 characters.          |
-| `kind`                              | no       | `policy`, `heuristic` or `belief`. Default `heuristic`.            |
-| `topicKey`                          | no       | Default: made from the statement.                                  |
-| `rationale`                         | no       | Why the rule holds, 1 to 2000.                                     |
-| `quote`                             | no       | The builder's own words, up to 2000. Falls back to `source.quote`. |
-| `scope`, `area`, `source`, `dryRun` | no       | As for a decision.                                                 |
+| Field                                       | Required | Meaning                                                            |
+| ------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| `statement`                                 | yes      | One rule, phrased as an instruction, 1 to 500 characters.          |
+| `kind`                                      | no       | `policy`, `heuristic` or `belief`. Default `heuristic`.            |
+| `topicKey`                                  | no       | Default: made from the statement.                                  |
+| `rationale`                                 | no       | Why the rule holds, 1 to 2000.                                     |
+| `quote`                                     | no       | The builder's own words, up to 2000. Falls back to `source.quote`. |
+| `scope`, `area`, `tags`, `source`, `dryRun` | no       | As for a decision.                                                 |
 
 **A current principle with the same `topicKey` at the same target is replaced** by the new one, not refused: the
 old becomes `superseded` and the new one's `supersedesId` names it. (A target is the scope, the project and, for
@@ -257,8 +292,8 @@ old becomes `superseded` and the new one's `supersedesId` names it. (A target is
 
 `POST /principles/:id/supersede` → **201** with the new principle; its `supersedesId` is `:id`.
 
-The successor may change `statement`, `kind` (the principle's kind), `topicKey`, `rationale`, `scope` and `area`;
-what the body leaves out is kept from the principle replaced. Name at least one of those. Moving a `you` principle
+The successor may change `statement`, `kind` (the principle's kind), `topicKey`, `rationale`, `scope`, `area`
+and `tags`; what the body leaves out is kept from the principle replaced. Name at least one of those. Moving a `you` principle
 into a project needs `projectId`. Also `quote`, `source` and `dryRun`.
 
 `quote` is not kept: it is the builder's words for this edit, so a successor with no `quote` and no `source.quote`
@@ -272,9 +307,6 @@ has none, and the earlier words stay on the record replaced (reach it through `s
 
 ### Retire a principle
 
-**Refused to agent-skill-token (403).** The builder retires in the Knowledge view, or through the 10db-builder MCP's
-`retire_knowledge`.
-
 `POST /principles/:id/retire` → **200** with the principle, now `retired` (`retiredAt`, `retiredBy`, `retiredReason`). A retired
 principle is no longer injected anywhere, and stays in history. The principle it replaced stays `superseded`:
 retiring ends a chain, where withdrawing rolls it back.
@@ -283,9 +315,6 @@ Body: `reason` (required, 1 to 2000 characters), `source` and `dryRun` (optional
 in [Errors](#errors).
 
 ### Withdraw a principle
-
-**Refused to agent-skill-token (403).** The builder withdraws in the Knowledge view, or through the 10db-builder MCP's
-`withdraw_knowledge`.
 
 `POST /principles/:id/withdraw` → **200** with the principle, `withdrawn`. For a mistaken record, not a changed mind
 (that is retire or supersede). Withdrawing it makes the principle it replaced current again; a dry run says which.
@@ -301,14 +330,12 @@ Body: `reason` (required, 1 to 2000 characters), `source` and `dryRun` (optional
 
 ### Provenance of a principle
 
-**Refused to agent-skill-token (403).** The Knowledge view shows it.
-
 `GET /principles/:id/provenance`: see [Provenance](#provenance).
 
 ## Proposals
 
-**Refused to agent-skill-token (403).** A proposal is the builder's verdict. The pending ones are listed in the Inbox,
-or through the 10db-builder MCP's `list_proposals`; accepting or rejecting one is done on its Inbox card only.
+**Accepting and rejecting are refused to agent-skill-token (403).** A proposal is the builder's verdict, given on its
+Inbox card only; the list below is open to it.
 
 A managed session or 10db's answer detector can **propose** a principle. It waits in the Inbox as a proposal, state
 `proposed`, and is injected nowhere until it is accepted.
@@ -316,12 +343,13 @@ A managed session or 10db's answer detector can **propose** a principle. It wait
 - `GET /projects/:projectId/proposals?status=pending` (`pending` default, `accepted`, `rejected`) → an array of
   proposals: `{ id, projectId, kind: "principle", title, body, status, rationale, principle, sourceId, createdAt,
   updatedAt }`, where `principle` is the proposed principle (a `PrincipleDto`: `kind` there is `policy`,
-  `heuristic` or `belief`). Other proposal kinds are answered in the Inbox and are left out.
-- `POST /proposals/:id/accept` → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
+  `heuristic` or `belief`). A proposal can name folders, in `principle.tags.parts`. Other proposal kinds are answered
+  in the Inbox and are left out.
+- `POST /proposals/:id/accept` (**Refused to agent-skill-token (403)**) → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
   field is optional, so send `{}` to accept as proposed. A field given replaces the proposal's before it is
-  confirmed: `scope`, `area`, `statement`, `kind`, `topicKey`. Also `note` (≤ 4000), `source` and `dryRun`. As on
+  confirmed: `scope`, `area`, `tags`, `statement`, `kind`, `topicKey`. Also `note` (≤ 4000), `source` and `dryRun`. As on
   create, a current principle with the same key and target is replaced.
-- `POST /proposals/:id/reject` → **200** with the proposal, `rejected`; its principle is withdrawn, with `note` as the
+- `POST /proposals/:id/reject` (**Refused to agent-skill-token (403)**) → **200** with the proposal, `rejected`; its principle is withdrawn, with `note` as the
   reason. Every field is optional, so send `{}` to reject without a word: `note` (≤ 4000) and `source`. A reject has no
   dry run.
 
@@ -330,8 +358,7 @@ that is not a principle's.
 
 ## Dry runs
 
-With `agent-skill-token`, only a create's and a supersede's dry run are reached; retire, withdraw and accept are
-refused (see the marked sections above).
+With `agent-skill-token`, every dry run is reached but an accept's.
 
 `"dryRun": true` on a create, supersede, retire, withdraw or accept runs every check the real write runs, then writes
 nothing (not the record, not its source row). It answers **200**, as a retire and a withdrawal do and where a create
@@ -401,8 +428,6 @@ These last three acts have a record already, so one without `source` writes no r
 
 ## Provenance
 
-**Refused to agent-skill-token (403).** The Knowledge view shows it.
-
 `GET /decisions/:id/provenance` and `GET /principles/:id/provenance` answer where a record came from and what has
 happened to it:
 
@@ -454,7 +479,7 @@ happened to it:
 | `text`                               | The record in words: a principle's statement, or a decision's `question → choice`.                                                                                                                                                                       |
 | `sourceKind`, `sourceRef`            | The `sources` row as stored. Kinds include `builder` (this API, and the builder's own screens), and others for answered cards and sessions.                                                                                                              |
 | `origin`                             | For a builder source with a `via`: the tool, its `sessionId` and `cwd` (null when absent). Null for every other source.                                                                                                                                  |
-| `recordedAt`, `by`                   | When the source was written, and who made the record (`me` for the builder, or `agent:<session>`).                                                                                                                                                       |
+| `recordedAt`, `by`                   | When the source was written, and who made the record (`me` for the builder, `agent`, or `agent:<session>`).                                                                                                                                              |
 | `quote`, `speaker`                   | The words the record came from and who said them. A decision's quote is the source's `quote`.                                                                                                                                                            |
 | `confirmedBy`, `confirmedAt`         | Principles: who confirmed it and when.                                                                                                                                                                                                                   |
 | `confirmedSource`                    | Principles: the `source` the accept named, as `{ "via", "sessionId", "cwd", "quote", "recordedAt" }`. Null otherwise.                                                                                                                                    |
@@ -492,9 +517,6 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"scope":"area","area":"api","statement":"API tests never sleep."}' "$BASE/principles/$PRI/supersede"
 ```
 
-**Refused to agent-skill-token (403).** The recipes below are the builder's acts; the marked sections above say where
-the builder does each.
-
 Retire and withdraw, with where the request came from:
 
 ```sh
@@ -509,7 +531,8 @@ Ask what a withdrawal would bring back before making it (200, nothing written):
 curl -s -H "$AUTH" -H 'Content-Type: application/json' -d '{"reason":"Reverted.","dryRun":true}' "$BASE/principles/$PRI/withdraw" | jq .restores
 ```
 
-Accept a pending proposal as proposed, and reject one:
+Accept a pending proposal as proposed, and reject one (**refused to agent-skill-token**: the builder does it on the
+Inbox card):
 
 ```sh
 curl -s -H "$AUTH" -H 'Content-Type: application/json' -d '{}' "$BASE/proposals/$PRP/accept"

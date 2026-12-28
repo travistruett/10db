@@ -1,7 +1,8 @@
 import type { DecisionModelDto, JudgeDecision } from '@10db/contracts';
 import { Anchor, Text, UnstyledButton } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
+import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
 import { withColumnHeader } from '../../shell/column-header';
 import { pagerProps, TABLE_PAGE_SIZES, usePaging } from '../../shell/table-pager';
@@ -171,7 +172,7 @@ export function DecisionModelsTable({
   ];
   return (
     <RaisedPanel>
-      <DataTable<DecisionModelDto>
+      <RecordTable<DecisionModelDto>
         aria-label="Decision models"
         records={shown}
         columns={columns}

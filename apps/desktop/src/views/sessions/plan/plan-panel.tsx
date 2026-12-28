@@ -4,7 +4,7 @@ import {
   type ShapeProposalDto,
   type ShapeViewDto,
 } from '@10db/contracts';
-import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Menu, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import { IconArrowBackUp, IconArrowsMaximize, IconFileExport } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -16,6 +16,7 @@ import { ExportButton } from './record/export-button';
 import { ProposedPane } from './proposed-pane';
 import { RoundAnnouncer } from './round-announcer';
 import { UndoAcceptModal } from './undo-modals';
+import { ModalActions } from '../../../shell/modal-actions';
 
 export interface PlanPanelProps {
   /** The session's plan; null in a New Plan tab before its first message makes the session. */
@@ -52,7 +53,6 @@ export function PlanPanel({
         view={view}
         loading={shapeId !== null && query.isLoading}
         error={error}
-        summaryHere
         titled={!full}
         onWhy={onWhy}
         onAskForChanges={onAskForChanges}
@@ -178,12 +178,12 @@ function ExportModal({
           Saves this plan's documents, decisions, reviews and checks as Markdown files in a folder
           you choose.
         </Text>
-        <Group justify="flex-end" gap={8} align="flex-start">
+        <ModalActions>
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
           <ExportButton shapeId={shapeId} label="Choose Folder" primary />
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

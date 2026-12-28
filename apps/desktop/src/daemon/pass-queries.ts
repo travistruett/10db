@@ -1,7 +1,6 @@
 import {
   GoalPassPagesDto,
   OnboardingState,
-  PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
   PassCopyLogDto,
   passHoldsTasks,
@@ -16,7 +15,6 @@ import {
   WorkbenchSetupDto,
   type DaemonEvent,
   type GoalId,
-  type InboxItemId,
   type AppAnswer,
   type PassId,
   type PassJoinRequest,
@@ -51,9 +49,6 @@ export const passKeys = {
   all: ['passes'],
   /** `GET /passes?live=true`: every project's live passes. */
   live: ['passes', 'live'],
-  views: ['passes', 'view'],
-  /** `GET /passes/:passId`. */
-  view: (passId: PassId) => ['passes', 'view', passId] as const,
   turnsAll: ['passes', 'turns'],
   /** `GET /tasks/:taskId/turns`. */
   turns: (taskId: TaskId) => ['passes', 'turns', taskId] as const,
@@ -130,9 +125,6 @@ export function writePassActivity(queryClient: QueryClient, event: DaemonEvent):
   const turnId = parsed.data.turn.id;
   queryClient.setQueriesData<PassViewDto[]>({ queryKey: passKeys.live, exact: true }, (old) =>
     old?.map((view) => withActivity(view, data, event.at)),
-  );
-  queryClient.setQueriesData<PassViewDto>({ queryKey: passKeys.views }, (old) =>
-    old ? withActivity(old, data, event.at) : old,
   );
   // The turn's log grows by this row: only an open log reads it again.
   void queryClient.invalidateQueries({ queryKey: passKeys.activity(turnId) });
@@ -214,13 +206,8 @@ export function useTurns(taskId: TaskId) {
   });
 }
 
-/** What one turn changed in one file, as hunks; read only while `enabled` (the file's diff is open). */
-export function useTurnFileDiff(
-  taskId: TaskId,
-  turnId: PassTurnId,
-  path: string,
-  enabled: boolean,
-) {
+/** What one turn changed in one file, as hunks; read while the file's diff is open. */
+export function useTurnFileDiff(taskId: TaskId, turnId: PassTurnId, path: string) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: passKeys.fileDiff(turnId, path),
@@ -232,7 +219,6 @@ export function useTurnFileDiff(
         }),
         PassTurnFileDiffDto,
       ),
-    enabled,
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
@@ -270,7 +256,7 @@ export function usePassCopyLog(passId: PassId, enabled: boolean) {
 }
 
 /** A mutation that reads the passes, and then these, again once it lands. */
-function useRefetchAfter(...more: readonly QueryKey[]) {
+export function useRefetchAfter(...more: readonly QueryKey[]) {
   const queryClient = useQueryClient();
   return () =>
     Promise.all(
@@ -396,19 +382,15 @@ export function useTakeOutPage() {
   });
 }
 
-/** `POST /projects/:projectId/workbench-setup`: read again once Apply saves the project. */
-export const setupKeys = {
-  of: queryKeys.workbenchSetup,
-};
-
 /**
- * The Workbench setup: the project's areas rebuilt and the settings 10db suggests. Leaving the screen
- * aborts the request, which stops the daemon's reading; a failure is shown, not retried.
+ * The Workbench setup (`POST /projects/:projectId/workbench-setup`): the project's areas rebuilt and the
+ * settings 10db suggests, read again once Apply saves the project. Leaving the screen aborts the request,
+ * which stops the daemon's reading; a failure is shown, not retried.
  */
 export function useWorkbenchSetup(projectId: ProjectId, enabled = true) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: setupKeys.of(projectId),
+    queryKey: queryKeys.workbenchSetup(projectId),
     queryFn: async ({ signal }) =>
       readJson(
         await client.projects[':projectId']['workbench-setup'].$post(
@@ -469,23 +451,6 @@ export function usePostTaskMessage(taskId: TaskId) {
           },
         }),
         TaskMessageDto,
-      ),
-    onSuccess: refetch,
-  });
-}
-
-/** Retry Turn: answers the failed turn's flag, which sends the builder's last message again. */
-export function useRetryTurn() {
-  const { client } = useDaemon();
-  const refetch = useRefetchAfter(queryKeys.inbox);
-  return useMutation({
-    mutationFn: async (itemId: InboxItemId) =>
-      readJson(
-        await client.inbox[':id'].answer.$post({
-          param: { id: itemId },
-          json: { choice: PASS_RETRY_TURN_CHOICE },
-        }),
-        z.unknown(),
       ),
     onSuccess: refetch,
   });

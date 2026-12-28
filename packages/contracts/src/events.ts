@@ -14,7 +14,7 @@ export const EventType = {
   TaskChanged: 'task.changed',
   /** A message joined a task's thread; `data.messageId` names it. */
   TaskMessageAdded: 'task.message_added',
-  /** A picture of the task's page was kept (`TaskScreenAddedData`). */
+  /** A picture of the task's page was kept. */
   TaskScreenAdded: 'task.screen_added',
   /** A file or a link was attached to a task or removed from it; `entityId` is the task. */
   TaskAttachmentsChanged: 'task.attachments_changed',
@@ -32,17 +32,17 @@ export const EventType = {
   PassTurnEnded: 'pass.turn_ended',
   /** A pass task's page is Ready for the builder; `data.turnId` names the turn that made it so. */
   PassPageReady: 'pass.page_ready',
-  /** A shared change of a pass was kept, replaced or dropped (`PassSharedChangedData`). */
+  /** A shared change of a pass was kept, replaced or dropped. */
   PassSharedChanged: 'pass.shared_changed',
   /** A pass task's page was signed off and landed (`PassPageSignedOffData`). */
   PassPageSignedOff: 'pass.page_signed_off',
-  /** A pass closed (`PassClosedData`). */
+  /** A pass closed. */
   PassClosed: 'pass.closed',
-  /** A closed pass settled: its work is in the base, or the folder moved on (`PassSettledData`). */
+  /** A closed pass settled: its work is in the base, or the folder moved on. */
   PassSettled: 'pass.settled',
-  /** A page's turn broke the pass's preview (`PassPreviewBrokenData`). */
+  /** A page's turn broke the pass's preview. */
   PassPreviewBroken: 'pass.preview_broken',
-  /** A turn of the page that broke the preview loaded it cleanly (`PassPreviewMendedData`). */
+  /** A turn of the page that broke the preview loaded it cleanly. */
   PassPreviewMended: 'pass.preview_mended',
   /** A lane's question was assumed, answered or settled; `entityType: 'assumption'`, `entityId` the assumption. */
   AssumptionChanged: 'assumption.changed',
@@ -52,9 +52,9 @@ export const EventType = {
   EvalDefinitionChanged: 'eval.definition_changed',
   /** A watchpoint count that was being made landed; the entity is the project, and a page showing `counting` asks again. */
   WatchpointCoverageLanded: 'watchpoint.coverage_landed',
-  /** A live eval run started or ended (`EvalLiveRunChangedData`). */
+  /** A live eval run started or ended. */
   EvalLiveRunChanged: 'eval.live_run_changed',
-  /** A model sweep started, moved or ended (`EvalSweepChangedData`). */
+  /** A model sweep started, moved or ended. */
   EvalSweepChanged: 'eval.sweep_changed',
   /** What a queued run waits for changed (`data.wait`, a `QueueWait` or null); nothing was written to its row. */
   WorkstreamWaitChanged: 'workstream.wait_changed',
@@ -72,6 +72,13 @@ export const EventType = {
   DecisionRecorded: 'decision.recorded',
   DecisionWithdrawn: 'decision.withdrawn',
   PrincipleSaved: 'principle.saved',
+  /** Records were tagged in place; `entityType: 'knowledge'`, `entityId` the project, data `{ records, sure, kept }`. */
+  KnowledgeTagged: 'knowledge.tagged',
+  /**
+   * Records of an area the project lacks were filed elsewhere; `entityType: 'knowledge'`, `entityId` the project, data
+   * `{ records: { kind, id, area }[] }`, each with the area it was in.
+   */
+  KnowledgeMoved: 'knowledge.moved',
   /** A session's bootstrap or re-injected context pack: what it used and what it dropped (spec §9). */
   ContextPacked: 'context.packed',
   DeviationRecorded: 'deviation.recorded',
@@ -143,16 +150,42 @@ export const EventType = {
   StatusChanged: 'status.changed',
   /** The judge's answers to the ownership test for a root batch's pull request, logged in shadow (`OwnershipShadowData`); `entityType: 'batch'`. */
   OwnershipShadow: 'ownership.shadow',
-  /** A review link, one of its generations or one of its notes changed (`ReviewLinkChangedData`); never carries the address. */
+  /** A review link, one of its generations or one of its notes changed; never carries the address. */
   ReviewLinkChanged: 'review_link.changed',
-  /** A Radar run changed: started, filed, failed (`ResearchRunChangedData`). */
+  /** A Radar run changed: started, filed, failed. */
   ResearchRunChanged: 'research.run_changed',
-  /** A Radar finding was triaged (`ResearchFindingChangedData`). */
+  /** A Radar finding was triaged. */
   ResearchFindingChanged: 'research.finding_changed',
-  /** A Radar topic was saved, edited, paused, run or deleted (`ResearchTopicChangedData`). */
+  /** A Radar topic was saved, edited, paused, run or deleted. */
   ResearchTopicChanged: 'research.topic_changed',
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
+
+/**
+ * The door a task came in by when 10db filed it with nobody asked, kept as `filedBy` on its `task.created` event.
+ * A task a person filed, accepted or chose has none. It is what lets 10db retire the task again
+ * (`untouchedFiledTasks`), so a door names itself only when no person had a say in the filing.
+ */
+export const TaskFiledBy = {
+  FollowUp: 'file_follow_up',
+  Proposal: 'propose',
+  FlakyTest: 'flaky_test',
+} as const;
+export type TaskFiledBy = (typeof TaskFiledBy)[keyof typeof TaskFiledBy];
+
+/**
+ * What 10db was doing when it changed a task that nobody asked it to change, kept as `auto` on the `task.changed`
+ * event. An event without it counts as somebody touching the task, so a writer that forgets it costs a task that is
+ * kept, never one that is lost.
+ */
+export const TaskAutoChange = {
+  Sizing: 'sizing',
+  ShortTitle: 'short_title',
+  CriterionMarks: 'criterion_marks',
+  AreaSplit: 'area_split',
+  Renumber: 'renumber',
+} as const;
+export type TaskAutoChange = (typeof TaskAutoChange)[keyof typeof TaskAutoChange];
 
 /** Persisted before it is pushed; `seq` is monotonic, so a client replays from the last one it saw. */
 export const DaemonEvent = z.object({

@@ -42,9 +42,6 @@ export function powersDecisions(kind: SupportedAccountKind): boolean {
   return DECISION_KINDS.has(kind);
 }
 
-/** Why a plan login can't be the account decisions run on. */
-export const PLAN_LOGIN_CANT_DECIDE = 'a plan login has no API for quick decisions';
-
 /**
  * Whether the account answers decisions in a short, tool-less session on its own CLI rather than through an API: a
  * Claude or ChatGPT plan login.
@@ -112,7 +109,6 @@ export const AccountProblem = {
 } as const;
 export type AccountProblem = ValueOf<typeof AccountProblem>;
 
-/** Why an account's lanes are paused. */
 export const AccountPauseReason = {
   UsageLimit: 'usage_limit',
   MonthlyCap: 'monthly_cap',
@@ -347,19 +343,10 @@ export type AccountDto = z.infer<typeof AccountDto>;
 export const AccountPauseDto = z.object({
   accountId: AccountId,
   reason: z.enum(AccountPauseReason),
-  /** When the pause began. */
   since: Timestamp,
   until: Timestamp.nullable(),
 });
 export type AccountPauseDto = z.infer<typeof AccountPauseDto>;
-
-/** How to sign a subscription account in with the unmodified `claude` (spec §5). */
-export const AccountSignInDto = z.object({
-  accountId: AccountId,
-  configDir: z.string().nullable(),
-  command: z.string(),
-});
-export type AccountSignInDto = z.infer<typeof AccountSignInDto>;
 
 /**
  * `POST /accounts/:accountId/connect`: a browser sign-in has started. An agent that names its sign-in
@@ -398,10 +385,9 @@ export const AccountLoginEndedData = z.object({
 });
 export type AccountLoginEndedData = z.infer<typeof AccountLoginEndedData>;
 
-/** `POST /accounts`: the account, and its sign-in steps when it is a subscription. */
+/** `POST /accounts`: the account. */
 export const AccountCreatedDto = z.object({
   account: AccountDto,
-  signIn: AccountSignInDto.nullable(),
 });
 export type AccountCreatedDto = z.infer<typeof AccountCreatedDto>;
 
@@ -435,11 +421,6 @@ export const AccountIdentityDto = z.object({
   accountId: AccountId,
   email: z.string().nullable(),
   organization: z.string().nullable(),
-  apiProvider: z.string().nullable(),
-  apiKeySource: z.string().nullable(),
-  tokenSource: z.string().nullable(),
-  /** Whether it reported a subscription plan; the plan's name is never compared or shown. */
-  subscription: z.boolean(),
   /** The models the account offers, when its agent lists them (a ChatGPT plan); empty otherwise. */
   models: z.array(z.string()),
   refusal: AccountRefusal.nullable(),

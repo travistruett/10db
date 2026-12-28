@@ -192,7 +192,6 @@ describe('code layout', () => {
     const dir = 'apps/desktop/src/views/inbox';
     const notACardsButtons: Readonly<Record<string, string>> = {
       'card-actions.tsx': 'the bar itself',
-      'agent-os-rows.tsx': "an agent-os difference's Supersede or Add, each on its principle's row",
       'ask-someone.tsx': "Ask Someone's popover: its trigger rides in a bar or the route line",
       'inbox-empty.tsx': "an empty list's Clear Filters",
       'inbox-row-item.tsx': "a list row's Dismiss, over the row",

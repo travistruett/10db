@@ -2,8 +2,8 @@ import { StepRole, StepStatus, Verdict } from './states';
 import type { StepResult, WorkstreamStep } from './steps';
 
 /**
- * Whether a result sends the work back: a rejection, unless its blockers were filed as follow-ups and the work
- * went on with them.
+ * Whether a result sends the work back: a rejection, unless the judge said its blockers can wait and the work went
+ * on (`followUps` is set, empty or not).
  */
 export function sendsBack(result: StepResult | null | undefined): boolean {
   return result?.verdict === Verdict.Reject && result.followUps === undefined;

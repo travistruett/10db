@@ -43,7 +43,6 @@ export const KnowledgeListView = z.object({
   pageSize: z.number(),
   search: z.object({ available: z.boolean(), message: z.string().nullable() }),
 });
-export type KnowledgeListView = z.infer<typeof KnowledgeListView>;
 
 const LIST_USAGE = `usage: ${usageOf('knowledge')}`;
 

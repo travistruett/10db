@@ -24,7 +24,6 @@ export const QueueWaitKind = {
   Dependency: 'dependency',
   /** An area or hazard it needs is held by another run. */
   Claim: 'claim',
-  /** The builder parked the task. */
   Parked: 'parked',
   /** Its task's saved Workbench work is being put back first. */
   KeptWork: 'kept_work',

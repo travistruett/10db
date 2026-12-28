@@ -86,19 +86,14 @@ export const Title = z
 /** The longest task why: one sentence. */
 export const WHY_MAX = 200;
 
-/** One line of at most `max` characters, empty allowed; each refusal names the field. */
-function oneLine(field: string, max: number) {
-  return z
-    .string()
-    .max(max, `The ${field} is at most ${String(max)} characters`)
-    .refine(
-      (t) => !CONTROL_CHARACTER.test(t),
-      `The ${field} is one line, with no control characters such as newlines or tabs`,
-    );
-}
-
 /** Why a task matters, in one sentence; empty means none. */
-export const Why = oneLine('why', WHY_MAX);
+export const Why = z
+  .string()
+  .max(WHY_MAX, `The why is at most ${String(WHY_MAX)} characters`)
+  .refine(
+    (t) => !CONTROL_CHARACTER.test(t),
+    'The why is one line, with no control characters such as newlines or tabs',
+  );
 
 const GlobbedDef = z.object({ name: Name, globs: z.array(z.string().min(1)).min(1) });
 
@@ -797,14 +792,18 @@ export const APP_URL_VARIABLE = 'TENDB_APP_URL';
 export const APP_URL_IS_DAEMON =
   "That is 10db's own address: an app address names your dev server's port";
 
+/** The port an app address reaches: the one it names, else its scheme's. */
+export function appPortOf(url: string): number {
+  const { port, protocol } = new URL(url);
+  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
+}
+
 /**
  * Whether the app address is on the port the daemon listens on. Every app address is a loopback
  * origin, so its port alone says it would reach the daemon's API.
  */
 export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
-  const url = new URL(appUrl);
-  const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-  return port === daemonPort;
+  return appPortOf(appUrl) === daemonPort;
 }
 
 /**
@@ -986,7 +985,6 @@ export const ProjectDto = z.object({
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
-/** Fields the builder can change after creation; the nudge/handoff rule is checked against the merged values. */
 /**
  * An area split into `into` in the same patch that replaces the project's areas: every open task that names
  * `from` names every `into` area instead, so no task loses a file. `into` names areas of that patch's list.
@@ -994,6 +992,7 @@ export type ProjectDto = z.infer<typeof ProjectDto>;
 export const AreaSplit = z.object({ from: AreaName, into: z.array(AreaName).min(2) });
 export type AreaSplit = z.infer<typeof AreaSplit>;
 
+/** Fields the builder can change after creation; the nudge/handoff rule is checked against the merged values. */
 export const ProjectPatch = z
   .object({
     name: z.string().min(1),
@@ -1144,7 +1143,8 @@ export const TaskInput = z.object({
   title: Title,
   why: Why.default(''),
   description: z.string().default(''),
-  acceptanceCriteria: z.array(z.string().min(1)).min(1),
+  /** None when the builder leaves them for later, which only the window's own New Task may (`WindowTaskInput`). */
+  acceptanceCriteria: z.array(z.string().min(1)),
   areas: z.array(Name).min(1),
   dependsOn: z.array(TaskId).default([]),
   /** The builder's rigor for the task; null leaves it to the project's default and the task's kinds. */
@@ -1171,10 +1171,18 @@ export type TaskConfig = z.output<typeof TaskInput>;
  * which the store also parses copies of older tasks with.
  */
 export const NewTaskInput = TaskInput.extend({
-  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria),
+  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria.min(1)),
   areas: z.array(Name).default(() => []),
 });
 export type NewTaskInput = z.input<typeof NewTaskInput>;
+
+/**
+ * What the window's New Task sends: the builder may leave the criteria for later, when 10db suggests some in the
+ * task's chat. An agent that files a task has just been told what it is for, so it never may.
+ */
+export const WindowTaskInput = NewTaskInput.extend({
+  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria),
+});
 
 /** Why Auto-start passes over a task linked to a Linear issue, by 10db's last read of that issue. */
 export const AutoStartHold = z.object({
@@ -1192,12 +1200,13 @@ export const BlockedReason = z.object({
   next: z.string().min(1),
   /** When it moves by itself; absent when it needs an action or the time is not known. */
   until: Timestamp.optional(),
+  /** Its failed run is one Retry can never take again, so Start runs the task in a new one. */
+  startAgain: z.literal(true).optional(),
 });
 export type BlockedReason = z.infer<typeof BlockedReason>;
 
 /** Why a dependency still holds up the task that waits on it. */
 export const DependencyHold = {
-  /** It is not finished yet. */
   Unfinished: 'unfinished',
   /** It finished, and its work is not on the base yet. */
   Unlanded: 'unlanded',
@@ -1220,7 +1229,6 @@ export type UnmetDependency = z.infer<typeof UnmetDependency>;
 
 /** A title longer than this gets a short one for its card; a shorter one is read at a glance as it is. */
 export const LONG_TITLE_OVER = 45;
-/** The longest short title. */
 export const SHORT_TITLE_MAX = 40;
 
 export const TaskDto = z.object({
@@ -1244,6 +1252,12 @@ export const TaskDto = z.object({
    * `acceptanceCriteria` is left out; absent on the task's own read, where it is `acceptanceCriteria.length`.
    */
   criteriaCount: z.number().optional(),
+  /**
+   * Set while the builder has yet to say what done means: they wrote the task and it has no acceptance criteria. A
+   * proposal they accepted, a goal's task or a follow-up a step filed may have none and owes none. Auto-start leaves
+   * it alone.
+   */
+  criteriaOwed: z.literal(true).optional(),
   /**
    * Set on a live task read from the project's list when its project works from Linear and the task reports to
    * no issue, its own or its source's: the Board marks it. Absent otherwise, and on the task's own read.
@@ -1272,8 +1286,6 @@ export const TaskDto = z.object({
   effectiveRigor: z.enum(Rigor),
   /** Who set the task's own rigor; null while it has none. */
   rigorSource: z.enum(RigorSource).nullable(),
-  /** The reason the one who set the rigor gave; null while the task has no rigor of its own. */
-  rigorReason: z.string().nullable(),
   /**
    * Where the rigor the task runs at comes from: the stored source when it has a rigor of its own, `rules`
    * when its kinds raised it, else `default` (the project's).
@@ -1281,7 +1293,7 @@ export const TaskDto = z.object({
   effectiveRigorSource: z.enum(EffectiveRigorSource),
   /** Why the effective rigor is what it is, as a sentence; the reason given, or what the rules or default did. */
   effectiveRigorReason: z.string().nullable(),
-  /** Keys of kinds the builder took off the task, which no rule, judge or agent puts back. */
+  /** Keys of kinds taken off the task by hand, which no rule or judge puts back. */
   kindsOff: z.array(z.string()),
   /**
    * True while no judge answer has been applied to the task: sizing was by rules alone, because there is
@@ -1342,7 +1354,7 @@ export const TaskPatchFields = z.object({
   acceptanceCriteria: z.array(z.string().min(1)).min(1),
   rigor: z.enum(Rigor).nullable(),
   kinds: z.array(TaskKind),
-  /** Keys of kinds the builder took off the task. */
+  /** Keys of kinds taken off the task by hand. */
   kindsOff: z.array(HyphenatedKey),
   effortPin: z.enum(Effort).nullable(),
   /** Replaces the task's areas; only while none of its runs holds a claim, and only with the project's own. */
@@ -1502,7 +1514,7 @@ export const Notice = z.object({
 export type Notice = z.infer<typeof Notice>;
 
 function cut(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  return text.length <= max ? text : `${cutWhole(text, max - 1)}…`;
 }
 
 /**
@@ -1623,10 +1635,17 @@ export const InboxOption = z.object({
 });
 export type InboxOption = z.infer<typeof InboxOption>;
 
+/** The first `max` UTF-16 code units of `text`, never ending in the first half of a surrogate pair. */
+export function cutWhole(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /** `text` cut to at most `room` characters, ending in an ellipsis when it was cut. */
 export function clipText(text: string, room: number): string {
   if (text.length <= room) return text;
-  return `${text.slice(0, Math.max(0, room - 1)).trimEnd()}…`;
+  // A cut between the two halves of an emoji would leave a lone surrogate, which no API takes.
+  return `${cutWhole(text, Math.max(0, room - 1)).trimEnd()}…`;
 }
 
 /** The longest title a lane's question card shows. */
@@ -1705,6 +1724,8 @@ export const ANSWERER_HEADER = 'x-10db-answerer';
  * drops them, so a client cannot answer as someone else.
  */
 export const RecordedAnswer = InboxAnswer.extend({
+  /** Longer than a sent note may be: an agent's is stored under its mark, each line quoted (`fromAgent`). */
+  note: z.string().max(20000).optional(),
   /**
    * Who answered. Absent only on an answer stored before this was recorded; every answer written now
    * names one.
@@ -1733,6 +1754,19 @@ export type RecordedAnswer = z.infer<typeof RecordedAnswer>;
 export function isBuildersAnswer(answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>): boolean {
   if (answer.answerer === undefined || answer.answerer === Answerer.Builder) return true;
   return answer.answerer === Answerer.Agent && answer.onBehalfOf === Answerer.Builder;
+}
+
+/**
+ * Who gave an agent's answer, as a session is told; null for anyone else's. An agent is never called the builder,
+ * not even when the builder let it answer for them.
+ */
+export function agentAnswererOf(
+  answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>,
+): string | null {
+  if (answer.answerer !== Answerer.Agent) return null;
+  return isBuildersAnswer(answer)
+    ? "An agent (on the builder's behalf)"
+    : 'An agent (not the builder)';
 }
 
 /** `POST /workstreams/:id/retry`: the builder's note, for the session a retry sends the work to. */
@@ -1787,7 +1821,6 @@ export type PlanChoice = (typeof PlanChoice)[keyof typeof PlanChoice];
  */
 export const PARK_TASK_CHOICE = 'Park the task';
 
-/** The park option as a card shows it. */
 export const PARK_TASK_OPTION: InboxOption = {
   label: PARK_TASK_CHOICE,
   description:

@@ -12,9 +12,7 @@ import {
 import { useRef, useState } from 'react';
 import { canChooseFolder, chooseFolder } from '../../desktop/choose-folder';
 import { useRemoteHost } from '../../hosts/remote-host';
-
-/** Monospace for the typed value only; `ff` on an input would set its label in monospace too. */
-export const MONO_INPUT = { input: { fontFamily: 'var(--mantine-font-family-monospace)' } };
+import { MONO_INPUT } from '../settings/project-fields-state';
 
 export type FolderState =
   | { readonly kind: 'idle' }

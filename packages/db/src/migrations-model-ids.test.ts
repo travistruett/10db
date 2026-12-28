@@ -1,34 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { migrateDatabase } from './index';
+import { migrationDatabase, migrationsBefore } from './migrations-test-support';
 
 const AT = '2026-10-21T12:00:00.000Z';
 const LATER = '2026-11-02T12:00:00.000Z';
 const MIGRATION = '0049_model_ids';
 const NEXT_MIGRATION = '0050_plain_joseph';
 
-let dir: string;
-let db: TendbDatabase;
-
-beforeEach(() => {
-  // A space in the path mirrors ~/Library/Application Support/10db.
-  dir = mkdtempSync(join(tmpdir(), '10db model ids '));
-  db = openDatabase(join(dir, '10db.sqlite'));
-});
-
-afterEach(() => {
-  db.$client.close();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-const sql = (text: string, ...values: unknown[]) => db.$client.prepare(text).run(...values);
-/** The rows a query answers, read through the schema that says what the test expects of them. */
-const rows = <S extends z.ZodType>(schema: S, text: string, ...values: unknown[]): z.infer<S>[] =>
-  z.array(schema).parse(db.$client.prepare(text).all(...values));
+const database = migrationDatabase('model ids');
+const { sql, rows } = database;
 
 const Profile = z.object({
   id: z.string(),
@@ -55,7 +36,7 @@ const PROFILE = `INSERT INTO model_profiles (id, provider, model, effort, aa_slu
   VALUES (?, 'claude', ?, ?, ?, ?, ?, 'aa', ?, ?, ?, ?, ?, ?, ?)`;
 
 function seed(): void {
-  db.$client.pragma('foreign_keys = OFF');
+  database.db.$client.pragma('foreign_keys = OFF');
   // Persona pins are routing the playbook replaced; saying the move to the playbook ran keeps the refusal that
   // guards their drop out of a test of this migration.
   sql(`INSERT INTO app_settings (key, value, updated_at) VALUES ('playbook.moved', 'true', ?)`, AT);
@@ -172,9 +153,9 @@ function seed(): void {
 
 describe('the migration that renames stored model aliases', () => {
   beforeEach(() => {
-    migrateDatabase(db, migrationsBefore(dir, MIGRATION));
+    migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
     seed();
-    migrateDatabase(db, migrationsBefore(dir, NEXT_MIGRATION));
+    migrateDatabase(database.db, migrationsBefore(database.dir, NEXT_MIGRATION));
   });
 
   const storedSteps = () => {

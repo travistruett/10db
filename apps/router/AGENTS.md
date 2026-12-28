@@ -53,7 +53,7 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   the rest. The panel's Select on Page toggle, a half-written pick, and each draft's route and pick follow the
   plan's "shell's picker channel" table; picks live only in memory. A note with a pick carries the pick's
   route, a words-only note the last `route` message from this frame. Without a reported route send the reserved
-  `REVIEW_ENTRY_PATH` marker so the daemon can label the opening page as an estimate. Run it by hand against the stand-in with a tunnel handler that serves a page.
+  `REVIEW_ENTRY_PATH` marker so the daemon can label the opening page as an estimate. Run it by hand against the stand-in, with an install whose door socket serves a page.
 - **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,
   each undone on a failure. Shapes are from Cloudflare's docs, not memory. Every failure (no answer, a wrong
   shape) is a `CloudflareApiError`; a failed delete keeps the install's ids, and a failed undo answers 502
@@ -75,7 +75,7 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
 - **The stand-in** (`test/standin.ts`, run by `pnpm --filter @10db/router standin`, which prints one JSON line
   with `url` and `setupKey`): the bundled Worker under Miniflare (`convertV4MiniflareOptions`) on a loopback
   port, `DOMAIN=review.localhost`, Cloudflare's API from memory (`test/cloudflare-standin.ts`, recording each
-  ingress) and a tunnel fetch sent to the ingress's Unix socket over HTTP/1.1, or to a handler the test passes.
+  ingress) and a tunnel fetch sent to the ingress's Unix socket over HTTP/1.1.
   Nothing in `src/` knows about it. `test/` and `scripts/` run on Node and import with `.ts` extensions.
 - `test/router.test.ts` is the router's permissions test (spec §9). It reads Miniflare's persistence folder to
   see that a bad tag makes no object. There is no streaming test: the road test and the live check run it.

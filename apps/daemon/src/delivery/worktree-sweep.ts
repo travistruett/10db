@@ -1,22 +1,8 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import {
-  BatchId,
-  ChatId,
-  Delivery,
-  NotFoundError,
-  WorkPlace,
-  type BatchDto,
-  type ProjectDto,
-} from '@10db/contracts';
-import {
-  deleteAppSetting,
-  getBatch,
-  getChat,
-  listActiveProjects,
-  setChatWork,
-  type ChatRow,
-} from '@10db/db';
+import { BatchId, ChatId, WorkPlace, type ProjectDto, orNull, errorText } from '@10db/contracts';
+import { deleteAppSetting, getChat, listActiveProjects, setChatWork, type ChatRow } from '@10db/db';
+import { findBatch } from './shared-ci-fix';
 import type { StateStore } from '../events';
 import {
   comparablePath,
@@ -63,9 +49,6 @@ interface Orphan {
   readonly ownsPin: boolean;
 }
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** True when `path` lies under `root`, not at it: by real path, or as text once the directory is gone. */
 function underRoot(path: string, root: string): boolean {
   try {
@@ -79,30 +62,15 @@ function underRoot(path: string, root: string): boolean {
   }
 }
 
-/** The batch with `id`, or undefined when no row has it. */
-function findBatch(state: StateStore, id: BatchId): BatchDto | undefined {
-  try {
-    return getBatch(state.db, id);
-  } catch (error) {
-    if (error instanceof NotFoundError) return undefined;
-    throw error;
-  }
-}
-
-/**
- * A worktree under `root` locked `10db <batch id>` whose batch is gone, or whose `worktree_path` is
- * cleared or names another place; null for anything else.
- */
-function orphanOf(state: StateStore, entry: WorktreeEntry, root: string): Orphan | null {
-  const verdict = orphanVerdict(state, entry, root);
-  return 'why' in verdict ? null : verdict;
-}
-
 /** Why a worktree is not an orphan, in words the builder can read after "10db removed nothing: ". */
 interface NotOrphan {
   readonly why: string;
 }
 
+/**
+ * A worktree under `root` locked `10db <batch id>` whose batch is gone, or whose `worktree_path` is
+ * cleared or names another place; anything else gets a `NotOrphan` saying why it is kept.
+ */
 function orphanVerdict(state: StateStore, entry: WorktreeEntry, root: string): Orphan | NotOrphan {
   if (entry.bare) return { why: 'it is a bare repository entry' };
   // The lock reason is git's output: the owner it names must be a batch.
@@ -111,7 +79,7 @@ function orphanVerdict(state: StateStore, entry: WorktreeEntry, root: string): O
   if (!parsed.success)
     return { why: '10db no longer has it locked (its lock reason does not name a batch)' };
   if (!underRoot(entry.path, root)) return { why: "it is outside 10db's worktree root" };
-  const live = findBatch(state, parsed.data)?.worktreePath ?? null;
+  const live = findBatch(state.db, parsed.data)?.worktreePath ?? null;
   if (live !== null && samePath(comparablePath(live), comparablePath(entry.path)))
     return { why: 'a batch uses it again' };
   return { batchId: parsed.data, ownsPin: live === null };
@@ -126,7 +94,7 @@ async function changesIn(deps: SweepDeps, main: string, path: string): Promise<s
   try {
     return await deps.git.worktreeChanges(main, path);
   } catch (error) {
-    deps.logger.warn({ path, err: message(error) }, 'orphaned worktree unreadable');
+    deps.logger.warn({ path, err: errorText(error) }, 'orphaned worktree unreadable');
     return null;
   }
 }
@@ -204,12 +172,7 @@ export async function removeOrphanedWorktree(
 
 /** The chat with `id`, or undefined when no row has it. */
 function findChat(state: StateStore, id: ChatId): ChatRow | undefined {
-  try {
-    return getChat(state.db, id);
-  } catch (error) {
-    if (error instanceof NotFoundError) return undefined;
-    throw error;
-  }
+  return orNull(() => getChat(state.db, id)) ?? undefined;
 }
 
 /**
@@ -254,7 +217,7 @@ async function chatFinished(
     return await deps.merged(project, chat.branch, entry.head);
   } catch (error) {
     // GitHub or git could not say, so nothing is assumed merged.
-    deps.logger.warn({ path: entry.path, err: message(error) }, 'chat worktree merge unknown');
+    deps.logger.warn({ path: entry.path, err: errorText(error) }, 'chat worktree merge unknown');
     return false;
   }
 }
@@ -305,11 +268,11 @@ async function dropOrphanedTeardownRefs(deps: SweepDeps, project: ProjectDto): P
   try {
     for (const ref of await deps.git.keptRefs(project.repoPath, COPY_REFS_PREFIX)) {
       const batchId = batchOfTeardownRef(ref);
-      if (batchId !== null && findBatch(deps.state, batchId) === undefined)
+      if (batchId !== null && findBatch(deps.state.db, batchId) === undefined)
         await deps.git.deleteKeptRef(project.repoPath, ref);
     }
   } catch (error) {
-    deps.logger.warn({ projectId: project.id, err: message(error) }, 'copy refs not swept');
+    deps.logger.warn({ projectId: project.id, err: errorText(error) }, 'copy refs not swept');
   }
 }
 
@@ -317,20 +280,17 @@ async function dropOrphanedTeardownRefs(deps: SweepDeps, project: ProjectDto): P
 async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<string[]> {
   const main = project.repoPath;
   const swept: string[] = [];
-  // A local project has batch worktrees only while it allows separate copies, and a chat's always.
-  const batches = project.delivery === Delivery.PullRequest || project.localCopies;
   for (const entry of await deps.git.listWorktrees(main)) {
     if (lockedOwner(entry)?.kind === 'chat') {
       try {
         if (await sweepChatEntry(deps, project, entry)) swept.push(entry.path);
       } catch (error) {
-        deps.logger.warn({ path: entry.path, err: message(error) }, 'chat worktree kept');
+        deps.logger.warn({ path: entry.path, err: errorText(error) }, 'chat worktree kept');
       }
       continue;
     }
-    if (!batches) continue;
-    const orphan = orphanOf(deps.state, entry, deps.root);
-    if (orphan === null) continue;
+    const orphan = orphanVerdict(deps.state, entry, deps.root);
+    if ('why' in orphan) continue;
     try {
       // A worktree on a scratch branch name (a pass's gate, a copy's teardown) is a checkout made for one
       // command: whatever the command wrote in it is not the builder's work, so it goes with no card.
@@ -357,24 +317,23 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
         'orphaned worktree removed',
       );
     } catch (error) {
-      deps.logger.warn({ path: entry.path, err: message(error) }, 'orphaned worktree kept');
+      deps.logger.warn({ path: entry.path, err: errorText(error) }, 'orphaned worktree kept');
     }
   }
-  if (batches)
-    await dropOrphanStarts(
-      { db: deps.state.db, git: deps.git, logger: deps.logger, worktreeRoot: deps.root },
-      main,
-    ).catch((error: unknown) => {
-      deps.logger.warn({ projectId: project.id, err: message(error) }, 'task starts not swept');
-    });
-  if (batches) await dropOrphanedTeardownRefs(deps, project);
+  await dropOrphanStarts(
+    { db: deps.state.db, git: deps.git, logger: deps.logger, worktreeRoot: deps.root },
+    main,
+  ).catch((error: unknown) => {
+    deps.logger.warn({ projectId: project.id, err: errorText(error) }, 'task starts not swept');
+  });
+  await dropOrphanedTeardownRefs(deps, project);
   await deps.git.pruneWorktrees(main);
   return swept;
 }
 
 /**
- * At startup, so no crash leaves a worktree behind for good: in each pull_request project's main
- * checkout (a local project's too, for a chat's worktree only), remove every worktree under `root` locked `10db <batch id>` whose batch is gone or
+ * At startup, so no crash leaves a worktree behind for good: in each project's main
+ * checkout, however it delivers now (a crash may leave copies it has since turned off), remove every worktree under `root` locked `10db <batch id>` whose batch is gone or
  * whose `worktree_path` is cleared or different, then prune. An orphan with uncommitted changes,
  * one git can't read, or one holding git-ignored files 10db didn't seed that are not build output
  * is kept and named on a card, which a later removal withdraws. It then drops the kept task starts no
@@ -389,7 +348,7 @@ export async function sweepWorktrees(deps: SweepDeps): Promise<string[]> {
     try {
       swept.push(...(await sweepProject(deps, project)));
     } catch (error) {
-      deps.logger.warn({ projectId: project.id, err: message(error) }, 'worktree sweep skipped');
+      deps.logger.warn({ projectId: project.id, err: errorText(error) }, 'worktree sweep skipped');
     }
   }
   return swept;

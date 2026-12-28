@@ -4,6 +4,7 @@ import { Group, Kbd, Modal, Stack, Text } from '@mantine/core';
 const SHORTCUTS: readonly { readonly keys: readonly string[]; readonly action: string }[] = [
   { keys: ['↑', '↓', 'j', 'k'], action: 'Move between cards' },
   { keys: ['1–5'], action: 'Choose an option' },
+  { keys: ['a'], action: 'Ask about the card' },
   { keys: ['n'], action: 'Write a note' },
   { keys: ['e'], action: 'Dismiss a flag' },
   { keys: ['↵'], action: 'Send the answer, dismiss a flag, or open the UI Workbench' },

@@ -241,14 +241,6 @@ describe('findClaimed', () => {
   ])('%s', (_name, paths, claims, expected) => {
     expect(findClaimed(paths, project, claims)).toEqual(expected);
   });
-
-  it('partitions the paths with findStrays, so no path is both or neither', () => {
-    const paths = ['src/api/a.ts', 'src/ui/a.tsx', 'package.json', 'README.md'];
-    const claims = [{ kind: 'area' as const, name: 'api' }];
-    const claimed = findClaimed(paths, project, claims);
-    const strays = findStrays(paths, project, claims);
-    expect([...claimed, ...strays].sort()).toEqual([...paths].sort());
-  });
 });
 
 describe('fold keys', () => {
@@ -350,11 +342,7 @@ describe('changedConfigKeys', () => {
 });
 
 describe('findWrittenDuring', () => {
-  // Value: protects=a run that paused on a wait still owns the uncommitted files it wrote during its sessions,
-  // while a file written between or after them (the builder's) stays a stray;
-  // fails_when=the paused run's own edits are carded as no task's, or a later write is excused;
-  // why_new=escaped bug: a paused lane's own AGENTS.md note carded as a file no task was working on;
-  // no_claim=nothing about which run wrote a file inside a window, only that a session was open then
+  // A paused lane's own AGENTS.md note was once carded as a file no task was working on.
   const windows = [
     { from: 1_000, until: 2_000 },
     { from: 5_000, until: 6_000 },

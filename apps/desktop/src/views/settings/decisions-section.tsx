@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageTabs, type PageTab } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { DaemonRequestError } from '../../daemon/client';
+import { daemonMessage } from '../../daemon/client';
 import {
   useDecisionModels,
   useDecisionStats,
@@ -51,12 +51,6 @@ const DECISIONS_TABS: readonly PageTab<DecisionsTab>[] = [
   { value: DecisionsTab.Recent, label: 'Recent' },
   { value: DecisionsTab.Rules, label: 'Rules' },
 ];
-
-const UNREACHABLE = "Couldn't reach the daemon.";
-
-function failureText(error: unknown): string {
-  return error instanceof DaemonRequestError ? error.message : UNREACHABLE;
-}
 
 /**
  * Settings › Decisions: who decides. Setup holds the master switch, who pays and every decision; Recent the calls;
@@ -153,7 +147,7 @@ export function DecisionsSection() {
           ) : null}
           {patch.error ? (
             <Alert color="red" role="alert">
-              {failureText(patch.error)}
+              {daemonMessage(patch.error)}
             </Alert>
           ) : null}
           <Stack gap="xs">

@@ -6,6 +6,7 @@ import {
   CARD_RESOLUTION,
   InboxKind,
   InboxState,
+  KnowledgeItemKind,
   KnowledgeScope,
   mintId,
   QuestionCategory,
@@ -32,6 +33,7 @@ import {
   patchProject,
   patchTask,
   supersedeDecision,
+  tagRecords,
   updateInboxItem,
   withdrawDecision,
 } from '@10db/db';
@@ -294,7 +296,6 @@ describe("answering a lane's question from the builder's decision", () => {
             projectId: project.id,
             workstreamId: seeded.workstream.id,
             requests: [{ kind: ClaimKind.Hazard, name: 'migrations' }],
-            leaseExpiresAt: '2999-01-01T00:00:00.000Z',
           });
         });
         return {};
@@ -371,6 +372,20 @@ describe("answering a lane's question from the builder's decision", () => {
       () => {
         decide();
         withdraw(decide({ choice: 'Local' }));
+        return {};
+      },
+    ],
+    [
+      'whose decision names only some folders',
+      () => {
+        const id = decide();
+        const tags = { parts: ['apps/desktop'], kinds: [], stages: [] };
+        state.write((ctx) =>
+          tagRecords(ctx, project.id, {
+            records: [{ kind: KnowledgeItemKind.Decision, id, tags }],
+            suggested: { sure: 0, kept: 0 },
+          }),
+        );
         return {};
       },
     ],

@@ -6,12 +6,17 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { findOpenByFoldKey, getBatch, listBatches, listTasks, listWorkstreams } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  quietLanding,
+} from '../../test/delivery-harness';
 import { shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
 import { GhError } from '../github';
-import { createCiStopAnswers, createPrWatch, type PrWatch } from './index';
+import { readCiOutOfMoves } from './ci-stop';
+import { createCiStopAnswers, createPrWatch, resumeCiStopAnswers, type PrWatch } from './index';
 
 const INTERVAL = 120_000;
 
@@ -41,16 +46,11 @@ function watcher(withLanding = false): PrWatch {
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: true,
     ...(withLanding
       ? {
           landing: {
-            catchUp: () => undefined,
-            restartCi: () => true,
+            ...quietLanding,
             catchUpToBase: (id: BatchDto['id']) => broughtIn.push(id) > 0,
-            retryMerge: () => undefined,
-            lineBusyNow: () => null,
-            lineBusy: () => Promise.resolve({ kind: 'free' as const }),
           },
         }
       : {}),
@@ -262,10 +262,7 @@ describe('stopping after fixes that did not help', () => {
     expect(hasPendingNotice(root)).toBe(true);
   });
 
-  // Value: protects=a pull request red only for a merge of the base that has since been fixed goes
-  // green without the builder; fails_when=a fix that changed nothing stops the pull request at once,
-  // though its branch lacks the base; why_new=escaped bug (#1745 stayed red until the builder pressed
-  // Update branch); no_claim=GitHub's own run on the merged head
+  // A pull request once stayed red until the builder pressed Update branch.
   it('brings the base in after a fix that changed nothing, and stops only if the checks still fail', async () => {
     const { batch: root } = await shipped(h);
     const prUrl = root.prUrl ?? '';
@@ -367,24 +364,21 @@ describe('clearing a stop', () => {
     return { root, w };
   }
 
-  it.each([['passing', { state: 'passing', failing: [], pending: [], cancelled: [] }]] as const)(
-    'clears the stop and the card, and returns the task to In review, when the checks are %s',
-    async (_name, required) => {
-      const { root, w } = await stopped();
-      h.gh.setRequiredChecks(root.prUrl ?? '', {
-        ...required,
-        failing: [...required.failing],
-        pending: [...required.pending],
-        cancelled: [...required.cancelled],
-      });
+  it('clears the stop and the card, and returns the task to In review, when the checks are passing', async () => {
+    const { root, w } = await stopped();
+    h.gh.setRequiredChecks(root.prUrl ?? '', {
+      state: 'passing',
+      failing: [],
+      pending: [],
+      cancelled: [],
+    });
 
-      await round(w);
+    await round(w);
 
-      expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
-      expect(stopCards()).toEqual([]);
-      expect(alphaStatus()).toBe(BoardStatus.InReview);
-    },
-  );
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    expect(stopCards()).toEqual([]);
+    expect(alphaStatus()).toBe(BoardStatus.InReview);
+  });
 });
 
 describe('a pull request that merges or closes while a fix runs', () => {
@@ -446,7 +440,6 @@ describe('a pull request that merges or closes while a fix runs', () => {
       ctx: h.ctx,
       clock,
       intervalMs: INTERVAL,
-      ciFix: true,
       endFixes: {
         cancel: (id) => {
           h.running.delete(id);
@@ -472,5 +465,65 @@ describe('a pull request that merges or closes while a fix runs', () => {
     await round(stubborn);
 
     expect(getBatch(h.store.db, fix.id).state).toBe('ABANDONED');
+  });
+});
+
+describe('an answer the daemon stopped during', () => {
+  /** A call to GitHub that never returns, as one in flight when the daemon exits. */
+  const unanswered = () => new Promise<never>(() => undefined);
+
+  it('finishes the rerun and lifts the stop at the next start', async () => {
+    const { batch: root } = await shipped(h);
+    fails(root.prUrl ?? '', { ...job('build', null), runId: '1' });
+    await begin(watcher());
+    vi.spyOn(h.gh, 'rerunFailed').mockImplementationOnce(unanswered);
+    createCiStopAnswers(h.ctx)(h.only(stopCards()), { choice: 'Retry' });
+    expect(getBatch(h.store.db, root.id).ciStopped).not.toBeNull();
+
+    resumeCiStopAnswers(h.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    // Finished once: another start finds nothing to do.
+    resumeCiStopAnswers(h.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.gh.reruns).toEqual(['1']);
+  });
+
+  it('forgets the rerun once the watch lifts the stop first', async () => {
+    const { batch: root } = await shipped(h);
+    fails(root.prUrl ?? '', { ...job('build', null), runId: '1' });
+    const w = watcher();
+    await begin(w);
+    vi.spyOn(h.gh, 'rerunFailed').mockImplementationOnce(unanswered);
+    createCiStopAnswers(h.ctx)(h.only(stopCards()), { choice: 'Retry' });
+
+    h.gh.setRequiredChecks(root.prUrl ?? '', {
+      state: 'passing',
+      failing: [],
+      pending: [],
+      cancelled: [],
+    });
+    await round(w);
+
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    // Still pending, a later stop of this pull request would be rerun at a start with no answer.
+    expect(readCiOutOfMoves(h.store.db, root.id).rerunPending).toBe(false);
+  });
+
+  it('closes the pull request Drop It was closing at the next start', async () => {
+    const { batch: root } = await shipped(h);
+    const w = watcher();
+    const stop = await stoppedAtLimit(root, w);
+    await roundAt(w, stop, 30);
+    vi.spyOn(h.gh, 'closePullRequest').mockImplementationOnce(unanswered);
+    createCiStopAnswers(h.ctx)(h.only(outOfMovesCards()), { choice: 'Drop It' });
+    expect(h.gh.closed).toEqual([]);
+
+    resumeCiStopAnswers(h.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(h.gh.closed).toEqual([root.prUrl]);
   });
 });

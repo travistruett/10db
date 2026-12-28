@@ -18,8 +18,8 @@ Seatbelt profile of its own, `/usr/bin/sandbox-exec -f`, built by `cloudflaredPr
   published lists ("Tunnel with firewall"), falling back to two known ones.
 - The Mac writes no ingress. The router writes it at Cloudflare: `unix:<door socket>`, then
   `http_status:404`.
-- The tunnel's token reaches `cloudflared` as a 0600 `--token-file` in the data dir, not as `TUNNEL_TOKEN`: a
-  process under the gate's sandbox reads another process's environment.
+- The tunnel's token reaches `cloudflared` as a 0600 `--token-file` in the data dir, not as `TUNNEL_TOKEN`:
+  macOS shows a process's environment to the same user's other programs, unless a sandbox refuses it.
 
 **The sandbox is the boundary, not the tunnel's configuration.** Whoever can write the tunnel's ingress at
 Cloudflare can point `cloudflared` anywhere it can connect, so only the profile stops a repointed tunnel. It

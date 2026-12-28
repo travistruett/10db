@@ -17,7 +17,8 @@ import {
   UNREAD_WORD,
 } from './command-forms';
 import { isNumericArithmetic, numericNames } from './numeric-names';
-import { commandOf, SHELL_C_FLAG, shellLines, shellQuote, shellScripts } from './judge';
+import { commandOf, shellLines, shellQuote } from './judge';
+import { SHELL_C_FLAG, SHELLS, shellScripts } from './shell-scripts';
 import {
   commandName,
   findExecCommands,
@@ -25,6 +26,7 @@ import {
   parseShell,
   redirectionSpan,
   stripCommandPrefixes,
+  withoutRedirections,
   wrapperUse,
   type ShellSegment,
 } from './shell-words';
@@ -85,37 +87,11 @@ const OPAQUE: ReadonlySet<string> = new Set([
 const SOURCING: ReadonlySet<string> = new Set(['.', 'source']);
 /** A redirection that feeds a command from a file, a descriptor or a here-string. */
 const INPUT_REDIRECTION = /^\d*<(?!<<)|^\d*<<</;
-const SHELLS: ReadonlySet<string> = new Set([
-  'sh',
-  'bash',
-  'zsh',
-  'dash',
-  'ksh',
-  'fish',
-  'csh',
-  'tcsh',
-]);
 
-/** The hazards' commands as words, for `hazardPatterns`. */
 function hazardCommands(hazards: readonly HazardDef[]): string[][] {
   return hazards.flatMap((hazard) =>
     hazard.commands.map((command) => command.split(' ').filter((word) => word !== '')),
   );
-}
-
-/** The words of a command's arguments without its redirections and their targets. */
-function withoutRedirections(words: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let at = 0; at < words.length;) {
-    const span = redirectionSpan(words, at);
-    if (span > 0) {
-      at += span;
-    } else {
-      out.push(words[at] ?? '');
-      at += 1;
-    }
-  }
-  return out;
 }
 
 /** The file a `.` or `source` reads, or null when it names none or follows an option but `--`. */

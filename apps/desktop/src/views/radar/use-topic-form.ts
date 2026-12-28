@@ -56,6 +56,23 @@ function sendable(values: BriefValues, server: BriefValues): BriefValues {
   };
 }
 
+/**
+ * Whether `sendable` sends a field's value whole. A rhythm that is not finished, a blank measure and an
+ * unfinished source stay with the form, so their edit is never spent.
+ */
+function whole<K extends BriefField>(
+  field: K,
+  value: BriefValues[K],
+  server: BriefValues,
+): boolean {
+  const typed: BriefValues = { ...server, [field]: value };
+  if (field === 'rhythm') return rhythmProblem(typed.rhythm) === null;
+  const sent = sendable(typed, server);
+  return (
+    sent.measures.length === typed.measures.length && sent.sources.length === typed.sources.length
+  );
+}
+
 function without(edits: Partial<BriefValues>, drop: readonly BriefField[]): Partial<BriefValues> {
   const rest: Partial<BriefValues> = {};
   for (const field of FIELDS)
@@ -88,8 +105,6 @@ export interface TopicForm {
   readonly problems: FormProblems;
   /** A line for the bar when any field has a problem; each says its own reason. */
   readonly error: string | null;
-  /** When the topic's last patch landed. */
-  readonly savedAt: Date | null;
   readonly saving: boolean;
   /** Sets a field; `commit` also saves it now (a draft's selects and toggles). */
   readonly update: <K extends BriefField>(
@@ -99,12 +114,13 @@ export interface TopicForm {
   ) => void;
   /** A field was left: a draft saves it. */
   readonly leave: (field: BriefField) => void;
-  /** Sends what is unsent, waits for every patch, and says whether all of them landed. */
+  /**
+   * Sends what is unsent (a saved topic's Save Changes is one PATCH of it all), waits for every patch, and
+   * says whether all of them landed.
+   */
   readonly flush: () => Promise<boolean>;
   /** Checks what Save Topic needs, showing each problem on its field; true when there are none. */
   readonly check: () => boolean;
-  /** One PATCH of everything unsaved (a saved topic's Save Changes); whether it landed. */
-  readonly saveAll: () => Promise<boolean>;
   /** Drops the builder's edits. */
   readonly reset: () => void;
 }
@@ -117,6 +133,26 @@ class FormWork {
   private readonly newest: Partial<BriefValues> = {};
   private readonly failed = new Set<BriefField>();
   private readonly landed = new Set<BriefField>();
+  /** The newest patch queued or in flight for each field. */
+  private readonly onTheWay = new Map<BriefField, ResearchTopicPatch>();
+
+  /** What the topic will hold once every queued patch lands. */
+  expected(server: BriefValues): BriefValues {
+    const next = { ...server };
+    for (const [field, patch] of this.onTheWay)
+      Object.assign(next, { [field]: patch[field as keyof ResearchTopicPatch] });
+    return next;
+  }
+
+  /** `patch` is queued for these fields. */
+  sending(fields: readonly BriefField[], patch: ResearchTopicPatch): void {
+    for (const field of fields) this.onTheWay.set(field, patch);
+  }
+
+  /** `patch` landed or was refused: nothing of it is on its way. */
+  done(fields: readonly BriefField[], patch: ResearchTopicPatch): void {
+    for (const field of fields) if (this.onTheWay.get(field) === patch) this.onTheWay.delete(field);
+  }
 
   /** Runs `job` after every job queued before it. */
   queue(job: () => Promise<void>): Promise<unknown> {
@@ -149,6 +185,11 @@ class FormWork {
 
   has(field: BriefField): boolean {
     return field in this.newest;
+  }
+
+  /** `value` was saved or spent: a blur has nothing left to send, unless a newer value was remembered since. */
+  settle(field: BriefField, value: Partial<BriefValues>[BriefField]): void {
+    if (this.newest[field] === value) Reflect.deleteProperty(this.newest, field);
   }
 
   forget(): void {
@@ -207,7 +248,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   const [seen, setSeen] = useState(server);
   const [changed, setChanged] = useState<ReadonlySet<BriefField>>(new Set());
   const [problems, setProblems] = useState<FormProblems>({});
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
   // Mutable bookkeeping the handlers share: the patch queue, what was last sent per field, the newest value of each
   // edited field (a blur can arrive before a render with the value its change just set) and failures not yet shown.
   const [work] = useState(() => new FormWork());
@@ -236,7 +276,9 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
           (k) =>
             k in edits &&
             (same(edits[k], server[k]) ||
-              (work.hasLanded(k) && same(normalised(k, values[k], server), server[k]))),
+              (work.hasLanded(k) &&
+                whole(k, values[k], server) &&
+                same(normalised(k, values[k], server), server[k]))),
         ),
       ),
     );
@@ -258,15 +300,19 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   const send = (next: ResearchTopicPatch): Promise<unknown> => {
     const fields = Object.keys(next);
     const sentFields = FIELDS.filter((f) => fields.includes(f));
+    const held = sentFields.map((field) => [field, work.recall(field)] as const);
+    work.sending(sentFields, next);
     return work.queue(async () => {
       try {
         await patch.mutateAsync(next);
+        work.done(sentFields, next);
         work.saved(sentFields);
-        setSavedAt(new Date());
+        for (const [field, value] of held) work.settle(field, value);
         setProblems((now) =>
           Object.fromEntries(Object.entries(now).filter(([k]) => !fields.includes(k))),
         );
       } catch (error) {
+        work.done(sentFields, next);
         work.refused(sentFields);
         for (const field of sentFields) work.release(field);
         const message = error instanceof Error ? error.message : String(error);
@@ -279,15 +325,24 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   };
   const commitField = <K extends BriefField>(field: K, value: BriefValues[K]): void => {
     const clean = normalised(field, value, server);
+    // A value that is not whole and would send nothing stays in the form, to be finished.
+    const isWhole = whole(field, value, server);
+    if (!isWhole && same(clean, server[field])) return;
     // Enter and then the blur it causes name the same value once.
     if (!work.claim(field, JSON.stringify(clean))) return;
     // An edit the daemon would hold as it already is (trailing whitespace) is spent at once, so the assistant's
-    // later write to the field shows and Save Topic never writes the old text back.
-    if (same(clean, server[field])) {
-      setEdits((now) => without(now, [field]));
+    // later write to the field shows and Save Topic never writes the old text back. A field with a patch on its
+    // way will not stay as it is, so a change back to the topic's value is sent like any other. A value that
+    // only matches one on its way is kept: that patch may be refused.
+    const held = work.expected(server);
+    if (same(clean, held[field])) {
+      if (same(clean, server[field])) {
+        setEdits((now) => without(now, [field]));
+        work.settle(field, value);
+      }
       return;
     }
-    const next = patchBetween(server, { ...server, [field]: clean });
+    const next = patchBetween(held, { ...held, [field]: clean });
     if (Object.keys(next).length === 0) return;
     void send(next);
   };
@@ -304,7 +359,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     unsaved,
     problems,
     error: Object.keys(problems).length > 0 ? 'Fix the fields marked in red.' : null,
-    savedAt,
     saving: patch.isPending,
     update: (field, value, commit = false) => {
       setEdits((now) => ({ ...now, [field]: value }));
@@ -321,10 +375,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
       const found = problemsOf(values);
       setProblems(found);
       return Object.keys(found).length === 0;
-    },
-    saveAll: async () => {
-      const ok = await flush();
-      return ok;
     },
     reset: () => {
       setEdits({});

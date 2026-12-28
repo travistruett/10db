@@ -34,6 +34,7 @@ const emptyPack: ContextPack = {
     budgetUsed: 0,
     dropped: { policies: 0, heuristics: 0, decisions: 0 },
     droppedCount: 0,
+    leftOut: { policies: [], decisions: [] },
     empty: true,
   },
   plan: null,
@@ -177,18 +178,6 @@ describe('the prerequisites a lane is told of', () => {
     expect(none.restored).not.toContain(HEADING);
     const { prerequisites: _, ...stored } = none.pack;
     expect(ContextPack.parse(stored).prerequisites).toBeNull();
-  });
-});
-
-// A lane nobody watches is told its questions never wait; a pass keeps asking.
-describe('a question in a task nobody watches', () => {
-  const ASK_LINE =
-    'When a decision is not yours to make, ask with ask_human (or your question tool).';
-
-  it('an unattended lane is told to name the option it goes ahead with', () => {
-    const prompt = buildSessionPrompt({ ...base, action: { kind: 'start' }, attended: false });
-    expect(prompt).toContain("name the option you'll go ahead with in assume");
-    expect(prompt).not.toContain(ASK_LINE);
   });
 });
 

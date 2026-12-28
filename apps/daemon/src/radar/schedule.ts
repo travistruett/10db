@@ -20,7 +20,7 @@ export interface RadarScheduleDeps {
   readonly state: StateStore;
   readonly clock: Clock;
   readonly log: Logger;
-  readonly topics: Pick<RadarTopics, 'runScheduled' | 'skipDue'>;
+  readonly topics: Pick<RadarTopics, 'runScheduled'>;
   /** Told of every event; a topic that changed re-arms the timer. Returns what ends the subscription. */
   readonly subscribe: (listener: (event: DaemonEvent) => void) => () => void;
 }
@@ -41,12 +41,6 @@ export function createRadarSchedule(deps: RadarScheduleDeps): RadarSchedule {
           deps.topics.runScheduled(topic.id);
         } catch (error) {
           log.error({ err: error, topicId: topic.id }, 'a scheduled topic could not run');
-          // Left due, it would fire again at once: its next time moves on.
-          try {
-            deps.topics.skipDue(topic.id);
-          } catch (again) {
-            log.error({ err: again, topicId: topic.id }, 'a failed topic could not be moved on');
-          }
         }
       }
     }

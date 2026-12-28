@@ -1,7 +1,17 @@
 import type { LinearReadsDto, LinearSignInRowDto, ProjectDto } from '@10db/contracts';
-import { ActionIcon, Button, Group, Menu, Stack, Switch, Text, Tooltip } from '@mantine/core';
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Menu,
+  Stack,
+  Switch,
+  Text,
+  Tooltip,
+} from '@mantine/core';
 import { IconDots, IconKey } from '@tabler/icons-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useLinearReadActions } from '../../daemon/linear-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus } from './connection-status';
@@ -16,7 +26,7 @@ type Panel = (typeof Panel)[keyof typeof Panel];
 /** What a working key can do. Where there is one thing to do, the row has a button for it, never a menu of one. */
 function KeyMenu({ onPick }: { readonly onPick: (panel: Panel) => void }) {
   return (
-    <Menu position="bottom-end">
+    <Menu position="bottom-start">
       <Menu.Target>
         <ActionIcon variant="subtle" color="gray" aria-label="Linear options">
           <IconDots size={16} />
@@ -83,7 +93,7 @@ export function LinearConnectionRow({
   const [error, setError] = useState<string | null>(null);
   const keyed = reads.current !== null || reads.unavailable;
   const others = reads.connections.filter((c) => c.id !== reads.current?.id);
-  const state = linearConnection(reads, signIn);
+  const connection = linearConnection(reads, signIn);
   const open = (next: Panel | null) => {
     setError(null);
     setPanel(next);
@@ -110,18 +120,49 @@ export function LinearConnectionRow({
   const editing = panel === Panel.Key || (reads.unavailable && on);
   const saved =
     others.length === 0 ? null : (
-      <Group gap="xs">
-        {others.map((other) => (
-          <Button
-            key={other.id}
-            size="compact-sm"
-            variant="default"
-            disabled={saving}
-            onClick={() => void save({ action: 'select', connectionId: other.id })}
-          >
-            {`Use the Saved ${other.workspaceName} Key`}
-          </Button>
+      <Text size="xs" c="dimmed">
+        Or use a saved key:{' '}
+        {others.map((other, i) => (
+          <Fragment key={other.id}>
+            {i > 0 ? ', ' : null}
+            <Anchor
+              component="button"
+              type="button"
+              inherit
+              underline="always"
+              aria-label={`Use the Saved ${other.workspaceName} Key`}
+              disabled={saving}
+              onClick={() => void save({ action: 'select', connectionId: other.id })}
+            >
+              {other.workspaceName}
+            </Anchor>
+          </Fragment>
         ))}
+      </Text>
+    );
+  // Under the words, not beside the switch: a workspace's name can be long, and a switch's column never gives way.
+  const connectionLine =
+    connect || (!on && reads.current === null) ? null : (
+      <Group gap="xs" wrap="nowrap" mih={28}>
+        {connection === null ? null : (
+          <ConnectionStatus tone={connection.tone} label={connection.label} />
+        )}
+        {reads.current !== null ? (
+          <KeyMenu onPick={open} />
+        ) : editing ? null : (
+          <Tooltip label="Use an API Key" withArrow>
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              aria-label="Use an API Key"
+              onClick={() => {
+                open(Panel.Key);
+              }}
+            >
+              <IconKey size={16} stroke={1.5} />
+            </ActionIcon>
+          </Tooltip>
+        )}
       </Group>
     );
   return (
@@ -130,11 +171,12 @@ export function LinearConnectionRow({
         label="Use Linear"
         description="Read and update each task's linked issue."
         help="Builds read the issue. 10db comments on it with screenshots and moves its status. It uses this project's Linear key when it has one, and its agent account's MCP sign-in when it doesn't. The key stays in your Mac's Keychain."
-        {...(notes.length === 0 && !editing && error === null
+        {...(connectionLine === null && notes.length === 0 && !editing && error === null
           ? {}
           : {
               below: (
                 <Stack gap="xs">
+                  {connectionLine}
                   {notes.map((note) => (
                     <Text key={note} size="xs" c="dimmed">
                       {note}
@@ -183,34 +225,13 @@ export function LinearConnectionRow({
               </Button>
             )
           ) : (
-            <>
-              {state === null || !on ? null : (
-                <ConnectionStatus tone={state.tone} label={state.label} />
-              )}
-              {reads.current !== null ? (
-                <KeyMenu onPick={open} />
-              ) : !on || editing ? null : (
-                <Tooltip label="Use an API Key" withArrow>
-                  <ActionIcon
-                    variant="subtle"
-                    color="gray"
-                    aria-label="Use an API Key"
-                    onClick={() => {
-                      open(Panel.Key);
-                    }}
-                  >
-                    <IconKey size={16} stroke={1.5} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-              <Switch
-                aria-label="Use Linear"
-                checked={on}
-                onChange={(event) => {
-                  onToggle(event.currentTarget.checked);
-                }}
-              />
-            </>
+            <Switch
+              aria-label="Use Linear"
+              checked={on}
+              onChange={(event) => {
+                onToggle(event.currentTarget.checked);
+              }}
+            />
           )}
         </Group>
       </SettingRow>

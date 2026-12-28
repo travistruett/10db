@@ -129,7 +129,6 @@ export function bodyWithTestBudget(body: string, lines: readonly string[]): stri
   return `${body.trimEnd()}\n\n${missing.join('\n')}\n`;
 }
 
-/** One task of the batch, as the PR body shows it. */
 export interface PrBodyTask {
   readonly title: string;
   readonly description: string;
@@ -417,8 +416,6 @@ export type PassPrCheck =
       readonly kind: 'folder';
       readonly command: string;
       readonly passed: boolean;
-      /** Files that differed from the tip when it ran: edits the builder left out. */
-      readonly dirty: readonly string[];
     };
 
 /**
@@ -489,14 +486,6 @@ function passChecked(
       case 'folder':
         return [
           `Gate ${check.passed ? 'passed' : 'failed'} in the folder at close: \`${check.command}\` tested the folder and its running stack, not the pushed commit alone.`,
-          ...(check.dirty.length > 0
-            ? [
-                '',
-                'Files that differed from the pushed commit when it ran (left out of the pass):',
-                '',
-                ...check.dirty.map((path) => `- ${path}`),
-              ]
-            : []),
         ];
     }
   })();

@@ -22,6 +22,7 @@ import {
 import {
   deleteAppSetting,
   getAppSetting,
+  readAppSetting,
   getBatch,
   getGoal,
   getTask,
@@ -34,7 +35,7 @@ import {
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { fenced, type Judge, type NoulQuestion } from '../judge';
+import { fenced, yesNoReading, type Judge, type NoulQuestion } from '../judge';
 import { committed } from './batch-members';
 import { goalJoin } from './goal-batches';
 import { goalShipping, openCopyBatches } from './goal-shipping';
@@ -64,8 +65,7 @@ const recordSetting = (taskId: TaskId): string => `ship-together:${taskId}`;
 const splitSetting = (taskId: TaskId): string => `ship-together-split:${taskId}`;
 
 function recordOf(db: DbReader, taskId: TaskId): z.infer<typeof ShipRecord> | null {
-  const parsed = ShipRecord.safeParse(getAppSetting(db, recordSetting(taskId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, recordSetting(taskId), ShipRecord, null);
 }
 
 /**
@@ -139,17 +139,7 @@ export async function askShipTogether(
     decision: JudgeDecision.ShipTogether,
     state: { tasks: tasksState(db, [lead, partner]) },
     questions: { [ShipTogetherAnswer.Together]: ONE_PULL_REQUEST },
-    read: (probabilities, floor) => {
-      // An unanswered question is no evidence either way.
-      const p = probabilities[ShipTogetherAnswer.Together] ?? 0.5;
-      if (p >= floor)
-        return { answer: ShipTogetherAnswer.Together, confidence: p, outcome: JudgeOutcome.Acted };
-      return {
-        answer: ShipTogetherAnswer.Apart,
-        confidence: 1 - p,
-        outcome: 1 - p >= floor ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
-      };
-    },
+    read: yesNoReading(ShipTogetherAnswer.Together, ShipTogetherAnswer.Apart),
     budget: JudgeBudget.Unattended,
     projectId,
     taskId: lead.id,
@@ -211,7 +201,6 @@ export function shipTogetherOf(db: DbReader, taskId: TaskId): ShipTogetherDto | 
   const grouping = groupingOf(db, taskId);
   if (grouping === null) return null;
   return {
-    partnerId: grouping.partnerId,
     partnerTitle: getTask(db, grouping.partnerId).title,
     canSplit: grouping.canSplit,
   };

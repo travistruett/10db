@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
-import { systemClock, type Clock } from '../clock';
+import { pause, systemClock, type Clock } from '../clock';
 import { outboundFetch } from '../outbound';
 import { readRuntimeInfo } from '../runtime-files';
+import { errorCode } from '../error-code';
+import { processAlive } from '../sandbox';
 
 const run = promisify(execFile);
 
@@ -31,10 +33,8 @@ const HEALTH_PATH = '/health';
 
 export class AlreadyRunningError extends Error {
   override readonly name = 'AlreadyRunningError';
-  readonly pid: number;
   constructor(pid: number) {
     super(`Another 10db daemon is running (pid ${String(pid)})`);
-    this.pid = pid;
   }
 }
 
@@ -57,7 +57,7 @@ function lockIdentity(path: string): LockIdentity | null {
   try {
     raw = readFileSync(path, 'utf8');
   } catch (error) {
-    if (hasCode(error, 'ENOENT')) return null;
+    if (errorCode(error) === 'ENOENT') return null;
     throw error;
   }
   const pid = Number(raw);
@@ -66,7 +66,7 @@ function lockIdentity(path: string): LockIdentity | null {
     const stat = statSync(path);
     return { pid, device: stat.dev, inode: stat.ino, modifiedAt: stat.mtimeMs };
   } catch (error) {
-    if (hasCode(error, 'ENOENT')) return null;
+    if (errorCode(error) === 'ENOENT') return null;
     throw error;
   }
 }
@@ -104,19 +104,6 @@ function withLockExclusion<T>(
     }
   } finally {
     db.close();
-  }
-}
-
-function hasCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return hasCode(error, 'EPERM');
   }
 }
 
@@ -162,7 +149,7 @@ function statMeansGone(stat: string): boolean {
 
 /** True only on proof: no such pid, or a state read from ps that says zombie or exiting. */
 async function gone(pid: number): Promise<boolean> {
-  if (!alive(pid)) return true;
+  if (!processAlive(pid)) return true;
   const state = await holderState(pid);
   return state !== null && statMeansGone(state.stat);
 }
@@ -202,12 +189,6 @@ async function healthAnswers(port: number): Promise<boolean> {
   }
 }
 
-function sleep(clock: Clock, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    clock.setTimeout(resolve, ms);
-  });
-}
-
 /**
  * Decides whether the process holding the lock still counts. Returns when the lock may be taken
  * over; throws `AlreadyRunningError` when the holder keeps it.
@@ -243,10 +224,10 @@ async function settleHolder(
   for (;;) {
     if (await healthAnswers(info.port)) throw new AlreadyRunningError(holder);
     if (clock.now().getTime() >= deadline) break;
-    await sleep(clock, HEALTH_POLL_MS);
+    await pause(clock, HEALTH_POLL_MS, undefined);
   }
 
-  if (!alive(holder)) return;
+  if (!processAlive(holder)) return;
   const state = await holderState(holder);
   if (state === null) throw new AlreadyRunningError(holder);
   if (statMeansGone(state.stat)) return;
@@ -259,13 +240,13 @@ async function settleHolder(
   try {
     if (!signalIfOwned()) return;
   } catch (error) {
-    if (hasCode(error, 'ESRCH')) return;
+    if (errorCode(error) === 'ESRCH') return;
     throw new AlreadyRunningError(holder);
   }
   const killDeadline = clock.now().getTime() + KILL_WAIT_MS;
   while (clock.now().getTime() < killDeadline) {
     if (await gone(holder)) return;
-    await sleep(clock, KILL_POLL_MS);
+    await pause(clock, KILL_POLL_MS, undefined);
   }
   throw new AlreadyRunningError(holder);
 }

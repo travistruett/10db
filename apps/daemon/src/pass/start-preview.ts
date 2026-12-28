@@ -21,7 +21,7 @@ import { noRouteReason } from '../folders';
 import type { Git } from '../git';
 import { offeredModels } from '../routing';
 import { readStepPlanInputs } from '../team';
-import { mapAtMost } from './map-at-most';
+import { mapAtMost } from '../map-at-most';
 
 // Workbench spec §4.2: what Start Pass says before it starts. It reads the project and the rows, and
 // writes nothing; the open refuses again whatever changed since.
@@ -38,7 +38,7 @@ export interface PassStartDeps {
 /** The most page-history reads that run at once, so a project with many pages spawns few gits. */
 const HISTORY_READS_AT_ONCE = 8;
 
-/** Why a pass can't open now, as a code the picker keys on, beside the words it shows. */
+/** Why a pass can't open now, as a code beside the words the picker shows. */
 const PassStartRefusal = {
   NoPageArea: 'no_page_area',
   PassOpen: 'pass_open',

@@ -76,7 +76,7 @@ if [ "$projects" = "[]" ]; then
     git -C "$demo" -c user.name=10db -c user.email=demo@10db.invalid commit -qm 'chore: start the demo'
   fi
   curl -sf -o /dev/null -X POST "http://127.0.0.1:$port/projects" \
-    -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+    -H "Authorization: Bearer $token" -H 'x-10db-answerer: builder' -H 'content-type: application/json' \
     -d "{\"name\":\"demo\",\"repoPath\":\"$demo\",\"gateCommand\":\"true\",\"areas\":[{\"name\":\"docs\",\"globs\":[\"**\"]}],\"handoffPct\":40,\"nudgePct\":50,\"delivery\":\"pull_request\",\"workspaceMode\":\"shared\"}"
   echo "Added the demo project."
 fi

@@ -1,10 +1,9 @@
-import { PlanChoice, type InboxItemDto } from '@10db/contracts';
+import { PlanChoice } from '@10db/contracts';
 import { Stack } from '@mantine/core';
 import { ShowAllFold } from '../../shell/show-all-fold';
-import type { ReactNode } from 'react';
 import { Markdown } from '../../conversation';
 import { CardActions } from './card-actions';
-import { CardSurface } from './card-surface';
+import { CardSurface, type SendBackCardProps } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { useCardAnswer } from './use-card-answer';
@@ -12,22 +11,6 @@ import { useViewTaskButton } from './view-task';
 
 /** A plan is the card's point, so it shows about thirty lines before the rest folds behind Show All. */
 const PLAN_FOLD_PX = 600;
-
-export interface PlanCardProps {
-  readonly item: InboxItemDto;
-  /** The kind badge and title, laid out as on every other expanded card. */
-  readonly header: ReactNode;
-  /** The Send Back note, kept by the Inbox so deselecting the card does not lose it. */
-  readonly note: string;
-  readonly onNote: (note: string) => void;
-  /**
-   * Called when the card turned out to be answered elsewhere. The Inbox shows the notice itself, since the
-   * card goes with its row; without it the card says so on its own.
-   */
-  readonly onAnsweredElsewhere?: () => void;
-  /** Whether the card draws its own border; false where the Inbox's content area already frames it. */
-  readonly framed?: boolean;
-}
 
 /**
  * A plan waiting for the builder before the build starts, drawn as markdown (the conversation's renderer:
@@ -41,7 +24,7 @@ export function PlanCard({
   onNote,
   onAnsweredElsewhere,
   framed = true,
-}: PlanCardProps) {
+}: SendBackCardProps) {
   const answer = useCardAnswer(item, {
     onAnswered: () => {
       onNote('');

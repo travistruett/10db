@@ -1,14 +1,14 @@
+import { cutWhole } from '@10db/contracts';
 import type { ProjectId } from '@10db/contracts';
 import type { StateStore } from '../events';
 import type { InboxService } from './service';
-import { CardTier } from './card-tier';
 
 const MAX_COMMAND_CHARS = 400;
 const MAX_SAW_CHARS = 1200;
 
 const flat = (text: string, max: number): string => {
   const one = text.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max)}…` : one;
+  return one.length > max ? `${cutWhole(one, max)}…` : one;
 };
 
 /**
@@ -30,7 +30,6 @@ export function raiseAppStartCard(
   },
 ): void {
   deps.inbox.notice({
-    tier: CardTier.Notice,
     projectId: input.projectId,
     taskId: null,
     key: `app-start:${input.projectId}`,

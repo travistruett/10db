@@ -33,7 +33,6 @@ const ROWS: readonly Row[] = [
   { name: 'a double bracket', command: '[[ -f $f ]] && ls $f', reason: null },
   { name: 'pnpm test with a variable', command: 'pnpm test $x', reason: null },
   { name: 'source of a checkout file', command: '. ./env.sh', reason: null },
-  { name: 'a file test with a variable', command: '[[ -f $f ]]', reason: null },
   { name: 'a quoting transform', command: 'echo ${x@Q} ${x@U}', reason: null },
   { name: 'a prompt transform', command: 'echo ${x@P}', reason: UnreadReason.Script },
   {
@@ -224,7 +223,6 @@ const ROWS: readonly Row[] = [
   { name: 'a substring offset', command: 'echo ${a:$n:1}', reason: UnreadReason.Script },
   { name: 'old-style arithmetic', command: 'echo $[1+$n]', reason: UnreadReason.Script },
   { name: 'declare with a variable value', command: 'declare x=$n', reason: null },
-  { name: 'export with a variable value', command: 'export FOO=$n', reason: null },
   { name: 'local with a variable', command: 'f() { local x=$n; }', reason: UnreadReason.Structure },
   { name: 'printf -v with a variable', command: 'printf -v x %s $n', reason: UnreadReason.Script },
   { name: 'typeset with a variable', command: 'typeset -i y=$n', reason: UnreadReason.Script },
@@ -692,12 +690,6 @@ const ROWS: readonly Row[] = [
     name: 'a second custom hazard with a variable',
     command: 'npm $x',
     reason: UnreadReason.HazardForm,
-    hazards: [MAKE_AND_NPM_LINK],
-  },
-  {
-    name: 'a custom hazard program, another target',
-    command: 'make test',
-    reason: null,
     hazards: [MAKE_AND_NPM_LINK],
   },
   // A declaration whose value holds an expansion: the shell stores the value, it evaluates nothing.

@@ -1,15 +1,9 @@
 // @vitest-environment node
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  checkFactoryConnection,
-  FactoryConnectionError,
-  readFactoryConnection,
-  VITE_ORIGIN,
-} from './factory-connection';
+import { FactoryConnectionError, readFactoryConnection } from './factory-connection';
 
 const TOKEN = 'factory-token-0123456789abcdefghijklmnopqrstu';
 
@@ -94,107 +88,5 @@ describe('readFactoryConnection', () => {
     arrange();
     expect(() => readFactoryConnection(dataDir)).toThrow(FactoryConnectionError);
     expect(() => readFactoryConnection(dataDir)).toThrow(problem);
-  });
-});
-
-describe('checkFactoryConnection', () => {
-  let server: Server | null;
-  beforeEach(() => {
-    server = null;
-  });
-  afterEach(async () => {
-    await new Promise<void>((resolve) => {
-      if (!server) {
-        resolve();
-        return;
-      }
-      server.closeAllConnections();
-      server.close(() => {
-        resolve();
-      });
-    });
-  });
-
-  interface Daemon {
-    /** The origin it names in its CORS answer; null names none. */
-    readonly allowed: string | null;
-    /** The bearer token `/projects` accepts. */
-    readonly token: string;
-    /** Never answer, as a daemon stuck at startup. */
-    readonly hang?: boolean;
-  }
-
-  /** A loopback stand-in for the daemon's `/health` (CORS) and `/projects` (bearer token). */
-  const listen = (daemon: Daemon): Promise<string> =>
-    new Promise((resolve) => {
-      const http = createServer((req, res) => {
-        if (daemon.hang) return;
-        const origin = req.headers.origin;
-        if (daemon.allowed !== null && origin === daemon.allowed)
-          res.setHeader('access-control-allow-origin', origin);
-        res.setHeader('content-type', 'application/json');
-        if (req.url === '/projects' && req.headers.authorization !== `Bearer ${daemon.token}`) {
-          res.statusCode = 401;
-          res.end('{"error":"unauthorized"}');
-          return;
-        }
-        res.end(req.url === '/projects' ? '[]' : '{"status":"ok"}');
-      });
-      server = http;
-      http.listen(0, '127.0.0.1', () => {
-        const address = http.address();
-        if (address === null || typeof address === 'string') throw new Error('no TCP address');
-        resolve(`http://127.0.0.1:${String(address.port)}`);
-      });
-    });
-
-  it('passes when the daemon answers the Vite origin and takes the token', async () => {
-    const url = await listen({ allowed: VITE_ORIGIN, token: TOKEN });
-    await expect(
-      checkFactoryConnection({ url, token: TOKEN }, VITE_ORIGIN),
-    ).resolves.toBeUndefined();
-  });
-
-  it.each([
-    {
-      name: 'no origin opted in',
-      daemon: { allowed: null, token: TOKEN },
-      problem: /1\. pnpm dev:factory:enable\n.*2\. Quit 10db \(⌘Q\) and open it again\./,
-    },
-    {
-      name: 'another origin opted in',
-      daemon: { allowed: 'http://localhost:5173', token: TOKEN },
-      problem: /1\. pnpm dev:factory:enable\n.*2\. Quit 10db \(⌘Q\) and open it again\./,
-    },
-    {
-      name: 'another token',
-      daemon: { allowed: VITE_ORIGIN, token: 'a-token-from-a-later-start-0123456789abcdef' },
-      problem: /refused the token in ui-token.*run pnpm dev:factory again/s,
-    },
-    {
-      name: 'no answer in time',
-      daemon: { allowed: VITE_ORIGIN, token: TOKEN, hang: true },
-      problem: /didn't answer within 0\.2 s/,
-    },
-  ])('refuses a daemon with $name, saying what to do', async ({ daemon, problem }) => {
-    const url = await listen(daemon);
-    const check = checkFactoryConnection({ url, token: TOKEN }, VITE_ORIGIN, { timeoutMs: 200 });
-    await expect(check).rejects.toThrow(FactoryConnectionError);
-    await expect(
-      checkFactoryConnection({ url, token: TOKEN }, VITE_ORIGIN, { timeoutMs: 200 }),
-    ).rejects.toThrow(problem);
-  });
-
-  it('refuses a daemon that is not listening', async () => {
-    const url = await listen({ allowed: VITE_ORIGIN, token: TOKEN });
-    await new Promise<void>((resolve) => {
-      server?.close(() => {
-        resolve();
-      });
-    });
-    server = null;
-    await expect(checkFactoryConnection({ url, token: TOKEN }, VITE_ORIGIN)).rejects.toThrow(
-      /isn't answering/,
-    );
   });
 });

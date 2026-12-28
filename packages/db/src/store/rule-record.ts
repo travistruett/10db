@@ -5,7 +5,7 @@ import * as schema from '../schema';
 import { isPostedNotice } from './activity';
 import { listActiveProjects } from './projects';
 import { askingRules } from './rule-asking';
-import { getAppSetting, setAppSetting } from './settings';
+import { readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 /** What the builder did to a rule's decisions, per project: project id to rule to mark to times, oldest first. */
@@ -28,8 +28,7 @@ export type RuleMark = (typeof RuleMark)[keyof typeof RuleMark];
 
 /** A setting that doesn't parse reads as empty: it is a boundary, and a bad value must never stop a rule. */
 function readRecord(db: DbReader): RuleRecord {
-  const parsed = RecordShape.safeParse(getAppSetting(db, RECORD_KEY));
-  return parsed.success ? parsed.data : {};
+  return readAppSetting(db, RECORD_KEY, RecordShape, {});
 }
 
 function write(

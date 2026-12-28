@@ -4,6 +4,7 @@ import {
   type OutboundHit,
   type PersonDto,
   type StakeholderSendDto,
+  andList,
 } from '@10db/contracts';
 import { Alert, Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
@@ -14,7 +15,7 @@ import { CardActions, CardLinkButton, KeyHint } from './card-actions';
 import { CardSurface } from './card-surface';
 import classes from './inbox-card.module.css';
 import { AskSomeone } from './ask-someone';
-import { joinNames, routeLine } from './route-line';
+import { routeLine } from './route-line';
 import { sendFailureWords } from './send-failure';
 import { useViewTaskButton } from './view-task';
 
@@ -42,20 +43,21 @@ function patternWords(hit: OutboundHit): string {
   return PATTERN_WORDS[hit.pattern] ?? hit.pattern;
 }
 
+/** A message's words as Slack shows them: the daemon stores `&`, `<` and `>` as entities. */
+const unescaped = (part: string): string =>
+  part.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
 /** `*bold*` and `_italic_` as the preview draws them; everything else is plain text. */
 export function SlackText({ text }: { readonly text: string }) {
-  const parts = text.split(/(\*[^*\n]+\*|_[^_\n]+_)/);
+  // Underscores mark italics only at a word's edges, so a snake_case name keeps them. The odd parts are the marked ones.
+  const parts = text.split(/(\*[^*\n]+\*|(?<=^|[\s(])_[^_\n]+_(?=$|[\s).,]))/m);
   return (
     <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-      {parts.map((part, i) =>
-        part.startsWith('*') && part.endsWith('*') && part.length > 2 ? (
-          <b key={i}>{part.slice(1, -1)}</b>
-        ) : part.startsWith('_') && part.endsWith('_') && part.length > 2 ? (
-          <i key={i}>{part.slice(1, -1)}</i>
-        ) : (
-          part
-        ),
-      )}
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return unescaped(part);
+        const words = unescaped(part.slice(1, -1));
+        return part.startsWith('*') ? <b key={i}>{words}</b> : <i key={i}>{words}</i>;
+      })}
     </Text>
   );
 }
@@ -103,7 +105,7 @@ export function SlackPreview({
   const unbound = people.find((p) => p.isBuilder)?.name === SEEDED_BUILDER_NAME;
   const [edited, setEdited] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const names = joinNames(recipientNames(send));
+  const names = andList(recipientNames(send));
   const recipientCount = recipientNames(send).length;
   const text = edited ?? send.text;
   const hold = send.hits.find((h) => h.severity === 'hold');

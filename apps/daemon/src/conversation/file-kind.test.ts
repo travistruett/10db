@@ -51,6 +51,12 @@ describe('officeText', () => {
     expect(() =>
       officeText('docx', zipSync({ 'word/document.xml': strToU8('<w:p>a<w:p>'.repeat(3)) })),
     ).toThrow('has no text');
+    const boxed =
+      '<w:p><w:r><w:t>Before </w:t></w:r><w:r><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p>' +
+      '</w:txbxContent></w:r><w:r><w:t>after</w:t></w:r></w:p>';
+    expect(officeText('docx', zipSync({ 'word/document.xml': strToU8(boxed) }))).toBe(
+      'Before after\nBox\n',
+    );
     expect(officeText('pptx', pptx)).toBe('## Slide 2\nTwo\n<b>\n\n## Slide 10\nTen\n');
   });
 });

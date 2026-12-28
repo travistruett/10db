@@ -13,19 +13,6 @@ export class LinkInPathError extends Error {
   override readonly name = 'LinkInPathError';
 }
 
-/** The `node:fs` calls the open makes, so a caller can stand between them. */
-export interface OpenFs {
-  openSync(path: string, flags: number): number;
-  closeSync(fd: number): void;
-}
-
-const nodeOpen: OpenFs = {
-  openSync: (path, flags) => openSync(path, flags),
-  closeSync: (fd) => {
-    closeSync(fd);
-  },
-};
-
 /**
  * Opens `relative` under `realRoot` (a real path, which the caller resolved) for reading, without
  * blocking, in one call that refuses a link at any component past the root. A folder a lane swaps
@@ -34,7 +21,7 @@ const nodeOpen: OpenFs = {
  * Linux the descriptor's own path (`/proc/self/fd`) must be the one asked for. Elsewhere nothing is
  * opened. Throws `LinkInPathError` for a link, and the open's own error otherwise (`ENOENT`).
  */
-export function openInRoot(realRoot: string, relative: string, fs: OpenFs = nodeOpen): number {
+export function openInRoot(realRoot: string, relative: string): number {
   const inside = normalize(relative);
   if (isAbsolute(inside) || inside === '..' || inside.startsWith(`..${sep}`) || inside === '.')
     throw new LinkInPathError('the path is not inside its root');
@@ -42,7 +29,7 @@ export function openInRoot(realRoot: string, relative: string, fs: OpenFs = node
   const read = constants.O_RDONLY | constants.O_NONBLOCK;
   if (process.platform === 'darwin') {
     try {
-      return fs.openSync(path, read | O_NOFOLLOW_ANY);
+      return openSync(path, read | O_NOFOLLOW_ANY);
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ELOOP')
         throw new LinkInPathError('it lies behind a link');
@@ -53,7 +40,7 @@ export function openInRoot(realRoot: string, relative: string, fs: OpenFs = node
     throw new LinkInPathError('10db reads a checkout file only on macOS and Linux');
   let fd: number;
   try {
-    fd = fs.openSync(path, read | constants.O_NOFOLLOW);
+    fd = openSync(path, read | constants.O_NOFOLLOW);
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ELOOP')
       throw new LinkInPathError('it lies behind a link');
@@ -66,7 +53,7 @@ export function openInRoot(realRoot: string, relative: string, fs: OpenFs = node
     // Unknown is refused below.
   }
   if (opened !== path) {
-    fs.closeSync(fd);
+    closeSync(fd);
     throw new LinkInPathError('it lies behind a link');
   }
   return fd;

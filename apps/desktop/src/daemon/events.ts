@@ -12,7 +12,7 @@ import {
   WorkstreamId,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { z } from 'zod';
 import { readJson } from './client';
 import type { DaemonConnection } from './connection';
@@ -142,6 +142,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   decision: [...KNOWLEDGE, goalKeys.all, shapeKeys.all],
   principle: [...KNOWLEDGE, shapeKeys.all],
   proposal: KNOWLEDGE,
+  // Records were tagged in place.
+  knowledge: KNOWLEDGE,
   // A conversation's transcript, proposals, round and turn all change under this one event, and a
   // round changes how many rows wait in the sidebar.
   shape: [shapeKeys.all, chatKeys.all],
@@ -200,7 +202,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   evidence: [
     ...WORK,
     watchpointKeys.hits,
-    watchpointKeys.allStats,
+    watchpointKeys.cost,
     evalMarkerKeys.all,
     updatesKeys.all,
   ],
@@ -214,7 +216,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     humanTouchKeys.all,
     cardTypesKeys.all,
     acceptanceFiguresKeys.all,
-    watchpointKeys.allStats,
+    watchpointKeys.cost,
     updatesKeys.all,
   ],
   app_setting: [
@@ -222,7 +224,6 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     queryKeys.keepAwake,
     queryKeys.offsiteBackup,
     queryKeys.agentSkill,
-    queryKeys.agentOs,
     queryKeys.cleanupReport,
     watchpointKeys.all,
     capacityKey,
@@ -329,7 +330,6 @@ export function exactInvalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   return id.success ? [conversationKeys.one(id.data)] : [];
 }
 
-/** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   if (isStateReport(event)) return [];
   // Evaluation progress and icon changes also use project.changed. Neither affects a setup scan.
@@ -387,9 +387,8 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
   // Kept across reconnects: a restarted daemon has the same database, so its log continues this seq.
   // A daemon on a wiped data dir starts over at 1; the UI then needs a reload to see its events.
   const lastSeq = useRef<number | null>(null);
-  const listener = useRef(onEvent);
-  useEffect(() => {
-    listener.current = onEvent;
+  const listener = useEffectEvent((event: DaemonEvent) => {
+    onEvent?.(event);
   });
 
   useEffect(() => {
@@ -448,7 +447,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
         if (context.success)
           writeWorkstreamContext(queryClient, context.data.workstreamId, context.data.percentage);
       }
-      listener.current?.(event);
+      listener(event);
       for (const heard of eventListeners) heard(event);
     }
 

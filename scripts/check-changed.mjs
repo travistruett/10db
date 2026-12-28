@@ -66,7 +66,8 @@ const RUST_DIR = 'apps/desktop/src-tauri/';
  * Files inside a package that the repo rule tests (tests/repo) read or run, so a change to one also
  * runs them: every manifest, Markdown file (AGENTS.md, CLAUDE.md, cited decisions), env file and
  * vitest or vite config, named ones such as vitest.delivery.config.ts too; the Tauri shell's config and Cargo files; the apps' e2e and scripts folders;
- * and the daemon tests that git-hook-variables.test.ts runs. Keep this in step with tests/repo.
+ * and the daemon tests that git-hook-variables.test.ts runs. Keep this in step with tests/repo. The rules
+ * that scan all daemon source (card deciders, checkout reads, card changes) are left to CI.
  */
 const READ_BY_REPO_TESTS = [
   /(^|\/)package\.json$/,
@@ -83,6 +84,8 @@ const READ_BY_REPO_TESTS = [
   // claude-tools-reviewed.test.ts reads the pin, the reviewed version and the listing.
   /^apps\/daemon\/src\/environment\/agent-pins\.ts$/,
   /^apps\/daemon\/src\/guard\/reviewed-tools(\.ts|\.listing\.json)$/,
+  // governance.test.ts holds the daemon's version at the manifest's.
+  /^apps\/daemon\/src\/version\.ts$/,
 ];
 
 /**
@@ -306,7 +309,8 @@ function reportSkipped(unreadable, toStderr = false) {
  */
 function changedFiles(base) {
   const all = new Set([
-    ...gitPaths(['diff', '--name-only', '-z', base]),
+    // Without rename detection, which would list only a moved file's new path and so not its old package.
+    ...gitPaths(['diff', '--name-only', '--no-renames', '-z', base]),
     ...gitPaths(['ls-files', '-z', '--others', '--exclude-standard']),
   ]);
   const unreadable = [...all].filter((f) => statOf(f) === 'unreadable');
@@ -314,8 +318,8 @@ function changedFiles(base) {
   const dropped = [];
   if (unreadable.length > 0) {
     const committed = new Set([
-      ...gitPaths(['diff', '--name-only', '-z', base, 'HEAD']),
-      ...gitPaths(['diff', '--name-only', '-z', '--cached', base]),
+      ...gitPaths(['diff', '--name-only', '--no-renames', '-z', base, 'HEAD']),
+      ...gitPaths(['diff', '--name-only', '--no-renames', '-z', '--cached', base]),
     ]);
     for (const file of unreadable) {
       if (committed.has(file)) continue;

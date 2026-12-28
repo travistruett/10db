@@ -1,5 +1,5 @@
 import { TOPIC_STARTER_NAMES, type ProjectId, type TopicRecommendation } from '@10db/contracts';
-import { Alert, Button, Group, Modal, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Alert, Button, Modal, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconMessage2, IconTag, type Icon } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
@@ -14,6 +14,7 @@ import {
 } from './topic-templates';
 import type { TopicIdea } from './topic-idea';
 import classes from './new-topic-modal.module.css';
+import { ModalActions } from '../../shell/modal-actions';
 
 function Option({
   icon: OptionIcon,
@@ -241,7 +242,7 @@ export function NewTopicModal({
             );
           })}
         </Section>
-        <Group justify="flex-end">
+        <ModalActions>
           <Button
             variant="default"
             disabled={held}
@@ -251,7 +252,7 @@ export function NewTopicModal({
           >
             Start From Scratch
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

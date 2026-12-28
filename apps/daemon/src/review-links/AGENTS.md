@@ -28,14 +28,14 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   logged. Test holds the road and calls `POST /check` until it is ok or 20 s have passed on the injected
   clock, 1 s apart; only the first call hashes a password, so only it reports `cpu_limit`. The door's 401
   is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. While every answer is 522 (a new tunnel
-  name Cloudflare's edge hasn't reached yet, for up to about a minute after Connect) it waits 60 s instead,
-  then answers `tunnel_not_reached`. `road-wait.ts` (`createRoadWatch`) holds that rule for Test and the
+  name Cloudflare's edge hasn't reached yet, for up to five minutes after Connect) it waits longer, then answers
+  `tunnel_not_reached`: 60 s for the window's Test, which holds a request open, and 330 s for the setup's own. `road-wait.ts` (`createRoadWatch`) holds that rule for Test and the
   links' road check alike. Connect is refused while a link row is
   neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
-- `router-setup.ts` (`createRouterSetup`; routes `/review-router/setup`, `this_mac` alone, the read included: it answers
-  the sign-in's address) is Set Up Review Links: `cloudflare-sign-in.ts` (OAuth with PKCE, back to
+- `router-setup.ts` (`createRouterSetup`; routes `/review-router/setup`, `this_mac` alone, since the sign-in comes back to
+  this Mac's localhost; the read included, as it answers the sign-in's address) is Set Up Review Links: `cloudflare-sign-in.ts` (OAuth with PKCE, back to
   `127.0.0.1:41976`), `cloudflare-account.ts` (finds the router, sets its key), then `connect` with `keyJustSet`, which tries a refused
   key again for a minute while it spreads, and a Test. The access token is in memory only: every way out revokes it, before
   the router hears anything. A failure carries Cloudflare's status and code, never its body
@@ -61,7 +61,7 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
     next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `SharedApps.start`,
     one write makes the generation Live, a hold on the road, `refresh()`, `PUT` generation 1, the road check (1 s
-    apart for 20 s on the clock, 60 s while it sees only 522, a new tunnel name's answer), Ready. A failure before Ready is
+    apart for 20 s on the clock, 330 s while it sees only 522, a new tunnel name's answer), Ready. A failure before Ready is
     Failed, cleaned up at once in order: the write, `refresh()`, the hold, `SharedApps.end`, the router told.
   - **Start Over** (`startOver`, `POST /review-links/:id/start-over`) gives a Ready or Broken link a fresh copy of the same
     snapshot, at the same address: the review commit is made once, since the link outlives its pass. One write takes the generation out of Live first, so a daemon that stops part way makes a
@@ -104,15 +104,13 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   `applyFeedbackAnswer` for `InboxService`'s `onFeedbackAnswerInWrite`). It is found by `detail.linkId` among open
   Feedback cards; a first note opens it (`inbox.opened`), later ones rewrite its title and `detail.notes` in place.
   Its title and body hold counts, the reviewer's name and the page label, never a note's words: `/inbox` is read by screens
-  and by the builder bridge's `list_inbox`, so words live only on `GET /review-links/:id/notes` (builder-only) and
+  and by an agent's `inbox` command, so words live only on `GET /review-links/:id/notes` (builder-only) and
   inside `reviewNotesFence` on a Send or Make Task. Make Task files one task parked in the Icebox (made if missing) with the page task's areas
   the project still has, the notes in a fence kept under `TASK_MESSAGE_MAX_CHARS` (the newest that fit, then a line
   saying how many more are on the card), and its id in `detail.taskFiled`; only the builder answers the card
   (`InboxAnswerRefused` otherwise). Dismiss and Make Task close every open note and leave the answer to say who
   decided. Either with no note left is a `ConflictError`. `feedbackForMessage` counts or resolves the
   card as the builder sends, and raises or recounts it if the runner refuses an undelivered message.
-  For earlier clients, `notesSent`
-  (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
   Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
   `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds a Ready snapshot, an Ended link, two notes and the card
   for the e2e.
@@ -148,5 +146,6 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and the
   app it serves). `/review-links` passes only `this_mac` and `device`. `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
   protected reads (`sandbox/protected-reads.ts`). `POST /review-router/connect`, `POST /review-router/test` and
-  `DELETE /review-router` refuse every principal but `this_mac`. The daemon holds no Cloudflare API token
+  `DELETE /review-router` do too; only the sign-in, `/review-router/setup`, is `this_mac`'s alone
+  (`docs/architecture/decisions/2026-12-26-a-paired-device-connects-review-links-and-keeps-the-mac-awake.md`). The daemon holds no Cloudflare API token
   (`docs/architecture/03-trust-boundaries.md` §4.15).

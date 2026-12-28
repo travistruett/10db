@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { BatchDto, TaskDto } from '@10db/contracts';
 import {
   archiveProject,
-  getAppSetting,
   getBatch,
   getBatchRow,
   insertBatch,
@@ -14,44 +13,30 @@ import {
   restoreProject,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { describe, expect, it } from 'vitest';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { onOrigin } from '../../test/delivery-worlds';
 import { SANDBOXED, waitFor } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import { createScheduler } from '../scheduler';
 import { leftOutCards } from './cards';
 import { raise } from './context';
-import { cuttingTasksKey } from './cutting-tasks';
 import {
   batchBranchName,
   createBatchStarter,
   createKeptWorkGate,
-  recoverBatches,
   resumeRestoredBatch,
   type DeliveryJobs,
 } from './index';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h);
 
 /** An open batch of one task with one commit on its branch. */
 async function openBatch(): Promise<BatchDto> {
@@ -181,7 +166,7 @@ describe('recoverBatches', () => {
 
   it('still raises its card when the cut again is refused for a real reason', async () => {
     h = createDeliveryHarness({}, { trigger: false });
-    const { cutting, task } = interruptedCut();
+    const { task } = interruptedCut();
     writeFileSync(join(h.repo, 'untracked.txt'), 'in the way\n');
     h.git$('add', 'untracked.txt');
     await recover();
@@ -192,7 +177,6 @@ describe('recoverBatches', () => {
     expect(listWorkstreams(h.store.db, {})).toMatchObject([
       { taskId: task.id, state: 'CANCELLED', batchId: null },
     ]);
-    expect(getAppSetting(h.store.db, cuttingTasksKey(cutting.id))).toBeUndefined();
   });
 
   it('closes the cut-interrupted card by itself once its task starts after the restart', async () => {
@@ -214,7 +198,6 @@ describe('recoverBatches', () => {
       id: card.id,
       detail: { resolution: { by: '10db', reason: 'Alpha started' } },
     });
-    expect(getAppSetting(h.store.db, cuttingTasksKey(cutting.id))).toBeUndefined();
   });
 
   it('fails an unfinished batch off its branch, launches nothing in it, and retries it once the branch is back', async () => {

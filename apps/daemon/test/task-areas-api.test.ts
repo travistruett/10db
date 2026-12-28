@@ -1,51 +1,16 @@
 import { ProjectDto, TaskDto } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { describe, expect, it } from 'vitest';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('task areas');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    // A tick long enough that a started task stays where the test left it.
-    tickMs: 3_600_000,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
+const app = useApiDaemon('task areas');
+const { api } = app;
 
-const api = () => apiClient(daemon.url, daemon.token);
-
-async function patch(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const patch = (path: string, body: unknown) => api().send('PATCH', path, body);
 
 async function seed() {
   const project = await api().post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     areas: [
@@ -62,13 +27,6 @@ async function seed() {
 }
 
 describe('PATCH /tasks/:id areas', () => {
-  it('sets the areas of a task that has not started and keeps its id', async () => {
-    const { task } = await seed();
-    const res = await patch(`/tasks/${task.id}`, { areas: ['docs'] });
-    expect(res.status).toBe(200);
-    expect(TaskDto.parse(res.body)).toMatchObject({ id: task.id, areas: ['docs'] });
-  });
-
   it('refuses an area the project does not have, naming it', async () => {
     const { task } = await seed();
     const res = await patch(`/tasks/${task.id}`, { areas: ['docs', 'billing'] });

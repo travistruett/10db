@@ -1,26 +1,13 @@
 import { GoalDto, GoalStatus, listReachSearch } from '@10db/contracts';
 import { z } from 'zod';
 import { isOption } from './command-arguments';
+import { read } from './checked-call';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { GoalListView, TaskView } from './api-views';
 import { parkedOf } from './parked';
 import { onlyProjectByRef } from './project-ref';
-
-async function read<S extends z.ZodType>(
-  deps: CommandDeps,
-  path: string,
-  schema: S,
-): Promise<z.output<S>> {
-  const parsed = schema.safeParse(await deps.api('GET', path));
-  if (!parsed.success) {
-    throw new TendbError(
-      `GET ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
 
 /** A status as the Factory view says it: `not_started` reads "not started". */
 const statusWords = (status: string): string => status.replaceAll('_', ' ');

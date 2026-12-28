@@ -1,12 +1,12 @@
 import { ActionIcon, Anchor, Button, Text, Tooltip } from '@mantine/core';
 import { IconGitPullRequest } from '@tabler/icons-react';
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { isTauri, openInBrowser } from '../../desktop/tauri';
 
 /**
  * A link out of the app: a new tab in a browser, the default browser in the desktop app. The desktop
- * app opens only the sites its opener allows (GitHub, Artificial Analysis and, for the Gatekeeper card, the Developer Tools pane here); for any other address it
- * says so, and the card keeps the URL in its text.
+ * app opens only the sites its opener allows (`src-tauri/capabilities/default.json`); for any other
+ * address it says so, and the card keeps the URL in its text.
  */
 export function ExternalLink({
   url,
@@ -16,6 +16,7 @@ export function ExternalLink({
   icon,
   asButton = false,
   buttonSize,
+  style,
 }: {
   readonly url: string;
   readonly label: string;
@@ -28,6 +29,8 @@ export function ExternalLink({
   readonly asButton?: boolean;
   /** The button's size; Mantine's default when unset. */
   readonly buttonSize?: 'xs' | 'sm';
+  /** How the text link wraps where it stands. */
+  readonly style?: CSSProperties;
 }) {
   const [openFailure, setOpenFailure] = useState<string | null>(null);
   const open = (event: MouseEvent<HTMLAnchorElement>): void => {
@@ -62,6 +65,7 @@ export function ExternalLink({
           rel="noreferrer"
           size={size}
           underline={inText ? 'always' : 'hover'}
+          {...(style === undefined ? {} : { style })}
           onClick={open}
         >
           {label}

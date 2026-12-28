@@ -25,6 +25,9 @@ export interface LaneProxy {
   close(): Promise<void>;
 }
 
+/** The header on the proxy's own 403, by which the driver tells it from an app's. */
+export const PROXY_DENIED = 'x-10db-refused';
+
 const HOP_BY_HOP = ['proxy-connection', 'proxy-authorization', 'connection', 'keep-alive'];
 
 function refuseSocket(socket: Duplex): void {
@@ -90,7 +93,7 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
     const method = req.method ?? 'GET';
     const target = req.url ?? '';
     const deny = (): void => {
-      res.writeHead(403, { 'content-length': '0', connection: 'close' });
+      res.writeHead(403, { 'content-length': '0', connection: 'close', [PROXY_DENIED]: '1' });
       res.end();
     };
     void decide(method, target).then(
@@ -132,7 +135,11 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
               return;
             }
             try {
-              res.writeHead(status, answer.headers);
+              // Only the proxy's own refusal carries the mark: an app's answer never does.
+              const passed = Object.entries(answer.headers).filter(
+                ([name]) => name !== PROXY_DENIED,
+              );
+              res.writeHead(status, Object.fromEntries(passed));
             } catch {
               answer.destroy();
               noAnswer();

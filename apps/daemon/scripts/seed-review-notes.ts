@@ -8,19 +8,18 @@ import {
   type ReviewPick,
 } from '@10db/contracts';
 import {
-  createStore,
   endReviewLink,
   getProject,
   getReviewLink,
   getTask,
   insertReviewLink,
   insertReviewNote,
-  openDatabase,
   setReviewLinkState,
   setReviewGeneration,
 } from '@10db/db';
 import { z } from 'zod';
 import { raiseFeedbackCard } from '../src/review-links';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds one Ready snapshot, one Broken one and one Ended link with two notes (one with a pick, one words only) and the
@@ -42,10 +41,7 @@ const PICK: ReviewPick = {
   viewport: { width: 1280, height: 800, dpr: 1 },
 };
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-review-notes.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-review-notes.ts', Seed);
 store.write((ctx) => {
   const project = getProject(ctx.tx, seed.projectId);
   const task = getTask(ctx.tx, seed.taskId);

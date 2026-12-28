@@ -134,6 +134,7 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
     <>
       {header}
       <Stack gap="lg">
+        {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
         <SettingsCard title="What Comes Along">
           {TRUST_PAGE_ROWS.map((row) => (
             <SettingRow

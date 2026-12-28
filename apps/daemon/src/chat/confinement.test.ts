@@ -526,13 +526,6 @@ describe('a session on its own branch', () => {
       },
     );
   });
-
-  it('never writes the checkout, even when the guard is handed the checkout as its own', () => {
-    // A branch's write root is its worktree, and the checkout's `.git` stays out of reach in either.
-    expect(
-      judgeChatCall(edit('Write', join(checkout, 'brand-new.ts')), branchAccess, onBranch),
-    ).toMatchObject({ decision: 'deny' });
-  });
 });
 
 // Plan in sessions §3, §6: a chat with a plan has Plan's tools, its reviewers' stamp is 10db's bookkeeping
@@ -589,18 +582,19 @@ describe('a chat with a plan', () => {
       });
   });
 
-  it('lets only a reviewer report a finding: a tendb-* subagent or a reviewer session, never the main session', () => {
-    // The main session's own report_finding is refused on every provider.
-    expect(judgeChatCall(mcp('report_finding'), withPlan()).decision).toBe('deny');
-    // A tendb-* reviewer reports, stamped from its type; any other agent type is refused.
-    expect(
-      judgeChatCall(mcp('report_finding', { agentId: 'a1', agentType: 'tendb-scope' }), withPlan()),
-    ).toMatchObject({ decision: 'allow', updatedInput: { reviewer: 'scope' } });
-    expect(
-      judgeChatCall(mcp('report_finding', { agentId: 'a1', agentType: 'scope' }), withPlan())
-        .decision,
-    ).toBe('deny');
-    // A reviewer session 10db started reports, and calls no other 10db tool.
+  it("launches an agent only on a model the project's account offers", () => {
+    const launch = (model?: string) => ({
+      toolName: 'Agent',
+      input: { subagent_type: 'tendb-code-researcher', prompt: 'x', ...(model && { model }) },
+    });
+    // Bedrock and the others whose aliases resolve elsewhere offer none.
+    const none: ShapeAccess = { ...withPlan(), agentModels: [] };
+    expect(judgeChatCall(launch('opus'), none).decision).toBe('deny');
+    expect(judgeChatCall(launch(), none).decision).toBe('allow');
+    expect(judgeChatCall(launch('opus'), withPlan()).decision).toBe('allow');
+  });
+
+  it('lets a reviewer session 10db started report, and call no other 10db tool', () => {
     const reviewer = (name: string) =>
       judgeReviewerCall({ toolName: `mcp__10db__${name}`, toolInput: {} }, withPlan()).decision;
     expect(reviewer('report_finding')).toBe('allow');

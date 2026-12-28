@@ -1,6 +1,5 @@
 import {
   AnsweredFrom,
-  BatchState,
   CARD_ANSWERED_FROM,
   CARD_RELEASED_WORKSTREAMS,
   ReleasedWorkstreams,
@@ -16,6 +15,7 @@ import {
   type ProjectId,
   type TaskId,
   type WorkstreamId,
+  FINISHED_BATCH_STATES,
 } from '@10db/contracts';
 import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import * as schema from '../schema';
@@ -26,13 +26,6 @@ import type { DbReader } from './store';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
-
-/** A batch in one of these states never runs anything again, so its failed runs can't be retried. */
-const FINISHED_BATCH_STATES: readonly BatchState[] = [
-  BatchState.Shipped,
-  BatchState.Closed,
-  BatchState.Abandoned,
-];
 
 /** A half-open span of time in epoch milliseconds. */
 interface Span {
@@ -92,55 +85,44 @@ function isFailureCard(card: CardRow): boolean {
   return card.kind === InboxKind.Flag && isFailedRunCard(card);
 }
 
+/** One lookup per entity type, so each is served by the (entity_type, entity_id, type) index. */
+function eventsOf(db: DbReader, entityType: string, type: EventType, entityIds: readonly string[]) {
+  return entityIds.length === 0
+    ? []
+    : db
+        .select({
+          entityId: schema.events.entityId,
+          data: schema.events.data,
+          at: schema.events.at,
+        })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.entityType, entityType),
+            eq(schema.events.type, type),
+            inArray(schema.events.entityId, [...entityIds]),
+          ),
+        )
+        .orderBy(asc(schema.events.seq))
+        .all();
+}
+
 /**
  * When each card stopped being open: its first change away from OPEN. A card that is still open
  * runs to `nowMs`; one whose change was never logged ends at its last update.
  */
 function openSpans(db: DbReader, cards: readonly CardRow[], nowMs: number): Map<string, Span> {
+  const ids = cards.map((c) => c.id);
   const closedAt = new Map<string, number>();
-  if (cards.length > 0) {
-    const events = db
-      .select({ entityId: schema.events.entityId, data: schema.events.data, at: schema.events.at })
-      .from(schema.events)
-      .where(
-        and(
-          eq(schema.events.entityType, 'inbox'),
-          eq(schema.events.type, EventType.InboxChanged),
-          inArray(
-            schema.events.entityId,
-            cards.map((c) => c.id),
-          ),
-        ),
-      )
-      .orderBy(asc(schema.events.seq))
-      .all();
-    for (const event of events) {
-      if (event.data['state'] !== InboxState.Open && !closedAt.has(event.entityId))
-        closedAt.set(event.entityId, Date.parse(event.at));
-    }
+  for (const event of eventsOf(db, 'inbox', EventType.InboxChanged, ids)) {
+    if (event.data['state'] !== InboxState.Open && !closedAt.has(event.entityId))
+      closedAt.set(event.entityId, Date.parse(event.at));
   }
   // A card 10db held back for a while was the builder's from the moment it went to them, not from its creation.
   const toBuilderAt = new Map<string, number>();
-  if (cards.length > 0) {
-    const triaged = db
-      .select({ entityId: schema.events.entityId, data: schema.events.data, at: schema.events.at })
-      .from(schema.events)
-      .where(
-        and(
-          eq(schema.events.entityType, 'inbox'),
-          eq(schema.events.type, EventType.InboxTriaged),
-          inArray(
-            schema.events.entityId,
-            cards.map((c) => c.id),
-          ),
-        ),
-      )
-      .orderBy(asc(schema.events.seq))
-      .all();
-    for (const event of triaged) {
-      if (event.data['toBuilder'] === true && !toBuilderAt.has(event.entityId))
-        toBuilderAt.set(event.entityId, Date.parse(event.at));
-    }
+  for (const event of eventsOf(db, 'inbox', EventType.InboxTriaged, ids)) {
+    if (event.data['toBuilder'] === true && !toBuilderAt.has(event.entityId))
+      toBuilderAt.set(event.entityId, Date.parse(event.at));
   }
   const out = new Map<string, Span>();
   for (const card of cards) {
@@ -162,19 +144,7 @@ function stateSpans(
   nowMs: number,
 ): Map<string, Span[]> {
   const out = new Map<string, Span[]>();
-  if (ids.length === 0) return out;
-  const events = db
-    .select({ entityId: schema.events.entityId, data: schema.events.data, at: schema.events.at })
-    .from(schema.events)
-    .where(
-      and(
-        eq(schema.events.entityType, 'workstream'),
-        eq(schema.events.type, EventType.WorkstreamChanged),
-        inArray(schema.events.entityId, [...ids]),
-      ),
-    )
-    .orderBy(asc(schema.events.seq))
-    .all();
+  const events = eventsOf(db, 'workstream', EventType.WorkstreamChanged, ids);
   const since = new Map<string, number>();
   for (const event of events) {
     const at = Date.parse(event.at);
@@ -207,33 +177,15 @@ function retryEnds(db: DbReader, ids: readonly WorkstreamId[]): Map<string, numb
     .from(schema.workstreams)
     .where(inArray(schema.workstreams.id, [...ids]))
     .all();
-  // One lookup per entity type, so each is served by the (entity_type, entity_id, type) index.
-  const eventsOf = (entityType: string, type: EventType, entityIds: readonly string[]) =>
-    entityIds.length === 0
-      ? []
-      : db
-          .select({
-            entityId: schema.events.entityId,
-            data: schema.events.data,
-            at: schema.events.at,
-          })
-          .from(schema.events)
-          .where(
-            and(
-              eq(schema.events.entityType, entityType),
-              eq(schema.events.type, type),
-              inArray(schema.events.entityId, [...entityIds]),
-            ),
-          )
-          .orderBy(asc(schema.events.seq))
-          .all();
   const events = [
     ...eventsOf(
+      db,
       'task',
       EventType.TaskChanged,
       rows.map((r) => r.taskId),
     ),
     ...eventsOf(
+      db,
       'batch',
       EventType.BatchUpdated,
       rows.flatMap((r) => (r.batchId === null ? [] : [r.batchId])),
@@ -426,7 +378,6 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
       watchpoint: byKind[InboxKind.Watchpoint],
       cards: total,
       fromRecords: fromRecord.filter((c) => dayKey(Date.parse(c.createdAt)) === day).length,
-      tasksRan,
       cardsPerTask: tasksRan === 0 ? null : total / tasksRan,
       waitingMinutes: waiting.get(day) ?? 0,
       failedMinutes: failed.get(day) ?? 0,

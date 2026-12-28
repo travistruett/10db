@@ -92,15 +92,7 @@ export function PreviewPanel({
             <LaneBar items={lane.items} span={span} />
             <Box component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
               {lane.items.map((item) => (
-                <Group
-                  component="li"
-                  key={item.key}
-                  gap={6}
-                  wrap="nowrap"
-                  justify="space-between"
-                  data-key={item.key}
-                  data-critical={item.critical ? 'true' : 'false'}
-                >
+                <Group component="li" key={item.key} gap={6} wrap="nowrap" justify="space-between">
                   <Text size="xs" truncate="end">
                     {item.title}
                   </Text>

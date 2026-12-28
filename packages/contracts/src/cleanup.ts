@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-/** What 10db's cleanup removed. */
 export const CleanupKind = {
   /** A finished or dropped batch's worktree folder. */
   Worktree: 'worktree',
@@ -11,7 +10,6 @@ export const CleanupKind = {
 } as const;
 export type CleanupKind = (typeof CleanupKind)[keyof typeof CleanupKind];
 
-/** One thing cleanup removed. */
 export const CleanupItem = z.object({
   kind: z.enum(CleanupKind),
   /** The folder's or backup's path, or the branch's name. */

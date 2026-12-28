@@ -14,6 +14,7 @@ import { RaisedPanel } from '../../shell/raised-panel';
 import { fromNow, absoluteTime } from '../../shell/relative';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
+import { StackingTable } from '../../shell/record-table';
 
 const PLATFORM_LABEL: Readonly<Record<DevicePlatform, string>> = {
   [DevicePlatform.Android]: 'Android',
@@ -87,7 +88,7 @@ export function DevicesSection() {
       ) : null}
       {rows.length > 0 ? (
         <RaisedPanel>
-          <Table.ScrollContainer minWidth={DEVICES_MIN_WIDTH}>
+          <StackingTable minWidth={DEVICES_MIN_WIDTH}>
             <Table verticalSpacing="sm" horizontalSpacing="md">
               <Table.Thead>
                 <Table.Tr>
@@ -100,7 +101,7 @@ export function DevicesSection() {
               <Table.Tbody>
                 {rows.map((device) => (
                   <Table.Tr key={device.id}>
-                    <Table.Td>
+                    <Table.Td data-lead="">
                       <Text size="sm" fw={500}>
                         {device.label}
                       </Text>
@@ -108,12 +109,12 @@ export function DevicesSection() {
                         {PLATFORM_LABEL[device.platform]}
                       </Text>
                     </Table.Td>
-                    <Table.Td>
+                    <Table.Td data-label={DEVICE_COLUMNS.paired.title}>
                       <Text size="sm" title={absoluteTime(device.createdAt)}>
                         {dayjs(device.createdAt).format('MMM D')}
                       </Text>
                     </Table.Td>
-                    <Table.Td>
+                    <Table.Td data-label={DEVICE_COLUMNS.lastUsed.title}>
                       <Text size="sm">
                         {device.lastUsedAt === null ? 'Never' : fromNow(device.lastUsedAt)}
                       </Text>
@@ -136,7 +137,7 @@ export function DevicesSection() {
                 ))}
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>
+          </StackingTable>
         </RaisedPanel>
       ) : null}
       <ConfirmModal
@@ -158,7 +159,7 @@ export function DevicesSection() {
           });
         }}
       >
-        {`${revoking?.label ?? 'This device'} loses access to ${host === null ? "this Mac's" : `${host.name}'s`} 10db at once. It can pair again with a new code.`}
+        {`${revoking?.label ?? 'This device'} loses access to ${host === null ? "this Mac's" : `${host.name}'s`} 10db at once. It can pair again with a new code. If you lost it, also look for a device here, or a link or link service in Remote Access, that you didn't add.`}
       </ConfirmModal>
     </Stack>
   );

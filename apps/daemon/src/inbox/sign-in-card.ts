@@ -1,18 +1,14 @@
 import {
   cardType,
   CardType,
-  isCardType,
   AreaRole,
   BuilderOwns,
-  CARD_DECIDER,
   CARD_OPENS,
-  CARD_OWNS,
   clipText,
   CardDecider,
   DecisionRule,
   Delivery,
   InboxKind,
-  InboxState,
   isBuilderCard,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
@@ -36,8 +32,6 @@ import {
   getProject,
   getTask,
   insertTask,
-  listInbox,
-  updateInboxItem,
   type DbReader,
   type Json,
   type WriteContext,
@@ -50,6 +44,10 @@ import { fitSentence, fitTitle, nameIn } from './card-words';
 import { postNotice } from './notice';
 
 const RESOLVED = 'The dev login signed the picture browser in';
+const CLOSES_WHEN_SIGNED_IN = {
+  by: 'withdrawn',
+  when: "the project's dev login signs the picture browser in (picture-sign-in)",
+} as const;
 
 /** The fold key of a project's card for a failed picture sign-in; one per project. */
 export function pictureSignInFoldKey(projectId: ProjectId): string {
@@ -89,7 +87,6 @@ const SIGN_IN_CONTRACT =
 /** The task the open card says is setting the project's sign-in up, while that task is still open. */
 export function signInSetupTaskOf(db: DbReader, projectId: ProjectId): TaskId | null {
   const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const named = TaskId.safeParse(card?.detail?.[SIGN_IN_SETUP_TASK]);
   if (!named.success) return null;
   return getTask(db, named.data).status === TaskStatus.Open ? named.data : null;
@@ -120,7 +117,6 @@ type CannotWords = z.infer<typeof CannotWords>;
  */
 function standingCannotWords(db: DbReader, project: ProjectDto): CannotWords | null {
   const card = findOpenByFoldKey(db, project.id, pictureSignInFoldKey(project.id));
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const words = CannotWords.safeParse(card?.detail?.[SIGN_IN_CANNOT]);
   if (!words.success) return null;
   const same =
@@ -146,7 +142,6 @@ function refusalFor(
   const about = { appUrl: project.appUrl, devLoginCommand: project.devLoginCommand };
   if (failure.refused !== undefined)
     return { ...about, reason: failure.refused, fingerprint: failure.fingerprint ?? null };
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const kept = Refusal.safeParse(standing);
   if (!kept.success) return null;
   const holds =
@@ -237,19 +232,13 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
       : failure.repairLine;
   const refused = refusalFor(failure, project, standing?.[SIGN_IN_REPAIR_REFUSED]);
   // A setup task that ended leaves its last try on the card; a later failed check keeps it.
-  const lastTry = SignInSetupTry.safeParse(
-    findOpenByFoldKey(deps.state.db, failure.projectId, pictureSignInFoldKey(failure.projectId))
-      ?.detail?.[SIGN_IN_LAST_TRY],
-  );
+  const lastTry = SignInSetupTry.safeParse(standing?.[SIGN_IN_LAST_TRY]);
   deps.inbox.flag({
     projectId: failure.projectId,
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(
       `${nameIn(project.name)}'s pictures can't sign in${offer.options === undefined ? '' : '. Set it up?'}`,
@@ -300,10 +289,7 @@ export function raiseNoSignInOffer(deps: CardDeps, projectId: ProjectId): void {
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(
       `${nameIn(project.name)}'s pictures have no sign-in${offer.options === undefined ? '' : '. Set one up?'}`,
@@ -405,7 +391,6 @@ export function startSignInRepair(
     ]),
   );
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId,
     taskId: task.id,
     key: `sign-in-repair:${task.id}`,
@@ -441,7 +426,6 @@ const SIGN_IN_REPAIR_WHY = 'signInRepairWhy';
 /** What the open setting-up card says of why 10db started its task by itself; none for a task the builder started. */
 function repairWhy(db: DbReader, projectId: ProjectId): string[] {
   const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const why = z.array(z.string()).safeParse(card?.detail?.[SIGN_IN_REPAIR_WHY]);
   return why.success ? why.data : [];
 }
@@ -477,10 +461,7 @@ function settingUpCard(
     workstreamId: null,
     tier: CardTier.Status,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByRule(),
     title: fitTitle(`10db is setting up ${nameIn(project.name)}'s picture sign-in`),
     body: [SETTING_UP_BODY(title), ...why, ...(attempt === null ? [] : tryLines(attempt))].join(
@@ -497,31 +478,6 @@ function settingUpCard(
     refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   };
-}
-
-/**
- * Turns, once at start, each open setting-up card of an earlier daemon into the status it is now, in place:
- * the same row, so the card still names the task that is setting the sign-in up. Returns how many it turned.
- */
-export function turnSettingUpCardsToStatus(state: StateStore): number {
-  return state.write((ctx) => {
-    let turned = 0;
-    for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
-      if (item.kind !== InboxKind.Flag || !isCardType(item, CardType.SigningInSetup)) continue;
-      if (item.detail?.[SIGN_IN_SETUP_TASK] === undefined || !isBuilderCard(item)) continue;
-      const rest = Object.fromEntries(
-        Object.entries(item.detail).filter(([key]) => key !== CARD_OWNS),
-      );
-      updateInboxItem(ctx, item.id, {
-        tier: 'status',
-        decider: CardDecider.Rule,
-        options: [],
-        detail: { ...rest, [CARD_DECIDER]: CardDecider.Rule },
-      });
-      turned += 1;
-    }
-    return turned;
-  });
 }
 
 /** Keeps the setup task's last failed try on its card, masked, for the card that says why it ended. */
@@ -562,7 +518,6 @@ export function settleEndedSignInSetup(
     pictureSignInFoldKey(task.projectId),
   );
   if (card?.detail?.[SIGN_IN_SETUP_TASK] !== taskId) return;
-  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const attempt = SignInSetupTry.safeParse(card.detail[SIGN_IN_LAST_TRY]);
   const project = getProject(deps.state.db, task.projectId);
   const offered = offerOptions(project).options !== undefined;
@@ -571,10 +526,7 @@ export function settleEndedSignInSetup(
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(
       `Setting up ${nameIn(project.name)}'s sign-in did not work${offered ? '. Try again?' : ''}`,
@@ -664,10 +616,7 @@ export function cannotSignInCard(
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`10db can't sign in to ${nameIn(project.name)}'s app for pictures`),
     brief: {

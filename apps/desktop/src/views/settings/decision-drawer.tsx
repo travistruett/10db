@@ -8,7 +8,7 @@ import type {
 import { Badge, Stack, Switch, Text, Title } from '@mantine/core';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import type { ReactNode } from 'react';
-import { DaemonRequestError } from '../../daemon/client';
+import { PatchError } from './patch-error';
 import { usePatchJudge } from '../../daemon/judge-queries';
 import { DECISIONS, DecisionMode } from './decision-catalogue';
 import { DecisionModelPicker } from './decision-model-picker';
@@ -120,13 +120,7 @@ function DrawerBody({
           patch.mutate({ decisions: { [decision]: { enabled: event.currentTarget.checked } } });
         }}
       />
-      {patch.isError ? (
-        <Text size="xs" c="red" role="alert">
-          {patch.error instanceof DaemonRequestError
-            ? patch.error.message
-            : "Couldn't reach the daemon."}
-        </Text>
-      ) : null}
+      {patch.isError ? <PatchError error={patch.error} /> : null}
       <Section title="Model">
         <DecisionModelPicker decisions={[decision]} status={status} disabled={disabled} />
       </Section>

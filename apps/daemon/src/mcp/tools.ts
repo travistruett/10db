@@ -1,5 +1,6 @@
 import type { InboxItemId } from '@10db/contracts';
 import {
+  agentAnswererOf,
   ASSUMED_OPTION_DETAIL,
   AreaRole,
   cardTitleFor,
@@ -11,10 +12,12 @@ import {
   decisionDetail,
   EventType,
   InvalidError,
+  NO_TAGS,
   isParkChoice,
   PARK_TASK_OPTION,
   blockingFindings,
   findingsRefusal,
+  FollowUpHarm,
   KnowledgeKindFilter,
   MAX_FOLLOW_UPS,
   MAX_STEP_FINDINGS,
@@ -40,6 +43,7 @@ import {
   RigorSource,
   rigorTitle,
   StepRole,
+  TaskFiledBy,
   TaskStatus,
   ToolAccess,
   JudgeKind,
@@ -61,11 +65,13 @@ import {
   type TaskMessageId,
   type TaskDto,
   type WorkstreamId,
+  keptRoute,
+  pageAreaRoutes,
+  firstFew,
 } from '@10db/contracts';
 import {
   addPrerequisite,
   activeClaims,
-  countStepToolOps,
   dependencyWaits,
   findOpenProposalCard,
   findToolOp,
@@ -83,12 +89,14 @@ import {
   getTask,
   getWorkstream,
   getWorkstreamRow,
+  listTaskAttachments,
   onboardingProjectOf,
   insertDecision,
   insertDeviation,
   insertEvidence,
   insertHandoff,
   insertFollowUpTask,
+  insertAssumption,
   insertInboxItem,
   insertProposal,
   insertSource,
@@ -128,8 +136,11 @@ import {
   type Json,
   type TaskScope,
 } from '@10db/db';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { z } from 'zod';
+import { placedAttachments } from '../attachments';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
   baseConflictFilingRefusal,
@@ -146,13 +157,12 @@ import {
 } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { judgeToolUse, type ProtectedPath } from '../guard';
+import { judgeToolUse, projectScopedHazards, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
-import { projectScopedHazards, type SetupHandOver } from '../copy-setup';
+import { withPlacedPaths } from '../plan-record';
 import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
-  CardTier,
   carriesKinds,
   closeCardAsFiled,
   createLanePrerequisite,
@@ -171,6 +181,7 @@ import {
   proposalBrief,
   proposalCardBody,
   NEEDS_FILES_REASON,
+  NO_HARM_NOTE,
   proposalFiling,
   proposalOptions,
   proposalOwns,
@@ -181,12 +192,12 @@ import {
   taskFieldsFromProposal,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
-import { principleHit, proposePrinciple } from '../knowledge';
+import { areasWithin, principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
-import { keptRoute, pageAreaRoutes, pictureCoverage, taskInLocalCopy } from '../pictures';
+import { pictureCoverage, taskInLocalCopy } from '../pictures';
 import { needsPageStory, picturesTaken, unprovenStories } from './page-story';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
@@ -199,6 +210,7 @@ import {
   type ClaimResult,
   type SharedGrant,
 } from './claim-wait';
+import { builderAskedFor } from './builder-asked';
 import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
@@ -226,13 +238,19 @@ import type { ReviewerRuns } from '../shape';
 import type { SecondOpinionRuns } from '../second-opinion';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
-import { recordAssumption, unassumedQuestionOf } from '../assumptions';
+import { unassumedQuestionOf } from '../assumptions';
 import { ASSUMED_NOTE, HOLD_NOTE, type AwayLane } from '../trust';
 
 /** A lane's own words for the park choice. */
 const PARK_WORDS = /^park (this|the) task$/i;
 /** A choice's label that says picking it creates a prerequisite. */
 const CREATES_PREREQUISITE = /^(create|file|add)\b.*\bprerequisite\b/i;
+
+/** A refused field's message behind its path, so that "Too big" says of what; some messages name theirs already. */
+function fieldMessage({ path, message }: z.core.$ZodIssue): string {
+  const field = path.join('.');
+  return field === '' || message.startsWith(`${field}: `) ? message : `${field}: ${message}`;
+}
 
 /** What a lane is told once its prerequisite is a task: it waits on it, rather than asking anyone. */
 function waitOnNote(task: Pick<TaskDto, 'id' | 'title'>): string {
@@ -361,7 +379,7 @@ export interface McpDeps {
   /** The tools of a chat's session; absent, such a session is refused. */
   readonly chatTools?: ChatToolsFor;
   /** The Linear reporter's tool, offered only to a session of its own. */
-  readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
+  readonly reporter?: Pick<LinearReporter, 'reportPost'>;
   /** A Radar run's tool, offered only to a session of its own. */
   readonly radar?: RadarSessionTools;
   /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
@@ -377,8 +395,6 @@ export interface McpDeps {
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
-  /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
-  readonly copySetup?: SetupHandOver;
   /**
    * `prove_app` and `cannot_work_out` for the lane of a workstream (`onboardingTools` over the onboarding run);
    * none for any other lane. Absent, no lane is offered them.
@@ -386,10 +402,12 @@ export interface McpDeps {
   readonly onboardingTools?: (workstreamId: WorkstreamId) => ReturnType<typeof onboardingTools>;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
-  /** Each lane session's browser; absent, a lane is not offered the browser tools. */
+  /** Each lane's and chat session's browser; absent, none is offered the browser tools. */
   readonly laneBrowser?: {
     readonly browsers: LaneBrowsers;
     sessionOf(sessionId: SessionId): LaneBrowserSession | undefined;
+    /** Why a session offered the tools has no browser, in the sentence each answers; absent, it has one or none. */
+    whyNot?(sessionId: SessionId): string | undefined;
   };
 }
 
@@ -453,10 +471,8 @@ function handedInstruction(
 ): string | null {
   if (handed.paths.length === 0) return null;
   const title = getTask(db, getWorkstream(db, handed.from).taskId).title;
-  const listed = handed.paths.slice(0, HANDED_LISTED).join(', ');
-  const more = handed.paths.length - HANDED_LISTED;
-  const rest = more > 0 ? ` and ${String(more)} more` : '';
-  return `Task "${title}" held this claim before you and left uncommitted edits in it: ${listed}${rest}. They are still that task's: leave them as they are and don't commit them; 10db doesn't count them as your changes. A file among them that is your own, or that your change must edit, is yours to commit.`;
+  const listed = firstFew(handed.paths, HANDED_LISTED);
+  return `Task "${title}" held this claim before you and left uncommitted edits in it: ${listed}. They are still that task's: leave them as they are and don't commit them; 10db doesn't count them as your changes. A file among them that is your own, or that your change must edit, is yours to commit.`;
 }
 
 /**
@@ -493,23 +509,32 @@ export type ToolHandlers = { [K in McpToolName]: (input: In<K>) => Promise<Out<K
 
 /**
  * How many tasks the workstream's current step has filed with no person involved: its file_follow_up
- * calls, and its propose calls that 10db filed to the Icebox itself (a card or a principle has no
- * taskId). The two share MAX_FOLLOW_UPS; a replayed opId is one record, so it counts once.
+ * calls, and its propose calls that 10db filed to the Icebox itself (a card, a principle or a call that
+ * named no harm has no taskId). The two share MAX_FOLLOW_UPS; a replayed opId is one record, so it counts once.
  * complete_step files no task: a review's findings and followUps are stored on its result.
  */
 function stepFilings(
-  db: Parameters<typeof countStepToolOps>[0],
-  ws: Parameters<typeof countStepToolOps>[1],
+  db: Parameters<typeof listStepToolOpResults>[0],
+  ws: Parameters<typeof listStepToolOpResults>[1],
 ): number {
-  const proposed = listStepToolOpResults(db, ws, McpToolName.Propose).filter(
-    (result) =>
-      typeof result === 'object' &&
-      result !== null &&
-      !Array.isArray(result) &&
-      typeof result['taskId'] === 'string',
-  ).length;
-  return proposed + countStepToolOps(db, ws, McpToolName.FileFollowUp);
+  return [McpToolName.Propose, McpToolName.FileFollowUp]
+    .flatMap((tool) => listStepToolOpResults(db, ws, tool))
+    .filter(
+      (result) =>
+        typeof result === 'object' &&
+        result !== null &&
+        !Array.isArray(result) &&
+        typeof result['taskId'] === 'string',
+    ).length;
 }
+
+/** How a filed follow-up's description names its harm, before what the lane saw. */
+const HARM_LINES: Readonly<Record<Exclude<FollowUpHarm, 'none'>, string>> = {
+  [FollowUpHarm.Broken]: 'Broken today:',
+  [FollowUpHarm.LostWork]: 'Loses work or data:',
+  [FollowUpHarm.Security]: 'Security hole:',
+  [FollowUpHarm.Overspend]: 'Spends past a limit:',
+};
 
 const CATEGORY_LIST = Object.values(QuestionCategory)
   .map((c) => `${c} (${QUESTION_CATEGORY_HINTS[c].hint} ${QUESTION_CATEGORY_HINTS[c].covers})`)
@@ -520,16 +545,16 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   get_context:
     'Your context pack: the task, acceptance criteria, your claims, the latest handoff, any answer waiting for you, and relevant decisions.',
   find_knowledge:
-    'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Returns an explicit empty result when nothing matches.',
+    'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Set about to a folder or file to get only the records about that place, not the ones for the whole project. Returns an explicit empty result when nothing matches.',
   ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. When the builder already answered this very question, the call can return their answer instead, with assumed false: follow it over your assume. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
   record_decision:
-    'Record a routine engineering decision you made within your authority, with its rationale.',
+    'Record a routine engineering decision you made within your authority, with its rationale. Name the parts of the repository it is about, so later sessions working there are told of it.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Set needsBuilder instead when what is missing is the builder's to make (a plan, a spec, a product decision): 10db files nothing and asks the builder on one card. A prerequisite asked by a task that is itself one 10db filed, or one naming what a task in its chain already needs, goes to that card too; either way the note says so, and you finish what doesn't depend on it, commit and end your turn. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card never reaches the builder: 10db files it to the Icebox itself, naming your task, when `harm` names one or `builderAsked` quotes the builder asking for it, and files nothing otherwise (the note says so; name it in your final message instead). Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Set needsBuilder instead when what is missing is the builder's to make (a plan, a spec, a product decision): 10db files nothing and asks the builder on one card. A prerequisite asked by a task that is itself one 10db filed, or one naming what a task in its chain already needs, goes to that card too; either way the note says so, and you finish what doesn't depend on it, commit and end your turn. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
-    'File work that does not fit this task as a separate task in the Icebox column, naming this task in its description. Use it when a design or docs change would grow past about 300 lines: stop at a coherent point and file each remaining section. One call per task; the builder decides when it starts. A step can file at most 10 (MAX_FOLLOW_UPS), counting small proposals 10db files by itself; after that the call is refused.',
+    "File a problem you found that is not this task's to fix, as a separate task in the Icebox column naming this task. Only for something broken a person would notice, lost work or data, a security hole, or spending past a limit: set `harm`, and in `evidence` what goes wrong and how you know. Nothing else becomes a task, unless the builder asked you for it (quote them in `builderAsked`): with harm `none` 10db files nothing and says so. Name such things (doc wording, a missing test, a measurement, a refactor, a section left out, a race nobody has seen) in one line of your final message, or in a review step's findings with blocking false. One call per problem; the builder decides when it starts. A step can file at most 10 (MAX_FOLLOW_UPS), counting small proposals 10db files by itself; after that the call is refused.",
   request_claim:
     'Ask for an additional area or hazard claim before editing files in it. When another task holds it, this waits until it frees and returns granted: true, so do not carry on without it; the builder sees a card naming the holder and that you are waiting. A long wait answers granted: false with waiting: true before the call times out: call again with the same opId to keep waiting. granted: false with waiting: false means you did not get it: the builder or 10db made your task give up claims to end a deadlock (you no longer hold them), or, for the migrations hazard, your branch could not take its base first. Follow the instruction it returns.',
   install_dependencies:
@@ -582,12 +607,27 @@ export function createToolHandlers(
       throw new InvalidError(`No area named ${area} in this project. Areas: ${names.join(', ')}`);
   };
 
-  /** Returns the recorded result for a repeated opId; throws if the opId belonged to another tool. */
-  function prior(opId: string, tool: McpToolName): Json | undefined {
+  /** Refuses a part the task's checkout lacks: a decision about a place that isn't there reaches no one. */
+  const requireParts = (parts: readonly string[]): void => {
+    const checkout = checkoutOf(db, context().workstream);
+    const missing = parts.filter((part) => !existsSync(join(checkout, part)));
+    if (missing.length > 0)
+      throw new InvalidError(
+        `parts: nothing is at ${missing.join(', ')}. Name folders or files by their path from the top of the repository.`,
+      );
+  };
+
+  /** The call already recorded under the opId; throws if the opId belonged to another tool. */
+  function priorOp(opId: string, tool: McpToolName): ReturnType<typeof findToolOp> {
     const op = findToolOp(db, workstreamId, opId);
     if (op && op.tool !== tool)
       throw new InvalidError(`opId ${opId} was already used for ${op.tool}; use a new opId`);
-    return op?.result;
+    return op;
+  }
+
+  /** Returns the recorded result for a repeated opId. */
+  function prior(opId: string, tool: McpToolName): Json | undefined {
+    return priorOp(opId, tool)?.result;
   }
 
   const record = <K extends McpToolName>(
@@ -597,6 +637,19 @@ export function createToolHandlers(
     ctx: Parameters<typeof insertToolOp>[0],
   ): Out<K> => {
     insertToolOp(ctx, { workstreamId, sessionId, opId, tool, result });
+    return result;
+  };
+
+  /** Records a call whose opId an earlier session may have used: its row is taken over. */
+  const recordOver = <K extends McpToolName>(
+    earlier: ReturnType<typeof findToolOp>,
+    tool: K,
+    opId: string,
+    result: Out<K>,
+    ctx: Parameters<typeof insertToolOp>[0],
+  ): Out<K> => {
+    if (!earlier) return record(tool, opId, result, ctx);
+    replaceToolOp(ctx, { workstreamId, sessionId, opId, tool, result });
     return result;
   };
 
@@ -727,7 +780,6 @@ export function createToolHandlers(
       if (judged.verdict === 'confirmed')
         recordJudgeOutcome(ctx, judged.callId, JudgeOutcome.Acted);
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: task.projectId,
         taskId: task.id,
         key: `capability-refused:${task.id}:${gap}`,
@@ -766,6 +818,15 @@ export function createToolHandlers(
       .filter((option, i, all) => all.findIndex((o) => o.label === option.label) === i);
     const assume =
       input.assume !== undefined && parks(input.assume) ? PARK_TASK_OPTION.label : input.assume;
+    if (
+      !input.oneWayDoor &&
+      input.category !== QuestionCategory.Access &&
+      input.assume !== undefined &&
+      parks(input.assume)
+    )
+      throw new InvalidError(
+        "Parking can't be assumed: nothing is parked while you go on. Name the option you'll go ahead with, or, if the step can't go on, ask with oneWayDoor set and then call report_blocked naming this question.",
+      );
     if (
       named !== undefined &&
       (isParkChoice(named.option) || !options.some((o) => o.label === named.option))
@@ -876,21 +937,33 @@ export function createToolHandlers(
 
   return {
     ...createPlanToolHandlers(db, workstreamId),
-    get_context: () => {
+    get_context: async () => {
       const pack = buildContextPack(db, getWorkstream(db, workstreamId));
-      return Promise.resolve({ ...pack, pendingAnswer: quoteSlackAnswer(pack.pendingAnswer) });
+      // Read only: the daemon writes a lane's copy when a session starts, never at the agent's call.
+      const row = getWorkstreamRow(db, workstreamId);
+      const files = listTaskAttachments(db, row.taskId);
+      const placed = await placedAttachments(checkoutOf(db, row), files).catch(() => []);
+      return {
+        ...pack,
+        mockups: withPlacedPaths(pack.mockups, files, placed),
+        pendingAnswer: quoteSlackAnswer(pack.pendingAnswer),
+      };
     },
 
-    find_knowledge: ({ query, limit, kind }) => {
-      const projectId = context().project.id;
+    find_knowledge: ({ query, limit, kind, about }) => {
+      const { id: projectId, areas } = context().project;
+      const within =
+        about === undefined ? undefined : { parts: [about], areas: areasWithin(areas, [about]) };
       // The limit applies to each shelf. Only current records are searched: a proposed, superseded,
       // retired or withdrawn one never reaches an agent.
       const results =
-        kind === KnowledgeKindFilter.Principle ? [] : searchDecisions(db, projectId, query, limit);
+        kind === KnowledgeKindFilter.Principle
+          ? []
+          : searchDecisions(db, projectId, query, limit, within);
       const principles =
         kind === KnowledgeKindFilter.Decision
           ? []
-          : searchPrinciples(db, projectId, query, limit).map(principleHit);
+          : searchPrinciples(db, projectId, query, limit, within).map(principleHit);
       return Promise.resolve({
         results,
         principles,
@@ -1040,11 +1113,11 @@ export function createToolHandlers(
             detail: Object.keys(detail).length === 0 ? null : detail,
             // The row exists before the card is drafted for a stakeholder, whose message reads it.
             onCreated: (inner, created) => {
-              recordAssumption(inner, assumption(created.id, taken));
+              insertAssumption(inner, assumption(created.id, taken));
             },
           });
           // A card folded into the lane's open identical one already has its row: this returns it.
-          recordAssumption(ctx, assumption(raised.item.id, taken));
+          insertAssumption(ctx, assumption(raised.item.id, taken));
           const out =
             taken === null
               ? {
@@ -1083,6 +1156,7 @@ export function createToolHandlers(
       observer?.onWaitStart(item);
       const result = await answer;
       observer?.onWaitEnd(item);
+      const agent = agentAnswererOf(result);
       return deps.state.write((ctx) =>
         record(
           'ask_human',
@@ -1090,7 +1164,10 @@ export function createToolHandlers(
           {
             inboxId: item.id,
             answer: result.choice,
-            note: result.note ?? null,
+            note:
+              agent === null
+                ? (result.note ?? null)
+                : [`${agent} answered this.`, result.note].filter(Boolean).join('\n'),
             assumed: false,
           },
           ctx,
@@ -1110,7 +1187,11 @@ export function createToolHandlers(
           'The area field is only for decisions with scope "area"; omit it for project scope.',
         );
       if (input.area !== undefined) requireArea(input.area);
+      const parts = input.parts ?? [];
+      if (input.area !== undefined && parts.length > 0)
+        throw new InvalidError('Name an area or parts, not both: an area already says where.');
       const { project } = context();
+      requireParts(parts);
       return Promise.resolve(
         deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
@@ -1122,6 +1203,7 @@ export function createToolHandlers(
             decidedBy: `agent:${sessionId}`,
             scope: input.scope,
             area: input.area ?? null,
+            ...(parts.length === 0 ? {} : { tags: { ...NO_TAGS, parts } }),
             sourceId,
           });
           return record('record_decision', input.opId, { decisionId }, ctx);
@@ -1144,6 +1226,7 @@ export function createToolHandlers(
       if (input.principle?.area !== undefined) requireArea(input.principle.area);
       // Only a new task can be one: the lane's task can't meet its criteria without it.
       const prerequisite = input.kind === ProposalKind.NewTask && input.prerequisite === true;
+      const builderAsked = builderAskedFor(db, context().task.id, input.builderAsked);
       if (input.kind === ProposalKind.NewTask)
         refuseBaseReconciliation(`${input.title}\n${input.body}`);
       let draft: PrincipleDraft | null = null;
@@ -1152,9 +1235,12 @@ export function createToolHandlers(
         const parsed = PrincipleDraft.safeParse(input.principle ?? { statement: input.body });
         if (!parsed.success)
           throw new InvalidError(
-            'A principle proposal needs the principle field, or a body of at most 500 characters to use as its statement.',
+            input.principle === undefined
+              ? 'A principle proposal needs the principle field, or a body of at most 500 characters to use as its statement.'
+              : parsed.error.issues.map(fieldMessage).join('; '),
           );
         draft = parsed.data;
+        requireParts(draft.parts);
       }
       // A prerequisite that asks for a review by another model, the full gate or the builder's answer is
       // refused first: no lane or task can do it, so nothing else about it is worth judging.
@@ -1197,9 +1283,9 @@ export function createToolHandlers(
         let afterCommit: () => void = () => undefined;
         const out = deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
-          const declared = [...new Set([...(input.kinds ?? []), ...(input.riskTags ?? [])])];
+          const declared = [...new Set(input.kinds ?? [])];
           const known = listKinds(ctx.tx);
-          const taskKinds = withKindsNamed([], declared, known, 'agent');
+          const taskKinds = withKindsNamed(declared, known);
           if (input.watchpoint) {
             const { proposalId } = proposeWatchpointChange(ctx, {
               projectId: project.id,
@@ -1266,7 +1352,6 @@ export function createToolHandlers(
             reason: string,
           ): void => {
             postNotice(ctx, {
-              tier: CardTier.Notice,
               projectId: project.id,
               taskId: ws.taskId,
               key: `${rule}:${proposalId}`,
@@ -1582,8 +1667,22 @@ export function createToolHandlers(
             limit: getSmallProposalLimit(ctx.tx, project.id),
             stepCapReached: stepFilings(ctx.tx, ws) >= MAX_FOLLOW_UPS,
             prerequisite: input.prerequisite,
+            harm: input.harm,
+            builderAsked,
           });
-          if (!filing.file) return raiseCard(filing.reason);
+          if (!filing.file) {
+            if (filing.reason !== null) return raiseCard(filing.reason);
+            resolveProposal(ctx, proposalId, {
+              status: 'rejected',
+              rationale: 'Filed by nobody: it is small and names no harm',
+            });
+            return record(
+              'propose',
+              input.opId,
+              { proposalId, taskId: null, principleId: null, note: NO_HARM_NOTE },
+              ctx,
+            );
+          }
           if (!prerequisite && isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
             return raiseCard('You asked to decide these yourself.', DecisionRule.ProposalFiled);
           const { task, again } = fileProposalByItself(
@@ -1602,6 +1701,7 @@ export function createToolHandlers(
                 })
               : taskKinds,
             prerequisite,
+            builderAsked,
           );
           if (met !== undefined) closeCardAsFiled(ctx, met, task.title);
           if (!again)
@@ -1634,8 +1734,28 @@ export function createToolHandlers(
       const done = prior(input.opId, McpToolName.FileFollowUp);
       if (done !== undefined) return Promise.resolve(McpToolOutputs.file_follow_up.parse(done));
       refuseBaseReconciliation(`${input.title}\n${input.description}`);
+      const { harm, evidence } = input;
+      const builderAsked = builderAskedFor(db, context().task.id, input.builderAsked);
+      if (!builderAsked && harm !== FollowUpHarm.None && evidence === undefined)
+        throw new InvalidError(
+          'Say in `evidence` what goes wrong today, for whom, and how you know: what you saw, or the exact steps that make it happen. If you only reasoned that it could happen, the harm is `none`.',
+        );
       return Promise.resolve(
         deps.state.write((ctx) => {
+          const why =
+            harm === FollowUpHarm.None || evidence === undefined
+              ? null
+              : `${HARM_LINES[harm]} ${evidence}`;
+          const asked = builderAsked
+            ? `The builder asked for this: "${input.builderAsked ?? ''}"`
+            : null;
+          if (why === null && asked === null)
+            return record(
+              'file_follow_up',
+              input.opId,
+              { taskId: null, title: input.title, note: NO_HARM_NOTE },
+              ctx,
+            );
           // A step can span sessions (handoff, re-launch, recovery), so count the whole step's filings.
           const ws = getWorkstreamRow(ctx.tx, workstreamId);
           if (stepFilings(ctx.tx, ws) >= MAX_FOLLOW_UPS)
@@ -1647,12 +1767,18 @@ export function createToolHandlers(
             ws.taskId,
             {
               title: input.title,
-              description: input.description,
+              description: [asked, why, input.description].filter((p) => p !== null).join('\n\n'),
               acceptanceCriteria: input.acceptanceCriteria,
             },
             FollowUpOrigin.Left,
+            builderAsked ? undefined : TaskFiledBy.FollowUp,
           );
-          return record('file_follow_up', input.opId, { taskId: task.id, title: task.title }, ctx);
+          return record(
+            'file_follow_up',
+            input.opId,
+            { taskId: task.id, title: task.title, note: null },
+            ctx,
+          );
         }),
       );
     },
@@ -2206,7 +2332,6 @@ export function createToolHandlers(
       deps.state.write((ctx) => {
         setAgentRigor(ctx, task.id, input.rigor, input.why);
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: task.projectId,
           taskId: task.id,
           key: `resize:${task.id}`,
@@ -2229,11 +2354,7 @@ export function createToolHandlers(
       };
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer. An opId
       // an earlier session used asks again, so a later session never takes a wait that has ended.
-      const earlier = findToolOp(db, workstreamId, input.opId);
-      if (earlier && earlier.tool !== McpToolName.WaitOnPrerequisite)
-        throw new InvalidError(
-          `opId ${input.opId} was already used for ${earlier.tool}; use a new opId`,
-        );
+      const earlier = priorOp(input.opId, McpToolName.WaitOnPrerequisite);
       if (earlier?.sessionId === sessionId)
         return answered(McpToolOutputs.wait_on_prerequisite.parse(earlier.result));
       const refused = (message: string) => ({ waiting: false, message });
@@ -2315,15 +2436,7 @@ export function createToolHandlers(
               }
             }
           }
-          if (!earlier)
-            return { reply: record('wait_on_prerequisite', input.opId, reply, ctx), start };
-          replaceToolOp(ctx, {
-            workstreamId,
-            sessionId,
-            opId: input.opId,
-            tool: McpToolName.WaitOnPrerequisite,
-            result: reply,
-          });
+          recordOver(earlier, 'wait_on_prerequisite', input.opId, reply, ctx);
           return { reply, start };
         });
       } catch (error) {
@@ -2340,11 +2453,7 @@ export function createToolHandlers(
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer.
       // An opId an earlier session of the task used is a new verdict, which must be recorded; replaying
       // the old "Recorded" for it left a rerun review with no result, and the task failed for it.
-      const earlier = findToolOp(db, workstreamId, input.opId);
-      if (earlier && earlier.tool !== McpToolName.CompleteStep)
-        throw new InvalidError(
-          `opId ${input.opId} was already used for ${earlier.tool}; use a new opId`,
-        );
+      const earlier = priorOp(input.opId, McpToolName.CompleteStep);
       if (earlier?.sessionId === sessionId)
         return McpToolOutputs.complete_step.parse(earlier.result);
       const qaStep = currentStep(getWorkstreamRow(db, workstreamId)).role === StepRole.Qa;
@@ -2400,15 +2509,7 @@ export function createToolHandlers(
             data: { stepIndex: row.stepIndex, role: step.role, verdict: null, followUps: [] },
           });
           const reply = { instruction: PLAN_RECORDED, followUps: [] };
-          if (!earlier) return record('complete_step', input.opId, reply, ctx);
-          replaceToolOp(ctx, {
-            workstreamId,
-            sessionId,
-            opId: input.opId,
-            tool: McpToolName.CompleteStep,
-            result: reply,
-          });
-          return reply;
+          return recordOver(earlier, 'complete_step', input.opId, reply, ctx);
         }
         if (step.role === StepRole.Implement)
           throw new InvalidError('An implement step ends by ending your turn; 10db runs the gate.');
@@ -2505,15 +2606,7 @@ export function createToolHandlers(
           },
         });
         const reply = { instruction: 'Recorded. End your turn now.', followUps: [] };
-        if (!earlier) return record('complete_step', input.opId, reply, ctx);
-        replaceToolOp(ctx, {
-          workstreamId,
-          sessionId,
-          opId: input.opId,
-          tool: McpToolName.CompleteStep,
-          result: reply,
-        });
-        return reply;
+        return recordOver(earlier, 'complete_step', input.opId, reply, ctx);
       });
       // Only a build step's own plan ends a unit of work its session goes on from: any other call records
       // a finished step, which a fresh session would have to do again.

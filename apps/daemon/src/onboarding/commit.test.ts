@@ -6,7 +6,7 @@ import {
   type ProjectFileActions,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
@@ -20,10 +20,6 @@ import { baseHasFile, createOnboarding, createProver, createRunHosts } from './i
 import { initialRows, readRecord, runDto, writeRecord, type OnboardingRecord } from './run-record';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const DRAFT: ProjectFileActions = { app: { name: 'Start the app', command: 'make up' } };
 const abort = new AbortController();
 
@@ -68,10 +64,11 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     wait: null,
     reads: [],
     fixedComposeName: null,
+    teardownRisk: null,
     profile: null,
     noApp: false,
     tip: made.tip,
-    tookOver: false,
+    tookOverAt: null,
     notNow: false,
     openedTask: null,
     pending: null,
@@ -104,7 +101,6 @@ function restarted() {
       baseHas: (project) => baseHasFile(h.git, project),
       runtime,
       leftovers: () => Promise.resolve([]),
-      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
       clock: h.ctx.clock,
     }),
   });
@@ -132,7 +128,7 @@ describe('Commit 10db.json through real git', () => {
     const base = h.git$('rev-parse', 'HEAD');
     await provedRun(base);
 
-    const landed = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    const landed = await commitOnboarding(deps(), project(), abort.signal);
     expect(landed).toMatchObject({ kind: 'folder', url: null, merged: false });
     const written = h.git$('show', 'main:10db.json');
     expect(JSON.parse(written) as unknown).toEqual({ ...kept, actions: DRAFT });
@@ -141,7 +137,7 @@ describe('Commit 10db.json through real git', () => {
     expect(after).toBe(landed.sha);
 
     // A restart after the landing runs it again: the operation id finds its commit, and nothing lands twice.
-    const again = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    const again = await commitOnboarding(deps(), project(), abort.signal);
     expect(again.sha).toBe(after);
     expect(h.git$('rev-parse', 'main')).toBe(after);
 
@@ -152,7 +148,7 @@ describe('Commit 10db.json through real git', () => {
     );
     const moved = h.git$('rev-parse', 'main');
     await provedRun(base, { attempt: 2 });
-    const refused: unknown = await commitOnboarding(deps(), project(), runOf(), abort.signal).catch(
+    const refused: unknown = await commitOnboarding(deps(), project(), abort.signal).catch(
       (error: unknown) => error,
     );
     expect(refused).toBeInstanceOf(ConflictError);
@@ -184,7 +180,7 @@ describe('Commit 10db.json through real git', () => {
       ),
     ).rejects.toMatchObject({ kind: 'rejected' });
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(theirs);
-    const refused: unknown = await commitOnboarding(deps(), project(), runOf(), abort.signal).catch(
+    const refused: unknown = await commitOnboarding(deps(), project(), abort.signal).catch(
       (error: unknown) => error,
     );
     expect(refused).toBeInstanceOf(ConflictError);
@@ -214,18 +210,15 @@ describe('Commit 10db.json through real git', () => {
       await looksLike(base, { name: 'Someone', email: 'someone@example.com' }),
     ]) {
       h.git$('push', '-f', 'origin', `${impostor}:refs/heads/${branch}`);
-      const turned: unknown = await commitOnboarding(
-        deps(),
-        project(),
-        runOf(),
-        abort.signal,
-      ).catch((error: unknown) => error);
+      const turned: unknown = await commitOnboarding(deps(), project(), abort.signal).catch(
+        (error: unknown) => error,
+      );
       expect((turned as Error).message).toBe(FOREIGN_BRANCH_SENTENCE);
       expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(impostor);
     }
     const old = await looksLike(base, own);
     h.git$('push', '-f', 'origin', `${old}:refs/heads/${branch}`);
-    const adopted = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    const adopted = await commitOnboarding(deps(), project(), abort.signal);
     expect(adopted.url).toBe(pull);
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(adopted.sha);
     expect(h.gh.prCreates()).toHaveLength(0);
@@ -238,7 +231,7 @@ describe('Commit 10db.json through real git', () => {
     const { tip } = await provedRun(base);
     h.git$('push', 'origin', `${tip}:refs/heads/${branch}`);
     await provedRun(base, { pending: { sha: tip, branch, expect: null } });
-    const resumed = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    const resumed = await commitOnboarding(deps(), project(), abort.signal);
     expect(resumed.kind).toBe('pull_request');
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(resumed.sha);
     expect(h.gh.prCreates()).toHaveLength(1);
@@ -249,12 +242,10 @@ describe('Commit 10db.json through real git', () => {
     h.origin$('update-ref', '-d', `refs/heads/${branch}`);
     await provedRun(base);
     h.gh.failNext.set('prCreate', new GhError('failed', 'gh pr create failed (exit 1): network'));
-    await expect(commitOnboarding(deps(), project(), runOf(), abort.signal)).rejects.toBeInstanceOf(
-      GhError,
-    );
+    await expect(commitOnboarding(deps(), project(), abort.signal)).rejects.toBeInstanceOf(GhError);
     const stranded = h.origin$('rev-parse', `refs/heads/${branch}`);
     expect(readRecord(h.state.db, h.project.id)?.closedSha).toBe(stranded);
-    const retried = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    const retried = await commitOnboarding(deps(), project(), abort.signal);
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(retried.sha);
     expect(h.gh.prCreates()).toHaveLength(2);
 

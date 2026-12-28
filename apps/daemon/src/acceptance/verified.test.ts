@@ -67,7 +67,6 @@ const acceptance = (
       unasked: null,
       sentBack: false,
       reviewFollows: true,
-      tryIt: false,
       ...over,
     },
     command: null,

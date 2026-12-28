@@ -22,7 +22,6 @@ import {
   getJudgeConfig,
   judgeCallModelStats,
   judgeDecisionStats,
-  listJudgeCalls,
   listOpenRouterMeasures,
   pageJudgeCalls,
   patchJudgeConfig,
@@ -38,12 +37,7 @@ import {
 import type { ApiServices } from '../api';
 import { openRouterLatencyMs } from '../catalogue';
 import type { Clock } from '../clock';
-import {
-  KeychainError,
-  readAccountSecretAsync,
-  type AccountSecret,
-  type Keychain,
-} from '../environment';
+import { readAccountSecretAsync, type AccountSecret, type Keychain } from '../environment';
 import type { StateStore } from '../events';
 import {
   type CreditsWatch,
@@ -56,6 +50,7 @@ import {
   type JudgeService,
   JudgeTestKind,
 } from '../judge';
+import { keychainConflict } from './keychain-conflict';
 
 /** The judge's side of the HTTP API: its config, the account it runs on, the account test and the call log. */
 export type JudgeApiServices = Pick<
@@ -63,7 +58,6 @@ export type JudgeApiServices = Pick<
   | 'judgeStatus'
   | 'patchJudge'
   | 'testAccount'
-  | 'listJudgeCalls'
   | 'pageJudgeCalls'
   | 'judgeDecisionStats'
   | 'listDecisionModels'
@@ -171,16 +165,6 @@ function switchedTo(
     ]),
   );
   return JudgeConfigPatch.parse({ ...patch, decisions });
-}
-
-/** A Keychain that refuses is a conflict the builder can act on, not a server fault. */
-async function keychainConflict<T>(fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof KeychainError) throw new ConflictError(error.message);
-    throw error;
-  }
 }
 
 /**
@@ -334,7 +318,7 @@ export function createJudgeServices(deps: {
         const firstDefault = next.decisions?.[JudgeDecision.CrossesLimit]?.model;
         // Another decision the switch saves on the same model keeps the refusal: it would be saved on a model that failed.
         const otherUses = Object.entries(next.decisions ?? {}).some(
-          ([decision, c]) => decision !== JudgeDecision.CrossesLimitSecond && c?.model === model,
+          ([decision, c]) => decision !== JudgeDecision.CrossesLimitSecond && c.model === model,
         );
         if (
           switching &&
@@ -379,7 +363,6 @@ export function createJudgeServices(deps: {
         );
       return keychainConflict(() => deps.judge.test(id, model));
     },
-    listJudgeCalls: (limit) => listJudgeCalls(deps.state.db, limit),
     pageJudgeCalls: (query) => pageJudgeCalls(deps.state.db, query),
     judgeDecisionStats() {
       const since = new Date(deps.clock.now().getTime() - JUDGE_LOG_RETENTION_MS).toISOString();

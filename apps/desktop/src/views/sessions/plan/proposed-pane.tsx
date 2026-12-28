@@ -38,6 +38,7 @@ import type { RowAction, RowHandlers } from './proposal-row';
 import { FOLDED_AT_FIRST, ProposedList } from './proposed-list';
 import { groupProposals, roundChanges, type SectionKey } from './proposed-groups';
 import { rowReview } from './review-lines';
+import { useFrameSlots } from '../../../shell/frame-slots';
 import { PLAN_PANEL_NAME } from './plan-words';
 import { SummaryLine } from './summary-line';
 import {
@@ -48,13 +49,12 @@ import {
   type RemoveDraftGoalTarget,
   type WithdrawTarget,
 } from './undo-modals';
+import { toggled } from '../../../shell/toggled';
 
 export interface ProposedPaneProps {
   readonly view: ShapeViewDto | undefined;
   readonly loading: boolean;
   readonly error: string | null;
-  /** Whether the summary line sits here; in the drawer layout the view keeps it always on screen. */
-  readonly summaryHere: boolean;
   /** The head's button after Accept that opens the Plan page; the page itself has none. */
   readonly expand?: ReactNode;
   /** The ⋯ menu's Plan section, under its Review section: Export and Undo Accept. */
@@ -65,19 +65,14 @@ export interface ProposedPaneProps {
   readonly onAskForChanges: (text: string) => void;
   /** Files dropped or picked in the empty panel. */
   readonly onFiles?: (files: File[]) => Promise<void> | void;
-  /**
-   * A count in the bar's summary line asked for this section while the pane was a drawer. The pane
-   * focuses the section's first row once it has the rows (a drawer mounts it on open) and calls
-   * `onJumped`, so a later open starts at the top.
-   */
-  readonly jumpRequest?: { readonly section: SectionKey; readonly nonce: number } | null;
-  readonly onJumped?: () => void;
   /** Whether the head names the Plan; the Plan page names it in its own title row. */
   readonly titled?: boolean;
 }
 
 /** The panel's text starts this far from its edges, as the conversation's does from the divider. */
 const PANEL_INSET_PX = 40;
+/** The phone's page has no room to spare at its edges, past what a section's chevron hangs in. */
+const PHONE_INSET_PX = 22;
 /** A row's own inset, inside which its hover tone is drawn. */
 const ROW_INSET_PX = 12;
 /**
@@ -91,18 +86,18 @@ export function ProposedPane({
   view,
   loading,
   error,
-  summaryHere,
   expand,
   planItems,
   onWhy,
   onAskForChanges,
   onFiles,
-  jumpRequest = null,
-  onJumped,
-  titled = true,
+  titled: named = true,
 }: ProposedPaneProps) {
+  // The phone names the page in the switch above it, so a title here would say it twice.
+  const { listFirst } = useFrameSlots();
+  const titled = named && !listFirst;
   // On the Plan page the page's padding does most of the inset; beside the conversation the panel keeps its own.
-  const inset = titled ? PANEL_INSET_PX : PAGE_INSET_PX;
+  const inset = listFirst ? PHONE_INSET_PX : titled ? PANEL_INSET_PX : PAGE_INSET_PX;
   const now = useNow();
   const listRef = useRef<HTMLDivElement>(null);
   const [converting, setConverting] = useState(false);
@@ -142,9 +137,12 @@ export function ProposedPane({
       ? 'Design Review is taking pictures of the app.'
       : reviewWords(review.data, turning);
   const handlers: RowHandlers = {
-    onChange: (row, action) => {
-      change.mutate({ id: row.id, action });
-    },
+    // A refusal is said by the pane's alert; the row learns only whether it saved.
+    onChange: (row, action) =>
+      change.mutateAsync({ id: row.id, action }).then(
+        () => true,
+        () => false,
+      ),
     onWhy,
     onDismiss: (findingId) => {
       dismiss.mutate({ findingId });
@@ -177,19 +175,6 @@ export function ProposedPane({
     pendingJump.current = null;
   }, [filtering, folded]);
 
-  // The rows exist once the view has loaded; until then the request waits.
-  const ready = view !== undefined && !loading && error === null;
-  useEffect(() => {
-    if (jumpRequest === null || !ready) return;
-    // Only the rendered list can say whether the filter hides the section, so a request that it
-    // does lifts the filter from here: one extra render, once per request.
-    // oxlint-disable-next-line react/set-state-in-effect
-    jump(jumpRequest.section);
-    onJumped?.();
-    // A request is handled once, by its nonce.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [jumpRequest?.nonce, ready]);
-
   const actionsFor = (row: ShapeProposalDto): RowAction[] => {
     if (row.state !== 'accepted') return [];
     if (row.kind === 'goal' && row.converted?.goalId != null) {
@@ -198,7 +183,7 @@ export function ProposedPane({
         {
           label: 'Remove Draft Goal',
           onSelect: () => {
-            setGoalToRemove({ goalId, title: row.body.title, taskCount: row.body.tasks.length });
+            setGoalToRemove({ goalId, title: row.body.title });
           },
         },
       ];
@@ -286,10 +271,8 @@ export function ProposedPane({
             <Text fz={18} fw={600} c="bright">
               {PLAN_PANEL_NAME}
             </Text>
-          ) : summaryHere && summary !== null ? (
-            summary
           ) : (
-            <span />
+            (summary ?? <span />)
           )}
           <Group gap={8} wrap="nowrap">
             <Tooltip
@@ -373,7 +356,7 @@ export function ProposedPane({
             {reviewLine}
           </Text>
         )}
-        {summaryHere && titled ? summary : null}
+        {titled ? summary : null}
         {change.isError ? (
           <Alert color="red" title="Couldn't change the row">
             {change.error.message}
@@ -395,7 +378,11 @@ export function ProposedPane({
         }}
         viewportRef={listRef}
       >
-        <Box px={inset - ROW_INSET_PX} pt={titled ? 20 : 8} pb={24}>
+        <Box
+          px={listFirst && !hasProposals ? inset : inset - ROW_INSET_PX}
+          pt={titled ? 20 : 8}
+          pb={24}
+        >
           {error !== null ? (
             <Alert color="red" title="Couldn't load the proposals">
               {error}
@@ -426,12 +413,7 @@ export function ProposedPane({
                 preview={view.preview}
                 folded={folded}
                 onFold={(key) => {
-                  setFolded((now) => {
-                    const next = new Set(now);
-                    if (next.has(key)) next.delete(key);
-                    else next.add(key);
-                    return next;
-                  });
+                  setFolded((now) => toggled(now, key));
                 }}
                 actionsFor={actionsFor}
                 reviewOf={reviewOf}
@@ -576,9 +558,7 @@ const NOTHING_TO_SAY: Record<ReviewKind, string> = {
 
 /** What a review press came to, in words. */
 function reviewWords(
-  answer:
-    | { readonly kind: ReviewKind; readonly result: { status: string; tasks: number } }
-    | undefined,
+  answer: { readonly kind: ReviewKind; readonly result: { status: string } } | undefined,
   turning: boolean,
 ): string {
   if (answer === undefined) return '';

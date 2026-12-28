@@ -12,10 +12,7 @@ export const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/u, '~')
 /** All projects' mark: a project tile's size, so every name in the dropdown lines up. */
 const ROW_TILE = 24;
 
-/**
- * A row's tick. With `onToggle` a press on it adds or drops the row without picking it alone, and the dropdown
- * stays open; without, it only shows the row's state and a press goes to the row.
- */
+/** A row's tick: a press on it adds or drops the row without picking it alone, and the dropdown stays open. */
 function Tick({
   checked,
   label,
@@ -25,18 +22,8 @@ function Tick({
   readonly checked: boolean;
   readonly label: string;
   readonly value: string;
-  readonly onToggle: ((value: string) => void) | undefined;
+  readonly onToggle: (value: string) => void;
 }) {
-  if (onToggle === undefined)
-    return (
-      <Checkbox
-        checked={checked}
-        readOnly
-        tabIndex={-1}
-        aria-hidden
-        style={{ pointerEvents: 'none' }}
-      />
-    );
   return (
     <Checkbox
       checked={checked}
@@ -65,7 +52,6 @@ function Tick({
 export function ProjectPickerBody({
   projects,
   isActive,
-  checkboxes = false,
   firstRow,
   rowTrail,
   footer,
@@ -73,9 +59,8 @@ export function ProjectPickerBody({
   onToggle,
 }: {
   readonly projects: readonly ProjectViewDto[];
-  /** Whether a row is the current pick: tinted, or ticked when `checkboxes` is on. */
+  /** Whether a row is the current pick: tinted, or ticked when rows have ticks. */
   readonly isActive: (value: string) => boolean;
-  readonly checkboxes?: boolean;
   /** A row before the projects, e.g. All projects; it is hidden by a search that does not match it. */
   readonly firstRow?: { readonly value: string; readonly label: string };
   /** Something at the end of a project's row, e.g. a gear. */
@@ -83,7 +68,7 @@ export function ProjectPickerBody({
   readonly footer?: ReactNode;
   /** Each project's folder under its name; a short list the builder knows by name reads better without. */
   readonly paths?: boolean;
-  /** With `checkboxes`: a press on a row's tick adds or drops it, where a press on the row picks only it. */
+  /** Gives each row a tick: a press on it adds or drops the row, where a press on the row picks only it. */
   readonly onToggle?: (value: string) => void;
 }) {
   const [search, setSearch] = useState('');
@@ -115,7 +100,7 @@ export function ProjectPickerBody({
                 className={classes['projectOption']}
               >
                 <Group gap="sm" wrap="nowrap">
-                  {checkboxes ? (
+                  {onToggle !== undefined ? (
                     <Tick
                       checked={isActive(first.value)}
                       label={first.label}
@@ -159,7 +144,7 @@ export function ProjectPickerBody({
                 className={classes['projectOption']}
               >
                 <Group gap="sm" wrap="nowrap">
-                  {checkboxes ? (
+                  {onToggle !== undefined ? (
                     <Tick
                       checked={isActive(p.id)}
                       label={p.name}
@@ -173,7 +158,12 @@ export function ProjectPickerBody({
                       {p.name}
                     </Text>
                     {paths ? (
-                      <Text size="xs" c="dimmed" ff="monospace" truncate>
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        ff="monospace"
+                        style={{ overflowWrap: 'anywhere' }}
+                      >
                         {tildePath(p.repoPath)}
                       </Text>
                     ) : null}
@@ -203,25 +193,16 @@ export function ProjectsField({
   projects,
   value,
   onChange,
-  onCard = false,
   ariaLabel = 'Projects',
-  width = FIELD_WIDTH,
-  onBlur,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly value: CheckedAgainst;
   readonly onChange: (next: CheckedAgainst) => void;
-  /** On a card of the input's own colour, the button takes the page's colour so its edge still shows. */
-  readonly onCard?: boolean;
   readonly ariaLabel?: string;
-  /** A set width, so the field doesn't grow and shrink with the name it shows; null lets a form's column set it. */
-  readonly width?: number | null;
-  readonly onBlur?: () => void;
 }) {
   const combobox = useCombobox({
     onDropdownClose: () => {
       combobox.resetSelectedOption();
-      onBlur?.();
     },
     onDropdownOpen: () => {
       combobox.focusSearchInput();
@@ -251,9 +232,8 @@ export function ProjectsField({
         <InputBase
           component="button"
           type="button"
-          {...(width === null ? {} : { w: width })}
+          w={FIELD_WIDTH}
           size="sm"
-          {...(onCard ? { styles: { input: { background: 'var(--mantine-color-body)' } } } : {})}
           pointer
           aria-label={ariaLabel}
           rightSection={<IconChevronDown size={12} stroke={1.8} aria-hidden />}
@@ -275,7 +255,6 @@ export function ProjectsField({
       <Combobox.Dropdown>
         <ProjectPickerBody
           projects={projects}
-          checkboxes
           isActive={(v) => value.includes(v)}
           firstRow={{ value: ALL_PROJECTS, label: 'All projects' }}
           paths={false}

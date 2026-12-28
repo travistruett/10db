@@ -1,5 +1,8 @@
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chooseNode } from './node-binary';
+import { testDir } from '../../test/fixtures';
+import { chooseNode, resolveNode } from './node-binary';
 import { nodePinFrom } from './node-pin';
 
 describe('the node a project pins', () => {
@@ -69,5 +72,22 @@ describe('choosing the node for a project that pins one', () => {
     ['the patch is older than the pin', '>=26.13.0', '26.12.1', ['26.12.1']],
   ])('is missing with %s', (_name, spec, onPath, installed) => {
     expect(chooseNode(spec, onPath, installed)).toEqual({ kind: 'missing' });
+  });
+});
+
+describe('finding the node on the PATH', () => {
+  it('passes over a folder named node for the program after it', async () => {
+    const root = testDir('node-path-');
+    mkdirSync(join(root, 'first', 'node'), { recursive: true });
+    mkdirSync(join(root, 'second'));
+    writeFileSync(join(root, 'second', 'node'), '#!/bin/sh\necho v26.13.0\n');
+    chmodSync(join(root, 'second', 'node'), 0o755);
+    const env = {
+      PATH: `${join(root, 'first')}:${join(root, 'second')}`,
+      MISE_DATA_DIR: join(root, 'mise'),
+    };
+    await expect(resolveNode(env, [], { spec: '26.13.0', source: '.nvmrc' })).resolves.toEqual({
+      kind: 'default',
+    });
   });
 });

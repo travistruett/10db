@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { holdAction } from './guardrail-hold';
 
-// Value: protects=a pull request touching a guardrail path is held unless the builder merged that exact
-// diff; fails_when=an unreadable diff, a different diff or a missing approval lets a pull request through;
-// why_new=permissions and git merges (the shipper's hold); no_claim=the wiring, which ship.test.ts runs.
 describe('holdAction', () => {
   it('lets a pull request with no guardrail change through whatever else is known', () => {
     expect(holdAction({ hits: 0, diffHash: null, approved: null })).toBe('none');

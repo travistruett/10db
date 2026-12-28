@@ -1,9 +1,9 @@
-import { isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import {
   KNOWLEDGE_PAGE_SIZE,
   KnowledgeItemKind,
   KnowledgeSort,
   type DecisionItem,
+  type ProjectViewDto,
 } from '@10db/contracts';
 import { Stack, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
@@ -14,17 +14,23 @@ import {
   type TracedRecord,
 } from '../../daemon/knowledge-queries';
 import {
-  firstColumnFiltering,
-  ScopeFilter,
-  ShelfSearchFilter,
+  emptyAtPlace,
+  firstColumnFilter,
+  firstColumnTitle,
   type ListControls,
 } from './knowledge-filters';
-import { dateText, scopeText, shortDateText } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
 import { KnowledgeShelf } from './knowledge-shelf';
-import { ACTIONS_COLUMN, ActionsCell, KnowledgeTable, OpenRecordText } from './knowledge-table';
-import { emptyText, ListStates, StateBadge } from './record-cells';
+import { KnowledgeTable, OpenRecordText } from './knowledge-table';
+import {
+  emptyText,
+  failureOf,
+  isLoadingList,
+  ListStates,
+  PastState,
+  recordColumns,
+} from './record-cells';
 
 /** The daemon's own order: newest first. */
 const NEWEST: DataTableSortStatus<DecisionItem> = {
@@ -35,7 +41,6 @@ const NEWEST: DataTableSortStatus<DecisionItem> = {
 const SORTS: SortColumns = {
   scope: KnowledgeSort.Scope,
   createdAt: KnowledgeSort.CreatedAt,
-  state: KnowledgeSort.State,
 };
 
 /**
@@ -43,12 +48,14 @@ const SORTS: SortColumns = {
  * match first with a search. The daemon narrows, sorts and pages them.
  */
 export function DecisionList({
+  project,
   filter,
   controls,
   onTrace,
   actions,
   openId,
 }: {
+  readonly project: ProjectViewDto;
   readonly filter: KnowledgeFilter;
   readonly controls: ListControls;
   readonly onTrace: (record: TracedRecord) => void;
@@ -77,74 +84,40 @@ export function DecisionList({
   const columns: DataTableColumn<DecisionItem>[] = [
     {
       accessor: 'question',
-      title: 'Decision',
+      title: firstColumnTitle('Decision', controls.shelf),
       resizable: true,
-      filtering: firstColumnFiltering(controls),
-      filter: <ShelfSearchFilter controls={controls} />,
+      ...firstColumnFilter(controls),
       render: (d) => (
-        <OpenRecordText
-          label={`${d.question} → ${d.choice}`}
-          onOpen={() => {
-            open(d);
-          }}
-        >
-          <Stack component="span" gap={2}>
-            <Text component="span" size="sm" lineClamp={1}>
-              {d.question}
-            </Text>
-            <Text component="span" size="xs" c="dimmed" lineClamp={1}>
-              {d.choice}
-            </Text>
-          </Stack>
-        </OpenRecordText>
+        <Stack gap={4} align="flex-start">
+          <OpenRecordText
+            label={`${d.question} → ${d.choice}`}
+            onOpen={() => {
+              open(d);
+            }}
+          >
+            <Stack component="span" gap={2}>
+              <Text component="span" size="sm" lineClamp={1}>
+                {d.question}
+              </Text>
+              <Text component="span" size="xs" c="dimmed" lineClamp={1}>
+                {d.choice}
+              </Text>
+            </Stack>
+          </OpenRecordText>
+          {past ? <PastState state={d.state} /> : null}
+        </Stack>
       ),
     },
-    {
-      accessor: 'scope',
-      title: 'Scope',
-      width: 140,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
-      filter: <ScopeFilter controls={controls} />,
-      render: (d) => scopeText(d),
-    },
-    {
-      accessor: 'createdAt',
-      title: 'Date',
-      width: 110,
-      noWrap: true,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      render: (d) => <span title={dateText(d.createdAt)}>{shortDateText(d.createdAt)}</span>,
-    },
-    ...(past
-      ? [
-          {
-            accessor: 'state',
-            title: 'State',
-            width: 130,
-            sortable: true,
-            resizable: true,
-            toggleable: true,
-            render: (d: DecisionItem) => <StateBadge state={d.state} />,
-          },
-        ]
-      : []),
-    {
-      accessor: ACTIONS_COLUMN,
-      title: '',
-      width: 56,
-      render: (d) => <ActionsCell>{actions(d)}</ActionsCell>,
-    },
+    ...recordColumns(project, actions),
   ];
   return (
-    <ListStates query={decisions} what="decisions">
+    <ListStates query={decisions} also={controls.also}>
       <KnowledgeTable
         label="Decisions"
         storeKey="knowledge-decisions"
+        flush
+        loading={isLoadingList(decisions) ? 'Loading decisions' : null}
+        failure={failureOf(decisions, 'decisions')}
         records={rows}
         columns={columns}
         idOf={(d) => d.id}
@@ -153,14 +126,20 @@ export function DecisionList({
         sort={sort ?? NEWEST}
         onSort={setSort}
         paging={{ ...paging, total: answer?.total ?? 0, page: answer?.page ?? paging.page }}
-        empty={emptyText(
-          decisions.data,
-          'decisions',
-          past
-            ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
-            : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.',
-          false,
-        )}
+        empty={
+          <>
+            {emptyText(
+              decisions.data,
+              'decisions',
+              emptyAtPlace('decisions', controls) ??
+                (past
+                  ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
+                  : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.'),
+              false,
+            )}
+            {controls.also}
+          </>
+        }
       />
     </ListStates>
   );

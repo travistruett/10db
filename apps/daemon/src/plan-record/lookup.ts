@@ -17,6 +17,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  canonicalJson,
   getAttachmentRevisionById,
   getDocumentAttachment,
   getShape,
@@ -86,21 +87,6 @@ export interface StoredPlan extends StoredRecord {
   readonly goals: ReadonlyMap<string, GoalId>;
 }
 
-/** JSON with every object's keys sorted and undefined fields dropped. */
-export function canonicalJson(value: unknown): string {
-  const sort = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(sort);
-    if (v === null || typeof v !== 'object') return v;
-    return Object.fromEntries(
-      Object.entries(v)
-        .filter(([, inner]) => inner !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([k, inner]) => [k, sort(inner)]),
-    );
-  };
-  return JSON.stringify(sort(value));
-}
-
 /** A proposal body as canonical JSON, read through its kind's schema; empty when it doesn't parse. */
 export function proposalBodyText(kind: ShapeProposalKind, body: unknown): string {
   const parsed = ShapeProposalBody[kind].safeParse(body);
@@ -128,7 +114,7 @@ export function findingContent(f: {
 }
 
 /** A record document's kind; listDocuments answers only these and evals. */
-function documentKind(kind: ShapeAttachmentRow['kind']): PlanDocumentKind | 'eval' {
+export function documentKind(kind: ShapeAttachmentRow['kind']): PlanDocumentKind | 'eval' {
   switch (kind) {
     case 'research':
     case 'spec':

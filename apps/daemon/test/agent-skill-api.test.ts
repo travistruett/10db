@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -13,8 +14,24 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { connectionFrom, runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
-import { mintId, ProjectDto, skillMailboxSigningText, TaskAttachmentDto } from '@10db/contracts';
+import {
+  connectionFrom,
+  httpApi,
+  httpExchange,
+  jsonApi,
+  runCommand,
+  type CommandDeps,
+} from '@10db/agent-skill';
+import {
+  ActivityPageDto,
+  Answerer,
+  AppliesDto,
+  KnowledgeListDto,
+  mintId,
+  ProjectDto,
+  skillMailboxSigningText,
+  TaskAttachmentDto,
+} from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { openSkillMailbox } from '../src/agent-skill';
@@ -109,8 +126,14 @@ function connection(portBlocked: boolean) {
 /** The skill's commands over the daemon's real HTTP, with the repo as the working directory. */
 function skill(version: string = VERSION, opts: { portBlocked?: boolean } = {}) {
   const lines: string[] = [];
+  const exchange = httpExchange(connection(opts.portBlocked ?? false), version);
   const deps: CommandDeps = {
-    api: httpApi(connection(opts.portBlocked ?? false), version),
+    exchange,
+    api: jsonApi(exchange),
+    readInput: () => '',
+    writeNew: (path, bytes) => {
+      writeFileSync(path, bytes, { flag: 'wx' });
+    },
     out: (line) => lines.push(line),
     cwd: repo.path,
     git: (args, cwd) => {
@@ -228,12 +251,118 @@ describe('the 10db-task skill against the real daemon', () => {
     await skill().run('goals', project.id);
     await skill().run('evals', project.id);
   });
+
+  it("a decision and a principle it records are an agent's, found by search and in a task's briefing", async () => {
+    const { first } = await createTwoTasks();
+    await skill().run(
+      'decision',
+      project.id,
+      file('decision.json', {
+        question: 'Which queue does the first task use?',
+        choice: 'The durable one',
+        rationale: 'It survives a restart.',
+      }),
+    );
+    await skill().run(
+      'principle',
+      project.id,
+      file('principle.json', { statement: 'Queues are durable.', kind: 'policy' }),
+    );
+
+    const { items } = await api.get(
+      `/projects/${project.id}/knowledge?q=durable`,
+      KnowledgeListDto,
+    );
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual(
+      expect.objectContaining({ kind: 'decision', decidedBy: Answerer.Agent }),
+    );
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        kind: 'principle',
+        speaker: Answerer.Agent,
+        confirmedBy: Answerer.Agent,
+      }),
+    );
+    // What applies to a task at a step is the read its lane's briefing is made of.
+    const applies = await api.get(
+      `/projects/${project.id}/applies?task=${first.id}&stage=building`,
+      AppliesDto,
+    );
+    const briefed = [...applies.applies, ...applies.might].map((r) => r.id).sort();
+    expect(briefed).toEqual(items.map((i) => i.id).sort());
+  });
+
+  it("finds an action, reads what it takes, and sets a record's places with it once tried", async () => {
+    await skill().run(
+      'principle',
+      project.id,
+      file('principle.json', { statement: 'Queues are durable.', kind: 'policy' }),
+    );
+    const records = async () =>
+      (await api.get(`/projects/${project.id}/knowledge?q=durable`, KnowledgeListDto)).items;
+    const [record] = await records();
+    if (!record) throw new Error('no record');
+
+    const found = skill();
+    await found.run('actions', 'places', 'tags');
+    expect(found.lines.join('\n')).toMatch(/^knowledge\.set-places /m);
+    const read = skill();
+    await read.run('action', 'knowledge.set-places');
+    expect(read.lines.join('\n')).toContain('Ids: projectId\nFields:\n  records ');
+
+    const places = file('places.json', {
+      projectId: project.id,
+      records: [{ kind: record.kind, id: record.id, tags: { parts: ['src'] } }],
+    });
+    const tried = skill();
+    await tried.run('do', 'knowledge.set-places', places, '--dry-run');
+    expect(JSON.parse(tried.lines.join('\n'))).toEqual({ dryRun: true, wouldTag: 1 });
+    expect(await records()).toMatchObject([{ tags: { parts: [] } }]);
+    await skill().run('do', 'knowledge.set-places', places);
+    expect(await records()).toMatchObject([{ tags: { parts: ['src'] } }]);
+  });
+
+  it('leaves the old and new value of a setting in Activity, and Undo keeps what the builder set since', async () => {
+    const hazard = (name: string) => ({ name, globs: [`${name}/**`], commands: [] });
+    const hazards = [...project.hazards, hazard('schema')];
+    const change = file('settings.json', { projectId: project.id, hazards });
+    await skill().run('do', 'projects.change-settings', change);
+    const page = await api.get(`/activity/page?project=${project.id}&agents=true`, ActivityPageDto);
+    expect(page.rows).toMatchObject([
+      { line: 'An agent changed Hazards: added schema (schema/**)', undone: false },
+    ]);
+
+    await api.patch(`/projects/${project.id}`, ProjectDto, { hazards: [hazard('builder')] });
+    await expect(
+      api.post(`/activity/${String(page.rows[0]?.seq)}/undo`, z.unknown()),
+    ).rejects.toThrow(
+      '409: {"error":"conflict","message":"Nothing was put back. Changed since: Hazards"}',
+    );
+    const [now] = await api.get('/projects', z.array(ProjectDto));
+    expect(now?.hazards).toEqual([hazard('builder')]);
+  });
+
+  it("tells a change in Activity whose body says dryRun, which its route drops and doesn't obey", async () => {
+    const { first } = await createTwoTasks();
+    const settings = file('settings.json', { projectId: project.id, maxLanes: 3, dryRun: true });
+    await skill().run('do', 'projects.change-settings', settings);
+    const edit = file('edit.json', { taskId: first.id, title: 'Renamed', dryRun: true });
+    await skill().run('do', 'tasks.edit', edit);
+
+    const page = await api.get(`/activity/page?project=${project.id}&agents=true`, ActivityPageDto);
+    expect(page.rows).toMatchObject([
+      { line: 'An agent changed a task', body: `${first.title} → Renamed` },
+      { line: `An agent changed Most Tasks at Once: ${String(project.maxLanes)} → 3` },
+      { line: 'An agent created a task', body: `Second\n${first.title}`, count: 2 },
+    ]);
+  });
 });
 
 // Codex's workspace-write sandbox blocks every connect, loopback included, but lets the session write its temp
 // dir: the skill falls back to the daemon's file mailbox, which runs the same API, guards and token.
 describe('the 10db-task skill through the mailbox when the port is blocked', () => {
-  it('context and an attaching edit reach the daemon', async () => {
+  it('context, an attaching edit, and an action that sends and answers a picture reach the daemon', async () => {
     const { first } = await createTwoTasks();
     const s = skill(VERSION, { portBlocked: true });
     await s.run('context');
@@ -245,6 +374,19 @@ describe('the 10db-task skill through the mailbox when the port is blocked', () 
     expect(
       await api.get(`/tasks/${first.id}/attachments`, z.array(TaskAttachmentDto)),
     ).toMatchObject([{ name: 'spec.md', size: 14, description: 'Client spec' }]);
+
+    const icon = join(scratch.path, 'icon.png');
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    writeFileSync(icon, png);
+    const id = `projectId=${project.id}`;
+    const act = (...args: string[]) => skill(VERSION, { portBlocked: true }).run('do', ...args);
+    await act('projects.set-icon', '--id', id, '--file', icon);
+    const saved = join(scratch.path, 'saved.png');
+    await act('projects.get-icon', '--id', id, '--out', saved);
+    expect(readFileSync(saved).equals(png)).toBe(true);
   });
 
   it('refuses a request without the skill token, as the port does', async () => {
@@ -320,6 +462,22 @@ describe('the 10db-task skill through the mailbox when the port is blocked', () 
 
     await daemon.stop();
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it('never writes an answer through a link planted beside it', async () => {
+    const dir = mailboxDir();
+    mkdirSync(scratch.path, { recursive: true });
+    const target = join(scratch.path, 'mine.txt');
+    writeFileSync(target, 'the builder wrote this');
+    const id = 'plantedlink000001';
+    symlinkSync(target, join(dir, `${id}.res.json.tmp`));
+    symlinkSync(target, join(dir, `${id}.res.json`));
+    writeFileSync(join(dir, `${id}.req.json`), 'not a request');
+    await waitFor(() => lstatSync(join(dir, `${id}.res.json`)).isFile());
+    expect(readFileSync(target, 'utf8')).toBe('the builder wrote this');
+    expect(JSON.parse(readFileSync(join(dir, `${id}.res.json`), 'utf8'))).toMatchObject({
+      status: 400,
+    });
   });
 
   // The sweep runs in the watcher's callback, where a throw would end the daemon.

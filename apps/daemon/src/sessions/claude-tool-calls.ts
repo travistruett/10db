@@ -13,8 +13,9 @@ import { z } from 'zod';
 import { BEFORE_TEXT_MAX_BYTES, type BeforeText } from './before-text';
 import { partialStrings } from './claude-partial-input';
 import { EDIT_LINES_CAP, hunksOfTexts, unifiedPatch, type EditHunks } from './hunks';
-import { titled, type UntitledToolCall } from './tool-target';
+import { preview, titled, type Common, type UntitledToolCall } from './tool-target';
 import { PlanStepStatus, type PlanStep, type SessionEvent } from './types';
+import { remember } from './bounded-map';
 
 // Sessions spec §5.2: a Claude Code tool use and its result, as the typed view every card reads.
 
@@ -114,16 +115,6 @@ const FilePathInput = z.looseObject({ file_path: Path });
 /** The before-texts kept for calls whose use hasn't been mapped yet. */
 const BEFORE_TEXTS_KEPT = 256;
 
-function preview(input: unknown): string {
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(input);
-  } catch {
-    json = undefined;
-  }
-  return (json ?? '').slice(0, PREVIEW_CHARS);
-}
-
 /** The line `needle` starts on in `text`, or 1 when the text is unread or holds no such string. */
 function lineOf(text: string | null, needle: string): number {
   if (text === null || needle === '') return 1;
@@ -209,21 +200,6 @@ function joined(parts: readonly Diffed[]): Diffed {
   };
 }
 
-type Common = Pick<
-  ToolCallView,
-  | 'id'
-  | 'harnessTool'
-  | 'status'
-  | 'startedAt'
-  | 'durationMs'
-  | 'parentId'
-  | 'refusal'
-  | 'deniedBy'
-  | 'limit'
-  | 'soft'
-  | 'failure'
->;
-
 /** Takes an edit's whole patch when its hunks were cut. */
 type KeepPatch = (patch: string) => void;
 
@@ -283,30 +259,16 @@ function untitled(
       const { file_path: path, old_string: old, new_string: next } = input.data;
       const read = before(path);
       const current = read.kind === 'text' ? read.text : null;
-      if (input.data.replace_all === true && old !== '') {
-        // Every occurrence changes: the whole file is diffed when its text is known and the result fits
-        // the before-text limit; past the limit, or without the text, the one replacement shown is
-        // flagged as only part of the edit.
-        if (current?.includes(old) === true)
-          return editOf(
-            common,
-            path,
-            EditChange.Update,
-            replacedOrOne(current, old, next, BEFORE_TEXT_MAX_BYTES).part,
-            keep,
-          );
-        return editOf(
-          common,
-          path,
-          EditChange.Update,
-          {
-            ...diffed(old, next, lineOf(current, old)),
-            truncated: true,
-          },
-          keep,
-        );
-      }
-      return editOf(common, path, EditChange.Update, diffed(old, next, lineOf(current, old)), keep);
+      // Every occurrence changes under replace_all: the whole file is diffed when its text is known
+      // and the result fits the before-text limit; past the limit, or without the text, the one
+      // replacement shown is flagged as only part of the edit.
+      const part =
+        input.data.replace_all !== true || old === ''
+          ? diffed(old, next, lineOf(current, old))
+          : current?.includes(old) === true
+            ? replacedOrOne(current, old, next, BEFORE_TEXT_MAX_BYTES).part
+            : { ...diffed(old, next, lineOf(current, old)), truncated: true };
+      return editOf(common, path, EditChange.Update, part, keep);
     }
     case 'MultiEdit': {
       const input = MultiEditInput.safeParse(use.input);
@@ -336,34 +298,10 @@ function untitled(
       const input = WriteInput.safeParse(use.input);
       if (!input.success) return other;
       const read = before(input.data.file_path);
-      switch (read.kind) {
-        case 'absent':
-          return editOf(
-            common,
-            input.data.file_path,
-            EditChange.Add,
-            diffed('', input.data.content),
-            keep,
-          );
-        case 'text':
-          return editOf(
-            common,
-            input.data.file_path,
-            EditChange.Update,
-            diffed(read.text, input.data.content),
-            keep,
-          );
-        case 'unread':
-          // 10db won't read what was there, so the whole new file shows as added.
-          return editOf(
-            common,
-            input.data.file_path,
-            EditChange.Update,
-            diffed('', input.data.content),
-            keep,
-          );
-      }
-      return other;
+      const change = read.kind === 'absent' ? EditChange.Add : EditChange.Update;
+      // 10db won't read what was there for an unread file, so the whole new file shows as added.
+      const was = read.kind === 'text' ? read.text : '';
+      return editOf(common, input.data.file_path, change, diffed(was, input.data.content), keep);
     }
     case 'NotebookEdit': {
       const input = NotebookInput.safeParse(use.input);
@@ -604,11 +542,7 @@ export function createBeforeTexts(read: (cwd: string, path: string) => BeforeTex
       if (!DIFFED.has(toolName)) return;
       const parsed = FilePathInput.safeParse(input);
       if (!parsed.success) return;
-      kept.set(toolUseId, read(cwd, parsed.data.file_path));
-      if (kept.size > BEFORE_TEXTS_KEPT) {
-        const oldest = kept.keys().next();
-        if (oldest.done !== true) kept.delete(oldest.value);
-      }
+      remember(kept, toolUseId, read(cwd, parsed.data.file_path), BEFORE_TEXTS_KEPT);
     },
     take(toolUseId) {
       const text = kept.get(toolUseId) ?? UNREAD;
@@ -658,9 +592,9 @@ export interface ClaudeToolCalls {
   deny(toolUseId: string, denial: ClaudeDenial): SessionEvent[];
   /**
    * A turn ended: the calls that never reported a result are forgotten, except those started in the
-   * background, whose result may come in a later turn. The calls shown while their input streamed,
-   * or while they waited for the before-text, whose result never came end failed, except a
-   * background subagent's, which may still be streaming.
+   * background and a background subagent's, whose result may come in a later turn. The calls shown
+   * while their input streamed, or while they waited for the before-text, whose result never came end
+   * failed, except a background subagent's, which still runs.
    */
   turnEnded(): SessionEvent[];
   /** The session ended: nothing is kept. */
@@ -669,15 +603,6 @@ export interface ClaudeToolCalls {
 
 /** The denials kept for results still to come, and the final calls kept for a denial that follows. */
 const DENIALS_KEPT = 256;
-
-/** `map` with `key` set, its oldest entry dropped past `kept`. */
-function remember<V>(map: Map<string, V>, key: string, value: V, kept: number): void {
-  map.set(key, value);
-  if (map.size > kept) {
-    const oldest = map.keys().next();
-    if (oldest.done !== true) map.delete(oldest.value);
-  }
-}
 
 /**
  * A streaming tool input as a complete one, with what is known of its target and a blank for the
@@ -734,6 +659,9 @@ function provisionalInput(name: string, json: string): unknown {
 }
 
 const BackgroundInput = z.looseObject({ run_in_background: z.literal(true) });
+/** An agent runs in the background unless its input says otherwise. */
+const ForegroundInput = z.looseObject({ run_in_background: z.literal(false) });
+const AGENT_CALLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
 /** One session's tool calls, from each use to its result. */
 export function createClaudeToolCalls(deps: {
@@ -747,6 +675,13 @@ export function createClaudeToolCalls(deps: {
   const running = new Map<string, ToolCallView>();
   /** The ids in `running` that were started in the background. */
   const background = new Set<string>();
+  /**
+   * The agent calls whose subagent runs on past the turn, and the agent calls those subagents make. Kept
+   * after the call's own result, which a background agent's gets at once.
+   */
+  const backgroundAgents = new Set<string>();
+  const ofBackgroundAgent = (parentId: string | null): boolean =>
+    parentId !== null && backgroundAgents.has(parentId);
   /** Writing calls whose use came before their before-text, with when it came. */
   const waiting = new Map<
     string,
@@ -794,6 +729,11 @@ export function createClaudeToolCalls(deps: {
     });
     remember(running, use.id, call, DENIALS_KEPT);
     if (BackgroundInput.safeParse(use.input).success) background.add(use.id);
+    if (
+      AGENT_CALLS.has(use.name) &&
+      (ofBackgroundAgent(use.parentId) || !ForegroundInput.safeParse(use.input).success)
+    )
+      backgroundAgents.add(use.id);
     return call;
   };
   const start = (use: ClaudeToolUse, startedAt: Date): SessionEvent[] => [
@@ -913,25 +853,25 @@ export function createClaudeToolCalls(deps: {
       ];
     },
     turnEnded() {
+      const ended = [...waiting].filter(([, held]) => !ofBackgroundAgent(held.use.parentId));
       const abandoned = [
         ...[...provisional.values()]
-          .filter((held) => held.start.parentId === null || !background.has(held.start.parentId))
+          .filter((held) => !ofBackgroundAgent(held.start.parentId))
           .map((held) => failedUnseen(held.sent)),
-        ...[...waiting.values()].flatMap((held) =>
-          held.shown === null ? [] : [failedUnseen(held.shown)],
-        ),
+        ...ended.flatMap(([, held]) => (held.shown === null ? [] : [failedUnseen(held.shown)])),
       ];
       for (const [id, held] of provisional)
-        if (held.start.parentId === null || !background.has(held.start.parentId))
-          provisional.delete(id);
-      for (const id of [...running.keys()]) {
-        if (background.has(id)) continue;
+        if (!ofBackgroundAgent(held.start.parentId)) provisional.delete(id);
+      for (const [id, call] of [...running]) {
+        if (background.has(id) || ofBackgroundAgent(call.parentId)) continue;
         running.delete(id);
         patches.delete(id);
         texts.discard(id);
       }
-      for (const id of waiting.keys()) texts.discard(id);
-      waiting.clear();
+      for (const [id] of ended) {
+        texts.discard(id);
+        waiting.delete(id);
+      }
       return abandoned;
     },
     clear() {
@@ -939,6 +879,7 @@ export function createClaudeToolCalls(deps: {
       running.clear();
       patches.clear();
       background.clear();
+      backgroundAgents.clear();
       waiting.clear();
       texts.clear();
     },

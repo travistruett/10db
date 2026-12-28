@@ -1,13 +1,5 @@
-import { ClaimKind, isTerminal, NotFoundError, WorkstreamId } from '@10db/contracts';
-import {
-  activeClaims,
-  deleteAppSetting,
-  getAppSetting,
-  getWorkstreamRow,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-} from '@10db/db';
+import { ClaimKind, WorkstreamId } from '@10db/contracts';
+import { activeClaims, type DbReader, type WriteContext, runHasEnded, listSetting } from '@10db/db';
 import { z } from 'zod';
 
 /** The app setting that holds every pair of tasks a claim deadlock was broken between. */
@@ -46,44 +38,8 @@ export type TakenClaims = z.infer<typeof TakenClaims>;
 export const deadlockNoticeKey = (a: WorkstreamId, b: WorkstreamId): string =>
   `claim-deadlock:${a}:${b}`;
 
-/** Unset or unreadable reads as no pairs. */
-function readPairs(db: DbReader): DeadlockPair[] {
-  const parsed = z.array(DeadlockPair).safeParse(getAppSetting(db, CLAIM_DEADLOCKS_KEY));
-  return parsed.success ? parsed.data : [];
-}
-
-function readTaken(db: DbReader): TakenClaims[] {
-  const parsed = z.array(TakenClaims).safeParse(getAppSetting(db, CLAIMS_TAKEN_KEY));
-  return parsed.success ? parsed.data : [];
-}
-
-function writePairs(w: WriteContext, pairs: readonly DeadlockPair[]): void {
-  if (pairs.length === 0) {
-    deleteAppSetting(w, CLAIM_DEADLOCKS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    CLAIM_DEADLOCKS_KEY,
-    pairs.map((pair) => ({
-      ...pair,
-      contested: pair.contested.map((claim) => ({ ...claim })),
-      queued: pair.queued === null ? null : { ...pair.queued },
-    })),
-  );
-}
-
-function writeTaken(w: WriteContext, taken: readonly TakenClaims[]): void {
-  if (taken.length === 0) {
-    deleteAppSetting(w, CLAIMS_TAKEN_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    CLAIMS_TAKEN_KEY,
-    taken.map((record) => ({ ...record, claims: record.claims.map((claim) => ({ ...claim })) })),
-  );
-}
+const { read: readPairs, write: writePairs } = listSetting(CLAIM_DEADLOCKS_KEY, DeadlockPair);
+const { read: readTaken, write: writeTaken } = listSetting(CLAIMS_TAKEN_KEY, TakenClaims);
 
 function ordered(x: WorkstreamId, y: WorkstreamId): { a: WorkstreamId; b: WorkstreamId } {
   return x < y ? { a: x, b: y } : { a: y, b: x };
@@ -107,22 +63,10 @@ function union(left: readonly ClaimRef[], right: readonly ClaimRef[]): ClaimRef[
   return out;
 }
 
-/** A task whose row is gone, with its deleted project, has ended too. */
-function ended(db: DbReader, id: WorkstreamId): boolean {
-  try {
-    return isTerminal(getWorkstreamRow(db, id).state);
-  } catch (error) {
-    if (error instanceof NotFoundError) return true;
-    throw error;
-  }
-}
-
-/** @public */
 export function readPair(db: DbReader, x: WorkstreamId, y: WorkstreamId): DeadlockPair | null {
   return readPairs(db).find((pair) => isPair(pair, x, y)) ?? null;
 }
 
-/** @public */
 export function recordBreak(
   w: WriteContext,
   input: {
@@ -150,7 +94,6 @@ export function recordBreak(
   return after;
 }
 
-/** @public */
 export function markReported(w: WriteContext, x: WorkstreamId, y: WorkstreamId): void {
   const pairs = readPairs(w.tx);
   if (!pairs.some((pair) => isPair(pair, x, y))) return;
@@ -181,14 +124,13 @@ export function dropPair(w: WriteContext, x: WorkstreamId, y: WorkstreamId): boo
 export function turnOver(db: DbReader, pair: DeadlockPair): boolean {
   if (pair.queued === null) return true;
   const other = pair.queued.behind;
-  if (ended(db, other)) return true;
+  if (runHasEnded(db, other)) return true;
   const held = activeClaims(db, other);
   return !pair.contested.some((claim) => held.some((row) => sameClaim(row, claim)));
 }
 
 /**
  * The task `id` is queued behind, or null. Ends the turn (nulls `queued`) only through `endTurn`.
- * @public
  */
 export function queuedBehind(db: DbReader, id: WorkstreamId): WorkstreamId | null {
   const pair = readPairs(db).find((entry) => entry.queued?.yielder === id && !turnOver(db, entry));
@@ -231,7 +173,6 @@ export function addContested(
   );
 }
 
-/** @public */
 export function endTurn(w: WriteContext, pair: DeadlockPair): void {
   const pairs = readPairs(w.tx);
   if (!pairs.some((entry) => isPair(entry, pair.a, pair.b))) return;
@@ -243,18 +184,18 @@ export function endTurn(w: WriteContext, pair: DeadlockPair): void {
 
 /**
  * Drops the records of pairs with a terminal task, and the taken claims of a task that has ended.
- * @public
  */
 export function forgetEndedPairs(w: WriteContext): void {
   const pairs = readPairs(w.tx);
-  const livePairs = pairs.filter((pair) => !ended(w.tx, pair.a) && !ended(w.tx, pair.b));
+  const livePairs = pairs.filter(
+    (pair) => !runHasEnded(w.tx, pair.a) && !runHasEnded(w.tx, pair.b),
+  );
   if (livePairs.length !== pairs.length) writePairs(w, livePairs);
   const taken = readTaken(w.tx);
-  const liveTaken = taken.filter((record) => !ended(w.tx, record.from));
+  const liveTaken = taken.filter((record) => !runHasEnded(w.tx, record.from));
   if (liveTaken.length !== taken.length) writeTaken(w, liveTaken);
 }
 
-/** @public */
 export function recordTaken(
   w: WriteContext,
   input: { from: WorkstreamId; to: WorkstreamId; claim: ClaimRef },
@@ -269,7 +210,6 @@ export function recordTaken(
 
 /**
  * What was taken from `id` that it does not hold again, for its next brief. Reads only.
- * @public
  */
 export function takenFrom(db: DbReader, id: WorkstreamId): readonly TakenClaims[] {
   const held = activeClaims(db, id);

@@ -64,16 +64,18 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
   includes its tasks' notices. It reads the events table.
+- What an agent changes over the API is a notice too, whose decision is `by: agent` (`agent-changes.ts`, called by
+  `api/agent-changes.ts` before and after the route;
+  `docs/architecture/decisions/2026-12-25-activity-shows-what-agents-did.md`). What it touched is named before the
+  change, since the change may delete it, and an archived project's line is filed under the app, since the page for
+  every project leaves out an archived one. It names things only through `namedThing`
+  (`packages/db/src/store/names.ts`), never by quoting the body: a body can hold an account's key.
 - Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
   Settings › Sandbox turns it off; a Turn It Off action here would need a new decision rule and undo move), Auto-start
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
   (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
   Security pane). The Docker-needed card stays an ask.
-- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
-  now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
-  body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
-  near-miss row to its table.
-- Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
+- Find or close a card by its fold key, never its title, which changes with wording.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
   (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (an identical
   one writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError` (409). The Inbox offers it no Dismiss
@@ -105,7 +107,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   project or this task on a folder closes the open Read cards beneath it without storing a rule of its own. A read
   that reaches the checkout's secret (`reachesSecretOnCard`) folds only with asks for the same path, so no folder's
   card joins it or closes it, and no rule for a folder above it answers it. A conversation's, escalated, once-only or
-  limit-noted Read card never folds. It answers at once and never waits or withdraws: the card outlives the session.
+  limit-noted Read card never folds. It answers at once and never waits. `resolveFinishedReadCards`
+  (`delivery/stale-cards.ts`) closes a Read card once every run that asked is done, cancelled or of a closed task, never
+  while a failed one can be retried or a prerequisite is held on it (`mcp/prerequisite-holds.ts`: closing would start it).
   Fold keys and closing rules: `docs/architecture/module-notes/inbox.md`.
 - `repo-mcp-servers.ts` (`createRepoMcpServers`) is the view of the repo's `.mcp.json` servers on Settings › MCP Servers (This Project): `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
@@ -155,10 +159,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   reason is not counted. Settings › Decisions › Rules reads the marks (`ruleStats`, `GET /rules/stats`).
 - **A cause card carries the symptoms attached to it** (`cause.ts`, `cause-detail.ts`; spec
   `~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser calls `planAttach` (read only) or
-  `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
-  `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
-  default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
+  `causeFor` (in its write); null means it raises its own card. Only a wait on a run attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
   (`prerequisite-ended:<id>`). Every rewrite of the card's body must reapply "Holding up: N tasks"
   (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`); `storedBody` cuts a body before that list, and a raiser
   compares that with the stored one. A permission, or a card with the `WHOLE_BODY` detail (its body lists what an
@@ -167,8 +168,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   The fold keys, answers and notices: `docs/architecture/module-notes/inbox.md`
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
 - **A project's gate-crash card** (`gate-crash-cause.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`)
-  is keyed `cause:gate-infra:<projectId>`, one per project, and routed by `planAttach`/`causeFor` for
-  `SymptomKind.GateCrash`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
+  is keyed `cause:gate-infra:<projectId>`, one per project, and reached by `attachToGateCrashCause`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
   close and a reopen within 24 hours sets `noPush`. There is no folder cause. The reports, sweep and Run Gate Again
   release: `docs/architecture/module-notes/inbox.md`.
 - A failed run's card and a ship-failed card wait 30 minutes before they are the builder's
@@ -184,17 +184,21 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
   (`settleRetriedLeftOutCard`); a card holding a revert stays (`keptRevertOf`).
 - A review card (`Acceptance` or `Watchpoint`) goes to Resolved once its run's batch is `SHIPPED` for 24 hours and
-  its pull request merged or never existed; a card held on an unmerged pull request stays, as does a stored
-  acceptance card with `detail.tryIt` (`resolveShippedReviewCards`). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
+  its pull request merged or never existed; a card held on an unmerged pull request stays
+  (`resolveShippedReviewCards`). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
   (`resolveFinishedFailedCards`). The migrations, failed-migrate and Migrate Command cards close when the command
   exits cleanly (`resolveMigrationCards`); migrations the builder applied without the command are not seen. The
   events and ages: `docs/architecture/module-notes/inbox.md`.
-- An acceptance card's Accept and Drop are the builder's alone: `InboxService.answer` refuses them from any other `Answerer` (an agent over the API without the builder header, a rule), and its recommendation is always null.
-  A Read-tool permission card refuses any answer but Deny from an agent too. The builder can delegate these kinds
-  (`delegation.ts`, Settings › Lane Permissions; `decisions/2026-12-01-the-builder-can-delegate-card-kinds-to-a-coordinating-agent.md`):
-  while `readDelegation` covers a card, an agent's answer is applied and stored with `onBehalfOf: builder`, and the
-  same write posts a `delegated-answer:<cardId>` notice. A Read card is delegable only when plain (`delegableKindOf`).
-  The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). A held Look card's Merge is the builder's alone too, refused in the answering write by `applyWatchpointAnswer` (`watchpoints/AGENTS.md`).
+- What an agent may answer is one table, `agentAnswerOf` in `agent-answers.ts`
+  (`decisions/2026-12-25-an-agent-answers-a-card-only-by-the-table.md`): a card kind, Flag detail key or choice with no
+  rule is refused to an agent, so a card that offers a choice adds its rule there and a row to the table in
+  `delegation.test.ts`. `InboxService.answer` asks it once, before anything acts, for `Answerer.Agent` only (an agent
+  over the API without the builder header). An acceptance card's recommendation is always null. The builder can hand
+  some kinds over (`delegation.ts`, Settings › Lane Permissions): while `readDelegation` covers the answer's kind, an
+  agent's answer is applied and stored with `onBehalfOf: builder`, and the same write posts a
+  `delegated-answer:<cardId>` notice. A Read card is delegable only when plain, and Allow once only on a call the broker
+  marked `PLAIN_CALL_DETAIL`.
+  The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). `applyWatchpointAnswer` refuses a held Look card's Merge from anyone but the builder in the answering write as well (`watchpoints/AGENTS.md`).
 - A stray-write card could still be owned by a Failed run whose task is open (Retry), so it stays until the task finishes or is abandoned.
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, led by its name, and 10db's warning; the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card so the desktop shows it in its own block, where it can't pass for 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts. Wording and denial text: `docs/architecture/module-notes/inbox.md`.
 - A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`). A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it.
@@ -204,10 +208,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
   run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the shipper's withdrawals still find it.
   Change the Task requires a note (`InboxAnswerRefused`). In `delivery/ci-stop.ts`, More and Change reset
-  the CI attempt count. The landed sweep keeps one Unproven card per project (`acceptance/unproven-card.ts`), a row in
-  `detail.outOfMoves.rows` per landed run, and `InboxService.answer` refuses any answer to it that is not the
-  builder's. An answer with `picks` (run ids) acts on those rows and keeps the card open without them
-  (`unprovenCardAfter`); the last row's answer resolves it.
+  the CI attempt count. No card says 10db is out of moves: `BUILDER_OWNS_LABELS` and the desktop's `WHY_YOU` are null for
+  it. The `unproven` kind is read only for closed cards.
 - A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
   recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
 - A lane's stray write onto a guardrail path is a flag card (`guardrail-card.ts`) with the options Keep and Revert.
@@ -260,8 +262,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - **Words of a card** (`card-words.ts` holds the limits and cuts; the ten commonest cards were worded first, the rest
   follow the same rules):
   1. A title is up to 70 characters: a question when one of the answers is yes to it, else a plain statement. It never
-     holds a task's or batch's title (the card's source line and its row name the work: `useCardWork` in the desktop
-     reads `detail.taskIds`, `detail.batchId`, or the run's task), a branch, a hash, a tool name with JSON, or a path
+     holds a task's or batch's title (the card's source line and its row name the work), a branch, a hash, a tool name with JSON, or a path
      past its last two parts (`lastParts`); the body keeps the whole path.
   2. `brief.happened` is one sentence of at most 140 characters (`fitSentence`) on every card that asks. It adds to the
      title and never repeats it, holds no unbounded text (a title, an error, a long path), and never ends in "…":
@@ -283,10 +284,10 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - **A card says what it is in `detail.cardType`** (`CardType`, `cardType()`, `isCardType()` in contracts): the failed,
   skipped, settings-changed, stray-write, guardrail-stray, claim-deadlock, setting-up and app-proof cards. Code finds
   them by the marker or the fold key, never the title. A card raised before markers has none, so `isCardType` also
-  accepts its old title, in one place (`EARLIER_TITLES`); a row that reads no detail uses `isEarlierCardTitle`. Delete
+  accepts its old title, in one place (`EARLIER_TITLES`). Delete
   those titles once none can still be open.
 - A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
-  never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.
+  never its title.
 - A card with a sentence and nothing to answer is a status; a Stuck card whose only answer is Keep Waiting stays one and
   never escalates. A failed card with no answer (a task in no batch whose session errored, was blocked or ended
   without a result) is a status too (`failedCardStanding`); a task that comes to wait on it adds the waiting tasks'

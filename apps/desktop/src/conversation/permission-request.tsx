@@ -4,13 +4,12 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import { Box, Button, Group, Stack } from '@mantine/core';
+import { Box, Button, Group, Stack, type BoxProps } from '@mantine/core';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox, useInbox } from '../daemon/queries';
 import type { NoteHandle } from '../views/inbox/card-actions';
 import { cardAnswer, recommended } from '../views/inbox/card-answer';
-import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from '../views/inbox/hook-approval';
 import { InboxCard } from '../views/inbox/inbox-card';
 import { AskCard } from './ask-card';
 import { defaultRecording } from '../views/inbox/record-decision';
@@ -55,13 +54,18 @@ const DIGIT = /^[1-5]$/;
 const isField = (target: EventTarget): boolean =>
   target instanceof HTMLElement && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
 
-function Request({
+/**
+ * One permission or question card with its draft, answered through `POST /inbox/:id/answer`; it goes once
+ * answered. With `shortcuts` its keys answer it and it is marked as waiting. `px` and `py` pad it.
+ */
+export function QuestionCard({
   item,
-  onAnswered,
+  shortcuts,
+  ...padding
 }: {
   readonly item: InboxItemDto;
-  readonly onAnswered: (() => void) | undefined;
-}) {
+  readonly shortcuts: boolean;
+} & Pick<BoxProps, 'px' | 'py'>) {
   const answer = useAnswerInbox();
   const noteRef = useRef<NoteHandle>(null);
   const [draft, setDraft] = useState<CardDraft>(EMPTY);
@@ -76,15 +80,9 @@ function Request({
       patch({ error: 'Choose an option first.' });
       return;
     }
-    // ⌘↩ reaches here past the disabled Send Answer.
-    if (keepOffNeedsPick(item, choice)) {
-      patch({ error: KEEP_OFF_NEEDS_PICK });
-      return;
-    }
     answer.mutate(
       { id: item.id, answer: cardAnswer(item, choice, draft.note, recording) },
       {
-        ...(onAnswered === undefined ? {} : { onSuccess: onAnswered }),
         onError: (failure) => {
           patch({
             error:
@@ -98,6 +96,8 @@ function Request({
   };
   // 1-5 pick an option and ⌘↩ sends, as in the Inbox; a key typed into the note is the note's.
   const onKeyDown = (event: KeyboardEvent): void => {
+    // The note sends on ⌘↩ itself, and its key still bubbles here.
+    if (event.defaultPrevented) return;
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       submit();
@@ -111,7 +111,7 @@ function Request({
   };
   if (answer.isSuccess) return null;
   return (
-    <Box {...{ [WAITING_CARD_ATTRIBUTE]: true }} onKeyDown={onKeyDown}>
+    <Box {...padding} {...(shortcuts ? { [WAITING_CARD_ATTRIBUTE]: true, onKeyDown } : {})}>
       <InboxCard
         item={item}
         count={1}
@@ -134,11 +134,10 @@ function Request({
         // A permission or question has no send-back note; only a check card does.
         sendBackNote=""
         onSendBackNote={() => undefined}
-        onNoteFocus={() => undefined}
         onSubmit={submit}
         // A permission or question always has options, so it is never dismissed.
         onDismiss={() => undefined}
-        shortcuts
+        shortcuts={shortcuts}
       />
     </Box>
   );
@@ -152,13 +151,7 @@ export function pendingAsks(items: readonly InboxItemDto[]): InboxItemDto[] {
 }
 
 /** The question cards a conversation waits on, each keyed by its item so no draft passes to the next. */
-export function PermissionRequest({
-  items,
-  onAnswered,
-}: {
-  readonly items: readonly InboxItemDto[];
-  readonly onAnswered?: () => void;
-}) {
+export function PermissionRequest({ items }: { readonly items: readonly InboxItemDto[] }) {
   const questions = items.filter((item) => !isAsk(item));
   if (questions.length === 0) return null;
   return (
@@ -171,7 +164,7 @@ export function PermissionRequest({
       style={{ flex: 'none', maxHeight: '50%', overflowY: 'auto' }}
     >
       {questions.map((item) => (
-        <Request key={item.id} item={item} onAnswered={onAnswered} />
+        <QuestionCard key={item.id} item={item} shortcuts />
       ))}
     </Stack>
   );
@@ -181,14 +174,12 @@ export function PermissionRequest({
 export function DockedAsk({
   items,
   onStop,
-  onAnswered,
   agentLabel,
 }: {
   readonly items: readonly InboxItemDto[];
   readonly onStop: () => void;
   /** The conversation's agent, named in the card's line to say what to do instead. */
   readonly agentLabel?: string;
-  readonly onAnswered?: () => void;
 }) {
   const asks = pendingAsks(items);
   const first = asks[0];
@@ -207,7 +198,6 @@ export function DockedAsk({
         item={first}
         queued={asks.length - 1}
         {...(agentLabel === undefined ? {} : { agentLabel })}
-        {...(onAnswered === undefined ? {} : { onAnswered })}
       />
       <Group justify="flex-end" mt="sm">
         <Button size="compact-xs" variant="subtle" color="gray" onClick={onStop}>

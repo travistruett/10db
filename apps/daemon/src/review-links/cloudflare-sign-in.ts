@@ -4,6 +4,7 @@ import { ConflictError, UpstreamError } from '@10db/contracts';
 import { z } from 'zod';
 import type { Clock } from '../clock';
 import { callCloudflare } from './cloudflare-call';
+import { RETURN_PAGE_CSP, ReturnPage, returnPage } from './cloudflare-return-page';
 
 // 10db's sign-in to the builder's Cloudflare account: OAuth's authorization code with PKCE, as a public client, so
 // there is no client secret. Cloudflare's page comes back to a listener on this Mac that lives for one sign-in.
@@ -48,20 +49,16 @@ function sameText(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-const page = (words: string): string =>
-  `<!doctype html><meta charset="utf-8"><title>10db</title><style>body{font:16px/1.5 system-ui;margin:20vh auto;max-width:26rem;padding:0 1rem;color-scheme:light dark}</style><p>${words}</p>`;
-
-function answer(response: ServerResponse, status: number, words: string): void {
+function answer(response: ServerResponse, status: number, kind: ReturnPage): void {
   response.writeHead(status, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',
-    'content-security-policy':
-      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    'content-security-policy': RETURN_PAGE_CSP,
     'x-content-type-options': 'nosniff',
     connection: 'close',
   });
-  response.end(page(words));
+  response.end(returnPage(kind));
 }
 
 /** What the browser brings back: Cloudflare's word for a refusal, or a code. */
@@ -75,8 +72,9 @@ type Callback = z.infer<typeof Callback>;
 function callbackOf(request: IncomingMessage, host: string, state: string): Callback | null {
   // The Host check keeps out a web page whose name was pointed at this Mac.
   if (request.method !== 'GET' || request.headers.host !== host) return null;
-  const url = new URL(request.url ?? '/', `http://${host}`);
-  if (url.pathname !== CALLBACK_PATH) return null;
+  // `//` is a request target no URL can be made of; `new URL` would throw and end the daemon.
+  const url = URL.parse(request.url ?? '/', `http://${host}`);
+  if (url?.pathname !== CALLBACK_PATH) return null;
   const found = Callback.safeParse(Object.fromEntries(url.searchParams));
   return found.success && sameText(found.data.state, state) ? found.data : null;
 }
@@ -99,16 +97,10 @@ export async function openCloudflareSignIn(deps: {
   const server = createServer((request, response) => {
     const found = callbackOf(request, host, state);
     if (found === null) {
-      answer(response, 404, 'There is nothing here.');
+      answer(response, 404, ReturnPage.Nothing);
       return;
     }
-    answer(
-      response,
-      200,
-      'code' in found
-        ? 'Go back to 10db, which carries on by itself. You can close this tab.'
-        : 'Nothing was set up. You can close this tab and go back to 10db.',
-    );
+    answer(response, 200, 'code' in found ? ReturnPage.SignedIn : ReturnPage.Refused);
     callback.resolve(found);
   });
   const port = await new Promise<number>((done, fail) => {

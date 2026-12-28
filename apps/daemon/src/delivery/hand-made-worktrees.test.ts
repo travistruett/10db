@@ -20,13 +20,14 @@ import { getInboxItem, setRuleAsking } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { handMadeWorktreeFolders } from '../git';
-import { PrState } from '../github';
+import { GhError, PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
 import { WorktreeChoice } from './cards';
 import { undoHandMadeRemoval } from './hand-made-undo';
 import {
   HAND_MADE_IDLE_MS,
   mergedHandMadeWorktrees,
+  createHandMadeFolderLook,
   offerHandMadeFolders,
   removeIdleMergedHandMade,
   removeMergedHandMade,
@@ -354,6 +355,21 @@ describe('the rule that removes merged hand-made worktrees nobody is using', () 
 
     expect(existsSync(done.path)).toBe(false);
     expect(offers()).toEqual([]);
+  });
+
+  it('looks again at once when gh was down for the queued removal', async () => {
+    const done = handMade('done', PrState.Merged);
+    idleFor(done.path, HAND_MADE_IDLE_MS);
+    h.gh.failNext.set('prStatus', new GhError('unreachable', 'gh could not reach GitHub'));
+    const look = createHandMadeFolderLook(h.ctx);
+
+    await look(signal);
+    await h.jobs.idle();
+    expect(existsSync(done.path)).toBe(true);
+    await look(signal);
+    await h.jobs.idle();
+
+    expect(existsSync(done.path)).toBe(false);
   });
 
   it('leaves it all to the card when the rule asks, which still leaves out a worktree holding a .env', async () => {

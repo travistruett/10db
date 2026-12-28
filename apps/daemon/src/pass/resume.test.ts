@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AbandonStep, InboxState, TakeOutStep } from '@10db/contracts';
+import { Answerer, AbandonStep, InboxState, TakeOutStep } from '@10db/contracts';
 import {
   abandonPassAndBatch,
   activeClaims,
@@ -237,7 +237,8 @@ describe('resumePassWork', () => {
       w.h.ctx,
       w.opened.pass.id,
       { pages: [], taskIds: [w.settings.id], firstMessage: null },
-      { leaseMs: 60_000, putBack: () => Promise.reject(new Error('the daemon died')) },
+      Answerer.Builder,
+      { putBack: () => Promise.reject(new Error('the daemon died')) },
     );
     expect(read(w, 'src/settings/page.tsx')).toBe('settings\n');
     // Taken out again, the take-out fails at its first step and leaves the page in the pass.

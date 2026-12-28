@@ -2,7 +2,7 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BuilderOwns, Urgency } from '@10db/contracts';
 import { getBatch, listBatches, listWorkstreams } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import {
   BY_ANSWER,
@@ -12,7 +12,7 @@ import {
   type InboxService,
 } from '../inbox';
 import { raise } from './context';
-import { closeStartRefusalsUnderTitleKeys, createStartCardAnswers, StartChoice } from './index';
+import { createStartCardAnswers, StartChoice } from './index';
 
 let h: DeliveryHarness;
 let inbox: InboxService;
@@ -21,13 +21,13 @@ beforeEach(() => {
   inbox = createInboxService({
     state: h.state,
     onParkedAnswer: () => undefined,
-    onFlagAnswer: createStartCardAnswers({ state: h.state, starter: h.starter }),
+    onFlagAnswer: createStartCardAnswers({
+      state: h.state,
+      starter: h.starter,
+      startTask: (id) => h.starter.startTask(id),
+    }),
   });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Refuses a start of `title`'s tasks because the checkout is dirty; returns the card. */
 async function refusedStart(...titles: string[]) {
   const tasks = titles.map((t, i) => h.addTask(t, { areas: [i === 0 ? 'api' : 'ui'] }));
@@ -80,25 +80,37 @@ describe('the answers of a refused start', () => {
   });
 });
 
-// Value: protects=a refused-start card raised under an older key (one that ended in its title) is closed once at
-// start, while a card under a cause name stays, so a repeat folds into one card; fails_when=the old card is left
-// open beside the new one or a current card is closed; why_new=start refusals keep the builder's tasks from
-// delivery (core: the key is what folds and closes them); no_claim=what text the card shows.
-describe('the refusals an earlier daemon raised under a title key', () => {
-  it('are closed once, and a card under a cause name is kept', async () => {
-    const { tasks, card } = await refusedStart('Alpha');
-    const ids = tasks.map((t) => t.id).join(',');
-    raise(inbox, h.project.id, {
-      title: 'Not started: your checkout has uncommitted changes',
-      body: 'Older words',
-      foldKey: `start-refused:${ids}:Not started: your checkout has uncommitted changes`,
+describe('a refused separate copy in a project that commits directly', () => {
+  it('starts the task again on Retry start', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      { delivery: 'local', localCopies: true, defaultRigor: 'standard' },
+      { trigger: false },
+    );
+    const own = createInboxService({
+      state: h.state,
+      onParkedAnswer: () => undefined,
+      onFlagAnswer: createStartCardAnswers({
+        state: h.state,
+        starter: h.starter,
+        startTask: (id) => h.starter.startTask(id),
+      }),
+    });
+    const task = h.addTask('Alpha', { workspaceMode: 'worktree' });
+    raise(own, h.project.id, {
+      title: 'Task not started: the copy could not be made',
+      body: 'The install failed',
+      foldKey: 'start-refused:copy',
       tier: CardTier.Ask,
       urgency: Urgency.Normal,
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.YourHands),
+      options: [{ label: StartChoice.Retry, description: 'Start it again' }],
+      detail: { taskIds: [task.id], startRefused: { title: 'Alpha' } },
     });
-    expect(h.cards()).toHaveLength(2);
-    expect(closeStartRefusalsUnderTitleKeys(h.store.db, inbox)).toBe(1);
-    expect(h.only(h.cards()).id).toBe(card.id);
+    own.answer(h.only(h.cards()).id, { choice: StartChoice.Retry });
+    await h.jobs.idle();
+    expect(listBatches(h.store.db).map((b) => b.state)).toEqual(['OPEN']);
+    expect(h.cards()).toEqual([]);
   });
 });

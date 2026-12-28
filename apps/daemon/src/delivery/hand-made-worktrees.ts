@@ -7,7 +7,6 @@ import {
   isRuleAsking,
   listActiveProjects,
   listAnsweredByFoldKey,
-  listOpenByFoldKeyPrefix,
   listOpenFlagRows,
   type DbReader,
 } from '@10db/db';
@@ -24,7 +23,7 @@ import type { InboxService } from '../inbox';
 import { looseWork } from './build-output';
 import { detailOf, keptWorktreeKey, WorktreeChoice } from './cards';
 import { haveCommit } from './branch-sweep';
-import { ghCall, post, raise, withdraw, type DeliveryContext } from './context';
+import { stopped, ghCall, post, raise, withdraw, type DeliveryContext } from './context';
 import {
   handMadeCards,
   handMadeKey,
@@ -40,9 +39,6 @@ import { processesIn } from './processes-in';
 
 /** How long after a look the next one waits: each look asks GitHub about every worktree. */
 const LOOK_EVERY_MS = 6 * 60 * 60_000;
-
-/** Whether the daemon stopped; a function, so a check after an await is not read as the one before. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /**
  * The folders of the project's hand-made worktrees that exist, the `.noindex` one first and the
@@ -135,22 +131,18 @@ export async function mergedHandMadeWorktrees(
  * whose cause is gone: one offering to remove the worktrees whose pull request merged, and one
  * telling the builder Spotlight indexes an older folder that holds worktrees. The builder's own answer is never taken for them.
  * A project with no folder gets nothing, and a card the builder answered Keep is not raised again
- * for the same worktrees. A gh that is down ends the look, and nothing else rejects.
+ * for the same worktrees. A gh that is down ends the look, and nothing else rejects. The removal it
+ * queues ends after the look, so `onGhDown` says when gh was down for that.
  */
 export async function offerHandMadeFolders(
   ctx: DeliveryContext,
   signal: AbortSignal,
+  onGhDown: () => void = () => undefined,
 ): Promise<void> {
   closeGoneMergedWorktreeCards(ctx.state.db, ctx.inbox);
   closeGoneOrphanWorktreeCards(ctx.state.db, ctx.inbox);
   for (const project of listActiveProjects(ctx.state.db)) {
     if (project.delivery !== Delivery.PullRequest || !existsSync(project.repoPath)) continue;
-    withdraw(
-      ctx.state,
-      ctx.inbox,
-      project.id,
-      handMadeWorktreeFolders(project.repoPath).map(handMadeKey.spotlightMarker),
-    );
     const folders = foldersOf(project);
     if (folders.length === 0) continue;
     try {
@@ -166,13 +158,13 @@ export async function offerHandMadeFolders(
       }
       if (!isRuleAsking(ctx.state.db, project.id, DecisionRule.MergedWorktree)) {
         // The rule decides: it removes what is idle and unused, and what it leaves is not offered.
-        withdrawOtherMergedCards(ctx, project.id);
         withdraw(ctx.state, ctx.inbox, project.id, [handMadeKey.merged]);
         ctx.jobs.run(`${project.id}:${JobQueue.Ship}`, async (jobSignal) => {
           try {
             await removeIdleMergedHandMade(ctx, project, jobSignal);
           } catch (error) {
             if (jobSignal.aborted) return;
+            if (ghDown(error)) onGhDown();
             ctx.logger.warn(
               { projectId: project.id, err: detailOf(error) },
               'idle merged hand-made worktrees not removed',
@@ -184,7 +176,6 @@ export async function offerHandMadeFolders(
       const merged = await mergedHandMadeWorktrees(ctx, project, signal);
       // A look the daemon's stop cut short found only part of the set.
       if (signal.aborted) return;
-      withdrawOtherMergedCards(ctx, project.id);
       if (merged.length === 0) withdraw(ctx.state, ctx.inbox, project.id, [handMadeKey.merged]);
       else if (!allKept(ctx, project.id, merged))
         raise(ctx.inbox, project.id, {
@@ -209,19 +200,6 @@ function mergedFolder(folders: readonly string[], merged: readonly MergedHandMad
   const [first] = holding.length > 0 ? holding : folders;
   if (first === undefined) return '';
   return holding.length > 1 ? dirname(first) : first;
-}
-
-/** Withdraws the project's open merged cards under another key: ones raised once per set of worktrees. */
-function withdrawOtherMergedCards(ctx: DeliveryContext, projectId: ProjectId): void {
-  const others = listOpenByFoldKeyPrefix(ctx.state.db, MERGED_KEY_PREFIX).filter(
-    (card) => card.projectId === projectId && card.foldKey !== handMadeKey.merged,
-  );
-  withdraw(
-    ctx.state,
-    ctx.inbox,
-    projectId,
-    others.map((card) => card.foldKey),
-  );
 }
 
 /** The worktrees the builder answered Keep on, each on a merged card they kept. */
@@ -265,7 +243,6 @@ export function closeGoneMergedWorktreeCards(
   return closed;
 }
 
-/** The reason an orphaned-worktree card closes by itself. */
 const ORPHAN_GONE_REASON = 'The worktree no longer exists.';
 
 /** The path an orphaned-worktree card's fold key names, or null for any other key. */
@@ -309,8 +286,13 @@ export function createHandMadeFolderLook(
   return async (signal) => {
     const now = ctx.clock.now().getTime();
     if (now - lastAt < LOOK_EVERY_MS) return;
-    await offerHandMadeFolders(ctx, signal);
-    lastAt = now;
+    // A queued removal may fail before the look is over or long after it.
+    const removal = { ghWasDown: false };
+    await offerHandMadeFolders(ctx, signal, () => {
+      removal.ghWasDown = true;
+      lastAt = Number.NEGATIVE_INFINITY;
+    });
+    lastAt = removal.ghWasDown ? Number.NEGATIVE_INFINITY : now;
   };
 }
 

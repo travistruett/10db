@@ -4,7 +4,6 @@ import {
   constants,
   fstat,
   fstatSync,
-  lstatSync,
   openSync,
   read,
   readSync,
@@ -13,8 +12,9 @@ import {
 } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { foldPathCase } from '../guard';
+import { foldPathCase, isLink } from '../guard';
 import { LinkInPathError, openInRoot } from './open-in-root';
+import { errorCode } from '../error-code';
 
 /** A committed config file larger than this is not a config; it is refused unread. */
 export const REPO_CONFIG_MAX_BYTES = 256 * 1024;
@@ -22,12 +22,6 @@ export const REPO_CONFIG_MAX_BYTES = 256 * 1024;
 /** A repo config file that 10db will not read. The message says why, without the file's content. */
 export class RepoConfigFileError extends Error {
   override readonly name = 'RepoConfigFileError';
-}
-
-/** The `code` of a Node file-system error, or undefined for anything else. */
-function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
-  return typeof error.code === 'string' ? error.code : undefined;
 }
 
 /** A checkout file read whole, with the descriptor's mode and identity. */
@@ -134,14 +128,6 @@ function linkMessage(realRoot: string, relative: string, refused: string): strin
       : `${refused}: ${part} is a link`;
   }
   return refused;
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** Refuses an opened file that is not a regular file of at most `maxBytes`. */

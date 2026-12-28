@@ -1,4 +1,4 @@
-import { realpathSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mintId, pageAreaRoutes, ProjectDto, TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,7 +7,6 @@ import { judgeReportedRoutes } from '../src/mcp/report-pages';
 import { pictureRoutes } from '../src/pictures/picture-routes';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
-import { createTempRepo } from './fixtures';
 
 const LOGIN = 'echo SENTINEL-LOGIN-COMMAND';
 
@@ -19,18 +18,6 @@ beforeEach(async () => {
   ({ api } = await skill.start());
 });
 afterEach(() => skill.close());
-
-async function createProject(name: string, areas: unknown[]): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  return api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas,
-  });
-}
 
 const Output = z.strictObject({
   project: z.strictObject({ id: z.string(), name: z.string() }),
@@ -120,7 +107,7 @@ function proposal(name: string, page: Record<string, unknown>): string {
 
 describe('10db-task pages, bundled, against the real daemon', () => {
   it('reads the page settings, judges routes as report_pages does, and dry-runs a page', async () => {
-    const created = await createProject('demo', [
+    const created = await skill.createProject('demo', [
       { name: 'accounts', globs: ['app/accounts/**'], role: 'page', route: '/accounts' },
       { name: 'orders', globs: ['app/orders/**'], role: 'page', route: '/orders/[id]?tab=lines' },
       { name: 'ui', globs: ['src/**'], role: 'shared' },
@@ -252,8 +239,8 @@ describe('10db-task pages, bundled, against the real daemon', () => {
 
     // Missing and ambiguous names; a project with nothing saved says null, not a guess.
     const twins = [
-      await createProject('twin', [{ name: 'src', globs: ['src/**'] }]),
-      await createProject('twin', [{ name: 'src', globs: ['src/**'] }]),
+      await skill.createProject('twin', [{ name: 'src', globs: ['src/**'] }]),
+      await skill.createProject('twin', [{ name: 'src', globs: ['src/**'] }]),
     ];
     const missing = await cli('nothing');
     expect(missing.code).toBe(1);
@@ -272,10 +259,6 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     });
   });
 
-  // Value: protects=--task previews a real task as its ordered --area list would and prints none of its
-  // text; fails_when=its areas are reordered or dropped, task content reaches the output, another
-  // project's task is read as this one's, or the skill's token cannot make the read; why_new=core: the
-  // skill's grant to read one task; no_claim=nothing is captured, signed in to or dispatched.
   it("previews a real task's pages as its ordered --area list would", async () => {
     const areas = [
       { name: 'accounts', globs: ['app/accounts/**'], role: 'page', route: '/accounts' },
@@ -283,11 +266,11 @@ describe('10db-task pages, bundled, against the real daemon', () => {
       { name: 'orders', globs: ['app/orders/**'], role: 'page', route: '/orders/[id]' },
       { name: 'ui', globs: ['src/**'], role: 'shared' },
     ];
-    const demo = await createProject('demo', areas);
+    const demo = await skill.createProject('demo', areas);
     const project = await api.patch(`/projects/${demo.id}`, ProjectDto, {
       appUrl: 'http://localhost:3000',
     });
-    const other = await createProject('SENTINEL-OTHER', areas);
+    const other = await skill.createProject('SENTINEL-OTHER', areas);
     const task = (projectId: string, named: string[]) =>
       api.post(`/projects/${projectId}/tasks`, TaskDto, {
         title: 'SENTINEL-TITLE',
@@ -351,11 +334,9 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     ).toEqual(project);
   });
 
-  // Value: protects=--file names only a path inside the repository; fails_when=`..`, an empty segment or
-  // an absolute path is judged as a file of an area; why_new=escaped bug (`src/../app/file` claimed the
-  // shared `src`); no_claim=no file is read or has to exist.
+  // `src/../app/file` once claimed the shared `src`.
   it('refuses a --file that is not a repository path, and keeps every name git can print', async () => {
-    await createProject('demo', [{ name: 'ui', globs: ['src/**'], role: 'shared' }]);
+    await skill.createProject('demo', [{ name: 'ui', globs: ['src/**'], role: 'shared' }]);
     for (const given of [
       '../foo',
       'amps/frontend/src/../app/file',
@@ -392,9 +373,6 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     expect(read.out.files?.[0]?.shared).toEqual(['ui']);
   });
 
-  // Value: protects=a preview names the routes the daemon would choose, in its order and caps;
-  // fails_when=the shared selector or the CLI's inputs to it drift from the daemon; why_new=core pure
-  // route rule table; no_claim=no app, sign-in, capture or task dispatch is exercised.
   it('previews the before and after routes the daemon would choose', async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({
       name: `p${String(i)}`,
@@ -402,7 +380,7 @@ describe('10db-task pages, bundled, against the real daemon', () => {
       role: 'page',
       route: `/p${String(i)}`,
     }));
-    const created = await createProject('demo', [
+    const created = await skill.createProject('demo', [
       { name: 'accounts', globs: ['app/accounts/**'], role: 'page', route: '/accounts' },
       { name: 'client-review', globs: ['app/review/**'], role: 'page', route: '/accounts/[id]' },
       ...many,
@@ -564,7 +542,7 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     ).toEqual(project);
 
     // No app address: no routes at all, and the reason.
-    const bare = await createProject('bare', [
+    const bare = await skill.createProject('bare', [
       { name: 'accounts', globs: ['app/accounts/**'], role: 'page', route: '/accounts' },
     ]);
     const none = (

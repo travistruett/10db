@@ -1,11 +1,10 @@
 import type { ChatDto, ConversationId, InboxItemDto } from '@10db/contracts';
 import { WorkPlace } from '@10db/contracts';
-import dayjs from 'dayjs';
-import { TabState, tabState, tabWords, type TabWords } from './tab-state';
+import { clockTime } from '../../shell/relative';
+import { TabState, tabState } from './tab-state';
 
 export interface TabInfo {
   readonly state: TabState;
-  readonly words: TabWords;
   /** What the words need: the title of the card the session waits on, and when a pause ends. */
   readonly detail: { readonly cardTitle?: string; readonly resumes?: string };
 }
@@ -32,11 +31,9 @@ export function chatInfo(
   const first = open[0];
   const detail = {
     ...(first === undefined ? {} : { cardTitle: first.title }),
-    ...(conversation.pausedUntil === null
-      ? {}
-      : { resumes: dayjs(conversation.pausedUntil).format('HH:mm') }),
+    ...(conversation.pausedUntil === null ? {} : { resumes: clockTime(conversation.pausedUntil) }),
   };
-  return { state, words: tabWords(state, detail), detail };
+  return { state, detail };
 }
 
 /** A session's accessible name: "{title}, {project}, {state words}"; an idle one has no state words. */

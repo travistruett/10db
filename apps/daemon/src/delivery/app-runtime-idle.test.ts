@@ -8,7 +8,7 @@ import {
   WorkstreamState,
 } from '@10db/contracts';
 import { listEventsAfter, listInbox, listWorkstreams, patchProject, patchTask } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { waitFor } from '../../test/fixtures';
@@ -30,10 +30,6 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-afterEach(() => {
-  h.close();
-});
-
 const MIN = 60_000;
 const HALF_MIN = 30_000;
 

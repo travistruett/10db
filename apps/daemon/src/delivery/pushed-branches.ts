@@ -17,12 +17,9 @@ import {
 import { PushedBranchDeletion } from '../git';
 import { PrState } from '../github';
 import { batchesWithOpenCards } from './carded-batches';
-import { ghCall, networkCall, type DeliveryContext } from './context';
+import { stopped, ghCall, networkCall, type DeliveryContext } from './context';
 import { BranchChoice, detailOf, prCardKey } from './cards';
 import { FINISHED } from './worktree-cleanup';
-
-/** Read through a call so a stop that came during a run isn't narrowed away. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /** The pull request states whose branch is no longer wanted: its work landed or was dropped. */
 const DONE_WITH: readonly (PullRequestState | null)[] = [

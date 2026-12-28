@@ -55,7 +55,6 @@ export interface NotesPanel {
   fromFrame(message: PickerMessage): void;
   /** A pick whose fields failed their check: its badge goes, which also ends the picker's wait. */
   refusePick(id: string): void;
-  /** The frame loaded a document. */
   frameLoaded(): void;
 }
 
@@ -102,7 +101,6 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   function renderPicker(): void {
     select.disabled = !available;
     select.setAttribute('aria-pressed', String(selecting && available));
-    select.classList.toggle('on', selecting && available);
     selectText.hidden = !gaveUp || available;
     selectText.textContent = NO_PICKER;
     chip.hidden = half === null;

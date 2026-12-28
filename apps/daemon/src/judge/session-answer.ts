@@ -1,4 +1,5 @@
-import { CHOICE_SYSTEM, readChoiceAnswer, type MessagesQuestion } from './anthropic';
+import { readChoiceAnswer, type MessagesQuestion } from './anthropic';
+import { CHOICE_SYSTEM, optionsText } from './choice-question';
 import { JudgeCallError } from './credential';
 import {
   NOULS_SYSTEM,
@@ -7,7 +8,7 @@ import {
   type NoulAnswers,
   type NoulsAsked,
 } from './noul-questions';
-import { optionsText, type ModelAnswer } from './openrouter';
+import type { ModelAnswer } from './openrouter';
 
 type ChoiceAsked = Pick<MessagesQuestion, 'state' | 'question' | 'options' | 'criteria'>;
 

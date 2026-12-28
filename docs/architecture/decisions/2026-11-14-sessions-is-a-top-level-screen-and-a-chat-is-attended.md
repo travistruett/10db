@@ -18,7 +18,7 @@
   `detail.conversationId` names its conversation, or while its session stopped on an error. There is no second
   queue.
 - **Every builder tool is on a chat's token** (S14), plus `set_title`, held to the chat's project, on 10db's own
-  `/mcp` (`mcp/server.ts`'s third branch). The tool decides what asks (`chat/tool-policy.ts`): `remove_task` on a
+  `/mcp` (`mcp/server.ts`'s third branch). The tool decides what asks (`chat/tools.ts`): `remove_task` on a
   task the chat did not file (`chat_tasks`), and `retire_knowledge`, `withdraw_knowledge` and
   `supersede_knowledge` every time, raise a permission card owned by the conversation (Allow once or Deny). A Stop
   or an archive withdraws the card and the call says the builder stopped the turn. Every other tool runs,

@@ -20,7 +20,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
 import {
-  getFile,
   insertFiles,
   listFiles,
   listItemFiles,
@@ -29,14 +28,11 @@ import {
 } from './conversation-files';
 import {
   deleteItem,
-  findItemByPushUuid,
   getItem,
   insertItem,
   listItems,
   listUndeliveredMessages,
-  markItemPushedUnder,
   markItemsDelivered,
-  markItemsHandedBack,
   markItemsTakenUnder,
   type ConversationItemRow,
 } from './conversation-items';
@@ -46,7 +42,7 @@ import {
   insertConversation,
   type ConversationRow,
 } from './conversations';
-import { deleteAppSetting, getAppSetting, setAppSetting } from './settings';
+import { deleteAppSetting, getAppSetting, readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 import { getTask } from './tasks';
 import { taskItemOf, taskMessageOf } from './transcript-kinds';
@@ -103,7 +99,6 @@ const PictureRow = z.object({ itemId: z.string(), mediaType: TaskPictureKind, sh
 
 /** A conversation file as a thread's picture; a thread's file always has its message, kind and hash. */
 function toTaskFile(taskId: TaskId, row: ConversationFileRow): TaskFileRow {
-  // Read from the database: parsed, as at every boundary.
   const picture = PictureRow.parse(row);
   return {
     id: row.id,
@@ -189,14 +184,9 @@ function threadTask(db: DbReader, conversationId: ConversationRow['id'], what: s
 
 const toFileDto = (row: TaskFileRow): TaskFileDto => ({
   id: row.id,
-  taskId: row.taskId,
-  messageId: row.messageId,
   name: row.name,
   mediaType: row.mediaType,
   size: row.size,
-  sha256: row.sha256,
-  inlineSent: row.inlineSent,
-  createdAt: row.createdAt,
 });
 
 /** Where the text Send to Agent sends for a notice is kept, by the notice's id. */
@@ -409,12 +399,7 @@ export function dropAllowThisOffers(ctx: WriteContext, taskIds: readonly TaskId[
 
 /** The text Send to Agent sends for thread notice `id`; null when it offers none. */
 export function offeredText(db: DbReader, id: TaskMessageId): string | null {
-  // Read from the database: parsed, as at every boundary.
-  const stored = z
-    .string()
-    .min(1)
-    .safeParse(getAppSetting(db, sendToAgentKey(id)));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, sendToAgentKey(id), z.string().min(1), null);
 }
 
 /** Every picture pasted into a task's thread, oldest first. */
@@ -434,16 +419,6 @@ export function getTaskMessageRow(db: DbReader, id: TaskMessageId): TaskMessageR
   return row;
 }
 
-/** The thread message of this task a push went under `uuid`, or whose own uuid it is; null for none. */
-export function findTaskMessageByUuid(
-  db: DbReader,
-  taskId: TaskId,
-  uuid: string,
-): TaskMessageId | null {
-  const conversation = taskConversationOf(db, taskId);
-  return conversation === null ? null : findItemByPushUuid(db, conversation.id, uuid);
-}
-
 /**
  * Notes that these messages were handed to a session now. That proves nothing reached a turn: a crash
  * loses what was pushed, so a message stays undelivered until a turn is seen to take it.
@@ -455,33 +430,6 @@ export function markTaskMessagesPushed(ctx: WriteContext, ids: readonly TaskMess
     .set({ pushedAt: ctx.now, updatedAt: ctx.now })
     .where(inArray(schema.conversationItems.id, [...ids]))
     .run();
-}
-
-/**
- * Notes that the message was handed to a session now under the client uuid `uuid`, which it keeps
- * beside every earlier one: a conversation read back after a restart is matched against them.
- */
-export function markTaskMessagePushedUnder(
-  ctx: WriteContext,
-  id: TaskMessageId,
-  uuid: string,
-): void {
-  markItemPushedUnder(ctx, id, uuid);
-}
-
-/**
- * Hands back to 10db's queue this task's messages among `ids` that a session was handed and dropped
- * without a turn taking them (a Codex turn that ended first): they are no longer pushed, so none is in
- * doubt, and they keep every uuid they went under. Answers those handed back; a delivered one, or
- * another task's, is left.
- */
-export function markTaskMessagesHandedBack(
-  ctx: WriteContext,
-  taskId: TaskId,
-  ids: readonly TaskMessageId[],
-): TaskMessageId[] {
-  const conversation = taskConversationOf(ctx.tx, taskId);
-  return conversation === null ? [] : markItemsHandedBack(ctx, conversation.id, ids);
 }
 
 /**
@@ -589,12 +537,6 @@ export function insertAgentReply(
       turnId: input.turnId,
     }),
   );
-}
-
-/** One pasted picture's row, with where its bytes are kept. */
-export function getTaskFile(db: DbReader, id: TaskFileId): TaskFileRow {
-  const row = getFile(db, id);
-  return toTaskFile(threadTask(db, row.conversationId, 'task file', id), row);
 }
 
 /** Stamps the turn a message started on it, within the task's thread, in the caller's write. */

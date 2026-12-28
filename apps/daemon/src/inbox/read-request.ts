@@ -10,13 +10,10 @@ import {
   visibleLine,
   withBrief,
   type CardBrief,
-  type ConversationId,
   type InboxOption,
   type ProjectId,
   type RequestReadInput,
   type SessionId,
-  type ShapeId,
-  type WorkstreamId,
 } from '@10db/contracts';
 import { listPermissionRules } from '@10db/db';
 import type { StateStore } from '../events';
@@ -33,31 +30,18 @@ import { AGENT_NAME, closedReason } from './card-reason';
 import { fitSentence, fitTitle, lastParts } from './card-words';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import { readCardFoldKey, readCardFoldKeyFor } from './read-card-fold';
-import type { InboxService } from './service';
+import type { AskOwner, InboxService } from './service';
 
 // A session asks to read a folder outside its copy by naming it (`request_read`), since a ChatGPT/Codex
 // session reads with shell commands and a sandboxed refusal raises no card. The card is the Read card a
 // Claude lane's Read tool raises, so Allow for project stores the same project Read rule, which every
 // later session's sandbox opens. Nothing waits on it: the session is answered at once and carries on.
 
-/** Whose session asks: a lane's workstream, or a conversation's, which a workstream rule never serves. */
-type ReadRequestOwner =
-  | {
-      readonly workstreamId: WorkstreamId;
-      readonly conversationId?: never;
-      readonly shapeId?: never;
-    }
-  | {
-      readonly workstreamId: null;
-      readonly conversationId: ConversationId;
-      readonly shapeId?: ShapeId;
-    };
-
-export type ReadRequestContext = ReadRequestOwner & {
+export type ReadRequestContext = AskOwner & {
   readonly projectId: ProjectId;
   readonly sessionId: SessionId;
   readonly fileAccess: FileAccessContext;
-  /** Aborts when the session ends; the card outlives it. */
+  /** Aborts when the session ends; the card stays until the runs that asked are finished. */
   readonly signal: AbortSignal;
   readonly agent: Provider;
 };
@@ -89,7 +73,7 @@ function readBrief(agent: string, path: string, noun: 'file' | 'folder'): CardBr
       'Checked it is no protected path and that the sandbox can open it.',
       'Answered the session at once, so it carried on without waiting.',
     ],
-    ifLeft: `Stays here. The session does not wait, and later sessions cannot read the ${noun} until you allow it.`,
+    ifLeft: `Closes itself once the task that asked is finished. Nothing waits on it, and later sessions cannot read the ${noun} until you allow it.`,
   };
 }
 
@@ -105,7 +89,7 @@ export function createReadRequest(
   ctx: ReadRequestContext,
 ): ReadRequest {
   const asked = new Set<string>();
-  const owner: ReadRequestOwner =
+  const owner: AskOwner =
     ctx.workstreamId === null
       ? {
           workstreamId: null,
@@ -183,7 +167,7 @@ export function createReadRequest(
       foldKey: readCardFoldKeyFor(deps.state.db, ctx.projectId, [real]) ?? readCardFoldKey(real),
       signal: ctx.signal,
     });
-    // Nothing waits on the answer: the card stays for the builder after the session ends.
+    // Nothing waits on the answer: the card stays after the session ends, until its task is finished.
     void answer.catch(() => undefined);
     return `10db asked the builder to let this project's sessions read ${real}. Don't wait: carry on without it, and say in your handoff what it held up. A later session reads it once they allow it.`;
   };

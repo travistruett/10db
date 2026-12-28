@@ -4,6 +4,7 @@ import type { ProjectDto } from '@10db/contracts';
 import { takenBranchesAndPaths } from '@10db/db';
 import { branchFor, type ChatMoveDeps } from '../chat';
 import {
+  checkoutBehindBase,
   cutChatWorktree,
   madeWorktreeRoot,
   worktreePathFor,
@@ -20,7 +21,7 @@ export function createChatMove(deps: {
   readonly state: StateStore;
   readonly delivery: Pick<
     DeliveryContext,
-    'state' | 'git' | 'logger' | 'dependencies' | 'worktreeRoot'
+    'state' | 'git' | 'logger' | 'dependencies' | 'worktreeRoot' | 'networkEnv' | 'limits'
   >;
   readonly signal: AbortSignal;
 }): ChatMoveDeps {
@@ -61,5 +62,6 @@ export function createChatMove(deps: {
       }
     },
     cut: (chat, project, signal) => cutChatWorktree(delivery, chat, project, signal),
+    behind: (project) => checkoutBehindBase(delivery, project, deps.signal),
   };
 }

@@ -45,7 +45,7 @@ export function startCheckBrief(link: ExternalLink): string {
  * without the first line, which holds nothing.
  */
 export function readStartCheck(text: string, seen: readonly string[]): AutoStartHold | null {
-  const lines = text.split('\n').map((line) => line.trim());
+  const lines = text.split('\n').map((line) => line.trim().replace(/^[-*]\s+/, ''));
   const first = lines.indexOf(START_CHECK_FIRST_LINE);
   if (first === -1) return null;
   let planFirst = false;

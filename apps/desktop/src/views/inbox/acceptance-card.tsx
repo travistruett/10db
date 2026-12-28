@@ -4,31 +4,17 @@ import {
   AcceptanceVerdict,
   briefOf,
   foundNote,
-  type InboxItemDto,
 } from '@10db/contracts';
 import { Accordion, List, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import type { ReactNode } from 'react';
 import { CardActions } from './card-actions';
 import { CardBriefBlock } from './card-brief';
-import { CardSurface } from './card-surface';
+import { CardSurface, type SendBackCardProps } from './card-surface';
 import { acceptanceCounts, decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
-import { isProductCallCard, isTryItCard } from './permission-labels';
+import { isProductCallCard } from './permission-labels';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
-
-export interface AcceptanceCardProps {
-  readonly item: InboxItemDto;
-  /** The kind badge and title, laid out as on every other expanded card. */
-  readonly header: ReactNode;
-  /** The Send back note, kept by the Inbox so deselecting the card does not lose it. */
-  readonly note: string;
-  readonly onNote: (note: string) => void;
-  /** Called when the card turned out to be answered elsewhere; without it the card says so itself. */
-  readonly onAnsweredElsewhere?: () => void;
-  readonly framed?: boolean;
-}
 
 /** From here the evidence starts open: the Mac's pane has the room, a phone keeps it folded under the counts. */
 const WIDE_QUERY = '(min-width: 48em)';
@@ -51,7 +37,7 @@ export function AcceptanceCard({
   onNote,
   onAnsweredElsewhere,
   framed = true,
-}: AcceptanceCardProps) {
+}: SendBackCardProps) {
   const answer = useCardAnswer(item, {
     onAnswered: () => {
       onNote('');
@@ -68,26 +54,18 @@ export function AcceptanceCard({
   // Read before the first paint, so the fold mounts open or shut and never springs open.
   const wide = useMediaQuery(WIDE_QUERY, true, { getInitialValueInEffect: false });
 
-  // A try-it card asks for a quick test of a change that is in the builder's hands: its body says what to do, and
-  // it has no evidence to show.
-  const tryIt = isTryItCard(item);
   // The builder's own product call reads as that call: Right As It Is, Not Needed, Change It.
   const productCall = isProductCallCard(item);
   // Review findings already filed as a task: the card names it on its last line and offers no Needs Work.
   const canSendBack = item.options.some((o) => o.label === AcceptanceChoice.SendBack);
-  const followUpLine = canSendBack || tryIt ? null : (item.body.split('\n').at(-1) ?? null);
+  const followUpLine = canSendBack ? null : (item.body.split('\n').at(-1) ?? null);
 
   return (
     <CardSurface framed={framed}>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
-        <CardBriefBlock item={item} listButtons />
-        {tryIt ? (
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {item.body}
-          </Text>
-        ) : null}
-        {tryIt || (open.length === 0 && !extra) ? null : (
+        <CardBriefBlock item={item} />
+        {open.length === 0 && !extra ? null : (
           // The header says the counts and the line by the buttons says what each answer does; a phone folds the
           // evidence away under them.
           <Accordion
@@ -112,9 +90,7 @@ export function AcceptanceCard({
                     </List>
                   )}
                   {detail.success && detail.data.unasked !== null ? (
-                    <Text size="sm">
-                      It may also do something the task didn't ask for: {detail.data.unasked}
-                    </Text>
+                    <Text size="sm">It may do something the task didn't ask for.</Text>
                   ) : null}
                 </Stack>
               </Accordion.Panel>
@@ -130,10 +106,10 @@ export function AcceptanceCard({
         // The brief's own lines say what each button does.
         decision={briefOf(item) === null ? decisionLine(item) : null}
         sendBack={
-          canSendBack || tryIt
+          canSendBack
             ? {
-                label: tryIt ? 'What Is Still Broken' : 'What Needs to Change',
-                buttonLabel: tryIt ? 'Still Broken' : productCall ? 'Change It' : 'Needs Work',
+                label: 'What Needs to Change',
+                buttonLabel: productCall ? 'Change It' : 'Needs Work',
                 description: 'A new task to fix it gets this note.',
                 note,
                 onNote,
@@ -148,7 +124,7 @@ export function AcceptanceCard({
           item.options.some((o) => o.label === AcceptanceChoice.Drop)
             ? [
                 {
-                  label: tryIt ? 'Skip' : 'Not Needed',
+                  label: 'Not Needed',
                   disabled: answer.pending,
                   onClick: () => {
                     answer.respond({ choice: AcceptanceChoice.Drop });
@@ -158,7 +134,7 @@ export function AcceptanceCard({
             : []
         }
         primary={{
-          label: tryIt ? 'Works' : productCall ? 'Right As It Is' : 'Looks Done',
+          label: productCall ? 'Right As It Is' : 'Looks Done',
           loading: answer.pending,
           onClick: () => {
             answer.respond({ choice: AcceptanceChoice.Accept });

@@ -1,6 +1,5 @@
 import { AccountKind, type AccountDto } from '@10db/contracts';
 
-/** Who has claude.ai connectors, and when the list shows. */
 export const CONNECTORS_LINE =
   'Only Claude plan accounts have claude.ai connectors. The list shows once a Claude plan session has read it.';
 
@@ -13,23 +12,16 @@ export const CONNECTORS_OFF_BY_REPO =
 
 /** What the project's account kind changes in this section. Unknown while the accounts load. */
 export function trustFactsOf(kind: AccountDto['kind'] | undefined): {
-  /** Its web search is live and absent from the transcript. */
-  readonly webSearchUnlogged: boolean;
   /** Its sessions can use the builder's claude.ai connectors. */
   readonly claudeAiConnectors: boolean;
   /** The connectors card's line: when the list shows, or why the account has none. */
   readonly connectorsLine: string;
 } {
   const none = (why: string) => ({
-    webSearchUnlogged: false,
     claudeAiConnectors: false,
     connectorsLine: `${why} ${CONNECTORS_INSTEAD}`,
   });
-  const unknown = {
-    webSearchUnlogged: false,
-    claudeAiConnectors: false,
-    connectorsLine: CONNECTORS_LINE,
-  };
+  const unknown = { claudeAiConnectors: false, connectorsLine: CONNECTORS_LINE };
   if (kind === undefined) return unknown;
   switch (kind) {
     case AccountKind.ClaudeSubscription:
@@ -47,11 +39,8 @@ export function trustFactsOf(kind: AccountDto['kind'] | undefined): {
         'None on Codex: claude.ai connectors belong to a Claude plan, and 10db keeps your ChatGPT apps off until it knows its judge sees every call they make.',
       );
     case AccountKind.OpenRouter:
-      return {
-        ...none(
-          'None on OpenRouter: claude.ai connectors and ChatGPT apps come with those logins, and this is an API key.',
-        ),
-        webSearchUnlogged: true,
-      };
+      return none(
+        'None on OpenRouter: claude.ai connectors and ChatGPT apps come with those logins, and this is an API key.',
+      );
   }
 }

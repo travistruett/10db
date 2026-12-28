@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { z } from 'zod';
-import { shellWord } from './shell-word';
+import { parentOf } from './broad-areas';
+import { shellWord } from '../git';
 
 // Workbench setup: the check 10db runs after each turn, made of the UI package's own typecheck and
 // lint scripts, run by the package manager its nearest lockfile names.
@@ -26,6 +27,7 @@ const WEB_FRAMEWORKS = [
 const MANAGERS: readonly { lockfile: string; run: (dir: string, script: string) => string }[] = [
   { lockfile: 'pnpm-lock.yaml', run: (dir, s) => `pnpm --dir ${dir} run ${s}` },
   { lockfile: 'package-lock.json', run: (dir, s) => `npm --prefix ${dir} run ${s}` },
+  { lockfile: 'npm-shrinkwrap.json', run: (dir, s) => `npm --prefix ${dir} run ${s}` },
   { lockfile: 'yarn.lock', run: (dir, s) => `yarn --cwd ${dir} ${s}` },
   { lockfile: 'bun.lock', run: (dir, s) => `bun run --cwd ${dir} ${s}` },
   { lockfile: 'bun.lockb', run: (dir, s) => `bun run --cwd ${dir} ${s}` },
@@ -37,7 +39,7 @@ const PackageJson = z.looseObject({
   devDependencies: z.record(z.string(), z.string()).optional(),
 });
 
-function packageOf(text: string): z.infer<typeof PackageJson> | null {
+export function packageOf(text: string): z.infer<typeof PackageJson> | null {
   try {
     const parsed = PackageJson.safeParse(JSON.parse(text));
     return parsed.success ? parsed.data : null;
@@ -46,18 +48,13 @@ function packageOf(text: string): z.infer<typeof PackageJson> | null {
   }
 }
 
-const dirOf = (path: string): string => {
-  const dir = posix.dirname(path);
-  return dir === '.' ? '' : dir;
-};
-
 const holds = (unit: string, path: string): boolean =>
   unit === '' || path === unit || path.startsWith(`${unit}/`);
 
 /** The folder a glob names before its first wildcard or class. */
 const literalFolder = (glob: string): string => {
   const cut = glob.search(/[*?[{]/);
-  return dirOf(cut === -1 ? glob : glob.slice(0, cut) + 'x');
+  return parentOf(cut === -1 ? glob : glob.slice(0, cut) + 'x');
 };
 
 /**
@@ -71,7 +68,7 @@ export function uiUnitOf(
   pageGlobs: readonly (readonly string[])[],
   packageJsons: ReadonlyMap<string, string>,
 ): string | null {
-  const units = files.filter((f) => posix.basename(f) === 'package.json').map(dirOf);
+  const units = files.filter((f) => posix.basename(f) === 'package.json').map(parentOf);
   const counts = new Map<string, number>();
   for (const globs of pageGlobs) {
     const folder = globs[0] === undefined ? null : literalFolder(globs[0]);
@@ -89,7 +86,7 @@ export function uiUnitOf(
       const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
       return WEB_FRAMEWORKS.some((name) => name in deps);
     })
-    .map(([path]) => dirOf(path))
+    .map(([path]) => parentOf(path))
     .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
   return web[0] ?? null;
 }
@@ -120,7 +117,7 @@ export function changedCheckFor(
   for (
     let dir: string | null = unit;
     dir !== null && manager === undefined;
-    dir = dir === '' ? null : dirOf(dir)
+    dir = dir === '' ? null : parentOf(dir)
   ) {
     const at = dir;
     manager = MANAGERS.find((m) => tracked.has(at === '' ? m.lockfile : `${at}/${m.lockfile}`));

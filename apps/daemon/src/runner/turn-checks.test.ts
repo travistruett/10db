@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   PassClosePageChoice,
   PassNoticeKind,
   TaskMessageAuthor,
@@ -192,7 +193,8 @@ describe('the check after each turn', () => {
       w.h.ctx,
       passId(),
       { pages: ['billing', 'admin'], taskIds: [], firstMessage: null },
-      { leaseMs: 60_000, putBack: nothingKept },
+      Answerer.Builder,
+      { putBack: nothingKept },
     );
     const pageOf = (area: string): TaskDto => {
       const task = listPassTasks(w.h.store.db, passId()).find((t) => t.areas.includes(area));

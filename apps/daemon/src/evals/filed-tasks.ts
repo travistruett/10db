@@ -1,11 +1,11 @@
 import {
-  NotFoundError,
   TaskId,
   TaskStatus,
   type EvalFiledTaskDto,
   type EvalSuiteKey,
   type ProjectId,
   type TaskDto,
+  orNull,
 } from '@10db/contracts';
 import { getAppSetting, getTask, setAppSetting, type DbReader } from '@10db/db';
 import type { StateStore } from '../events';
@@ -25,14 +25,13 @@ export const FiledEvalTask = {
 export function filedEvalTask(db: DbReader, key: string): EvalFiledTaskDto | null {
   const id = TaskId.safeParse(getAppSetting(db, key));
   if (!id.success) return null;
-  try {
-    const task = getTask(db, id.data);
-    return task.status === TaskStatus.Cancelled ? null : { id: task.id, title: task.title };
-  } catch (error) {
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
+  const task = orNull(() => getTask(db, id.data));
+  if (task === null || task.status === TaskStatus.Cancelled) return null;
+  return { id: task.id, title: task.title };
 }
+
+/** The filing under way by key, so two overlapping requests file one task. */
+const filing = new WeakMap<StateStore, Map<string, Promise<TaskDto>>>();
 
 /**
  * The task filed under `key` when it is still open, else the one `file` makes, which is then kept under `key`.
@@ -43,12 +42,23 @@ export async function fileEvalTaskOnce(
   key: string | null,
   file: () => Promise<TaskDto>,
 ): Promise<TaskDto> {
-  const kept = key === null ? null : filedEvalTask(state.db, key);
+  if (key === null) return file();
+  const kept = filedEvalTask(state.db, key);
   if (kept !== null) return getTask(state.db, kept.id);
-  const task = await file();
-  if (key !== null)
-    state.write((ctx) => {
-      setAppSetting(ctx, key, task.id);
+  const running = filing.get(state) ?? new Map<string, Promise<TaskDto>>();
+  filing.set(state, running);
+  const joined = running.get(key);
+  if (joined !== undefined) return joined;
+  const started = file()
+    .then((task) => {
+      state.write((ctx) => {
+        setAppSetting(ctx, key, task.id);
+      });
+      return task;
+    })
+    .finally(() => {
+      running.delete(key);
     });
-  return task;
+  running.set(key, started);
+  return started;
 }

@@ -7,6 +7,7 @@ import {
   type InboxItemDto,
   type PersonDto,
   type ProjectSlackDto,
+  andList,
 } from '@10db/contracts';
 
 /** What the card shows for a question that may go to someone else. */
@@ -34,12 +35,31 @@ export function recipientsOf(item: InboxItemDto, people: readonly PersonDto[]): 
   });
 }
 
-/** The people the builder asked who have no Slack: the daemon keeps such a card, and names them in `copyFor`. */
-export function copyPeople(item: InboxItemDto, people: readonly PersonDto[]): PersonDto[] {
-  return item.copyFor.flatMap((handle) => {
+/**
+ * The people the builder asked and passes the message to, from the card's `copyFor`: none once a message
+ * was sent, or once 10db can reach one of them in the project's Slack workspace.
+ */
+export function askedToCopy(
+  item: InboxItemDto,
+  people: readonly PersonDto[],
+  teamId: string | null,
+): PersonDto[] {
+  if (item.send !== null) return [];
+  const asked = item.copyFor.flatMap((handle) => {
     const person = people.find((p) => p.handle === handle);
     return person === undefined ? [] : [person];
   });
+  return asked.every((p) => contactIn(p, teamId) === null) ? asked : [];
+}
+
+/** Who the builder copies the message to: the people they asked, else the people the card is routed to. */
+export function copyRecipients(
+  item: InboxItemDto,
+  people: readonly PersonDto[],
+  teamId: string | null,
+): PersonDto[] {
+  const asked = askedToCopy(item, people, teamId);
+  return asked.length > 0 ? asked : recipientsOf(item, people);
 }
 
 /**
@@ -51,19 +71,13 @@ export function stakeholderMode(
   people: readonly PersonDto[],
   teamId: string | null,
 ): StakeholderMode {
-  const copyFor = copyPeople(item, people);
   if (item.kind !== InboxKind.Question) return StakeholderMode.None;
   if (item.routedBy === RoutedBy.TriagePending) return StakeholderMode.Pending;
   if (item.send?.state === SendState.Draft) return StakeholderMode.Draft;
   if (item.send?.state === SendState.Failed) return StakeholderMode.Failed;
   // Sending, sent or answered: its row at the end of Decisions, or Resolved, shows it, not this card.
   if (item.send !== null && item.send.state !== SendState.Closed) return StakeholderMode.None;
-  if (
-    item.send === null &&
-    copyFor.length > 0 &&
-    copyFor.every((p) => contactIn(p, teamId) === null)
-  )
-    return StakeholderMode.Copy;
+  if (askedToCopy(item, people, teamId).length > 0) return StakeholderMode.Copy;
   const recipients = recipientsOf(item, people);
   if (recipients.length === 0) return StakeholderMode.Unrouted;
   return recipients.every((p) => contactIn(p, teamId) === null)
@@ -87,13 +101,6 @@ export function copyReason(person: PersonDto, slack: ProjectSlackDto | undefined
   if (slack?.teamId === null) return "can't be messaged: Slack is off for this project";
   const name = slack?.teamName ?? null;
   return name === null ? "isn't in this project's Slack" : `isn't in ${name}'s Slack`;
-}
-
-/** "Mark", "Mark and Ana", "Mark, Ana and Lee". */
-export function joinNames(names: readonly string[]): string {
-  const last = names.at(-1);
-  if (last === undefined) return '';
-  return names.length === 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
 }
 
 const CATEGORY_WORDS: Readonly<Record<QuestionCategory, string>> = {
@@ -120,7 +127,7 @@ export function routeLine(
   if (item.routedBy === RoutedBy.TriagePending)
     return { text: 'Finding who answers…', pending: true };
   const names = (named ?? recipientsOf(item, people)).map((p) => p.name);
-  const who = joinNames(names.length > 0 ? names : item.assignees);
+  const who = andList(names.length > 0 ? names : item.assignees);
   // Named recipients come from the send, not the card, so who chose them is not the card's to say.
   const by =
     named !== undefined

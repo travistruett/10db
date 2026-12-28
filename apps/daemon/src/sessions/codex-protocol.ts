@@ -9,7 +9,6 @@ import type { AskForApproval } from './codex-generated/ts/v2/AskForApproval';
 
 export const InitializeResponse = z.looseObject({
   userAgent: z.string(),
-  codexHome: z.string(),
 });
 
 const Account = z.discriminatedUnion('type', [
@@ -35,18 +34,12 @@ export const RateLimitWindow = z.looseObject({
 });
 
 export const RateLimitSnapshot = z.looseObject({
-  limitId: z.string().nullable().optional(),
-  limitName: z.string().nullable().optional(),
   primary: RateLimitWindow.nullable().optional(),
   secondary: RateLimitWindow.nullable().optional(),
 });
 
 export const RateLimitsReadResponse = z.looseObject({
   rateLimits: RateLimitSnapshot,
-  rateLimitsByLimitId: z
-    .record(z.string(), RateLimitSnapshot.nullable().optional())
-    .nullable()
-    .optional(),
   accountId: z.string().nullable().optional(),
 });
 
@@ -80,7 +73,6 @@ export const ConfigReadResponse = z.looseObject({
 export const HooksListResponse = z.looseObject({
   data: z.array(
     z.looseObject({
-      cwd: z.string().optional(),
       hooks: z.array(
         z.looseObject({
           key: z.string(),
@@ -125,7 +117,6 @@ export const ThreadResponse = z.looseObject({
     .optional(),
   /** Who answers the thread's approval requests; read back so no model reviewer answers an escape. */
   approvalsReviewer: z.string().optional(),
-  approvalPolicy: z.unknown().optional(),
 });
 
 /**
@@ -174,7 +165,6 @@ export const CommandApprovalRequest = z.looseObject({
       CommandApprovalKind.WriteStdin,
     ])
     .optional(),
-  approvalId: z.string().nullish(),
   reason: z.string().nullish(),
   command: z.string().nullish(),
   cwd: z.string().nullish(),
@@ -201,7 +191,6 @@ const Turn = z.looseObject({
     .looseObject({
       message: z.string(),
       codexErrorInfo: z.unknown().optional(),
-      additionalDetails: z.string().nullable().optional(),
     })
     .nullable()
     .optional(),

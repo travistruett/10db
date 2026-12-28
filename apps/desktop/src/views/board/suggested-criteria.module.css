@@ -1,0 +1,41 @@
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* A tick is as tall as a line of its text, so it stands level with the first one however many there are. */
+.tick {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: calc(var(--mantine-font-size-sm) * var(--mantine-line-height-sm));
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The lines keep to the words above them; what is drawn around one has 4px to be drawn in. */
+.scroll {
+  margin: -4px;
+}
+
+/* Reads as text until it is pointed at: the box it is edited in is drawn around the words, which don't move. */
+.input {
+  min-height: 0;
+  padding: 0;
+  line-height: var(--mantine-line-height-sm);
+  border-radius: 2px;
+}
+
+.input:hover,
+.input:focus {
+  background: var(--mantine-color-default-hover);
+  box-shadow: 0 0 0 4px var(--mantine-color-default-hover);
+}
+
+.line:not([data-kept]) .input {
+  color: var(--mantine-color-dimmed);
+}

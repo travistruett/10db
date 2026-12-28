@@ -1,4 +1,5 @@
 import {
+  ACTIVE_STATES,
   BaseVerdict,
   mintId,
   type BatchId,
@@ -8,7 +9,7 @@ import {
   type VerdictSource,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, desc, eq, notInArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -131,7 +132,7 @@ export interface NewGateFailureRun {
   readonly evidenceId: EvidenceId;
 }
 
-/** Keeps a run's latest failing gate: a run's next failing gate replaces its row. */
+/** Keeps a run's latest failing gate: a run's next failing gate replaces its row, and an ended run's row goes. */
 export function upsertGateFailureRun(ctx: WriteContext, input: NewGateFailureRun): void {
   const values = { ...input, keys: [...input.keys], createdAt: ctx.now };
   ctx.tx
@@ -139,9 +140,17 @@ export function upsertGateFailureRun(ctx: WriteContext, input: NewGateFailureRun
     .values(values)
     .onConflictDoUpdate({ target: schema.gateFailureRuns.workstreamId, set: values })
     .run();
+  const live = ctx.tx
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(inArray(schema.workstreams.state, [...ACTIVE_STATES]));
+  ctx.tx
+    .delete(schema.gateFailureRuns)
+    .where(notInArray(schema.gateFailureRuns.workstreamId, live))
+    .run();
 }
 
-/** Drops a run's row, when its gate passes or the run ends. */
+/** Drops a run's row, when its gate passes. */
 export function deleteGateFailureRun(ctx: WriteContext, workstreamId: WorkstreamId): void {
   ctx.tx
     .delete(schema.gateFailureRuns)

@@ -30,13 +30,14 @@ import {
   setProjectFile,
   setReviewGeneration,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { GateRequest } from '../verify';
 import { ManualClock } from '../clock';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
-import { COPY_JOURNAL_PREFIX } from './copy-journal';
+import { engines, withProfile } from '../../test/profile-stack';
+import { COPY_JOURNAL_PREFIX, copyJournalKey } from './copy-journal';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { runtimeAppFor } from '../lane-browser';
 import type { StackContainer } from '../sandbox';
@@ -58,19 +59,12 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-afterEach(() => {
-  h.close();
-});
-
 const worktrees = (): string[] =>
   [...h.git$('worktree', 'list', '--porcelain').matchAll(/^worktree (.+)$/gm)].map(
     (m) => m[1] ?? '',
   );
 
-// Value: protects=a copy's own start, setup and teardown read the env files its commit tracks (Compose reads the
-// root .env) and never an untracked one; fails_when=the runtime hands its commands no readable env file, so
-// Compose dies on "operation not permitted"; why_new=sandbox: an escaped bug (Work It Out's proof of a project
-// with a tracked .env failed at start); no_claim=a real sandbox lets the file through.
+// A project with a tracked .env once failed at start.
 describe('the env files of a copy that its commands may read', () => {
   it('names the tracked .env to the start and the teardown, and not an untracked one', async () => {
     h.commit('.env', 'A=1\n');
@@ -100,53 +94,13 @@ describe('the env files of a copy that its commands may read', () => {
   });
 });
 
-// Value: protects=a made copy whose stack could not be removed is retried by the runtime's sweep; fails_when=a
-// kept retire leaves the dead entry registered, so the sweep takes the copy for a live one and skips it; why_new=
-// recovery (retiring a copy), an escaped bug from M7 (#1551); no_claim=real Docker removes the stack.
 describe('a made copy kept by a failed stack removal', () => {
   it('is no longer held by the runtime, so its sweep retires it', async () => {
     let refuses = true;
     let folder = '';
-    const stack = {
-      copyStacks: {
-        containersOf: () =>
-          Promise.resolve({
-            engineDown: false,
-            containers: [
-              {
-                id: 'web',
-                socket: '/var/run/docker.sock',
-                project: 'p',
-                service: 'proxy',
-                workingDir: folder,
-                running: true,
-                ports: [],
-              },
-            ],
-          }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      composeEngine: {
-        containersOf: (socket: string, project: string) =>
-          Promise.resolve([
-            {
-              id: 'web',
-              names: ['/web'],
-              image: 'app',
-              binds: [],
-              composeDir: folder,
-              composeProject: project,
-              socket,
-            },
-          ]),
-        removeContainer: () => (refuses ? Promise.reject(new Error('refused')) : Promise.resolve()),
-        networksOf: () => Promise.resolve([]),
-        removeNetwork: () => Promise.resolve(),
-        volumesOf: () => Promise.resolve([]),
-        removeVolume: () => Promise.resolve(),
-      },
-    };
-    const runtime = copyAppRuntime({ ...h, ctx: { ...h.ctx, ...stack } }, () =>
+    const { stacks, compose } = engines(() => folder, { fails: () => refuses });
+    const ctx = { ...h.ctx, copyStacks: stacks, composeEngine: compose };
+    const runtime = copyAppRuntime({ ...h, ctx }, () =>
       Promise.reject(new Error('no sign-in here')),
     );
     const target = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
@@ -159,21 +113,7 @@ describe('a made copy kept by a failed stack removal', () => {
     folder = held.lease.copy.folder;
     held.lease.release();
     // Only a project with a copy profile has a stack to remove.
-    h.store.write((w) => {
-      setProjectFile(
-        w,
-        h.project.id,
-        parseProjectFile(
-          JSON.stringify({
-            actions: {},
-            copy: {
-              compose: { files: ['compose.yml'], web: { service: 'proxy', port: 80 } },
-              teardown: { name: 'Drop', command: 'true' },
-            },
-          }),
-        ),
-      );
-    });
+    withProfile(h);
 
     expect(await runtime.retire(target)).toBeNull();
     expect(existsSync(folder)).toBe(true);
@@ -295,7 +235,7 @@ describe('the app runtime over real worktrees', () => {
     runtime.resume(shared.copyId);
     await runtime.retire(ofFirst);
 
-    // A test copy an older daemon left, under its project's own journal key, is torn down and removed.
+    // A copy a daemon that stopped left journalled is torn down and removed.
     const leftId = CopyId.parse('abcdef012345');
     const leftBranch = '10db/try-012345';
     const leftPath = worktreePathFor(madeWorktreeRoot(h.worktreeRoot), h.project, leftBranch);
@@ -311,11 +251,13 @@ describe('the app runtime over real worktrees', () => {
       'HEAD',
     );
     h.store.write((w) => {
-      setAppSetting(w, `try-copy:${h.project.id}`, {
+      setAppSetting(w, copyJournalKey(leftId), {
         copyId: leftId,
         copyName: 'left-copy',
+        projectId: h.project.id,
         branch: leftBranch,
         path: leftPath,
+        sha: null,
         teardownCommand: `printf %s "$TENDB_COPY_ID" > '${torn}'`,
         port: 9100,
       });
@@ -358,9 +300,6 @@ function shareOf(sha: string) {
   } as const;
 }
 
-// Value: protects=people outside who open a shared app reach only committed work: no file the builder left out of
-// git, and no host the project's own runs may reach; fails_when=a share's copy is filled as a lane's is, or its app
-// starts with the project's rules; why_new=core: security, sending data out; no_claim=the sandbox holds the rules.
 it("fills a share's copy from its commit alone, and starts its app with none of the project's rules", async () => {
   h.commit('.gitignore', 'uploads/\n.env\n');
   h.commit('.worktreeinclude', '.env\n');
@@ -399,10 +338,6 @@ it("fills a share's copy from its commit alone, and starts its app with none of 
   await runtime.retire(share);
 });
 
-// Value: protects=what reviewers did in a shared app lasts through a restart of 10db, and nothing of a share is left
-// once its link has ended; fails_when=the start-up sweep removes a live share's copy or keeps an ended one's, or the
-// next daemon cuts a second copy; why_new=core: recovery and data loss (made copies were never kept before);
-// no_claim=a real app's own data survives its processes being ended.
 describe("a share's copy across a restart", () => {
   it('is run again where it is while its link is live, and removed once the link has ended', async () => {
     const noSignIn = () => Promise.reject(new Error('no sign-in here'));
@@ -441,9 +376,6 @@ describe("a share's copy across a restart", () => {
   });
 });
 
-// Value: protects=a signed-in QA lease stays bound to the one Compose container publication captured by its
-// runtime launch; fails_when=a replacement container, another project, an ambiguous publisher or a released
-// lease can reuse the proof; why_new=core: sign-in session isolation; no_claim=the real engine or app answers.
 it('binds a task lease to the exact Compose publisher captured by its launch', async () => {
   h.close();
   h = createDeliveryHarness(
@@ -460,13 +392,6 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
     { trigger: false },
   );
   h.store.write((w) => {
-    patchProject(w, h.project.id, {
-      sandboxDocker: true,
-      copiesRunApp: true,
-      appStartCommand: 'make up',
-      devLoginCommand: 'make dev-login',
-      copyTeardownCommand: 'true',
-    });
     setProjectFile(
       w,
       h.project.id,

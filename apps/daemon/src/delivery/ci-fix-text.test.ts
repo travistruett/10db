@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ciFixDescription, ciFixLogName, fenceAround } from './ci-fix-text';
+import { fenceFor } from '@10db/contracts';
+import { ciFixDescription, ciFixLogName } from './ci-fix-text';
 
-describe('fenceAround', () => {
+describe('fenceFor', () => {
   it('uses a fence longer than any run of backticks in the text', () => {
     const rows = [
       ['no backticks', 'plain output', '```'],
@@ -10,7 +11,7 @@ describe('fenceAround', () => {
       ['a longer run', 'a ````` b', '``````'],
       ['two runs', '`` and ```` apart', '`````'],
     ] as const;
-    for (const [name, text, fence] of rows) expect.soft(fenceAround(text), name).toBe(fence);
+    for (const [name, text, fence] of rows) expect.soft(fenceFor(text), name).toBe(fence);
   });
 });
 

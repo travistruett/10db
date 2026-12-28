@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync, watch as fsWatch } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
+  ANSWERED_STATES,
   ACTIVE_STATES,
   cardType,
   CardType,
@@ -55,6 +56,7 @@ import {
   type WorkstreamPlace,
   setAppSetting,
 } from '@10db/db';
+import { isRealDirectory } from '../guard';
 import type { Clock, Timer } from '../clock';
 import { checkoutOf, pathsLanesCommitted } from '../delivery';
 import type { EventBus, StateStore } from '../events';
@@ -88,7 +90,6 @@ import {
 import type { Logger } from '../log';
 import {
   ANSWERED_CARDS_READ,
-  ANSWERED_STATES,
   cardAllowances,
   cardUseKeys,
   isDeletionStamp,
@@ -165,6 +166,9 @@ const STALL_CATCH_UP_SLACK_MS = 5_000;
 /** A stray card's body without the block that explains the file, which follows the card's own lines. */
 const beforeExplanation = (body: string): string => body.split('\n\nWhat it is: ')[0] ?? body;
 const withoutVersion = (body: string): string => body.replace(/\nVersion [0-9a-f]{12}$/, '');
+/** A card's own lines without the one naming the pass's lanes that were working, which says nothing of the path. */
+const withoutDuring = (body: string): string =>
+  body.replace(/\nWritten while [^\n]* (?:was|were) working$/, '');
 const GIT_CONFIG_PATH = '.git/config';
 /** A path seen with this many different versions within the window is rewritten too often to trust one. */
 const CHURN_STAMPS = 3;
@@ -267,14 +271,6 @@ const isStrayCard = (card: Parameters<typeof isCardType>[0]): boolean =>
 /** A stray-write card for one path, which names it in its detail; a bulk card lists paths and counts them. */
 const isSingleStrayCard = (card: InboxItemDto): boolean =>
   isStrayCard(card) && typeof card.detail?.['path'] === 'string';
-
-function isRealDirectory(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 export function createWatcher(deps: {
   readonly state: StateStore;
@@ -384,7 +380,6 @@ export function createWatcher(deps: {
     return ws.batchId !== null && ws.worktreePath !== null ? ws.worktreePath : ws.repoPath;
   }
 
-  /** The ids of every unfinished run. */
   function activeIds(): Set<WorkstreamId> {
     return new Set(listWorkstreamPlaces(db, { states: ACTIVE_STATES }).map((ws) => ws.id));
   }
@@ -403,10 +398,6 @@ export function createWatcher(deps: {
     strayTimers.delete(root);
     seenConfigs.delete(root);
     noticedStrays.delete(root);
-  }
-
-  function configTextOf(root: string, rel: string): string | null {
-    return readSmallText(root, rel, MAX_BOOKKEEPING_READ);
   }
 
   /**
@@ -672,7 +663,6 @@ export function createWatcher(deps: {
       return `${labelled(site, rel)}${leavers.length === 0 ? '' : leftNote(leavers)}`;
     };
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId: project.id,
       taskId: null,
       key: single === undefined ? bulkFoldKey(site.scope) : strayFoldKey(site.scope, single),
@@ -718,7 +708,6 @@ export function createWatcher(deps: {
       return `${labelled(site, f.path)}: written while ${writers.length === 0 ? 'no task was working' : names(writers)} worked, inside the claim of ${names(f.holders)}`;
     };
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId: project.id,
       taskId: null,
       key:
@@ -1637,7 +1626,8 @@ export function createWatcher(deps: {
       if (isSingleStrayCard(item)) {
         const path = item.detail?.['path'];
         if (typeof path !== 'string' || isSensitiveStray(item) || !covered([path])) continue;
-        if (beforeExplanation(withoutVersion(item.body)) !== labelled(site, path)) continue;
+        if (withoutDuring(beforeExplanation(withoutVersion(item.body))) !== labelled(site, path))
+          continue;
         deps.inbox.resolve(item.id, 'The task it names now holds a claim covering it.');
         continue;
       }
@@ -2267,7 +2257,7 @@ export function createWatcher(deps: {
         );
         watched.set(root, { projectId, batchId, root, handle });
         // Read now, not at the first batch, so the first change to the config is seen as one.
-        const config = configTextOf(root, GIT_CONFIG_PATH);
+        const config = readSmallText(root, GIT_CONFIG_PATH, MAX_BOOKKEEPING_READ);
         if (config !== null)
           seenConfigs.set(
             root,

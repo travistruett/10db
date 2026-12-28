@@ -81,13 +81,13 @@ import {
 } from './claude-settings-loaded';
 import {
   canUseToolBridge,
-  createHookCalls,
-  createHookCwds,
+  createKeptByCall,
   isClassifierEscalation,
   measurementHooks,
   mergeHooks,
   preToolUseHook,
   settingsRecheckHooks,
+  type HookCall,
   type HookCalls,
   type SettingsSource,
   type ToolGate,
@@ -104,6 +104,7 @@ import {
 } from './project-settings';
 import { settleWithin } from './settle-within';
 import type { SignInCheck, SignInState } from './sign-in-check';
+import { StartStep } from './start-steps';
 import {
   SessionEndReason,
   type LanePermissionMode,
@@ -117,6 +118,7 @@ import {
   type YourSessionServer,
 } from './types';
 import type { ClaudeOAuth } from './claude-oauth';
+import { endedSession } from './refused-session';
 
 export const CLAUDE_MCP_SERVER = TENDB_MCP_SERVER;
 /** How long each start of a lane's Claude Code may take to report its account before the prompt is sent. */
@@ -147,11 +149,8 @@ export type QueryFn = (params: {
  */
 const LANE_PERMISSION_MODE: LanePermissionMode = 'auto';
 
-function laneMode(
-  spec: LaneSessionSpec,
-  deps: Pick<QueryDeps, 'lanePermissionMode'>,
-): LanePermissionMode {
-  return deps.lanePermissionMode ?? spec.profile.lanePermissionMode ?? LANE_PERMISSION_MODE;
+function laneMode(spec: LaneSessionSpec): LanePermissionMode {
+  return spec.profile.lanePermissionMode ?? LANE_PERMISSION_MODE;
 }
 
 export const UNSANDBOXED_REFUSAL =
@@ -169,18 +168,16 @@ export interface QueryDeps {
   readonly recheckSettings: (what: string) => HookJSONOutput;
   /** True once the session has been refused after it started; every tool is denied from then on. */
   readonly isRefused: () => boolean;
-  /** The mode a sandboxed session runs in, over its spec's; `LANE_PERMISSION_MODE` when neither names one. */
-  readonly lanePermissionMode?: LanePermissionMode;
   /** Days Claude Code keeps the lane's transcript (`TENDB_LANE_TRANSCRIPT_DAYS`); absent leaves the builder's setting. */
   readonly transcriptDays?: number;
   /** The tool names the session has now, asked for a call to an MCP tool and handed to `canUseTool` with it. */
-  readonly listedTools?: () => Promise<readonly string[]>;
+  readonly listedTools: () => Promise<readonly string[]>;
   /** Where the PreToolUse hook keeps each call it judged, for the session to show it if auto mode denies it. */
-  readonly calls?: HookCalls;
+  readonly calls: HookCalls;
   /** Sees each call before it is judged: where a written file's previous text is read. */
-  readonly beforeCall?: (input: PreToolUseHookInput) => void;
+  readonly beforeCall: (input: PreToolUseHookInput) => void;
   /** Told who denied each call 10db or the builder refused, for its tool call. */
-  readonly onDenied?: (toolUseId: string, denial: ClaudeDenial) => void;
+  readonly onDenied: (toolUseId: string, denial: ClaudeDenial) => void;
 }
 
 /** Spawns claude as our own child, so recovery knows its pid and the log gets its stderr. */
@@ -315,7 +312,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
       kind: 'lane',
       allowedTools: spec.profile.allowedTools,
       disallowedTools: spec.profile.disallowedTools ?? [],
-      permissionMode: laneMode(spec, deps),
+      permissionMode: laneMode(spec),
       pluginDir: deps.pluginDir,
       autoMode: renderClaudeAutoMode(spec.policy),
       setup: claudeSetup(spec),
@@ -332,8 +329,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
   );
   const sandbox = spec.sandbox ?? null;
   const gate: ToolGate = { verified: deps.billingVerified, refused: deps.isRefused };
-  const cwds = createHookCwds();
-  const calls = deps.calls ?? createHookCalls();
+  const cwds = createKeptByCall<string>();
   return {
     cwd: spec.cwd,
     model: spec.model,
@@ -353,15 +349,15 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
       canUseTool: (req) => spec.canUseTool(req),
       escalated: isClassifierEscalation,
       listedTools: deps.listedTools,
-      ...(deps.onDenied === undefined ? {} : { onDenied: deps.onDenied }),
+      onDenied: deps.onDenied,
     }),
     hooks: {
       PreToolUse: [
         preToolUseHook({
           gate,
           cwds,
-          ...(deps.beforeCall === undefined ? {} : { beforeCall: deps.beforeCall }),
-          ...(deps.onDenied === undefined ? {} : { onDenied: deps.onDenied }),
+          beforeCall: deps.beforeCall,
+          onDenied: deps.onDenied,
           // A Read the guard asks about may be of a secret, which a deny rule keeps from canUseTool
           // (Grep honours only that rule): the broker answers it here, pointing it at a copy.
           settleAsk: (hookInput, input, signal) =>
@@ -391,7 +387,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
               { ...req, toolUseId: hookInput.tool_use_id, signal, hunk: null },
             );
             // The call as it will run: an input the guard rewrote is the one auto mode may deny.
-            calls.remember(hookInput.tool_use_id, {
+            deps.calls.remember(hookInput.tool_use_id, {
               toolName: hookInput.tool_name,
               input:
                 verdict.decision === 'allow' && 'updatedInput' in verdict
@@ -460,7 +456,7 @@ function exploreQueryOptions(
       ? claudeQueryOptions(exploreProfile, spec.sandbox)
       : fullAccessOptions(exploreProfile, full);
   // `canUseTool` hears nothing of where a call runs; the hook does, by the same tool use id.
-  const cwds = createHookCwds();
+  const cwds = createKeptByCall<string>();
   return {
     cwd: spec.cwd,
     model: spec.model,
@@ -551,8 +547,6 @@ export type ClaudeSession =
       readonly spec: LaneSessionSpec;
       /** The injected harness plugin directory. */
       readonly pluginDir: string;
-      /** The mode a sandboxed session runs in, over its spec's. */
-      readonly lanePermissionMode?: LanePermissionMode;
       /** Days Claude Code keeps the transcript, over the builder's own setting. */
       readonly transcriptDays?: number;
       /** Asks whether the account is signed in, when a start gets no account. */
@@ -776,20 +770,6 @@ interface StartAttempt {
   readonly fellBack: (problem: string, unsent: readonly HeldMessage[]) => void;
 }
 
-/** A session that ends at once with its one `ended` event. */
-function endedSession(ended: Extract<SessionEvent, { type: 'ended' }>): SessionHandle {
-  const events = createChannel<SessionEvent>();
-  events.push(ended);
-  events.end();
-  return {
-    events,
-    send: () => undefined,
-    interrupt: () => Promise.resolve(null),
-    stop: () => Promise.resolve(),
-    setModel: () => Promise.resolve(),
-  };
-}
-
 /**
  * Why the settings a session loads must not be: a lane with no sandbox loads the repo's, and a Full access chat
  * loads the project's, its local one and the user's from the account's config folder. A sandboxed session loads
@@ -857,7 +837,7 @@ function startSession(
       : "Check the project's account and any env block in the repo's .claude/settings.json.";
   const events = createChannel<SessionEvent>();
   const input = createChannel<SDKUserMessage>();
-  const calls = createHookCalls();
+  const calls = createKeptByCall<HookCall>();
   // What the session streams and the tool calls it makes, from each use to its result (§5.1, §5.2).
   const stream = createClaudeStreamState();
   // A written file's previous text is read in the hook, before the tool runs and writes it.
@@ -1019,9 +999,6 @@ function startSession(
             calls,
             beforeCall,
             onDenied,
-            ...(session.lanePermissionMode === undefined
-              ? {}
-              : { lanePermissionMode: session.lanePermissionMode }),
             ...(session.transcriptDays === undefined
               ? {}
               : { transcriptDays: session.transcriptDays }),
@@ -1159,6 +1136,7 @@ function startSession(
       await noAccount();
       return;
     }
+    spec.onStartStep?.(StartStep.Agent);
     const refusal = checkAccount(spec.account, seenFrom(account), viaKeyHelper);
     if (refusal) {
       refuse(SessionEndReason.AccountRefused, `${refusal.message}. ${rules.unsent}`, refusal);
@@ -1218,6 +1196,7 @@ function startSession(
         );
         return;
       }
+      spec.onStartStep?.(StartStep.Checks);
     }
     // A server an earlier run found signed out stays skipped from this cache, which is stale against the
     // builder's entry a keyed session reads. The file is deleted unread, before any server connects.
@@ -1269,6 +1248,7 @@ function startSession(
         );
         connectorsTurnedOff = read.filter((c) => off.includes(c.name)).map((c) => c.name);
       }
+      spec.onStartStep?.(StartStep.Connectors);
       if (halted()) {
         resolvePreflight(false);
         return;
@@ -1352,6 +1332,7 @@ function startSession(
           ]
         : []),
     ];
+    spec.onStartStep?.(StartStep.McpServers);
     // The plan's meter before the prompt is the baseline the turn's rise is measured from.
     if (readsPlan) {
       await readPlan();
@@ -1369,6 +1350,7 @@ function startSession(
       ),
     );
     promptSent = true;
+    spec.onStartStep?.(StartStep.Prompt);
     resolvePreflight(true);
   };
   const preflight = async (): Promise<void> => {
@@ -1432,7 +1414,7 @@ function startSession(
   const readContext = (): void => {
     q.getContextUsage({ detail: 'summary' }).then(
       (usage) => {
-        emit(contextEvent(usage));
+        emit(contextEvent(usage, CLAUDE_MCP_SERVER));
       },
       (error: unknown) => {
         log.debug({ err: String(error) }, 'context usage unavailable');
@@ -1503,6 +1485,7 @@ function startSession(
             checkInit(msg);
             if (failure) continue;
             firstInitMode = msg.permissionMode;
+            spec.onStartStep?.(StartStep.Init);
             started = true;
             reportCommands();
           }
@@ -1631,7 +1614,7 @@ function startSession(
   };
 }
 
-/** A lane's first init, logged: the billing it runs on and the servers the CLI loaded. Never email or organization. */
+/** A lane's first init, logged: the billing it runs on. Never email or organization. */
 function logInit(log: Logger, init: SDKSystemMessage, account: AccountInfo | undefined): void {
   log.info(
     {
@@ -1644,11 +1627,6 @@ function logInit(log: Logger, init: SDKSystemMessage, account: AccountInfo | und
       permissionMode: init.permissionMode,
     },
     'claude session billing',
-  );
-  // The servers the CLI loaded: 10db's own plus the repo's. Names and status only, never their config.
-  log.info(
-    { mcpServers: init.mcp_servers.map((s) => ({ name: s.name, status: s.status })) },
-    'claude session mcp',
   );
 }
 

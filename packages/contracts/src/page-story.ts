@@ -210,6 +210,5 @@ export const RouteSteps = z.object({
 });
 export type RouteSteps = z.infer<typeof RouteSteps>;
 
-/** What a stored picture file is. */
 export const PictureFormat = { Png: 'png', Gif: 'gif' } as const;
 export type PictureFormat = ValueOf<typeof PictureFormat>;

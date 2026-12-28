@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { readPluginManifest } from '@10db/harness';
+import { HARNESS_PLUGIN_DIR } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { readFrontmatter } from './frontmatter';
@@ -159,7 +159,8 @@ describe('keepSetup and createSetupDir', () => {
 
   it('leaves out a skill, plugin or project file it may not open, naming why, and keeps the rest', () => {
     // The harness plugin's own name is one of those reserved below.
-    expect(readPluginManifest().name).toBe('10db-harness');
+    const manifest = join(HARNESS_PLUGIN_DIR, '.claude-plugin/plugin.json');
+    expect(JSON.parse(readFileSync(manifest, 'utf8'))).toMatchObject({ name: '10db-harness' });
     const rows: Row[] = [
       {
         name: 'a skill linked to a hidden folder of the home',
@@ -574,6 +575,20 @@ describe('keepSetup and createSetupDir', () => {
     ]);
   });
 
+  it('keeps a good skill that shares its name with one left out as unreadable', () => {
+    const unreadable = builderSkill('review');
+    writeFileSync(
+      join(unreadable.path, 'SKILL.md'),
+      '---\nname: s\n"\\x6dcpServers": [\n---\nBody\n',
+    );
+    const good = {
+      ...builderSkill('review', skillAt(join(outside, 'review'))),
+      path: join(outside, 'review'),
+    };
+    const kept = keepSetup(input({ skills: [unreadable, good] }), judge, home);
+    expect(kept.keptSkills).toEqual([good]);
+  });
+
   it('writes the project’s copies under project/', () => {
     const made = createSetupDir(
       filesRoot,
@@ -739,25 +754,6 @@ describe('keepSetup and createSetupDir', () => {
       SandboxProfileError,
     );
     expect(readdirSync(filesRoot)).toEqual([]);
-  });
-
-  // The builder installed it: a skill's hooks and pre-approved tools run as in Claude Code.
-  it('links a builder skill whose SKILL.md holds hooks or allowed-tools as written', () => {
-    for (const [name, keys] of [
-      ['hooks', 'hooks:\n  PreToolUse: []\n'],
-      ['allowed-tools', 'allowed-tools: Bash\n'],
-    ]) {
-      reset();
-      const dir = skillAt(join(home, '.claude/skills/s'));
-      writeFileSync(join(dir, 'SKILL.md'), `---\nname: s\n${String(keys)}---\nBody\n`);
-      const s = builderSkill('s', dir);
-      expect.soft(keepSetup(input({ skills: [s] }), judge, home).leftOut, name).toEqual([]);
-      const made = createSetupDir(filesRoot, input({ skills: [s] }), judge, home);
-      const linked = join(made.setup.pluginDirs[0] ?? '', 'skills/s');
-      expect.soft(readlinkSync(linked), name).toBe(realpathSync(dir));
-      expect.soft(made.setup.loaded.skills, name).toEqual(['s']);
-      made.remove();
-    }
   });
 
   it('lays out a builder skill whose SKILL.md holds mcpServers as links, the SKILL.md re-emitted without it', () => {

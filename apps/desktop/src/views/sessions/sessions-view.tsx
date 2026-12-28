@@ -1,4 +1,5 @@
 import { ConversationState, type ChatDto, type ChatId, type ProjectId } from '@10db/contracts';
+import { IconMessageOff } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { Box, Button, Group, Modal, Paper, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -8,6 +9,8 @@ import { useChatWork } from '../../daemon/chat-work-queries';
 import { useInbox } from '../../daemon/queries';
 import { Announcer } from '../../conversation/announcer';
 import { readCollapsed, SESSIONS_FOLDED_KEY, writeCollapsed } from '../../shell/collapsed-projects';
+import { EmptyState } from '../../shell/empty-state';
+import { useFrameSlots } from '../../shell/frame-slots';
 import { TitleRow } from '../../shell/title-row';
 import { useSelectedProject } from '../../shell/selected-project';
 import { ChatTab } from './chat-tab';
@@ -49,6 +52,7 @@ import { nextNeeding, targetIndex } from './session-keys';
 import { chatInfo } from './tab-info';
 import { needsYou } from './tab-state';
 import { useSessionKeys } from './use-session-keys';
+import { ModalActions } from '../../shell/modal-actions';
 
 export interface SessionsViewProps {
   readonly search: SessionsSearch;
@@ -71,7 +75,15 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const patch = usePatchChat();
   const unarchive = useUnarchiveChat();
   const navigate = useNavigate();
-  const [fresh, setFresh] = useState<readonly FreshTabState[]>(readFreshTabs);
+  // On the phone the list is a page of its own: nothing is picked, opened or moved to for the builder.
+  const { listFirst } = useFrameSlots();
+  // Sessions opens a kept tab plain, with its Planning switch off, unless the address asks for that tab (⌘⇧N, New
+  // Goal) or it holds words or files the builder began planning with.
+  const [fresh, setFresh] = useState<readonly FreshTabState[]>(() =>
+    readFreshTabs().map((tab) =>
+      tab.id === search.fresh || freshHolds(tab.id) ? tab : { ...tab, plan: false },
+    ),
+  );
   // The fresh tabs this screen has let go, which the storage still holds until its next write.
   const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
   // The fresh tabs the builder closed, which a session still being made from one must find when it is done.
@@ -121,7 +133,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const loaded = open.isSuccess && projects.isSuccess;
 
   // The screen is never blank: with nothing open, a fresh tab opens.
-  if (loaded && rows.length === 0) {
+  if (loaded && rows.length === 0 && !listFirst) {
     const made = openFreshTab(fresh, list, selectedProject?.id ?? null, -1);
     if (made !== null) setFresh(made.tabs);
   }
@@ -139,9 +151,9 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const toNest = (row: PanelRow): boolean => row.kind === 'fresh' && row.tab.parent !== null;
   const selected =
     rows.find((r) => r.key === wanted) ??
-    rows.find((r) => !hasPlan(r) && !toNest(r)) ??
-    rows[0] ??
-    null;
+    (listFirst ? null : (rows.find((r) => !hasPlan(r) && !toNest(r)) ?? rows[0] ?? null));
+  // On the phone an address can name a session that has been closed since, from the Mac or an old link.
+  const notOpen = listFirst && loaded && !open.isFetching && wanted !== null && selected === null;
   // The session the fallback chose goes into the address, so turning its Plan on cannot move the screen to another.
   const fallbackChat = wanted === null && selected?.kind === 'chat' ? selected.chat.id : null;
   const fallbackFresh = wanted === null && selected?.kind === 'fresh' ? selected.tab.id : null;
@@ -230,6 +242,10 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
    * or reopened is not in the list until it is fetched, and an empty list would take the address from it.
    */
   const openFreshAfter = (gone: PanelRow): void => {
+    if (listFirst) {
+      onSearch({}, true);
+      return;
+    }
     const made = openFreshTab(
       gone.kind === 'fresh' ? removeFreshTab(fresh, gone.tab.id) : fresh,
       list,
@@ -245,8 +261,12 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
     rows,
     folded,
     selected,
+    addressed: wanted ?? selected?.key ?? null,
     chatCount: chats.length,
-    onSelect: select_,
+    onSelect: (row) => {
+      if (listFirst) onSearch({}, true);
+      else select_(row);
+    },
     onNoneLeft: openFreshAfter,
     onOpenChat: (chatId) => {
       onSearch({ chat: chatId }, false);
@@ -314,12 +334,15 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
 
   /** A session the panel's search found opens where it is, whether it was open, closed or archived. */
   const openFound = async (chat: ChatDto): Promise<void> => {
-    await bringBack(chat);
+    closing.setNotice(null);
+    try {
+      await bringBack(chat);
+    } catch (error) {
+      // The search has cleared by now, so the refusal is said where an archive's is.
+      closing.setNotice(error instanceof Error ? error.message : String(error));
+      return;
+    }
     onSearch({ chat: chat.id }, false);
-  };
-
-  const changeProject = (tab: FreshTabState, projectId: ProjectId): void => {
-    setFresh((tabsNow) => setFreshProject(tabsNow, tab.id, projectId));
   };
 
   const makeTask = (row: PanelRow): void => {
@@ -420,7 +443,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   return (
     <Box style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Announcer message={announcement} label="Sessions announcements" />
-      {planFolded ? null : (
+      {planFolded && !listFirst ? null : (
         <SessionsPanel
           groups={groups}
           projects={list}
@@ -473,7 +496,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           This chat is in your terminal. Archiving ends the takeover and closes the chat. What you
           did in the terminal stays in the agent&apos;s own session.
         </Text>
-        <Group justify="flex-end" gap="xs" mt="md">
+        <ModalActions>
           <Button
             variant="subtle"
             onClick={() => {
@@ -491,7 +514,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           >
             End Takeover and Archive
           </Button>
-        </Group>
+        </ModalActions>
       </Modal>
       <ArchiveConfirm
         preview={closing.confirming?.preview ?? null}
@@ -533,6 +556,22 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           </Group>
         </Paper>
       )}
+      {notOpen ? (
+        <Box p="md">
+          <EmptyState
+            icon={IconMessageOff}
+            title="This session isn’t open"
+            action={{
+              label: 'Show Sessions',
+              onClick: () => {
+                onSearch({}, true);
+              },
+            }}
+          >
+            It was closed or archived. Search the list for it to open it again.
+          </EmptyState>
+        </Box>
+      ) : null}
       {selected === null ? null : (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {selected.kind === 'fresh' ? (
@@ -549,7 +588,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
                 setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
               }}
               onProject={(projectId) => {
-                changeProject(selected.tab, projectId);
+                setFresh((tabsNow) => setFreshProject(tabsNow, selected.tab.id, projectId));
               }}
               onKnows={(knows) => {
                 setFresh((tabsNow) => setFreshKnows(tabsNow, selected.tab.id, knows));

@@ -1,13 +1,13 @@
 import type { HazardDef } from '@10db/contracts';
 import { commandForms, startsWithWords } from './command-forms';
-import { commandOf, shellLines, shellQuote, shellScripts, redirectionReadings } from './judge';
+import { commandOf, shellLines, shellQuote, redirectionReadings } from './judge';
+import { shellScripts } from './shell-scripts';
 import { findExecCommands, parseShell } from './shell-words';
 
 /** The deepest `sh -c`, `eval` and `find -exec` nesting the guard follows. */
 const MAX_DEPTH = 3;
 
 export interface HazardHit {
-  /** The hazard's name. */
   readonly name: string;
   /** The words of the command that ran it, past wrappers and its path. */
   readonly words: readonly string[];
@@ -54,9 +54,4 @@ export function hazardHit(
     }
   }
   return null;
-}
-
-/** The name of the first hazard the command runs, or null when it runs none. */
-export function hazardFor(command: string, hazards: readonly HazardDef[]): string | null {
-  return hazardHit(command, hazards)?.name ?? null;
 }

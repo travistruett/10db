@@ -1,19 +1,13 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OffsiteFolderOption } from '@10db/contracts';
+
+import { isDirectory } from '../guard';
 
 /** Google Drive for desktop names each account's folder `GoogleDrive-<account>` under this one. */
 const CLOUD_STORAGE = ['Library', 'CloudStorage'] as const;
 const GOOGLE_DRIVE_PREFIX = 'GoogleDrive-';
 const MY_DRIVE = 'My Drive';
-
-const isDirectory = (path: string): boolean => {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-};
 
 /** Every Google Drive account's `My Drive` folder on this Mac, by account; none when Drive isn't installed. */
 export function findGoogleDriveFolders(builderHome: string): OffsiteFolderOption[] {

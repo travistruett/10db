@@ -1,6 +1,6 @@
-import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { isSandboxPath } from './profile';
+import { isLink } from '../guard';
+import { isSandboxPath, spellings } from './profile';
 import { realOrSelf } from './real-or-self';
 
 /**
@@ -37,23 +37,6 @@ function hostSocket(env: Readonly<Record<string, string>>): string | null {
   return match?.[1] ?? null;
 }
 
-function withRealPath(path: string): string[] {
-  try {
-    const real = realpathSync(path);
-    return real === path ? [path] : [path, real];
-  } catch {
-    return [path];
-  }
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * buildx's builder state under `docker`, as written and under the real path of `docker`. A lane
  * holds the write grant on this directory, so it can put a link in its place; the link's target is
@@ -61,7 +44,7 @@ function isLink(path: string): boolean {
  * profile opens. Opened whether or not it exists yet: buildx makes it on its first build.
  */
 function buildxState(docker: string): string[] {
-  const paths = [...new Set(withRealPath(docker).map((dir) => join(dir, 'buildx')))];
+  const paths = [...new Set(spellings(docker).map((dir) => join(dir, 'buildx')))];
   return paths.some(isLink) ? [] : paths.filter(isSandboxPath);
 }
 
@@ -74,7 +57,7 @@ function buildxState(docker: string): string[] {
 export function dockerAccess(home: string, env: Readonly<Record<string, string>>): DockerAccess {
   const named = hostSocket(env);
   const sockets = [...knownSockets(home), ...(named === null ? [] : [named])]
-    .flatMap(withRealPath)
+    .flatMap(spellings)
     .filter(isSandboxPath);
   const docker = join(home, '.docker');
   const writes = buildxState(docker);
@@ -91,7 +74,7 @@ export function dockerAccess(home: string, env: Readonly<Record<string, string>>
     join(docker, 'contexts'),
     // Docker Desktop's user install links its CLIs here, into its bundle.
     join(docker, 'bin'),
-  ].flatMap(withRealPath);
+  ].flatMap(spellings);
   // A config the CLI hasn't made yet (before a first `docker login`) opens under a linked ~/.docker's
   // real path too, so the credential-store deny of that spelling is lifted with the written one.
   const config = realOrSelf(join(docker, 'config.json'));

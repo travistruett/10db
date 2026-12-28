@@ -73,8 +73,9 @@ export const StepResult = z.object({
   /** The run's newest own commit the review judged; absent when it had none or git failed. */
   head: z.string().optional(),
   /**
-   * The tasks filed for a rejection's blockers when the judge sorted every one as a follow-up: the verdict stays
-   * `reject`, and the work went on without a send-back. Absent on any other result.
+   * Set when the judge said every blocker of a rejection can wait: the verdict stays `reject`, and the work went on
+   * without a send-back. Empty, since no task is filed for them; a result recorded when tasks were filed names
+   * them. Absent on any other result.
    */
   followUps: z.array(FindingFollowUp).max(MAX_STEP_FINDINGS).optional(),
 });
@@ -87,7 +88,6 @@ export type StepResult = z.infer<typeof StepResult>;
  */
 export const StepReport = z.object({
   summary: z.string().min(1).max(MAX_STEP_SUMMARY),
-  /** The session that wrote it. */
   sessionId: SessionId,
   at: z.iso.datetime(),
   /** The step's attempt that wrote it, 1 for the first: one more than its `attempts` then. Absent on an older row. */
@@ -227,9 +227,17 @@ export const ROLE_LABEL: Readonly<Record<StepRole, string>> = {
   qa: 'QA',
 };
 
-/** A task's plan as the builder reads it, and the step that wrote it. */
+/** A step by name, in Settings' words, wherever a run's steps are listed or added. */
+export const STEP_LABEL: Readonly<Record<StepRole, string>> = {
+  [StepRole.Plan]: 'Plan',
+  [StepRole.PlanReview]: 'Plan Review',
+  [StepRole.Implement]: 'Build',
+  [StepRole.Review]: 'Review',
+  [StepRole.Qa]: 'QA',
+};
+
+/** A task's plan as the builder reads it, and who wrote it. */
 export interface TaskPlan {
-  readonly role: StepRole;
   readonly personaName: string;
   readonly summary: string;
   /** When the plan was recorded. */
@@ -250,7 +258,6 @@ export function planOf(steps: readonly PlanningStep[]): TaskPlan | null {
   );
   if (!step?.result) return null;
   return {
-    role: step.role,
     personaName: step.personaName,
     summary: step.result.summary,
     at: step.result.at,

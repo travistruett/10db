@@ -5,6 +5,7 @@ import {
   LedgerKind,
   removeProcessLedger,
   type LaneProcessSetup,
+  type LaneProcessWatch,
   type LedgerSweep,
 } from '../sandbox';
 
@@ -27,6 +28,8 @@ export interface PreviewLedger {
   track(pid: number): Promise<void>;
   /** Reads the preview's processes now: what its command has just left running is in the ledger after. */
   look(): Promise<void>;
+  /** Remembers what the caller proves is the preview's though it left the command's tree and group. */
+  readonly adopt: LaneProcessWatch['adopt'];
   /** Stops whatever of the preview still runs and lets the ledger go. */
   end(): Promise<void>;
   /** True while it remembers processes it could not stop. */
@@ -60,6 +63,7 @@ export function openPreviewLedger(
       await watch.track({ pid, startedAt: null });
     },
     look: () => watch.look(),
+    adopt: (prove) => watch.adopt(prove),
     pending: () => watch.pending(),
     async end() {
       if (ended) return;

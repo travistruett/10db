@@ -9,17 +9,14 @@ export const cardTypesKeys = {
 } as const;
 
 /** What became of each Inbox card type the project raised over the last 7 and 30 days; cards move it. */
-export function useCardTypes(projectId: ProjectId | null) {
+export function useCardTypes(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? cardTypesKeys.project(projectId) : ['card-types', 'none'],
+    queryKey: cardTypesKeys.project(projectId),
     queryFn: async () =>
-      projectId
-        ? readJson(
-            await client.projects[':projectId']['card-types'].$get({ param: { projectId } }),
-            CardTypesDto,
-          )
-        : { types: [] },
-    enabled: projectId !== null,
+      readJson(
+        await client.projects[':projectId']['card-types'].$get({ param: { projectId } }),
+        CardTypesDto,
+      ),
   });
 }

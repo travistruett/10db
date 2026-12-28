@@ -302,6 +302,10 @@
         "text": "## What I found\n\n- Login skips its retry after the Mac sleeps\n- The token has expired by then\n\n```ts\nconst retry = once;\n```\n\nSee [the retry notes](https://example.com/retry)."
       },
       {
+        "do": "context",
+        "percentage": 12
+      },
+      {
         "do": "turn_complete"
       },
       {
@@ -561,30 +565,6 @@
       }
     ]
   ],
-  "Measure the light task": [
-    [
-      {
-        "do": "tool",
-        "toolName": "Write",
-        "input": {
-          "file_path": "notes/light.txt",
-          "content": "light\n"
-        }
-      },
-      {
-        "do": "mcp",
-        "tool": "commit",
-        "args": {
-          "opId": "op-rf-light1",
-          "paths": ["notes/light.txt"],
-          "message": "Add notes/light.txt"
-        }
-      },
-      {
-        "do": "turn_complete"
-      }
-    ]
-  ],
   "Reject the standard task": [
     [
       {
@@ -779,44 +759,6 @@
         "tool": "complete_step",
         "args": {
           "opId": "op-fn-review3",
-          "summary": "Looks right.",
-          "verdict": "approve"
-        }
-      },
-      {
-        "do": "turn_complete"
-      }
-    ]
-  ],
-  "Measure the standard task": [
-    [
-      {
-        "do": "tool",
-        "toolName": "Write",
-        "input": {
-          "file_path": "notes/standard.txt",
-          "content": "standard\n"
-        }
-      },
-      {
-        "do": "mcp",
-        "tool": "commit",
-        "args": {
-          "opId": "op-rf-standard1",
-          "paths": ["notes/standard.txt"],
-          "message": "Add notes/standard.txt"
-        }
-      },
-      {
-        "do": "turn_complete"
-      }
-    ],
-    [
-      {
-        "do": "mcp",
-        "tool": "complete_step",
-        "args": {
-          "opId": "op-rf-review1",
           "summary": "Looks right.",
           "verdict": "approve"
         }
@@ -1305,7 +1247,46 @@
       }
     ]
   ],
-  "Chat: Is anything unclear in it?": [
+  "Note the Codex run": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/codex.txt",
+          "content": "ran on codex\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-e2e-codex-commit",
+          "paths": ["notes/codex.txt"],
+          "message": "Add notes/codex.txt"
+        }
+      },
+      {
+        "do": "turn_complete",
+        "text": "Wrote notes/codex.txt and committed it."
+      }
+    ]
+  ],
+  "Chat: Which would you pick, and why?": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "I would pick 1, Yes: the cache is what keeps the page quick."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Chat: Suggest acceptance criteria": [
     [
       {
         "do": "consume"
@@ -1314,6 +1295,32 @@
         "do": "mcp",
         "tool": "list_tasks",
         "args": {}
+      },
+      {
+        "do": "mcp",
+        "tool": "suggest_criteria",
+        "args": {
+          "taskId": "$task:Ship the widget notes",
+          "criteria": [
+            "notes/widget.txt holds the notes",
+            "The notes say who to ask",
+            "Every widget is listed once"
+          ]
+        }
+      },
+      {
+        "do": "say",
+        "text": "Should the notes name a person or a team?"
+      },
+      {
+        "do": "turn_complete"
+      },
+      {
+        "do": "await_message",
+        "contains": "Is anything unclear in it?"
+      },
+      {
+        "do": "consume"
       },
       {
         "do": "mcp",

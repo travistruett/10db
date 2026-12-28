@@ -29,6 +29,7 @@ import {
   SCREENS_MATRIX_DEFAULT,
   TaskStatus,
   WorkspaceMode,
+  TaskAutoChange,
   type AccountId,
   type AreaSplit,
   type HazardDef,
@@ -42,10 +43,11 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
 import * as schema from '../schema';
-import { defaultAccountId, getAccountRow, refuseAccountWithoutHarness } from './accounts';
+import { defaultAccountId, getAccountRow } from './accounts';
 import { currentBatch, findUnfinishedBatch, listUnfinishedBatches } from './batches';
 import { insertBoardColumn } from './board-columns';
 import { unfinishedCopyOf } from './local-copies';
+import { moveAreaRecords } from './tagging';
 import type { DbReader, WriteContext } from './store';
 
 const DEFAULT_GUEST_ADAPTER = GuestAdapter.parse({});
@@ -67,7 +69,6 @@ function accountFor(ctx: WriteContext, named: AccountId | undefined): AccountId 
   if (!id) throw new InvalidError('There is no account to bind the project to; create one first');
   const account = getAccountRow(ctx.tx, id);
   if (account.archived) throw new InvalidError(`Account "${account.label}" is archived`);
-  refuseAccountWithoutHarness(ctx.tx, id);
   return id;
 }
 
@@ -85,7 +86,6 @@ function checkFallback(
     throw new InvalidError("A project's fallback is another account than its own");
   const fallback = getAccountRow(ctx.tx, fallbackId);
   if (fallback.archived) throw new InvalidError(`Account "${fallback.label}" is archived`);
-  refuseAccountWithoutHarness(ctx.tx, fallbackId);
   if (isMetered(fallback.kind) && fallback.monthlyCapUsd === null)
     throw new InvalidError(
       `Set a monthly cap on "${fallback.label}" before making it a fallback: 10db moves work onto it without asking`,
@@ -468,19 +468,44 @@ const splitNames = (names: readonly string[], splits: readonly AreaSplit[]): str
   ...new Set(names.flatMap((name) => splits.find((s) => s.from === name)?.into ?? [name])),
 ];
 
+/** Saved work's claims with each split area's claim replaced by one on each of its parts. */
+function splitClaims(
+  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  splits: readonly AreaSplit[],
+): { kind: ClaimKind; name: string }[] {
+  const next = claims.flatMap(({ kind, name }) =>
+    (kind === ClaimKind.Area ? splitNames([name], splits) : [name]).map((part) => ({
+      kind,
+      name: part,
+    })),
+  );
+  return next.filter((c, i) => next.findIndex((o) => o.kind === c.kind && o.name === c.name) === i);
+}
+
 /**
  * Every open task of the project that names a split area names all of its parts instead, in the same
- * write as the project's new areas, so no task is left on a narrowed name. The column is written
+ * write as the project's new areas, so no task is left on a narrowed name. The claims its saved work
+ * will ask for are renamed the same way, whatever areas the task now names. The columns are written
  * directly: the parts hold every file the area held, so no rule that guards a task's own edit applies.
  */
 function retagSplitTasks(ctx: WriteContext, id: ProjectId, splits: readonly AreaSplit[]): void {
   const from = new Set(splits.map((s) => s.from));
   const open = ctx.tx
-    .select({ id: schema.tasks.id, areas: schema.tasks.areas })
+    .select({
+      id: schema.tasks.id,
+      areas: schema.tasks.areas,
+      keptClaims: schema.tasks.keptClaims,
+    })
     .from(schema.tasks)
     .where(and(eq(schema.tasks.projectId, id), eq(schema.tasks.status, TaskStatus.Open)))
     .all();
   for (const task of open) {
+    if (task.keptClaims.some((c) => c.kind === ClaimKind.Area && from.has(c.name)))
+      ctx.tx
+        .update(schema.tasks)
+        .set({ keptClaims: splitClaims(task.keptClaims, splits), updatedAt: ctx.now })
+        .where(eq(schema.tasks.id, task.id))
+        .run();
     if (!task.areas.some((name) => from.has(name))) continue;
     const areas = splitNames(task.areas, splits);
     ctx.tx
@@ -488,7 +513,12 @@ function retagSplitTasks(ctx: WriteContext, id: ProjectId, splits: readonly Area
       .set({ areas, updatedAt: ctx.now })
       .where(eq(schema.tasks.id, task.id))
       .run();
-    ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: task.id });
+    ctx.emit({
+      type: EventType.TaskChanged,
+      entityType: 'task',
+      entityId: task.id,
+      data: { auto: TaskAutoChange.AreaSplit },
+    });
   }
 }
 
@@ -611,7 +641,6 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
     // Work in flight moves too: each lane's next session runs on the new account.
     const account = getAccountRow(ctx.tx, changes.accountId);
     if (account.archived) throw new InvalidError(`Account "${account.label}" is archived`);
-    refuseAccountWithoutHarness(ctx.tx, changes.accountId);
   }
   ctx.tx
     .update(schema.projects)
@@ -640,6 +669,12 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       .run();
   if (areaSplits !== undefined) retagSplitTasks(ctx, id, areaSplits);
   const saved = getProject(ctx.tx, id);
+  // An area's records reach no session once its name is gone, so they move in the save that drops it.
+  moveAreaRecords(
+    ctx,
+    id,
+    current.areas.filter((area) => !saved.areas.some((a) => a.name === area.name)),
+  );
   ctx.emit({
     type: EventType.ProjectChanged,
     entityType: 'project',

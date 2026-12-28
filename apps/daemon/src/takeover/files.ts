@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { ConversationId, TerminalAppSchema } from '@10db/contracts';
 import { z } from 'zod';
 import { capNote } from './note-cap';
+import { isMissing } from '../error-code';
 
 // Sessions spec §7.5: the folder a chat's takeover files live in, `<data dir>/takeovers/<conversation id>/`,
 // outside the chat's own files, which its session may read and its sandbox lists.
@@ -27,7 +28,6 @@ export class TakeoverFilesError extends Error {
 /** The folder under the data dir that holds every chat's takeover folder. */
 export const TAKEOVERS = 'takeovers';
 const RECORD_FILE = 'takeover.json';
-/** The most notes one record keeps. */
 const MAX_NOTES = 50;
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -45,12 +45,8 @@ export const TakeoverRecord = z.object({
 });
 export type TakeoverRecord = z.infer<typeof TakeoverRecord>;
 
-/** The folder a chat's takeover files go in. */
 export const takeoverFolderOf = (dataDir: string, conversationId: ConversationId): string =>
   join(dataDir, TAKEOVERS, ConversationId.parse(conversationId));
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 /** Whether `path` is a real directory, not a link to one; null when it isn't there. */
 function realDirectory(path: string): boolean | null {

@@ -1,6 +1,7 @@
 # A lost release notes file is restored, and a failure on main opens an issue
 
 - **Date:** 2026-11-04
+- **Amended by:** `decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md`, for when main's failures are reported
 
 ## Decision
 

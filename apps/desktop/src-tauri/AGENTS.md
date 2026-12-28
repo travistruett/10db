@@ -22,6 +22,10 @@ The Tauri 2 shell. Paths here are from `apps/desktop/`.
 - The menu-bar icon is `tray-icon.svg`, the same wordmark in black with no tile. It ships as a template
   image, which macOS tints to match the menu bar. `src-tauri/tray-icon.png` is generated from it with
   `pnpm --filter @10db/desktop exec tsx scripts/render-tray-icon.ts`; never edit the PNG by hand.
+- The window's token (`window_token.rs`) is made as each daemon is spawned, written to that child's stdin and kept
+  beside the child. `daemon_connection` gives it out only while that child runs and `daemon.json` names its pid; never
+  put it in a file, a variable, a log or a `Debug`
+  (`decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`).
 - The supervisor (`src-tauri/src/supervisor.rs`, `decisions/2026-11-25-a-silent-daemon-is-killed-and-replaced.md`)
   stops only when the shell is quitting, on a schema mismatch (3) or on a refused setting (4); a clean exit (0)
   while the window stays open came from a signal from outside and is restarted like a crash. On exit 2 it watches the daemon that

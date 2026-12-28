@@ -49,7 +49,6 @@ export interface ConnectionAttempt {
 
 export const StepOutcome = {
   Done: 'done',
-  /** The step the start is on now. */
   Current: 'current',
   Failed: 'failed',
 } as const;

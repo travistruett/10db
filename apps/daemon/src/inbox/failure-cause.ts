@@ -1,14 +1,5 @@
 import { SkipKind, WorkstreamFailure } from '@10db/contracts';
 
-/** Who a failed run's cause lies with, as the failed-run card says it. */
-const FailureSide = {
-  Environment: 'environment',
-  TenDb: 'tenDb',
-  Task: 'task',
-  Unknown: 'unknown',
-} as const;
-type FailureSide = (typeof FailureSide)[keyof typeof FailureSide];
-
 /** A failed gate's cause line, naming the checks its output named. */
 function unknownGateCause(checks: readonly string[]): string {
   const [last = ''] = checks.slice(-1);
@@ -21,44 +12,22 @@ function unknownGateCause(checks: readonly string[]): string {
   return `Cause: not known. ${failed} failed, which does not show this task caused it.`;
 }
 
-const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly line: string }> = {
-  [WorkstreamFailure.SessionFailed]: {
-    side: FailureSide.Environment,
-    line: 'Cause: the provider or this Mac, not the work itself.',
-  },
-  [WorkstreamFailure.InstallBroken]: {
-    side: FailureSide.Environment,
-    line: 'Cause: the provider or this Mac, not the work itself.',
-  },
-  [WorkstreamFailure.NoPnpm]: {
-    side: FailureSide.Environment,
-    line: 'Cause: the provider or this Mac, not the work itself.',
-  },
-  [WorkstreamFailure.LandingRefused]: {
-    side: FailureSide.TenDb,
-    line: "Cause: 10db couldn't land the finished work.",
-  },
-  [WorkstreamFailure.BaseNotMerged]: {
-    side: FailureSide.Environment,
-    line: "Cause: 10db couldn't bring the base into the branch, not the work itself.",
-  },
-  [WorkstreamFailure.NoResult]: {
-    side: FailureSide.Task,
-    line: "Cause: the task's own work.",
-  },
+const CAUSES: Record<WorkstreamFailure, string> = {
+  [WorkstreamFailure.SessionFailed]: 'Cause: the provider or this Mac, not the work itself.',
+  [WorkstreamFailure.InstallBroken]: 'Cause: the provider or this Mac, not the work itself.',
+  [WorkstreamFailure.NoPnpm]: 'Cause: the provider or this Mac, not the work itself.',
+  [WorkstreamFailure.LandingRefused]: "Cause: 10db couldn't land the finished work.",
+  [WorkstreamFailure.BaseNotMerged]:
+    "Cause: 10db couldn't bring the base into the branch, not the work itself.",
+  [WorkstreamFailure.NoResult]: "Cause: the task's own work.",
   // An exit code, a failing test or a time limit says what failed, never whose work made it fail.
-  [WorkstreamFailure.GateFailed]: { side: FailureSide.Unknown, line: unknownGateCause([]) },
-  [WorkstreamFailure.Blocked]: { side: FailureSide.Task, line: "Cause: the task's own work." },
-  [WorkstreamFailure.HandoffLoop]: { side: FailureSide.Task, line: "Cause: the task's own work." },
-  [WorkstreamFailure.RetryLimit]: { side: FailureSide.Task, line: "Cause: the task's own work." },
-  [WorkstreamFailure.RejectedAtLimit]: {
-    side: FailureSide.Task,
-    line: 'Cause: not known. A review finding is a reported concern, not a proven defect.',
-  },
-  [WorkstreamFailure.NothingBuilt]: {
-    side: FailureSide.Task,
-    line: "Cause: the task's own work.",
-  },
+  [WorkstreamFailure.GateFailed]: unknownGateCause([]),
+  [WorkstreamFailure.Blocked]: "Cause: the task's own work.",
+  [WorkstreamFailure.HandoffLoop]: "Cause: the task's own work.",
+  [WorkstreamFailure.RetryLimit]: "Cause: the task's own work.",
+  [WorkstreamFailure.RejectedAtLimit]:
+    'Cause: not known. A review finding is a reported concern, not a proven defect.',
+  [WorkstreamFailure.NothingBuilt]: "Cause: the task's own work.",
 };
 
 const SETUP_LINE = "Cause: 10db's setup, not the work itself.";
@@ -88,5 +57,5 @@ export function failureCauseLine(
   const known = Object.values(WorkstreamFailure).find((k) => k === kind);
   if (known === undefined) return null;
   if (known === WorkstreamFailure.GateFailed) return unknownGateCause(checks);
-  return known === WorkstreamFailure.Blocked && setup ? SETUP_LINE : CAUSES[known].line;
+  return known === WorkstreamFailure.Blocked && setup ? SETUP_LINE : CAUSES[known];
 }

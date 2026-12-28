@@ -3,24 +3,20 @@ import { useEffect, useState } from 'react';
 export interface HiddenEdges {
   readonly top: boolean;
   readonly bottom: boolean;
-  readonly left: boolean;
-  readonly right: boolean;
 }
 
-const NONE: HiddenEdges = { top: false, bottom: false, left: false, right: false };
+const NONE: HiddenEdges = { top: false, bottom: false };
 
 /** Which ends have content scrolled out of view; a pixel of slack absorbs subpixel sizes. */
 function measure(el: HTMLElement): HiddenEdges {
   return {
     top: el.scrollTop > 1,
     bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1,
-    left: el.scrollLeft > 1,
-    right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
   };
 }
 
 function same(a: HiddenEdges, b: HiddenEdges): boolean {
-  return a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right;
+  return a.top === b.top && a.bottom === b.bottom;
 }
 
 /**

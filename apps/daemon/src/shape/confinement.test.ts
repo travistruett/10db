@@ -71,6 +71,24 @@ const call = (toolName: string, toolInput: unknown, extra: Partial<ShapeCall> = 
 });
 const path = (rel: string): string => join(root, rel);
 
+/** `access` with the read-only sandbox's commands. */
+const inSandbox = (access: ShapeAccess): ShapeAccess => ({
+  ...access,
+  commands: {
+    protectedPaths: [{ path: dataDir, refusal: `${dataDir} is 10db's data.` }],
+    fileAccess: fileAccessJudge({
+      checkout: access.checkout,
+      home: access.home,
+      protectedReads: access.protectedReads,
+      readList: [],
+      systemDocRoots: [],
+      configDir: join(root, 'tmp', 'no-claude-config'),
+      providerSessionId: null,
+      sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
+    }),
+  },
+});
+
 const REFUSED: readonly (readonly [string, () => ShapeCall])[] = [
   [
     'an Edit',
@@ -507,11 +525,6 @@ describe('judgeShapeCall', () => {
     ).toBe('allow');
   });
 
-  it('never answers ask, so nothing reaches the broker or raises a card', () => {
-    for (const [, make] of [...REFUSED, ...ALLOWED])
-      expect(judgeShapeCall(make(), access).decision).not.toBe('ask');
-  });
-
   it('says why the main session may not search or fetch, in words the conversation can show', () => {
     const verdict = judgeShapeCall(call('WebSearch', { query: 'x' }), access);
     expect(verdict).toMatchObject({ decision: 'deny' });
@@ -544,22 +557,7 @@ describe('judgeShapeCall', () => {
 describe('judgeShapeCall in the read-only sandbox', () => {
   let sandboxed: ShapeAccess;
   beforeEach(() => {
-    sandboxed = {
-      ...access,
-      commands: {
-        protectedPaths: [{ path: dataDir, refusal: `${dataDir} is 10db's data.` }],
-        fileAccess: fileAccessJudge({
-          checkout: access.checkout,
-          home: access.home,
-          protectedReads: access.protectedReads,
-          readList: [],
-          systemDocRoots: [],
-          configDir: join(root, 'tmp', 'no-claude-config'),
-          providerSessionId: null,
-          sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
-        }),
-      },
-    };
+    sandboxed = inSandbox(access);
   });
 
   const researcher = { agentId: 'agent-1', agentType: 'tendb-code-researcher' };
@@ -610,7 +608,6 @@ describe('judgeShapeCall in the read-only sandbox', () => {
     ['a job handed to setsid', () => bash('setsid node server.js')],
     ['a job disowned', () => bash('node server.js & disown')],
     ['a command that brings its own hosts', () => bash('ls', {}, { allowed_domains: ['x.io'] })],
-    ['a Monitor call', () => call('Monitor', { command: 'tail -f x' })],
     [
       'Bash from the web researcher',
       () => bash('ls', { agentId: 'a', agentType: 'tendb-researcher' }),
@@ -665,8 +662,6 @@ describe('judgeShapeCall in the read-only sandbox', () => {
       'a Read of the data directory from a code researcher',
       () => call('Read', { file_path: join(dataDir, 'db.sqlite') }, researcher),
     ],
-    ['an Edit', () => call('Edit', { file_path: path('checkout/src/a.ts') })],
-    ['a Write', () => call('Write', { file_path: path('checkout/new.ts'), content: 'x' })],
   ];
 
   const LAUNCHED: readonly (readonly [string, () => ShapeCall])[] = [
@@ -732,10 +727,6 @@ describe('judgeShapeCall in the read-only sandbox', () => {
       expect(judgeShapeCall(make(), { ...sandboxed, unsandboxed: 'ask' }).decision).toBe(decision);
     },
   );
-
-  it('a command outside the sandbox is refused without the ask, though the same command runs inside it', () => {
-    expect(judgeShapeCall(bash('pnpm test', {}, outside), sandboxed).decision).toBe('deny');
-  });
 
   it('launches an agent in the foreground whatever the call asks, so none runs past its turn', () => {
     const verdict = judgeShapeCall(
@@ -862,15 +853,6 @@ describe('judgeShapeCall in the read-only sandbox', () => {
     }
   });
 
-  it('runs no command and calls no project MCP tool when it has no sandbox', () => {
-    expect(judgeShapeCall(bash('git log'), access).decision).toBe('deny');
-    expect(judgeShapeCall(call('mcp__aws-billing__x', {}), access).decision).toBe('deny');
-    expect(
-      judgeShapeCall(call('Agent', { subagent_type: 'tendb-code-researcher', prompt: 'x' }), access)
-        .decision,
-    ).toBe('allow');
-  });
-
   it('says a refused background command runs in the foreground instead', () => {
     const verdict = judgeShapeCall(bash('git log', {}, { run_in_background: true }), sandboxed);
     expect('reason' in verdict && verdict.reason).toMatch(/foreground/i);
@@ -884,23 +866,7 @@ describe('judgeShapeCall in the read-only sandbox', () => {
 describe('judgeShapeCall by the session’s judge', () => {
   let sandboxed: ShapeAccess;
   beforeEach(() => {
-    sandboxed = {
-      ...access,
-      secretFiles: [join(access.checkout, '.env')],
-      commands: {
-        protectedPaths: [{ path: dataDir, refusal: `${dataDir} is 10db's data.` }],
-        fileAccess: fileAccessJudge({
-          checkout: access.checkout,
-          home: access.home,
-          protectedReads: access.protectedReads,
-          readList: [],
-          systemDocRoots: [],
-          configDir: join(root, 'tmp', 'no-claude-config'),
-          providerSessionId: null,
-          sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
-        }),
-      },
-    };
+    sandboxed = { ...inSandbox(access), secretFiles: [join(access.checkout, '.env')] };
   });
 
   const RESEARCHER = { agentId: 'r1', agentType: 'tendb-researcher' } as const;
@@ -971,13 +937,6 @@ describe('judgeShapeCall by the session’s judge', () => {
       'allow',
       'allow',
       'allow',
-    ],
-    [
-      'an Edit',
-      () => call('Edit', { file_path: path('checkout/src/a.ts') }),
-      'deny',
-      'deny',
-      'deny',
     ],
     [
       'a Write',

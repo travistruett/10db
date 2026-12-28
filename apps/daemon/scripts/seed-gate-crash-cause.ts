@@ -1,7 +1,7 @@
 import { ProjectId } from '@10db/contracts';
-import { createStore, openDatabase } from '@10db/db';
 import { z } from 'zod';
 import { attachToGateCrashCause, crashedFoldKey } from '../src/inbox';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds a project's gate-crash card the way the daemon builds it: two tasks whose gates crashed the same way,
@@ -11,10 +11,7 @@ import { attachToGateCrashCause, crashedFoldKey } from '../src/inbox';
  */
 const Seed = z.object({ projectId: ProjectId });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-gate-crash-cause.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-gate-crash-cause.ts', Seed);
 const label = 'server conn crashed?';
 store.write((ctx) => {
   attachToGateCrashCause(

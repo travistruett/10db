@@ -34,7 +34,7 @@ describe('a card with a draft', () => {
       http.get(daemonUrl('/people'), () => HttpResponse.json([BUILDER_PERSON, mark])),
       ...baseHandlers(),
     );
-    serveOpenRows(() => [item]);
+    serveOpenRows(item);
     renderApp('/inbox');
     expect(await findText('Mark will get')).toBeTruthy();
     expect(getText(/Travis asks: how long\?/)).toBeTruthy();

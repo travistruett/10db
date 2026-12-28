@@ -10,6 +10,11 @@ export function escapeMrkdwn(text: string): string {
     .replaceAll('`', '');
 }
 
+/** Slack's message text as the person typed it: it arrives with `&`, `<` and `>` as entities. */
+export function unescapeMrkdwn(text: string): string {
+  return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+}
+
 /**
  * Keeps a hand-edited message from pinging or linking anyone: `<` and `>` become entities. `&` is left alone,
  * so text that was already escaped is not escaped twice.

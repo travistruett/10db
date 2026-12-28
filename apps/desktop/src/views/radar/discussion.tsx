@@ -1,15 +1,15 @@
 import {
   ConversationState,
   type ChatDto,
-  type AccountId,
+  type ChatToolResult,
   type ChatId,
   type Effort,
-  type ConversationItemDto,
   type ProjectId,
+  IN_TURN_STATES,
 } from '@10db/contracts';
 import { ActionIcon, Anchor, Box, Button, Group, Splitter, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   DockedAsk,
   PermissionRequest,
@@ -26,13 +26,10 @@ import {
   type Draft,
   type DraftChange,
 } from '../../conversation/drafts';
-import { itemEntries } from '../../conversation/item-entries';
-import type { Streaming } from '../../conversation/working-line';
 import { useChat, usePatchChat, useReadChat } from '../../daemon/chat-queries';
 import {
   useConversation,
   useConversationItemsState,
-  useConversationLive,
   useSendConversationMessage,
   useStopConversation,
 } from '../../daemon/conversation-queries';
@@ -45,7 +42,8 @@ import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
 import { DockedWorkChoice } from './docked-work-choice';
 import { RadarModelChip } from './radar-model-chip';
-import { visibleText, withSetup, type DiscussionAbout } from './discussion-setup';
+import { useDiscussionEntries } from './discussion-entries';
+import { withSetup, type DiscussionAbout } from './discussion-setup';
 import classes from './discussion.module.css';
 
 // A finding's or a report's discussion lives where it is read: an "Ask about this …" box under it, which makes the
@@ -115,40 +113,15 @@ export function DiscussionThread({
   /** The report page's content column: the header, messages and working line share the report's width. */
   readonly column?: boolean;
 }) {
-  const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const [, setHidden] = useDiscussionHidden(chat.id);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const { items } = useConversationItemsState(chat.conversationId);
-  const live = useConversationLive(chat.conversationId);
-  const open = useConversationCards(chat.conversationId);
   const { open: openSession, notice } = useOpenSessionNotice();
-  const caps = conversation.capabilities;
-  const shown: ConversationItemDto[] = [];
-  for (const item of items) {
-    // What an answer offers is drawn as its buttons, never as the call that asked for them.
-    if (item.kind === 'tool_call' && chatToolResult(item.call)?.kind === 'task_offer') continue;
-    if (item.kind !== 'message') shown.push(item);
-    else {
-      const text = visibleText(item.text);
-      if (text !== null) shown.push({ ...item, text });
-    }
-  }
-  const entries = itemEntries(shown, live, {
-    sendNow: () => undefined,
-    label: caps.label,
-    receipts: caps.receipts,
-    working: WORKING.has(conversation.state),
-    cards: open,
+  const { conversation, entries, working, streaming } = useDiscussionEntries(chat, {
+    // What an answer offers is drawn under it, where there is a foot to draw it in, and not as the call too.
+    leaveOut: (item) =>
+      foot !== null && item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind),
   });
-  const last = [...live.values()].at(-1);
-  const streaming: Streaming =
-    last === undefined
-      ? null
-      : last.kind === 'agent_message'
-        ? 'text'
-        : last.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
+  const caps = conversation.capabilities;
   const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
       <Box className={classes['bar']} data-plain={hideable ? undefined : ''}>
@@ -215,7 +188,7 @@ export function DiscussionThread({
           highlight={null}
           agentLabel={caps.label}
           busy={streaming !== null}
-          working={WORKING.has(conversation.state)}
+          working={working}
         />
         <WorkingLine
           conversation={conversation}
@@ -230,16 +203,15 @@ export function DiscussionThread({
   return body;
 }
 
-const WORKING: ReadonlySet<string> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
+/** The results drawn under an answer: its buttons, and the acceptance criteria it suggests. */
+const OFFERS: ReadonlySet<ChatToolResult['kind'] | undefined> = new Set([
+  'task_offer',
+  'task_criteria',
 ]);
 
 /**
- * The box under a finding, a report or a task: the first question makes the discussion's chat (`start`, which says
- * where) and carries the setup in front of it; later ones go to the same chat.
+ * The box under a finding, a report, a task or an Inbox card: the first question makes the discussion's chat
+ * (`start`, which says where) and carries the setup in front of it; later ones go to the same chat.
  */
 export function DiscussionAsk({
   about,
@@ -250,13 +222,14 @@ export function DiscussionAsk({
   suggestions = [],
   disabledReason = null,
   onAsk,
+  askRef,
 }: {
   readonly about: DiscussionAbout;
   readonly chat: ChatDto | null;
   /** The project the chat will start in, whose default account's models the box offers before the chat exists. */
-  readonly scope: { readonly projectId: ProjectId | null; readonly accountId: AccountId | null };
+  readonly scope: { readonly projectId: ProjectId | null };
   /** Makes (or goes back to) the discussion's chat and answers its id. */
-  readonly start: (project: ProjectId | null) => Promise<ChatId>;
+  readonly start: () => Promise<ChatId>;
   /** Nobody is using the box: while it holds nothing it is one line. */
   readonly quiet?: boolean;
   /** Questions to ask with one press, over the empty box. */
@@ -265,6 +238,8 @@ export function DiscussionAsk({
   readonly disabledReason?: string | null;
   /** Told as a question is sent, before it has arrived. */
   readonly onAsk?: () => void;
+  /** Asks a question for a button elsewhere, as a press on a suggestion does. */
+  readonly askRef?: Ref<(question: string) => void>;
 }) {
   const readChat = useReadChat();
   const [hidden, setHidden] = useDiscussionHidden(chat?.id ?? null);
@@ -287,7 +262,7 @@ export function DiscussionAsk({
     readonly effort: Effort | null;
   } | null>(null);
   const patch = usePatchChat();
-  const working = conversation !== null && WORKING.has(conversation.state);
+  const working = conversation !== null && IN_TURN_STATES.has(conversation.state);
   const noun = about.kind;
   const asked = chat !== null && items.some((item) => item.kind === 'message');
   // A hidden thread leaves the box as it was before the first question, and a task's thread is in a tab of its own.
@@ -304,7 +279,7 @@ export function DiscussionAsk({
     try {
       setHidden(false);
       onAsk?.();
-      const target = chat ?? (await readChat(await start(null)));
+      const target = chat ?? (await readChat(await start()));
       // The pick stays until it has been applied, so a refused patch is tried again with the next send.
       if (pick !== null) {
         await patch.mutateAsync({ chatId: target.id, model: pick.model, effort: pick.effort });
@@ -327,16 +302,24 @@ export function DiscussionAsk({
   const newest = items.findLast((item) => item.kind === 'message')?.id ?? null;
   const [pressed, setPressed] = useState<{ readonly after: typeof newest } | null>(null);
   const suggested = pressed !== null && pressed.after === newest;
-  /** A suggestion goes as it is pressed; one that fails is left in the box, to send again. */
+  /** A suggestion goes as it is pressed; one that fails, or can't go now, is left in the box. */
   const askSuggested = (question: string): void => {
     if (suggested) return;
+    const keep = (): void => {
+      setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
+    };
+    if (disabledReason !== null) {
+      keep();
+      return;
+    }
     setError(null);
     setPressed({ after: newest });
     onSend({ ...EMPTY_DRAFT, text: question }).catch(() => {
       setPressed(null);
-      setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
+      keep();
     });
   };
+  useImperativeHandle(askRef, () => askSuggested);
   return (
     <Box className={classes['ask']}>
       {idle &&
@@ -419,7 +402,7 @@ export function DiscussionAsk({
                 modelControl: (
                   <RadarModelChip
                     projectId={scope.projectId}
-                    accountId={scope.accountId}
+                    accountId={null}
                     model={pick?.model ?? null}
                     effort={pick?.effort ?? null}
                     onPick={(model, effort) => {

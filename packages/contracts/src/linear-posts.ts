@@ -92,7 +92,6 @@ export type LinearLinkResult = z.infer<typeof LinearLinkResult>;
 
 /** The state changes of a task that move its linked issue's status. */
 export const LinearTransition = {
-  /** A run of the task started. */
   Started: 'started',
   /** The run waits on someone: the builder, a reviewer, a sign-in. */
   Waiting: 'waiting',
@@ -219,10 +218,5 @@ export type ReportLinearPostInput = z.infer<typeof ReportLinearPostInput>;
 
 /** How a pending row ends when 10db settles it: its comment written, or the text withheld. */
 export type LinearPostOutcome =
-  | {
-      readonly state: 'recorded';
-      readonly commentIds: readonly string[];
-      readonly statusSet: string | null;
-      readonly attachmentUrl: string | null;
-    }
+  | { readonly state: 'recorded'; readonly attachmentUrl: string | null }
   | { readonly state: 'withheld'; readonly pattern: string };

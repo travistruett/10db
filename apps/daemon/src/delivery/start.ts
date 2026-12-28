@@ -11,7 +11,6 @@ import {
   InvalidError,
   isTerminal,
   mintId,
-  NotFoundError,
   TaskStatus,
   StepRole,
   UNFINISHED_BATCH_STATES,
@@ -62,6 +61,7 @@ import {
   releaseMergeWait,
   type WriteContext,
 } from '@10db/db';
+import { findBatch } from './shared-ci-fix';
 import { githubRepoOf, PrState } from '../github';
 import {
   insertJoinedWorkstream,
@@ -77,12 +77,10 @@ import { planCancelledKept } from './cancelled-kept';
 import {
   forTasks as cardForTasks,
   startCards,
-  wrongBranchCard,
   type CardText,
   type StartRequest,
   refusalReason,
 } from './cards';
-import { StartRefusalCause } from './start-refusal-key';
 import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import { batchCheckout, lanesInProjectCheckout } from './checkout';
@@ -511,16 +509,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * One task of a local project in a copy: the CUTTING row, its journal and its run in one write, then
-   * the cut. While the project's copies fill its Most Tasks at Once, or another is waiting ahead of
-   * it, or admission is held, the journal says `queued` and no cut is queued: `advanceCopyQueue` cuts
-   * the copy in its turn. A task whose dependencies are all in a waiting copy joins that copy instead.
+   * The waiting copy a task's own copy would be part of, if any; a dependency that no such copy holds
+   * and that is unfinished refuses the start.
    */
-  function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
-    checkStartable(project, task);
-    const plan = refuseLocalCopy(project, task);
-    const teardownCommand = project.copyTeardownCommand ?? '';
-    const waiting = queuedCopiesOf(db, project.id);
+  function copyToJoin(
+    project: ProjectDto,
+    task: TaskDto,
+    waiting: readonly BatchDto[],
+  ): BatchDto | null {
     const joined = waitingCopyOfDependencies(task, waiting);
     refuseUnfinished(
       project.id,
@@ -534,6 +530,21 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         ]),
       ),
     );
+    return joined;
+  }
+
+  /**
+   * One task of a local project in a copy: the CUTTING row, its journal and its run in one write, then
+   * the cut. While the project's copies fill its Most Tasks at Once, or another is waiting ahead of
+   * it, or admission is held, the journal says `queued` and no cut is queued: `advanceCopyQueue` cuts
+   * the copy in its turn. A task whose dependencies are all in a waiting copy joins that copy instead.
+   */
+  function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
+    checkStartable(project, task);
+    const plan = refuseLocalCopy(project, task);
+    const teardownCommand = project.copyTeardownCommand ?? '';
+    const waiting = queuedCopiesOf(db, project.id);
+    const joined = copyToJoin(project, task, waiting);
     if (joined) {
       ctx.state.write((w) => insertRun(w, task.id, plan, joined.id, own(task.id)));
       return joined;
@@ -783,14 +794,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const [taskId] = input.taskIds;
     if (input.batchId === undefined || taskId === undefined || input.taskIds.length !== 1)
       return false;
-    let batch: BatchDto;
-    try {
-      batch = getBatch(db, input.batchId);
-    } catch (error) {
-      if (error instanceof NotFoundError) return false;
-      throw error;
-    }
+    const batch = findBatch(db, input.batchId);
     if (
+      batch === undefined ||
       batch.projectId !== project.id ||
       (batch.state !== BatchState.Open && batch.state !== BatchState.Failed) ||
       getLocalCopy(db, batch.id) === null
@@ -960,13 +966,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    * has finished, is refused here saying so, since the shared join can't tell what is wrong with it.
    */
   function copyBatchOf(project: ProjectDto, batchId: BatchId): BatchDto | undefined {
-    let batch: BatchDto;
-    try {
-      batch = getBatch(db, batchId);
-    } catch (error) {
-      if (error instanceof NotFoundError) return undefined;
-      throw error;
-    }
+    const batch = findBatch(db, batchId);
+    if (batch === undefined) return undefined;
     if (batch.projectId !== project.id)
       throw new ConflictError(`Batch "${batch.title}" is not a batch of ${project.name}`);
     // A finished copy may keep its worktree path (retiring keeps a worktree holding unseeded
@@ -1440,11 +1441,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         const current = await ctx.git.currentBranch(checkout);
         if (current !== batch.branch) {
           if (goal) return JoinOutcome.StartFresh;
-          refuse({
-            ...wrongBranchCard(batch, current, checkout, 'not_joined'),
-            cause: StartRefusalCause.NotJoined,
-            happened: `The project's folder is on ${current ?? 'a detached HEAD'}, and the work's branch is ${batch.branch ?? 'not cut yet'}.`,
-          });
+          refuse(startCards.folderElsewhere(batch, current, checkout));
           return JoinOutcome.Done;
         }
       }
@@ -1535,9 +1532,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         const task = getTask(db, taskId);
         const project = getProject(db, task.projectId);
         checkStartable(project, task, carrying);
+        // Every start runs a plan, also one in Your folder, which nothing below builds.
+        planForStart(db, task.id);
         if (isCopyTask(project, task)) {
           // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
-          if (copyUnfit(project, task) === null) refuseLocalCopy(project, task);
+          if (copyUnfit(project, task) === null)
+            copyToJoin(project, task, queuedCopiesOf(db, project.id));
           return;
         }
         if (project.delivery !== Delivery.PullRequest) return;

@@ -7,13 +7,15 @@ import {
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { StateStore } from '../events';
-import { askWithin, type AreaNamer } from '../folders';
+import type { AreaNamer } from '../folders';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import { CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
 import { parseAssessAnswer } from './assess-answer';
 import { readEvalManifest } from './manifest-store';
 import { evalAssessmentPrompt, type AssessFile } from './assess-prompt';
+import { askKeepingError } from './ask-model';
+import { assessFilesOf, readWithinBudget } from './bounded-texts';
 import { STOCK_CALL_PATTERNS, findCallSites } from './call-sites';
 import { findEvalMarkers } from './markers';
 import { findEvalSkills } from './new-eval-task';
@@ -54,11 +56,9 @@ export interface EvalsAssessorDeps {
   readonly state: StateStore;
   readonly git: Pick<Git, 'survey' | 'commitAt' | 'surveyTexts' | 'grepAt'>;
   readonly evals: Pick<EvalsService, 'record'>;
-  /** The model question the areas use: it gets text and no tool. Null when there is no model. */
-  readonly asker: AreaNamer | null;
+  /** The model question the areas use: it gets text and no tool. */
+  readonly asker: AreaNamer;
   readonly logger: Logger;
-  /** Overrides `ASSESS_MS`. */
-  readonly askMs?: number;
   /** Overrides `SCHEDULE_MS`. */
   readonly scheduleMs?: number;
 }
@@ -68,9 +68,6 @@ const refuse = (message: string, unavailable = false): EvalAssessOutcome => ({
   unavailable,
   message,
 });
-
-const cut = (line: string): string =>
-  line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
 
 /** The paths the model reads, most telling first: eval definitions and skills, then code that calls a model. */
 async function pickFiles(
@@ -102,17 +99,14 @@ async function pickFiles(
       ...(sites?.sites ?? []).map((s) => s.path),
     ]),
   ].slice(0, MAX_FILES);
-  const read = await git.surveyTexts(repoPath, wanted, {
+  const read = await readWithinBudget(git, repoPath, wanted, {
     maxBytes: MAX_FILE_BYTES,
     maxTotalBytes: MAX_TOTAL_BYTES,
   });
   if (read.refused !== null) return null;
-  const files = wanted.flatMap((path): AssessFile[] => {
-    const text = read.texts.get(path);
-    if (text === undefined) return [];
-    const lines = text.split('\n');
-    if (lines.at(-1) === '') lines.pop();
-    return [{ path, lines: lines.slice(0, MAX_LINES).map(cut) }];
+  const files = assessFilesOf(wanted, read.texts, {
+    maxLines: MAX_LINES,
+    maxLineChars: MAX_LINE_CHARS,
   });
   return { files, definitions: [...markers.definitions], callSites: siteLines };
 }
@@ -125,6 +119,8 @@ async function pickFiles(
 export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
   const running = new Map<ProjectId, Promise<EvalAssessOutcome>>();
   const waiting = new Map<ProjectId, ReturnType<typeof setTimeout>>();
+  /** Projects scheduled while being assessed, to look at once more. */
+  const trailing = new Set<ProjectId>();
   /** Aborted by `stop`, so an assessment in flight ends and touches nothing the daemon is closing. */
   const closing = new AbortController();
   const lastFailure = new Map<ProjectId, { unavailable: boolean; message: string }>();
@@ -145,7 +141,6 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
     signal: AbortSignal | undefined,
     scheduled: boolean,
   ): Promise<EvalAssessOutcome> {
-    if (deps.asker === null) return refuse('There is no model to read the project with.', true);
     const project = getProject(deps.state.db, projectId);
     if (project.archivedAt) return refuse('This project is archived.');
     const survey = await deps.git.survey(project.repoPath, 0);
@@ -163,32 +158,22 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
     }
     const picked = await pickFiles(deps.git, project.repoPath, commit, survey.files);
     if (picked === null) return refuse("10db couldn't read this project's files.");
-    let asked: unknown = null;
-    const asker = deps.asker;
-    const capture: AreaNamer = async (prompt, signal2, on) => {
-      try {
-        return await asker(prompt, signal2, on);
-      } catch (error) {
-        asked = error;
-        throw error;
-      }
-    };
-    const reply = await askWithin(
-      capture,
+    const { reply, failure } = await askKeepingError(
+      deps.asker,
       evalAssessmentPrompt({
         files: picked.files,
         patterns: STOCK_CALL_PATTERNS,
         definitions: picked.definitions,
         callSites: picked.callSites,
       }),
-      deps.askMs ?? ASSESS_MS,
+      ASSESS_MS,
       signal,
       project,
     );
-    if (asked instanceof CompletionError) {
+    if (failure instanceof CompletionError) {
       // Only a model that can't be asked at all is final; a limit or a stopped model is tried again.
-      const final = asked.message === NO_DEFAULT_ACCOUNT;
-      return refuse(final ? `${asked.message} Nothing changed.` : asked.message, final);
+      const final = failure.message === NO_DEFAULT_ACCOUNT;
+      return refuse(final ? `${failure.message} Nothing changed.` : failure.message, final);
     }
     if (reply === null) return refuse('The model was not available in time, so nothing changed.');
     const answer = parseAssessAnswer(reply);
@@ -199,7 +184,8 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
       answer.manifest,
       EvalManifestSource.Auto,
       // An agent may record its manifest while the model is asked; a scheduled run leaves it.
-      { keepAgents: scheduled },
+      // The commit the model read: one made while it answered is still to assess.
+      { keepAgents: scheduled, assessed: commit },
     );
     if (!recorded.ok) return refuse(recorded.message);
     return { ok: true };
@@ -237,6 +223,7 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
         }
         // Whatever the outcome, the page stops saying Assessing.
         changed(projectId);
+        if (trailing.delete(projectId)) void run(projectId, undefined, true);
         return outcome;
       });
     running.set(projectId, started);
@@ -262,12 +249,14 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
         projectId,
         setTimeout(() => {
           waiting.delete(projectId);
-          void run(projectId, undefined, true);
+          if (running.has(projectId)) trailing.add(projectId);
+          else void run(projectId, undefined, true);
         }, deps.scheduleMs ?? SCHEDULE_MS),
       );
     },
     stop() {
       closing.abort();
+      trailing.clear();
       for (const timer of waiting.values()) clearTimeout(timer);
       waiting.clear();
     },

@@ -1,5 +1,5 @@
 import { BuilderOwns, CARD_OPENS, Urgency } from '@10db/contracts';
-import { findOpenByFoldKey, listProjects, type DbReader, type WriteContext } from '@10db/db';
+import { listOpenByFoldKeyPrefix, listProjects, type DbReader, type WriteContext } from '@10db/db';
 import type { OffsiteAlert } from '../backups';
 import type { StateStore } from '../events';
 import { resolveCard, type InboxService } from './service';
@@ -9,11 +9,7 @@ const FOLD_KEY = 'offsite-backup-failing';
 const RESOLVED = 'The off-Mac backup copy worked again, or was turned off';
 const LEFT_BEHIND = 'The backup folder was left behind when this database was moved';
 
-const openCards = (db: DbReader) =>
-  listProjects(db).flatMap((p) => {
-    const card = findOpenByFoldKey(db, p.id, FOLD_KEY);
-    return card === undefined ? [] : [card];
-  });
+const openCards = (db: DbReader) => listOpenByFoldKeyPrefix(db, FOLD_KEY);
 
 /** Closes the failing-copy card in a database that no longer names a backup folder, inside its write. */
 export function resolveMovedOffsiteBackupCard(ctx: WriteContext): void {

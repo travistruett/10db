@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   PrecedentKind,
   PrecedentScope,
   ProgramKey,
@@ -40,7 +41,6 @@ export const PRECEDENT_REFRESH_MS = 60 * 60_000;
 export const PRECEDENT_STOPPED_DAYS = 30;
 /** The most kinds one card offers: an answer carries at most this many. */
 export const PRECEDENT_CANDIDATES_MAX = 50;
-/** The most calls shown as examples of a kind. */
 const EXAMPLES_SHOWN = 5;
 /** The most characters of what a kind runs that the card shows. */
 const RUNS_SHOWN_MAX = 2000;
@@ -51,7 +51,6 @@ const DAY_MS = 86_400_000;
 
 /** One doubtful call of a key: a skip of 10db's judge, or a call it sent to the second opinion. */
 interface Occurrence {
-  readonly key: string;
   readonly call: string | null;
   readonly workstreamId: WorkstreamId;
   readonly taskId: TaskId;
@@ -79,7 +78,7 @@ const GENERIC_KIND = 'A kind of command with arguments like the examples';
  * gives a line that names no key.
  */
 export function defaultPrecedentKind(key: string): string {
-  const shown = key.length > KEY_IN_KIND_MAX ? `${key.slice(0, KEY_IN_KIND_MAX)}…` : key;
+  const shown = key.length > KEY_IN_KIND_MAX ? `${cutWhole(key, KEY_IN_KIND_MAX)}…` : key;
   const parsed = PrecedentKind.safeParse(`\`${shown}\` with arguments like the examples`);
   return parsed.success ? parsed.data : GENERIC_KIND;
 }
@@ -98,7 +97,7 @@ function runsText(runs: readonly RunText[]): string | null {
   );
   const text = parts.join('\n\n').trim();
   if (text === '') return null;
-  return text.length > RUNS_SHOWN_MAX ? `${text.slice(0, RUNS_SHOWN_MAX)}…` : text;
+  return text.length > RUNS_SHOWN_MAX ? `${cutWhole(text, RUNS_SHOWN_MAX)}…` : text;
 }
 
 /**
@@ -184,7 +183,6 @@ export async function precedentCandidates(
   for (const skip of doubtSkips) {
     const of = doubt(skip.programKey);
     of.skips.push({
-      key: skip.programKey,
       call: skip.summary,
       workstreamId: skip.workstreamId,
       taskId: skip.taskId,
@@ -196,7 +194,6 @@ export async function precedentCandidates(
   }
   for (const call of listUnclearLimitCalls(db, projectId, since)) {
     doubt(call.programKey).unclear.push({
-      key: call.programKey,
       call: call.command,
       workstreamId: call.workstreamId,
       taskId: call.taskId,

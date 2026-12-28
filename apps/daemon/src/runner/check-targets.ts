@@ -1,4 +1,4 @@
-import { TASK_MESSAGE_MAX_CHARS, type AreaDef, type TaskId } from '@10db/contracts';
+import { clipText, TASK_MESSAGE_MAX_CHARS, type AreaDef, type TaskId } from '@10db/contracts';
 import { classifyPath } from '../guard';
 
 // Workbench spec §8.1, plan §3.1a: where a failed changed-files check goes. Its output is free text,
@@ -39,7 +39,7 @@ function endsPath(output: string, end: number): boolean {
  * Whether `output` holds `path` whole: after it nothing of a path (a sentence's full stop may
  * follow), and before it nothing of a path, `./`, or one of the folder's own absolute paths.
  */
-function names(output: string, path: string, roots: readonly string[]): boolean {
+export function namesWhole(output: string, path: string, roots: readonly string[]): boolean {
   const prefixes = ['', './', ...roots.map((root) => `${root.replace(/\/+$/, '')}/`)];
   for (let at = output.indexOf(path); at !== -1; at = output.indexOf(path, at + 1)) {
     if (!endsPath(output, at + path.length)) continue;
@@ -71,7 +71,7 @@ export function checkTargets(input: {
   /** The tasks whose turns ran the check. */
   readonly ran: readonly TaskId[];
 }): { named: string[]; threads: CheckTarget[] } {
-  const named = input.changed.filter((path) => names(input.output, path, input.roots));
+  const named = input.changed.filter((path) => namesWhole(input.output, path, input.roots));
   const live = input.pages.filter((page) => !page.signedOff);
   const owned = new Map<TaskId, string[]>();
   for (const path of named) {
@@ -107,7 +107,7 @@ export function checkNoticeLine(paths: readonly string[]): string {
     paths.length === 0
       ? `${CHECK_FAILED} after the last turn, outside the files it changed`
       : `${CHECK_FAILED} in ${paths.map((path) => `\`${path}\``).join(', ')}`;
-  return line.length <= LINE_MAX ? line : `${line.slice(0, LINE_MAX - 1)}…`;
+  return clipText(line, LINE_MAX);
 }
 
 /**

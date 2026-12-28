@@ -67,7 +67,7 @@ export function NewTopic({
 }) {
   const detail = useResearchTopic(topicId);
   const loaded = detail.data;
-  if (loaded === undefined || loaded === null)
+  if (loaded === undefined)
     return (
       <Container size={ContentWidth.Reading} w="100%">
         <TitleRow title="New Topic" />

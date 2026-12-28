@@ -17,6 +17,14 @@ export const ModelTier = {
 } as const;
 export type ModelTier = ValueOf<typeof ModelTier>;
 
+/** Every tier, weakest first. */
+export const MODEL_TIERS: readonly ModelTier[] = [
+  ModelTier.Efficient,
+  ModelTier.Balanced,
+  ModelTier.Capable,
+  ModelTier.Frontier,
+];
+
 const TIER_NAMES: ReadonlySet<string> = new Set(Object.values(ModelTier));
 
 /** Whether `value` names a tier, as a planned step's model does when its account offers nothing to run it on. */

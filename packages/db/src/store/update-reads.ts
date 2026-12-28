@@ -52,7 +52,6 @@ export interface WatchedHit {
   } | null;
 }
 
-/** One watchpoint reading of a run. */
 export interface WatchedReading {
   readonly at: string;
   /** The reading could not be read: the diff was skipped, or the stored row does not parse. */

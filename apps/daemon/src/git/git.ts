@@ -14,7 +14,7 @@ import { isUtf8 } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
 import { InvalidError } from '@10db/contracts';
-import { foldPathCase, realPathOf, resolveInRepo } from '../guard';
+import { foldPathCase, realPathOf, resolveInRepo, isRealDirectory } from '../guard';
 import { readRepoFileBytesIn, RepoConfigFileError } from '../sessions';
 import { createChatGit, type ChatGit } from './chat-git';
 import { bookkeepingEntryAt, leftOutOfCommits } from './claude-code-bookkeeping';
@@ -33,13 +33,16 @@ import {
 import { parseScopedConfig, type ConfigEntry } from './config-trust';
 import { hasConflictMarkers, resolveAddedLines } from './conflict-text';
 import { hooksFoldersOf } from './hooks-path';
-import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
+import { equalOrUnder, insideAny, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
+  HISTORY_COMMIT_FORMAT,
   parseBranches,
+  parseHistoryLog,
   parseSurveyLog,
   refusalOf,
   SURVEY_COMMIT_MARK,
+  type HistoryCommit,
   type RepoFacts,
   type RepoRefusal,
   type RepoSurvey,
@@ -55,7 +58,7 @@ import {
 import { removeFolder } from './remove-folder';
 import { localRemotePath, parseRemoteUrl } from './remote-url';
 import { parseGrepOutput, type GrepMatch } from './grep-output';
-import { GitError, runGit, runGitCapped, type RunOptions } from './run';
+import { GitError, runGit, runGitBytes, type RunOptions } from './run';
 import { listedSecrets, SecretHandling, secretRefusal, secretsAmong } from './secret-paths';
 import { GitTrustError, GitTrustFailure, type GitTrustDetail } from './trust-error';
 import { embeddedRepository, GitMode, isGitComponent } from './worktree-files';
@@ -97,7 +100,7 @@ const UNLISTED_WORKTREE = 'git lists no worktree there';
  * It must sit in the copy, the one place both the app command and its teardown can write, and is 10db's
  * own, so the status reads leave it untracked and unlisted rather than call the copy changed.
  */
-export const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
+const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
 
 /** What `deletePushedBranch` found on origin. */
 export const PushedBranchDeletion = {
@@ -338,7 +341,6 @@ export type BranchMerge =
       readonly kept: readonly string[];
     };
 
-/** What `revertCommits` did. */
 type CommitsReverted =
   /** One commit on the branch, `head`, undoes the commits; `paths` are the files it changed. */
   | { readonly kind: 'reverted'; readonly head: string; readonly paths: readonly string[] }
@@ -363,6 +365,12 @@ const IGNORE_FILE_MAX_BYTES = 1024 * 1024;
 /** A commit id, whole or abbreviated. */
 const COMMIT_ID_PREFIX = /^[0-9a-f]{7,64}$/i;
 
+/** Refuses a ref outside the ones 10db keeps. */
+function checkKeptRef(ref: string): void {
+  if (!ref.startsWith(KEPT_REF_PREFIX))
+    throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+}
+
 /** Where `keepReview` keeps a review link's commits. */
 const REVIEW_REF_PREFIX = 'refs/10db/review/';
 
@@ -378,17 +386,11 @@ export interface MergedCommitInput {
 /** HEAD does not name the pass's branch, so the folder's files are not the pass's to keep. */
 export class PassFolderOffBranchError extends Error {
   override readonly name = 'PassFolderOffBranchError';
-  readonly branch: string;
-  /** The branch HEAD names instead; null when it is detached. */
-  readonly found: string | null;
   constructor(repo: string, branch: string, found: string | null) {
     super(`${repo} is on ${found ?? 'a detached HEAD'}, not on the pass's branch ${branch}`);
-    this.branch = branch;
-    this.found = found;
   }
 }
 
-/** A file `Git.putBackFiles` brings back. */
 export interface PutBackFile {
   readonly path: string;
   /** The blob the file holds when nothing has changed it since the work was saved; null for absent. */
@@ -413,10 +415,8 @@ export type PutBackFilesResult =
 /** A kept ref no longer held what its writer read, so nothing was kept over the other write. */
 export class KeptRefMovedError extends Error {
   override readonly name = 'KeptRefMovedError';
-  readonly ref: string;
   constructor(ref: string, expected: string | null, found: string | null) {
     super(`${ref} moved from ${expected ?? 'nothing'} to ${found ?? 'nothing'} meanwhile`);
-    this.ref = ref;
   }
 }
 
@@ -471,7 +471,6 @@ export interface PathRecord {
   readonly record: readonly PathBlob[];
 }
 
-/** What `landPaths` landed. */
 export interface LandedPaths {
   /** The commit on the branch that holds the paths; null when the tip held them already. */
   readonly sha: string | null;
@@ -499,7 +498,6 @@ export interface ChainCommitInput {
   readonly trailer: { readonly key: string; readonly value: string };
 }
 
-/** What `chainCommit` left on the chain. */
 export interface ChainCommit {
   /** The change's commit: made now, or one the chain already holds; null when the paths changed nothing. */
   readonly sha: string | null;
@@ -519,7 +517,6 @@ export interface KeptRefEarlier {
   readonly workBase: string;
 }
 
-/** What `keepWork` left at the ref. */
 export interface KeptCommit {
   /** The kept commit now: made here, found by its trailer, or the parent; null when there is none. */
   readonly sha: string | null;
@@ -542,7 +539,6 @@ export interface MergeIntoBranchInput {
   readonly branch: string;
   /** The commit to bring in, such as `refs/remotes/origin/main`. */
   readonly from: string;
-  /** The merge commit's message. */
   readonly message: string;
   /**
    * Settle conflicts instead of stopping at them. Text files where each side only added lines at the
@@ -588,7 +584,6 @@ const MARKABLE_BYTES = 32 * 1024 * 1024;
 /** How far git looks for the NUL byte that makes a file binary to it. */
 const BINARY_SNIFF_BYTES = 8000;
 
-/** The modes git stores a regular file with. */
 const REGULAR_FILE_MODES: readonly string[] = ['100644', '100755'];
 /** Config for a read that must reach no remote: no transport, ssh command, credential helper or askpass. */
 const NO_TRANSPORT: readonly string[] = [
@@ -995,18 +990,6 @@ export interface Git extends ChatGit {
     readonly key: string;
   }): Promise<string | null>;
   /**
-   * Brings `path` as commit `theirs` has it into the file on disk, by a three-way merge from its
-   * version in `base` (`merge-file`, which runs no driver), under the repo lock. `merged` when the file
-   * now holds both sides, or already did; `conflict` when they don't merge cleanly, a side is not a
-   * regular file, or the file changed while it merged, and then it is left as it is.
-   */
-  mergeFileBack(input: {
-    readonly repo: string;
-    readonly path: string;
-    readonly base: string;
-    readonly theirs: string;
-  }): Promise<'merged' | 'conflict'>;
-  /**
    * Brings each of `files` as commit `theirs` has it into the folder, all or nothing, under the repo
    * lock. A file already holding `theirs`' version, or whose three-way merge from `base` changes
    * nothing, is `present` and not written. A file still `asLeft` takes `theirs`' version whole (gone
@@ -1197,18 +1180,6 @@ export interface Git extends ChatGit {
   rewindBranch(repo: string, branch: string, from: string, to: string): Promise<void>;
   // Branch moves of a closed Workbench pass (spec §5.3, §5.4: D8, D22, D24).
   /**
-   * Moves local branch `branch` to commit `to` by compare-and-swap, under the repo lock: `moved` when
-   * it was at `expect`, `already` when it is at `to` (a rerun), `raced` when it is anywhere else or
-   * gone, and then nothing changes. A branch checked out in any worktree moves only to a commit whose
-   * tree is its tip's, so no file and no index entry goes stale; any other such move is refused.
-   */
-  moveBranchCas(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly to: string;
-    readonly expect: string;
-  }): Promise<'moved' | 'already' | 'raced'>;
-  /**
    * D22's Move: moves `branch`, which HEAD names at `from`, to commit `to`, its files following
    * through `read-tree -m -u` as the built switch writes them, under the repo lock. Uncommitted changes
    * the move does not write stay; one where it writes (`dirty`), or a file git does not track in the
@@ -1234,11 +1205,6 @@ export interface Git extends ChatGit {
     readonly theirs: string;
     readonly message: string;
   }): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }>;
-  /**
-   * Where `branch` is in use in a worktree of `repo` other than `repo` itself: checked out there, or
-   * being rebased or bisected there. Null when none is.
-   */
-  branchInUseElsewhere(repo: string, branch: string): Promise<string | null>;
   /**
    * The commits `tip` has since `base` that are its own: first parents only, merges left out,
    * newest first. A merge of the base into the branch adds none, and neither do the commits it brought in.
@@ -1430,6 +1396,12 @@ export interface Git extends ChatGit {
     revision?: string,
   ): Promise<RepoSurvey | RepoRefusal>;
   /**
+   * HEAD's latest `maxCommits` commits, newest first, each with its message and the files it changed, read as
+   * `survey` reads. Merges are left out, as is a commit that changed more than `SURVEY_MAX_COMMIT_FILES` files. A
+   * repository git won't read has none.
+   */
+  history(path: string, maxCommits: number, signal?: AbortSignal): Promise<HistoryCommit[]>;
+  /**
    * The text of each of `paths` at HEAD of the repository at or above `path`, read as `survey` reads:
    * the object store only, unpinned, nothing written, no program the repository configures run. Only
    * a regular file of at most `options.maxBytes` that holds no NUL byte is answered; any other path is
@@ -1464,12 +1436,10 @@ export interface GrepQuery {
   readonly globs: readonly string[];
 }
 
-/** What one query of `grepAt` found. */
 export interface GrepAnswer {
   readonly matches: readonly GrepMatch[];
   /** Matches were left out at the cap. */
   readonly capped: boolean;
-  /** Git refused the pattern. */
   readonly refused: boolean;
 }
 
@@ -1489,6 +1459,28 @@ export interface SurveyTextsOptions {
   /** Exact commit to read; absent reads HEAD. */
   readonly revision?: string;
 }
+
+/**
+ * The `git log` that prints `format` and the files of each of `commit`'s latest commits. Git runs no program the
+ * repository configures: no external diff, no textconv and no signature check.
+ */
+const filesLog = (commit: string, maxCommits: number, format: string): string[] => [
+  'log',
+  '--no-show-signature',
+  // log.mailmap is on by default and reads .mailmap from the checkout.
+  '--no-mailmap',
+  `--max-count=${String(maxCommits)}`,
+  '--no-merges',
+  '--no-renames',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--name-only',
+  '-z',
+  `--format=${format}`,
+  // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
+  commit,
+  '--',
+];
 
 /** What `surveyTexts` read: each text by path, the bytes read, and why it read nothing, if it refused. */
 export interface SurveyTexts {
@@ -1580,7 +1572,6 @@ interface Operation {
   readonly origin: Map<string, { readonly config: string; readonly url: string | null }>;
 }
 
-/** A checkout as git finds it on its own, for reading what it is now, before or beside its pin. */
 /**
  * Marks the worktree root so macOS Spotlight skips everything under it: a worktree is temporary,
  * nobody searches it, and its node_modules and build output cost `mds_stores` a core. The marker
@@ -1597,10 +1588,11 @@ function keepSpotlightOut(root: string): void {
   }
 }
 
+/** A checkout as git finds it on its own, for reading what it is now, before or beside its pin. */
 const observed = (real: string): Site => ({ real, env: {} });
 
 /** `entries` as `GIT_CONFIG_COUNT` and its pairs, which keep a key holding `=` whole, unlike `-c`. */
-function configEnv(entries: readonly (readonly [string, string])[]): Record<string, string> {
+export function configEnv(entries: readonly (readonly [string, string])[]): Record<string, string> {
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
   entries.forEach(([key, value], i) => {
     env[`GIT_CONFIG_KEY_${String(i)}`] = key;
@@ -1874,6 +1866,27 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   /**
+   * Moves `ref` from `from` to `to` by compare-and-swap; a null `from` makes it only if it is not
+   * there yet. False when git refuses the move; any other failure is thrown.
+   */
+  async function swapRef(
+    c: Pinned,
+    ref: string,
+    to: string,
+    from: string | null,
+    reason: string,
+  ): Promise<boolean> {
+    const old = from ?? '0'.repeat(to.length);
+    try {
+      await git(c, ['update-ref', '--no-deref', '-m', reason, ref, to, old]);
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error;
+      return false;
+    }
+    return true;
+  }
+
+  /**
    * `git <args> -- <paths>` for a list of any length, once per turn of it (`argvTurns`), the outputs
    * joined: ask for NUL-ended records. A folder and a file in it can fall in different turns, so a
    * listing may name a file twice.
@@ -1896,7 +1909,7 @@ export function createGit(opts: GitOptions = {}): Git {
     capBytes: number,
     run: Omit<RunOptions, 'bin'> = {},
   ): Promise<Buffer> {
-    return runGitCapped(
+    return runGitBytes(
       site.real,
       args,
       {
@@ -1989,8 +2002,6 @@ export function createGit(opts: GitOptions = {}): Git {
     )
       return refusal(real, {
         kind: GitTrustFailure.Moved,
-        pinned: pin.gitDir,
-        found: now.gitDir,
         pin,
         candidate: now,
       });
@@ -2145,6 +2156,17 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
+  /** The object the ref named exactly `ref` holds; null when there is no such ref. */
+  async function exactRef(c: Pinned, ref: string): Promise<string | null> {
+    // for-each-ref matches names, never guesses one: the line whose name is exactly `ref`, if any.
+    const listed = await git(c, ['for-each-ref', '--format=%(objectname) %(refname)', ref]);
+    const oid = listed
+      .split('\n')
+      .map((line) => line.split(' '))
+      .find(([, name]) => name === ref)?.[0];
+    return oid !== undefined && OBJECT_ID.test(oid) ? oid : null;
+  }
+
   /** Runs `fn` with a private index file seeded from `tip` (empty when null), removed afterwards. */
   async function withPrivateIndex<T>(
     c: Pinned,
@@ -2251,7 +2273,7 @@ export function createGit(opts: GitOptions = {}): Git {
   ): { config: string[]; flags: string[] } {
     const last = (key: string): string | null | undefined =>
       trustedValues(configRoots(c), entries, key).at(-1);
-    if (!isTrue(last('commit.gpgsign') ?? 'false')) return { config: [], flags: [] };
+    if (!isTrue(last('commit.gpgsign'))) return { config: [], flags: [] };
     // Every program signing could run comes from the builder's config or git's default, never
     // from a file a lane could have written.
     const pinnedKeys: [string, string][] = [
@@ -2454,11 +2476,7 @@ export function createGit(opts: GitOptions = {}): Git {
     await git(c, ['update-index', '-q', '--ignore-submodules', '--refresh']).catch(() => undefined);
     // Read after the refresh, against the files as they are now: `read-tree -m -u` takes what git
     // doesn't track as disposable where it writes.
-    const written = new Set(
-      (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', head, target]))
-        .split('\0')
-        .filter(Boolean),
-    );
+    const written = new Set(await writtenBy(c, head, target));
     const overlapping = paths.filter((path) => written.has(path));
     if (overlapping.length > 0) return { kind: 'dirty', paths: overlapping };
     const inTheWay = await untrackedInTheWay(c, head, target, written);
@@ -2505,11 +2523,7 @@ export function createGit(opts: GitOptions = {}): Git {
       .filter(Boolean);
   }
 
-  /**
-   * Where `branch` is in use in another worktree of the repository, or null: checked out there, which
-   * `worktree list` shows, or being rebased or bisected there, which leaves that worktree detached
-   * and shows only in its git dir. `symbolic-ref` skips the check `git switch` makes, so this is it.
-   */
+  /** `branchInUse` in any worktree but this; `symbolic-ref` skips the check `git switch` makes, so this is it. */
   async function branchInUseElsewhere(c: Pinned, branch: string): Promise<string | null> {
     return branchInUse(c, branch, (path) => samePath(comparablePath(path), c.real));
   }
@@ -2837,7 +2851,6 @@ export function createGit(opts: GitOptions = {}): Git {
     return { oid, mode: ours.mode === base.mode ? theirs.mode : ours.mode };
   }
 
-  /** The files of `dir` in commit `rev`. */
   async function filesUnder(c: Pinned, rev: string, dir: string): Promise<string[]> {
     return (await git(c, ['ls-tree', '-r', '--name-only', '-z', rev, '--', dir]))
       .split('\0')
@@ -3011,8 +3024,7 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function mergedCommit(input: MergedCommitInput): Promise<string | null> {
-    if (!input.ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(input.ref);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
       const ours = await revParse(c, `${input.ours}^{commit}`);
@@ -3044,8 +3056,7 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function keepWork(input: KeepWorkInput): Promise<KeptCommit> {
-    if (!input.ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(input.ref);
     // Kept work is swept, never named by a session: a secret file is left out and logged, not refused.
     const root = realpathSync(input.repo);
     const secrets = { files: await listedSecrets(root), handling: SecretHandling.LeaveOut };
@@ -3092,20 +3103,8 @@ export function createGit(opts: GitOptions = {}): Git {
           input: `${input.message.trimEnd()}\n\n${input.trailer.key}: ${input.trailer.value}\n`,
         })
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: kept work',
-          input.ref,
-          sha,
-          held ?? '0'.repeat(sha.length),
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, input.ref, sha, held, '10db: kept work')))
         throw new KeptRefMovedError(input.ref, held, await revParse(c, `${input.ref}^{commit}`));
-      }
       return { sha, base: tip, made: true };
     });
   }
@@ -3256,20 +3255,10 @@ export function createGit(opts: GitOptions = {}): Git {
     const named = [...new Set(paths.map(checkPathName))].sort();
     if (named.length === 0) return [];
     const c = await pinned(repo);
-    const listed = await withPrivateIndex(c, null, async (env) => {
+    const entries = await withPrivateIndex(c, null, async (env) => {
       await indexAsOnDisk(c, env, named);
-      return git(c, ['ls-files', '-s', '-z'], { env });
+      return indexedEntries(c, env);
     });
-    const entries = new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [mode = '', oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), { mode, oid }] as const;
-        }),
-    );
     return named.map((path) => ({
       path,
       blob: entries.get(path)?.oid ?? null,
@@ -3284,18 +3273,8 @@ export function createGit(opts: GitOptions = {}): Git {
     paths: readonly string[],
   ): Promise<PathBlob[]> {
     if (paths.length === 0) return [];
-    const listed = await gitOnPaths(c, ['ls-files', '-s', '-z'], paths, { env });
-    const blobs = new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [, oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), oid] as const;
-        }),
-    );
-    return paths.map((path) => ({ path, blob: blobs.get(path) ?? null }));
+    const entries = await indexedEntries(c, env, paths);
+    return paths.map((path) => ({ path, blob: entries.get(path)?.oid ?? null }));
   }
 
   /** The tree of commit `base` with each of `paths` as the folder has it, and what each then holds. */
@@ -3328,11 +3307,7 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
-  async function recordPaths(input: {
-    readonly repo: string;
-    readonly base: string;
-    readonly paths: readonly string[];
-  }): Promise<PathRecord> {
+  async function recordPaths(input: Parameters<Git['recordPaths']>[0]): Promise<PathRecord> {
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3350,8 +3325,7 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function chainCommit(input: ChainCommitInput): Promise<ChainCommit> {
-    if (!input.ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(input.ref);
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3393,34 +3367,13 @@ export function createGit(opts: GitOptions = {}): Git {
           input: `${input.message.trimEnd()}\n\n${key}: ${value}\n`,
         })
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: shared change',
-          input.ref,
-          sha,
-          held ?? '0'.repeat(sha.length),
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, input.ref, sha, held, '10db: shared change')))
         throw new KeptRefMovedError(input.ref, held, await revParse(c, `${input.ref}^{commit}`));
-      }
       return { sha, made: true, files };
     });
   }
 
-  async function landPaths(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly from: string;
-    readonly paths: readonly string[];
-    readonly message: string;
-    readonly opId: string;
-    readonly willRetry?: boolean;
-    readonly expect?: string;
-  }): Promise<LandedPaths> {
+  async function landPaths(input: Parameters<Git['landPaths']>[0]): Promise<LandedPaths> {
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3458,32 +3411,19 @@ export function createGit(opts: GitOptions = {}): Git {
           config: sign.config,
         })
       ).trim();
-      try {
-        await git(c, ['update-ref', '--no-deref', '-m', `10db: ${input.opId}`, ref, sha, tip]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, ref, sha, tip, `10db: ${input.opId}`)))
         throw input.willRetry === true ? new GitTrustError(c.real, raced) : refusal(c.real, raced);
-      }
       return { sha, alreadyLanded: false, indexStale: await followIndex(sha) };
     });
   }
 
   /** The blob each of `paths` holds on disk; null for one that is not a file or a link. */
   async function blobsOnDisk(c: Pinned, paths: readonly string[]): Promise<Map<string, string>> {
-    const listed = await withPrivateIndex(c, null, async (env) => {
+    const entries = await withPrivateIndex(c, null, async (env) => {
       await indexAsOnDisk(c, env, paths);
-      return git(c, ['ls-files', '-s', '-z'], { env });
+      return indexedEntries(c, env);
     });
-    return new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [, oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), oid] as const;
-        }),
-    );
+    return new Map([...entries].map(([path, { oid }]) => [path, oid] as const));
   }
 
   /** The mode and blob each of `paths` has in commit `rev`, by path; none for one it lacks. */
@@ -3544,12 +3484,15 @@ export function createGit(opts: GitOptions = {}): Git {
     ).trim();
   }
 
-  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names. */
+  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names, or those of `paths` alone. */
   async function indexedEntries(
     c: Pinned,
     env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
+    paths?: readonly string[],
   ): Promise<Map<string, { readonly mode: string; readonly oid: string }>> {
-    const listed = await git(c, ['ls-files', '-s', '-z'], { env });
+    const list = ['ls-files', '-s', '-z'];
+    const listed =
+      paths === undefined ? await git(c, list, { env }) : await gitOnPaths(c, list, paths, { env });
     return new Map(
       listed
         .split('\0')
@@ -3721,13 +3664,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function changesMissing(input: {
-    readonly repo: string;
-    readonly tip: string;
-    readonly other: string;
-    readonly from: string;
-    readonly paths: readonly string[];
-  }): Promise<string[]> {
+  async function changesMissing(input: Parameters<Git['changesMissing']>[0]): Promise<string[]> {
     const c = await pinned(input.repo);
     const merged = await mergeTree(c, input.tip, input.other, input.from);
     const conflicted = new Set(merged.conflicted);
@@ -3742,13 +3679,9 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
-  async function lastChangeTrailer(input: {
-    readonly repo: string;
-    readonly from: string;
-    readonly to: string;
-    readonly path: string;
-    readonly key: string;
-  }): Promise<string | null> {
+  async function lastChangeTrailer(
+    input: Parameters<Git['lastChangeTrailer']>[0],
+  ): Promise<string | null> {
     const c = await pinned(input.repo);
     const out = await git(
       c,
@@ -3824,35 +3757,9 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
-  async function mergeFileBack(input: {
-    readonly repo: string;
-    readonly path: string;
-    readonly base: string;
-    readonly theirs: string;
-  }): Promise<'merged' | 'conflict'> {
-    const path = checkPathName(input.path);
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      const before = (await blobsOnDisk(c, [path])).get(path) ?? null;
-      const done = await mergeOnDisk(c, path, input.base, input.theirs);
-      if (done === 'same') return 'merged';
-      if (done === null) return 'conflict';
-      // The builder's editor is not under the lock: a file written while it merged is left.
-      const written = await writeThroughGit(
-        c,
-        [{ path, entry: { mode: null, oid: await blobOf(c, done.merged) } }],
-        new Map([[path, before]]),
-      );
-      return written ? 'merged' : 'conflict';
-    });
-  }
-
-  async function putBackFiles(input: {
-    readonly repo: string;
-    readonly base: string;
-    readonly theirs: string;
-    readonly files: readonly PutBackFile[];
-  }): Promise<PutBackFilesResult> {
+  async function putBackFiles(
+    input: Parameters<Git['putBackFiles']>[0],
+  ): Promise<PutBackFilesResult> {
     const files = input.files
       .map((f) => ({ path: checkPathName(f.path), asLeft: f.asLeft }))
       .sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -3921,22 +3828,13 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  /** The paths whose entries differ between commits `from` and `to`. */
-  async function pathsBetween(c: Pinned, from: string, to: string): Promise<string[]> {
-    return (await git(c, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to]))
-      .split('\0')
-      .filter(Boolean);
-  }
-
   async function moveKeptRef(
     repo: string,
     from: string,
     to: string,
     earlier?: KeptRefEarlier,
   ): Promise<string | null> {
-    for (const ref of [from, to])
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+    for (const ref of [from, to]) checkKeptRef(ref);
     return withRepoLock(realpathSync(repo), async () => {
       const c = await pinned(repo);
       const sha = await revParse(c, `${from}^{commit}`);
@@ -3944,7 +3842,7 @@ export function createGit(opts: GitOptions = {}): Git {
       const held = await revParse(c, `${to}^{commit}`);
       let moved = sha;
       if (held === earlier?.sha && held !== sha) {
-        const changed = await pathsBetween(c, earlier.base, earlier.sha);
+        const changed = await writtenBy(c, earlier.base, earlier.sha);
         const ours = await treeEntries(c, sha, changed);
         const was = await treeEntries(c, earlier.workBase, changed);
         const keep = changed.filter(
@@ -3981,8 +3879,7 @@ export function createGit(opts: GitOptions = {}): Git {
     kept: { readonly sha: string; readonly base: string },
     paths: readonly string[],
   ): Promise<string> {
-    if (!ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(ref);
     const named = paths.map(checkPathName);
     return withRepoLock(realpathSync(repo), async () => {
       const c = await pinned(repo);
@@ -4001,30 +3898,13 @@ export function createGit(opts: GitOptions = {}): Git {
           input: 'Kept work not yet back in the folder\n',
         })
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: kept work narrowed',
-          ref,
-          sha,
-          kept.sha,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, ref, sha, kept.sha, '10db: kept work narrowed')))
         throw new KeptRefMovedError(ref, kept.sha, await revParse(c, `${ref}^{commit}`));
-      }
       return sha;
     });
   }
 
-  async function pointHeadAt(input: {
-    readonly repo: string;
-    readonly from: string;
-    readonly to: string;
-    readonly sha: string;
-  }): Promise<boolean> {
+  async function pointHeadAt(input: Parameters<Git['pointHeadAt']>[0]): Promise<boolean> {
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
       if ((await currentBranch(c)) !== input.from) return false;
@@ -4125,11 +4005,11 @@ export function createGit(opts: GitOptions = {}): Git {
       network.config,
       ['ls-remote', '--heads', '--', url, pattern],
       net,
-      { bin, env: { ...c.env, ...network.env } },
+      { bin, env: { ...c.env, ...network.env }, wholeStdout: true },
     );
     const heads = new Map<string, string>();
     // Each answer line is `<sha>\t<ref>`; the pattern may match other refs, so `keep` checks the name.
-    for (const line of run.output.split('\n')) {
+    for (const line of (run.stdout ?? '').split('\n')) {
       const [sha = '', ref = ''] = line.trim().split('\t');
       const name = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
       if (name !== null && OBJECT_ID.test(sha) && keep(name)) heads.set(name, sha);
@@ -4210,12 +4090,7 @@ export function createGit(opts: GitOptions = {}): Git {
           })
         ).trim();
       }
-      const paths = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', tip, head])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      const paths = await writtenBy(c, tip, head);
       const written = new Set(paths);
       const changed = (await changes(c)).filter((path) => written.has(path));
       const reported = new Set(changed);
@@ -4265,7 +4140,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  /** The paths a fast forward from `from` to `to` writes, sorted. */
+  /** The paths whose entries differ between commits `from` and `to`, which a fast forward writes; sorted. */
   async function writtenBy(c: Pinned, from: string, to: string): Promise<string[]> {
     return (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', from, to]))
       .split('\0')
@@ -4449,30 +4324,23 @@ export function createGit(opts: GitOptions = {}): Git {
       const paths = await writtenBy(c, input.expected, input.candidate);
       const { treeOf, matches } = await readWritten(c, paths);
       if (!matches(await treeOf(input.candidate))) return 'raced';
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: land local copy',
+      if (
+        !(await swapRef(
+          c,
           `refs/heads/${input.branch}`,
           input.candidate,
           input.expected,
-        ]);
-        return 'promoted';
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+          '10db: land local copy',
+        ))
+      )
         return 'raced';
-      }
+      return 'promoted';
     });
   }
 
-  async function revertCommits(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly shas: readonly string[];
-    readonly message: string;
-  }): Promise<CommitsReverted> {
+  async function revertCommits(
+    input: Parameters<Git['revertCommits']>[0],
+  ): Promise<CommitsReverted> {
     // Inside the checkout's lock, so no commit of the daemon's moves the branch meanwhile.
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -4527,12 +4395,7 @@ export function createGit(opts: GitOptions = {}): Git {
       ).trim();
       const needed = await filters(c, head);
       if (needed.length > 0) throw refusal(c.real, { kind: GitTrustFailure.Filter, paths: needed });
-      const paths = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', tip, head])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      const paths = await writtenBy(c, tip, head);
       const marked: string[] = [];
       for (const path of paths) {
         if (!(await holdsMarkers(c, `${head}:${path}`).catch(() => false))) continue;
@@ -4566,14 +4429,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function commit(input: {
-    repo: string;
-    paths: readonly string[];
-    message: string;
-    opId: string;
-    branch: string;
-    secrets?: SecretHandling;
-  }): Promise<{ sha: string; alreadyCommitted: boolean }> {
+  async function commit(
+    input: Parameters<Git['commit']>[0],
+  ): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
     // The walk for secret files runs before the lock: one that fails stops the call with nothing written.
     const secrets = {
@@ -4615,13 +4473,9 @@ export function createGit(opts: GitOptions = {}): Git {
           config: sign.config,
         })
       ).trim();
-      try {
-        // Compare and swap on the branch itself, never through HEAD or a symbolic ref.
-        await git(c, ['update-ref', '--no-deref', '-m', `10db: ${input.opId}`, ref, sha, tip]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      // Compare and swap on the branch itself, never through HEAD or a symbolic ref.
+      if (!(await swapRef(c, ref, sha, tip, `10db: ${input.opId}`)))
         throw refusal(real, { kind: GitTrustFailure.Ref, ref, reason: 'raced' });
-      }
       if ((await currentBranch(c)) === input.branch) {
         // The checkout's own index follows the commit, so the builder's git status shows the
         // committed paths as committed. Another git holding index.lock just leaves it stale.
@@ -4640,16 +4494,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function commitOnBranch(input: {
-    repo: string;
-    branch: string;
-    checkedOut: string;
-    startAt: string;
-    paths: readonly string[];
-    message: string;
-    opId: string;
-    secrets?: SecretHandling;
-  }): Promise<{ sha: string; alreadyCommitted: boolean }> {
+  async function commitOnBranch(
+    input: Parameters<Git['commitOnBranch']>[0],
+  ): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
     const secrets = {
       files: await listedSecrets(realpathSync(input.repo)),
@@ -4695,21 +4542,9 @@ export function createGit(opts: GitOptions = {}): Git {
           config: sign.config,
         })
       ).trim();
-      try {
-        // Compare and swap: a branch made or moved meanwhile is refused.
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          `10db: ${input.opId}`,
-          ref,
-          sha,
-          held ?? '0'.repeat(sha.length),
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      // Compare and swap: a branch made or moved meanwhile is refused.
+      if (!(await swapRef(c, ref, sha, held, `10db: ${input.opId}`)))
         throw refusal(real, { kind: GitTrustFailure.Ref, ref, reason: 'raced' });
-      }
       return { sha, alreadyCommitted: false };
     });
   }
@@ -4730,7 +4565,7 @@ export function createGit(opts: GitOptions = {}): Git {
     for (const dir of new Set([dirs.gitDir, dirs.commonDir])) {
       if (kept.includes(dir)) continue;
       if (samePath(dir, join(real, '.git'))) continue;
-      if (dotGits.some((dotGit) => isPlainDirectory(dotGit) && surelyInside(dir, dotGit))) continue;
+      if (dotGits.some((dotGit) => isRealDirectory(dotGit) && surelyInside(dir, dotGit))) continue;
       if (insideAny(dir, laneWritableRoots(real))) return dir;
     }
     return null;
@@ -4947,48 +4782,6 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function moveBranchCas(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly to: string;
-    readonly expect: string;
-  }): Promise<'moved' | 'already' | 'raced'> {
-    if (!OBJECT_ID.test(input.to) || !OBJECT_ID.test(input.expect))
-      throw new InvalidError('A branch is moved between two commit ids');
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      const ref = `refs/heads/${input.branch}`;
-      if (await isSymbolic(c, ref))
-        throw new InvalidError(`${ref} points at another branch, so 10db moves nothing there`);
-      const tip = await revParse(c, `${ref}^{commit}`);
-      if (tip === input.to) return 'already';
-      if (tip === null || tip !== input.expect) return 'raced';
-      const holder = await branchInUse(c, input.branch);
-      if (
-        holder !== null &&
-        (await revParse(c, `${input.to}^{tree}`)) !== (await revParse(c, `${tip}^{tree}`))
-      )
-        throw new InvalidError(
-          `Branch ${input.branch} is checked out at ${holder}, so it moves only to a commit with the same files`,
-        );
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          `10db: move to ${input.to}`,
-          ref,
-          input.to,
-          input.expect,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
-        return 'raced';
-      }
-      return 'moved';
-    });
-  }
-
   /** The last step of `moveCheckedOutBranch`: the branch moves by compare-and-swap. */
   async function moveRefOnly(
     c: Pinned,
@@ -4997,30 +4790,14 @@ export function createGit(opts: GitOptions = {}): Git {
     target: string,
     found: string | null,
   ): Promise<SwitchBack> {
-    try {
-      await git(c, [
-        'update-ref',
-        '--no-deref',
-        '-m',
-        `10db: move to ${target}`,
-        ref,
-        target,
-        from,
-      ]);
-    } catch (error) {
-      if (!(error instanceof GitError)) throw error;
+    if (!(await swapRef(c, ref, target, from, `10db: move to ${target}`)))
       return { kind: 'moved', found };
-    }
     return { kind: 'switched' };
   }
 
-  async function moveCheckedOutBranch(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly from: string;
-    readonly to: string;
-    readonly beforeWrite?: () => Promise<void>;
-  }): Promise<SwitchBack> {
+  async function moveCheckedOutBranch(
+    input: Parameters<Git['moveCheckedOutBranch']>[0],
+  ): Promise<SwitchBack> {
     if (!OBJECT_ID.test(input.from) || !OBJECT_ID.test(input.to))
       throw new InvalidError('A branch is moved between two commit ids');
     return withRepoLock(realpathSync(input.repo), async () => {
@@ -5044,11 +4821,7 @@ export function createGit(opts: GitOptions = {}): Git {
       if (indexTree !== null && indexTree === (await revParse(c, `${target}^{tree}`)))
         return moveRefOnly(c, ref, input.from, target, found);
       const paths = [...new Set([...(await changes(c)), ...(await stagedPaths(c))])];
-      const written = new Set(
-        (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', input.from, target]))
-          .split('\0')
-          .filter(Boolean),
-      );
+      const written = new Set(await writtenBy(c, input.from, target));
       const overlapping = paths.filter((path) => written.has(path)).sort();
       if (overlapping.length > 0) return { kind: 'dirty', paths: overlapping };
       const inTheWay = await untrackedInTheWay(c, input.from, target, written);
@@ -5079,12 +4852,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function mergeKeepingTree(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly theirs: string;
-    readonly message: string;
-  }): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }> {
+  async function mergeKeepingTree(
+    input: Parameters<Git['mergeKeepingTree']>[0],
+  ): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }> {
     if (!OBJECT_ID.test(input.theirs)) throw new InvalidError(`${input.theirs} is not a commit id`);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -5103,20 +4873,8 @@ export function createGit(opts: GitOptions = {}): Git {
           },
         )
       ).trim();
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: merge keeping its tree',
-          ref,
-          sha,
-          tip,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
+      if (!(await swapRef(c, ref, sha, tip, '10db: merge keeping its tree')))
         throw refusal(c.real, { kind: GitTrustFailure.Ref, ref, reason: 'raced' });
-      }
       return { kind: 'merged', sha };
     });
   }
@@ -5305,7 +5063,7 @@ export function createGit(opts: GitOptions = {}): Git {
     const root = scope.root;
     if (!root) throw new WorktreeNotOursError(path, 'no worktree root is configured');
     const target = withRealParent(path);
-    if (!isPlainDirectory(target))
+    if (!isRealDirectory(target))
       throw new WorktreeNotOursError(path, 'it is not a worktree directory');
     if (!surelyInside(target, root) || samePath(target, realisticPath(root)))
       throw new WorktreeNotOursError(path, `it is not under ${scope.rootName}`);
@@ -5702,11 +5460,7 @@ export function createGit(opts: GitOptions = {}): Git {
         if (!valid)
           throw new InvalidError(`${ref} is not a branch name, so the copy is not restored`);
         // A session may have made the branch a symbolic ref to another one: moving it would move that one.
-        const symbolic = await git(c, ['symbolic-ref', '-q', ref]).then(
-          () => true,
-          () => false,
-        );
-        if (symbolic)
+        if (await isSymbolic(c, ref))
           throw new InvalidError(`${ref} is a symbolic ref, so the copy is not restored`);
         const held = await revParse(c, `${ref}^{commit}`);
         // A session may have switched HEAD to another branch or detached it: HEAD goes back to the copy's own
@@ -5748,20 +5502,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return [...new Set([...committed, ...working])].sort();
     },
     async filesChangedBetween(repo, base, tip) {
-      return (
-        await git(await pinned(repo), [
-          'diff-tree',
-          '-r',
-          '--name-only',
-          '--no-renames',
-          '-z',
-          base,
-          tip,
-        ])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      return writtenBy(await pinned(repo), base, tip);
     },
     async hooksFolders(repo) {
       const c = await pinned(repo);
@@ -5849,16 +5590,9 @@ export function createGit(opts: GitOptions = {}): Git {
       return found;
     },
     async remoteTrackingCommit(repo, branch) {
-      const ref = `refs/remotes/origin/${branch}`;
       const c = await pinned(repo);
-      // for-each-ref matches names, never guesses one: the line whose name is exactly `ref`, if any.
-      const listed = await git(c, ['for-each-ref', '--format=%(objectname) %(refname)', ref]);
-      const oid = listed
-        .split('\n')
-        .map((line) => line.split(' '))
-        .find(([, name]) => name === ref)?.[0];
-      if (oid === undefined || !OBJECT_ID.test(oid)) return null;
-      return revParse(c, `${oid}^{commit}`);
+      const oid = await exactRef(c, `refs/remotes/origin/${branch}`);
+      return oid === null ? null : revParse(c, `${oid}^{commit}`);
     },
     async filesAt(repo, rev) {
       // A rev that starts with a dash would be read as an option by ls-tree.
@@ -5967,7 +5701,6 @@ export function createGit(opts: GitOptions = {}): Git {
     lastChangeTrailer,
     moveKeptRef,
     narrowKeptRef,
-    mergeFileBack,
     putBackFiles,
     pointHeadAt,
     refreshIndex,
@@ -5979,22 +5712,19 @@ export function createGit(opts: GitOptions = {}): Git {
       return found;
     },
     async keepNote(repo, ref, text) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       const oid = (await git(c, ['hash-object', '-w', '--stdin'], { input: text })).trim();
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept note', ref, oid]);
     },
     async keptNote(repo, ref) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       if ((await git(c, ['cat-file', '-t', ref]).catch(() => '')).trim() !== 'blob') return null;
       return git(c, ['cat-file', 'blob', ref]);
     },
     async keptRefs(repo, prefix, holding) {
-      if (!prefix.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${prefix} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(prefix);
       if (holding !== undefined && !COMMIT_ID_PREFIX.test(holding))
         throw new InvalidError(`${holding} is not a commit id`);
       const only = holding === undefined ? [] : [`--contains=${holding}`];
@@ -6002,8 +5732,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return (await git(await pinned(repo), args)).split('\n').filter(Boolean).sort();
     },
     async deleteKeptRef(repo, ref) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       if ((await revParse(c, ref)) === null) return;
       await git(c, ['update-ref', '--no-deref', '-d', ref]);
@@ -6078,16 +5807,14 @@ export function createGit(opts: GitOptions = {}): Git {
       });
     },
     async keepRef(repo, ref, sha) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       const commit = await revParse(c, `${sha}^{commit}`);
       if (commit === null) throw new InvalidError(`${sha} names no commit`);
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept ref', ref, commit]);
     },
     async keepRefIfAbsent(repo, ref, sha) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       const commit = await revParse(c, `${sha}^{commit}`);
       if (commit === null) throw new InvalidError(`${sha} names no commit`);
@@ -6125,17 +5852,8 @@ export function createGit(opts: GitOptions = {}): Git {
       return isAncestor(await pinned(repo), ancestor, tip);
     },
     async blobAt(repo, rev, path) {
-      const c = await pinned(repo);
-      const out = await git(c, ['ls-tree', '-z', '--long', '--full-tree', rev, '--', path], {
-        env: { GIT_LITERAL_PATHSPECS: '1' },
-      });
-      const entry = out
-        .split('\0')
-        .map((line) => LS_TREE_ENTRY.exec(line))
-        .find((match) => match?.[5] === path);
-      if (!entry) return null;
-      const [, mode = '', type, oid = ''] = entry;
-      return type === 'blob' && REGULAR_FILE_MODES.includes(mode) ? oid : null;
+      const found = await blobAt(repo, rev, path);
+      return found.kind === 'blob' ? found.oid : null;
     },
     ...createChatGit({
       pinned,
@@ -6161,12 +5879,8 @@ export function createGit(opts: GitOptions = {}): Git {
     addWorktree,
     fastForwardBranch,
     rewindBranch,
-    moveBranchCas,
     moveCheckedOutBranch,
     mergeKeepingTree,
-    async branchInUseElsewhere(repo, branch) {
-      return branchInUseElsewhere(await pinned(repo), branch);
-    },
     async ownCommitsSince(repo, base, tip) {
       return (
         await git(await pinned(repo), [
@@ -6227,7 +5941,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return true;
     },
     async trackingTip(repo, branch) {
-      return revParse(await pinned(repo), `refs/remotes/origin/${branch}`);
+      return exactRef(await pinned(repo), `refs/remotes/origin/${branch}`);
     },
     async originBranchTips(repo, prefix, net) {
       const c = await pinned(repo);
@@ -6456,31 +6170,30 @@ export function createGit(opts: GitOptions = {}): Git {
         });
         if (head.trim() === '') return { files: [], commits: [] };
         const tree = await git(at, ['ls-tree', '-r', '-z', '--name-only', head.trim()], stop);
-        const log = await git(
-          at,
-          [
-            'log',
-            '--no-show-signature',
-            // log.mailmap is on by default and reads .mailmap from the checkout.
-            '--no-mailmap',
-            `--max-count=${String(maxCommits)}`,
-            '--no-merges',
-            '--no-renames',
-            '--no-ext-diff',
-            '--no-textconv',
-            '--name-only',
-            '-z',
-            `--format=${SURVEY_COMMIT_MARK}`,
-            // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
-            head.trim(),
-            '--',
-          ],
-          stop,
-        );
+        const log = await git(at, filesLog(head.trim(), maxCommits, SURVEY_COMMIT_MARK), stop);
         return { files: tree.split('\0').filter((f) => f !== ''), commits: parseSurveyLog(log) };
       } catch (error) {
         if (signal?.aborted === true) throw error;
         return refusalOf(error);
+      }
+    },
+    async history(path, maxCommits, signal) {
+      const stop = signal === undefined ? {} : { signal };
+      try {
+        const at = observed(
+          realpathSync((await git(observed(path), ['rev-parse', '--show-toplevel'], stop)).trim()),
+        );
+        const head = await git(at, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], {
+          answerExitCodes: [1],
+          ...stop,
+        });
+        if (head.trim() === '') return [];
+        return parseHistoryLog(
+          await git(at, filesLog(head.trim(), maxCommits, HISTORY_COMMIT_FORMAT), stop),
+        );
+      } catch (error) {
+        if (signal?.aborted === true) throw error;
+        return [];
       }
     },
     async surveyTexts(path, paths, { maxBytes, maxTotalBytes, signal, revision = 'HEAD' }) {
@@ -6664,14 +6377,14 @@ export function createGit(opts: GitOptions = {}): Git {
       if (listed.kind !== 'blob' || listed.bytes > IGNORE_FILE_MAX_BYTES) return [];
       const c = await pinned(repo);
       const tree = await git(c, ['ls-tree', '-r', '-z', '--long', '--full-tree', commit, '--']);
-      // The commit's `.worktreeinclude` and every ignore file in it, as regular files of a sane size.
+      // Every ignore file in the commit, as regular files of a sane size.
       const committed = tree
         .split('\0')
         .map((record) => LS_TREE_ENTRY.exec(record))
         .flatMap((entry) => {
           if (!entry) return [];
           const [, mode = '', type, oid = '', size = '', path = ''] = entry;
-          const wanted = path === WORKTREE_INCLUDE || basename(path) === '.gitignore';
+          const wanted = basename(path) === '.gitignore';
           const regular = type === 'blob' && REGULAR_FILE_MODES.includes(mode);
           const parts = path.split('/');
           const plain = parts.every((part) => part !== '' && part !== '.' && part !== '..');
@@ -6679,12 +6392,10 @@ export function createGit(opts: GitOptions = {}): Git {
             ? [{ path, oid }]
             : [];
         });
-      const include = committed.find((file) => file.path === WORKTREE_INCLUDE);
-      if (include === undefined) return [];
       const dir = mkdtempSync(join(tmpdir(), '10db-include-'));
       try {
         const patterns = join(dir, 'include');
-        writeFileSync(patterns, await git(c, ['cat-file', 'blob', include.oid]));
+        writeFileSync(patterns, await git(c, ['cat-file', 'blob', listed.oid]));
         // No `--directory`: it names a wholly matched folder (`secrets/`) in place of its files, and
         // every untracked folder above a match, and only files are copied.
         const named = (
@@ -6698,7 +6409,6 @@ export function createGit(opts: GitOptions = {}): Git {
         const rules = join(dir, 'rules');
         mkdirSync(rules);
         for (const file of committed) {
-          if (file.path === WORKTREE_INCLUDE) continue;
           mkdirSync(join(rules, dirname(file.path)), { recursive: true });
           writeFileSync(join(rules, file.path), await git(c, ['cat-file', 'blob', file.oid]));
         }

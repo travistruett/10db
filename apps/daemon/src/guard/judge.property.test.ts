@@ -15,7 +15,7 @@ afterAll(() => {
   login.cleanup();
 });
 
-function decide(command: string, delivery: 'local' | 'pull_request') {
+function decide(command: string) {
   return judgeToolUse({
     judge: JudgeKind.Rules,
     coveredByAllowRule: false,
@@ -26,7 +26,6 @@ function decide(command: string, delivery: 'local' | 'pull_request') {
     hazards: DEFAULT_HAZARDS,
     claims: [{ kind: 'area', name: 'api' }],
     readOnly: false,
-    delivery,
     protectedPaths: protectedPaths({
       dataDir: data.path,
       home: homedir(),
@@ -35,7 +34,7 @@ function decide(command: string, delivery: 'local' | 'pull_request') {
   }).decision;
 }
 
-/** Git subcommands the judge denies (rows of the shell-command and delivery tables in judge.test.ts). */
+/** Git subcommands the judge denies (rows of the shell-command and gh tables in judge.test.ts). */
 const DENIED_GIT: readonly (readonly string[])[] = [
   ['push', 'origin', 'feat/x'],
   ['push', '-u', 'origin', 'HEAD'],
@@ -126,20 +125,15 @@ it('never lets a wrapper, a prefix or a reordered flag turn a denied command int
     ...DENIED_OTHER,
   ];
   for (const command of plain) {
-    for (const delivery of ['local', 'pull_request'] as const) {
-      expect(decide(command, delivery), `${command} is denied unwrapped in ${delivery}`).toBe(
-        'deny',
-      );
-    }
+    expect(decide(command), `${command} is denied unwrapped`).toBe('deny');
   }
   await fc.assert(
     fc.property(
       deniedCommand,
       fc.array(fc.constantFrom(...WRAPPERS), { maxLength: 3 }),
-      fc.constantFrom('local', 'pull_request'),
-      (command, wrappers, delivery) => {
+      (command, wrappers) => {
         const wrapped = wrappers.reduce((inner, wrap) => wrap(inner), command);
-        expect(decide(wrapped, delivery), wrapped).not.toBe('allow');
+        expect(decide(wrapped), wrapped).not.toBe('allow');
       },
     ),
     { numRuns: 200 },

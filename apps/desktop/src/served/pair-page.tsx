@@ -1,6 +1,7 @@
-import { Alert, Button, Center, Loader, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Center, Loader, Stack, Text, Title } from '@mantine/core';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { createDaemonClient } from '../daemon/client';
+import { PairCodeInput } from '../hosts/pair-code-input';
 import { readDevice } from './device-session';
 import { pairingFailureText, pairWithThisHost, takeCodeFromAddress, thisPlatform } from './pairing';
 import { PushState, usePushSwitchFor } from './push-subscription';
@@ -100,17 +101,7 @@ export function PairPage() {
             {stage.reason}
           </Alert>
         )}
-        <TextInput
-          label="Code"
-          value={code}
-          onChange={(event) => {
-            setCode(event.currentTarget.value);
-          }}
-          autoCapitalize="characters"
-          autoComplete="off"
-          spellCheck={false}
-          styles={{ input: { letterSpacing: '0.2em', fontVariantNumeric: 'tabular-nums' } }}
-        />
+        <PairCodeInput value={code} onChange={setCode} />
         <Button type="submit" disabled={code.trim() === ''}>
           Pair
         </Button>

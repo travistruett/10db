@@ -267,10 +267,6 @@ button.toggle[aria-pressed='true'] {
   overflow-wrap: anywhere;
 }
 
-.pick-chip[hidden] {
-  display: none;
-}
-
 .pick-chip .quiet-button {
   padding: 0 8px;
   font-size: 14px;

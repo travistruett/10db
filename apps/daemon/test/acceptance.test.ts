@@ -21,26 +21,18 @@ import {
   tempDir,
   waitForAsync,
   type TempDir,
+  commitStep,
+  writeStep,
 } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: `${path}\n` },
-});
-const commit = (opId: string, path: string) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths: [path], message: `Add ${path}` },
-});
 const turn = { do: 'turn_complete' as const };
 
 const BOOK: FakeScriptBook = {
   Alpha: [
     [
-      write('src/a/one.txt'),
-      commit('op-a-0001', 'src/a/one.txt'),
+      writeStep('src/a/one.txt'),
+      commitStep('op-a-0001', 'src/a/one.txt'),
       { do: 'context', percentage: 72 },
       { do: 'await_message', contains: 'write_handoff' },
       { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-a-hand1', 'Add src/a/two.txt') },
@@ -48,8 +40,8 @@ const BOOK: FakeScriptBook = {
     ],
     [
       { do: 'mcp', tool: 'get_context', args: {} },
-      write('src/a/two.txt'),
-      commit('op-a-0002', 'src/a/two.txt'),
+      writeStep('src/a/two.txt'),
+      commitStep('op-a-0002', 'src/a/two.txt'),
       turn,
     ],
   ],
@@ -73,8 +65,8 @@ const BOOK: FakeScriptBook = {
           ],
         },
       },
-      write('src/b/one.txt'),
-      commit('op-b-0001', 'src/b/one.txt'),
+      writeStep('src/b/one.txt'),
+      commitStep('op-b-0001', 'src/b/one.txt'),
       turn,
     ],
   ],
@@ -96,9 +88,9 @@ const BOOK: FakeScriptBook = {
           undo: 'Change the radius back',
         },
       },
-      write('src/c/one.txt'),
-      commit('op-c-0001', 'src/c/one.txt'),
-      commit('op-c-0001', 'src/c/one.txt'),
+      writeStep('src/c/one.txt'),
+      commitStep('op-c-0001', 'src/c/one.txt'),
+      commitStep('op-c-0001', 'src/c/one.txt'),
       turn,
     ],
   ],

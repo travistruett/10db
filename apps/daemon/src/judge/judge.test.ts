@@ -2,6 +2,7 @@ import {
   JUDGE_TIMEOUT_MS,
   JUDGE_UNATTENDED_TIMEOUT_MS,
   JudgeBudget,
+  JudgeConfig,
   mintId,
   type AccountId,
 } from '@10db/contracts';
@@ -27,6 +28,7 @@ import {
   type SessionAsker,
   type SessionScope,
 } from './index';
+import { hang } from '../../test/fixtures';
 
 const KEY = 'router-test-key-0123';
 const DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
@@ -369,6 +371,15 @@ describe('judge.choose with a chat model', () => {
   });
 });
 
+describe('a stored judge config', () => {
+  it("reads a decision it doesn't name at that decision's own default floor", () => {
+    // The limits floor is 0.7: at the shared 0.8 a config saved without the key judged limits differently.
+    expect(JudgeConfig.parse({ enabled: true, decisions: {} }).decisions.crosses_limit.floor).toBe(
+      0.7,
+    );
+  });
+});
+
 describe('judge.off', () => {
   it.each([true, false])('is %s when the daemon was started that way', (off) => {
     expect(build({ off }).off).toBe(off);
@@ -541,12 +552,7 @@ describe('judge.choose falls back', () => {
   });
 
   it('times out after four seconds on the injected clock', async () => {
-    handler = (_seen, signal) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+    handler = (_seen, signal) => hang(signal);
     const pending = build().choose(request);
     await Promise.resolve();
     clock.advance(3_999);
@@ -561,12 +567,6 @@ describe('judge.choose falls back', () => {
   });
 
   it('gives an unattended call a longer budget and one retry on a timeout', async () => {
-    const hang = (signal: AbortSignal | undefined) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
     handler = (_seen, signal) => {
       if (seen.length === 1) return hang(signal);
       clock.advance(300);
@@ -638,12 +638,7 @@ describe('judge.choose falls back', () => {
 
   it('stops when the caller aborts', async () => {
     const controller = new AbortController();
-    handler = (_seen, signal) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+    handler = (_seen, signal) => hang(signal);
     const pending = build().choose({ ...request, signal: controller.signal });
     await Promise.resolve();
     controller.abort();
@@ -662,14 +657,32 @@ describe('judge.choose falls back', () => {
     expect(logged()[0]).toMatchObject({ outcome: 'stopped' });
   });
 
+  // main.ts ends the daemon on an unhandled rejection.
+  it('takes the rejection of a key read that fails after the caller stopped', async () => {
+    const unhandled: unknown[] = [];
+    const record = (error: unknown): void => {
+      unhandled.push(error);
+    };
+    process.on('unhandledRejection', record);
+    try {
+      keyError = new Error('the Keychain is locked');
+      const controller = new AbortController();
+      controller.abort();
+      expect(await build().choose({ ...request, signal: controller.signal })).toMatchObject({
+        kind: 'fallback',
+        reason: 'stopped',
+      });
+      // Node reports an unhandled rejection once the microtasks that could have taken it have run.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
   it('still logs a timeout as a timeout when a signal was passed and not aborted', async () => {
     const controller = new AbortController();
-    handler = (_seen, signal) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+    handler = (_seen, signal) => hang(signal);
     const pending = build().choose({ ...request, signal: controller.signal });
     await Promise.resolve();
     clock.advance(4_000);

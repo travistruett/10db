@@ -4,9 +4,6 @@ import type { ReleaseAction } from './release-check';
 import { releaseAction, releaseLine } from './release-check';
 import { parseGithubLatest, parseNpmLatest, ReleaseFeedError } from './release-feed';
 
-// Value: protects=a release topic runs once per new release and never on first sight; fails_when=the first
-// check runs, a seen version runs again, or text from a feed reaches a run's message;
-// why_new=a pure rule table and the feed parsers at a boundary; no_claim=the network, the schedule or the run
 describe('release check', () => {
   it('seeds on first sight, runs on a change and rests on the same version', () => {
     const rows: [string | null, string, ReleaseLevel, ReleaseAction][] = [
@@ -23,6 +20,8 @@ describe('release check', () => {
       ['nightly-1', 'nightly-2', 'major', 'run'],
       ['rust-v0.46.0', 'rust-v0.46.2', 'minor', 'none'],
       ['rust-v0.46.0', 'rust-v0.47.0', 'minor', 'run'],
+      ['rel_2_1_10', 'rel_2_1_11', 'minor', 'none'],
+      ['rel_1_20_1', 'rel_1_21_0', 'minor', 'run'],
     ];
     for (const [seen, latest, level, expected] of rows)
       expect

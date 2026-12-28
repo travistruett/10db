@@ -22,37 +22,22 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { systemClock } from '../clock';
-import { createEventBus, createStateStore } from '../events';
+import { createEventBus, createLiveFrames, createStateStore } from '../events';
+import { createExploreEngine } from '../conversation';
 import { createJudge } from '../judge';
 import { silentLogger } from '../log';
+import { mintSessionToken } from '../mcp';
 import { readPlanRecordPage } from '../plan-record';
 import { FakeAdapter } from '../sessions';
 import { createShapeService, reconcileDraft } from '../shape';
 import { createShapeServices } from './shape-services';
 import { tempDir } from '../../test/fixtures';
+import { openRouterReading } from '../../test/fake-noul-answers';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
-
-/** A fake OpenRouter that answers every yes/no question with `yes`. */
-const openRouterSaying =
-  (yes: number): typeof fetch =>
-  (_input, init) => {
-    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
-      questions?: Record<string, unknown>;
-    };
-    return Promise.resolve(
-      Response.json({
-        model: 'typesafe/jev-1.13-20260917',
-        answers: Object.fromEntries(
-          Object.keys(body.questions ?? {}).map((id) => [id, { type: 'noul', noul: yes }]),
-        ),
-        usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
-      }),
-    );
-  };
 
 /** A plan with one goal: two small `api` tasks, the second after the first, and a `ui` one after both. */
 function plan(yes: number) {
@@ -70,15 +55,29 @@ function plan(yes: number) {
   const judge = createJudge({
     state,
     clock: systemClock,
-    fetch: openRouterSaying(yes),
+    fetch: openRouterReading([], yes).openRouter.fetch,
     readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'router-key-0123' }),
     decisionModelIds: () => null,
     off: false,
     logger: silentLogger,
   });
+  const adapter = new FakeAdapter({});
+  const engine = createExploreEngine({
+    state,
+    adapter,
+    clock: systemClock,
+    log: silentLogger,
+    dataDir: files.path,
+    frames: createLiveFrames(),
+    bus: createEventBus(),
+    mintToken: mintSessionToken,
+    accountBlocked: () => null,
+    defaultPauseMs: 30 * 60_000,
+  });
   const shape = createShapeService({
     state,
-    adapter: new FakeAdapter({}),
+    adapter,
+    engine,
     clock: systemClock,
     log: silentLogger,
     launch: () => {

@@ -22,7 +22,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import type { Clock } from '../clock';
-import { KeychainError, slackBotAccount, slackBotLabel, type Keychain } from '../environment';
+import { slackBotAccount, slackBotLabel, type Keychain } from '../environment';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { createSlackClient, SlackError, slackLacksScope, type SlackClient } from '../slack';
@@ -48,6 +48,7 @@ import {
   type LinearIssueImport,
   type LinearReporter,
 } from '../linear';
+import { keychainConflict } from './keychain-conflict';
 
 /** The stakeholder side of the HTTP API: the Slack connection, people, timers, routes and sends. */
 export type StakeholderApiServices = Pick<
@@ -100,15 +101,6 @@ function refusalWords(error: SlackError): string {
   }
 }
 
-async function keychainConflict<T>(fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof KeychainError) throw new ConflictError(error.message);
-    throw error;
-  }
-}
-
 export function createStakeholderApiServices(deps: {
   readonly state: StateStore;
   readonly keychain: Keychain;
@@ -120,8 +112,6 @@ export function createStakeholderApiServices(deps: {
   readonly fetch: typeof fetch;
   /** A workspace's reply watch: started or checked again after a token, stopped after a disconnect. */
   readonly watches: Pick<ReplyWatches, 'reconnect' | 'drop'>;
-  /** The login `gh` is signed in as, from its last check; null when signed out. */
-  readonly githubLogin: () => Promise<string | null>;
   readonly linear: LinearImport;
   readonly linearIssues: LinearIssueImport;
   /** Told after a project's Slack sharing setting is saved, so pictures a refused post held back go again. */
@@ -132,10 +122,9 @@ export function createStakeholderApiServices(deps: {
   /** What a draft made by a binding change runs after its write commits. */
   readonly draftOpts: { readonly afterDraft: (id: InboxItemId) => void; readonly log: Logger };
 }): StakeholderApiServices {
-  const integrationsOf = async (projectId: ProjectId): Promise<ProjectIntegrationsDto> => {
+  const integrationsOf = (projectId: ProjectId): ProjectIntegrationsDto => {
     getProject(deps.state.db, projectId);
     return {
-      github: { login: await deps.githubLogin() },
       slack: projectSlack(deps.state.db, projectId),
       // The reporter's own read: it also says when the updates go out through another account.
       linear: deps.reporter.settings(projectId),
@@ -205,12 +194,12 @@ export function createStakeholderApiServices(deps: {
     },
 
     projectIntegrations: integrationsOf,
-    importFromLinear: (projectId, issueIds) => deps.linear.startImport(projectId, issueIds),
+    importFromLinear: (projectId, issueIds, by) => deps.linear.startImport(projectId, issueIds, by),
     listLinearIssues: (projectId) => deps.linearIssues.list(projectId),
     importLinearIssues: (projectId, request) => deps.linearIssues.importIssues(projectId, request),
     undoLinearImport: (projectId, taskIds) => deps.linearIssues.undo(projectId, taskIds),
 
-    setLinearReporter: async (projectId, input) => {
+    setLinearReporter: (projectId, input) => {
       getProject(deps.state.db, projectId);
       deps.reporter.setSettings(projectId, input);
       return integrationsOf(projectId);
@@ -234,7 +223,7 @@ export function createStakeholderApiServices(deps: {
       return deps.state.write((ctx) => setTaskExternal(ctx, taskId, null));
     },
 
-    async setProjectIntegrations(projectId, input) {
+    setProjectIntegrations(projectId, input) {
       getProject(deps.state.db, projectId);
       const { teamId } = input.slack;
       // Only a signed-in workspace can be chosen; null is the builder's "off".

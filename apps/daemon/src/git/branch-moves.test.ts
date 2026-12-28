@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, isolatedGitEnv, type TempDir, gitIn, writeIn } from '../../test/fixtures';
 import { createGit } from './index';
 
 // Workbench spec §5.3, §5.4 (D8, D22): a closed pass's return branch is moved by compare-and-swap
@@ -29,54 +29,9 @@ afterEach(() => {
   repo.cleanup();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-function write(rel: string, text: string): void {
-  const file = join(repo.path, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
-
-describe('moveBranchCas', () => {
-  const move = (expect: string) =>
-    git.moveBranchCas({ repo: repo.path, branch: 'main', to: tip, expect });
-
-  it('moves the branch only from where it was expected, answering already on a rerun and raced once it moved or is gone', async () => {
-    expect(
-      await git.moveBranchCas({ repo: repo.path, branch: 'gone', to: tip, expect: start }),
-    ).toBe('raced');
-
-    expect(await move(start)).toBe('moved');
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(tip);
-    expect(await move(start)).toBe('already');
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(tip);
-
-    const other = rawGit('commit-tree', '-p', start, '-m', 'own', `${start}^{tree}`);
-    rawGit('update-ref', 'refs/heads/main', other);
-    expect(await move(start)).toBe('raced');
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(other);
-  });
-
-  it('moves the branch HEAD names only when the trees match, writing no file', async () => {
-    rawGit('switch', '-q', 'main');
-    await expect(move(start)).rejects.toThrow(/checked out/);
-    expect(rawGit('rev-parse', 'refs/heads/main')).toBe(start);
-
-    const same = rawGit('commit-tree', '-p', start, '-m', 'squash', `${start}^{tree}`);
-    write('src/a.ts', 'dirt\n');
-    expect(
-      await git.moveBranchCas({ repo: repo.path, branch: 'main', to: same, expect: start }),
-    ).toBe('moved');
-    expect(rawGit('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
-    expect(readFileSync(join(repo.path, 'src/a.ts'), 'utf8')).toBe('dirt\n');
-  });
-});
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 
 describe('moveCheckedOutBranch', () => {
   /** The base as a squash merge left it: the pass's change fixed by CI, and another pull request's file. */
@@ -157,18 +112,15 @@ describe('mergeKeepingTree', () => {
   });
 });
 
-describe('branchInUseElsewhere', () => {
+describe('branchInUse', () => {
   /** Runs git in the other worktree; `fails` when the command is meant to stop part way. */
-  const gitIn = (path: string, args: string[], fails = false): void => {
+  const runIn = (path: string, args: string[], fails = false): void => {
     const run = () =>
       execFileSync('git', ['-C', path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
     if (fails) expect(run).toThrow();
     else run();
   };
-  const currentIn = (path: string): string =>
-    execFileSync('git', ['-C', path, 'branch', '--show-current'], { env: isolatedGitEnv() })
-      .toString()
-      .trim();
+  const currentIn = (path: string): string => gitIn(path, 'branch', '--show-current');
 
   it('names a worktree that has the branch checked out, being rebased or bisected, and passes over the checkout itself', async () => {
     const rows: readonly {
@@ -181,7 +133,7 @@ describe('branchInUseElsewhere', () => {
         // A rebase stopped after its first pick leaves the worktree detached: only its git dir names the branch.
         name: 'being rebased there',
         busy: (path: string) => {
-          gitIn(path, ['rebase', '-q', '--exec', 'false', 'HEAD~2'], true);
+          runIn(path, ['rebase', '-q', '--exec', 'false', 'HEAD~2'], true);
         },
         detached: true,
       },
@@ -189,7 +141,7 @@ describe('branchInUseElsewhere', () => {
         // A bisect checks out a commit between its ends: only BISECT_START names the branch.
         name: 'being bisected there',
         busy: (path: string, branch: string) => {
-          gitIn(path, ['bisect', 'start', branch, start]);
+          runIn(path, ['bisect', 'start', branch, start]);
         },
         detached: true,
       },
@@ -207,10 +159,12 @@ describe('branchInUseElsewhere', () => {
         busy(path, branch);
         expect.soft(currentIn(path), name).toBe(detached ? '' : branch);
 
+        expect.soft(await git.branchInUse(repo.path, branch), name).toBe(realpathSync(path));
+        // HEAD may be named onto a branch only the checkout itself has checked out.
+        const own = '10db/pass-abc123';
         expect
-          .soft(await git.branchInUseElsewhere(repo.path, branch), name)
-          .toBe(realpathSync(path));
-        expect.soft(await git.branchInUseElsewhere(repo.path, '10db/pass-abc123'), name).toBeNull();
+          .soft(await git.pointHeadAt({ repo: repo.path, from: own, to: own, sha: tip }), name)
+          .toBe(true);
         rawGit('worktree', 'remove', '--force', path);
       } finally {
         rmSync(root, { recursive: true, force: true });

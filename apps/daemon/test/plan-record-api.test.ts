@@ -6,48 +6,28 @@ import {
   type ProjectId,
   type ShapeId,
 } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
 import { bundleJson, P1_BODY } from './plan-bundle-fixture';
+import { useApiDaemon } from './api-daemon';
 
 // The Record view's reads, through a real daemon: the record and a revision whole, each list a page at
 // a time from the daemon, and a task's Plan context as its lane got it.
 
 type Json = Record<string, unknown>;
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('plan record');
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({ 'Pair a device': [[{ do: 'turn_complete' }]] }),
-    logLevel: 'info',
-    caffeinate: () => null,
-    watch: false,
-  });
-});
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
-
-const api = () => apiClient(daemon.url, daemon.token);
+const app = useApiDaemon('plan record', () => ({
+  adapter: new FakeAdapter({ 'Pair a device': [[{ do: 'turn_complete' }]] }),
+  logLevel: 'info',
+  tickMs: 2_000,
+}));
+const { api } = app;
 
 async function seed(): Promise<ProjectId> {
   const project = await api().post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     defaultRigor: 'light',

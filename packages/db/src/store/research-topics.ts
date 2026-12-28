@@ -1,4 +1,5 @@
 import {
+  cutWhole,
   EventType,
   FindingState,
   FindingVerdict,
@@ -300,7 +301,7 @@ export function saveResearchTopic(
 
 function nameFromObjective(objective: string): string {
   const flat = objective.replace(/\s+/g, ' ').trim();
-  return flat.length <= 60 ? flat : `${flat.slice(0, 57).trimEnd()}...`;
+  return flat.length <= 60 ? flat : `${cutWhole(flat, 57).trimEnd()}...`;
 }
 
 /** Pauses an active topic, or resumes a paused one to next run at `nextDueAt`. */
@@ -434,19 +435,7 @@ export function draftOfChat(db: DbReader, chatId: ChatId): ResearchTopicId | nul
 
 /** Whether a chat is the conversation that fills a draft: the one chat New Topic's tools are served to. */
 export function isTopicDraftChat(db: DbReader, chatId: ChatId): boolean {
-  return (
-    db
-      .select({ id: schema.researchTopics.id })
-      .from(schema.researchTopics)
-      .where(
-        and(
-          eq(schema.researchTopics.chatId, chatId),
-          eq(schema.researchTopics.state, TopicState.Draft),
-        ),
-      )
-      .limit(1)
-      .get() !== undefined
-  );
+  return draftOfChat(db, chatId) !== null;
 }
 
 /** Whether a run the topic made is still queued or running. */
@@ -472,7 +461,6 @@ export interface TopicHistory {
   readonly claims: StoredClaim[];
   /** Findings from earlier reports that are still open Watch findings. */
   readonly watching: ResearchFindingDto[];
-  /** Findings the builder decided not to do. */
   readonly notDoing: ResearchFindingDto[];
 }
 

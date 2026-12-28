@@ -13,6 +13,7 @@ use crate::connection::read_runtime_info;
 use crate::startup_status::{
     ExitReport, StartupStatus, describe_exit, log_tail, now_ms, read_boot_steps, updating_to,
 };
+use crate::window_token::{OwnDaemon, WindowToken};
 
 /// The first restart delay after a crash; each further crash doubles it.
 pub const BACKOFF_BASE: Duration = Duration::from_millis(500);
@@ -123,14 +124,6 @@ pub struct FreezeKills {
 }
 
 impl FreezeKills {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            last: None,
-            count: 0,
-        }
-    }
-
     /// The kills that still count at `now`: none once the last is `FREEZE_WINDOW` old.
     fn counted(&self, now: Instant) -> u32 {
         match self.last {
@@ -217,7 +210,8 @@ pub fn stat_means_gone(stat: &str) -> bool {
 
 /// True only on proof that `pid` no longer runs: `ps` printed a zombie or exiting state, or exited
 /// 1 with no row (no such process). A `ps` that could not run, died or printed nothing says nothing.
-fn process_gone(pid: u32) -> bool {
+#[must_use]
+pub fn process_gone(pid: u32) -> bool {
     let Ok(output) = Command::new("/bin/ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])
         .env("LC_ALL", "C")
@@ -330,6 +324,8 @@ struct Shared {
     /// The write end of the daemon's stdin. Dropping it, or the shell dying, closes the pipe, which
     /// tells the daemon to shut down.
     stdin: Option<ChildStdin>,
+    /// The token `child` was handed, read only with it (`Supervisor::own_daemon`).
+    window_token: Option<WindowToken>,
     quitting: bool,
     /// True between deciding to spawn and storing the child, so `stop` can't miss a daemon mid-spawn.
     spawning: bool,
@@ -405,7 +401,20 @@ impl Supervisor {
         }
     }
 
-    /// Where the sidecar's output is kept.
+    /// The daemon this shell started and the token it was handed, read under one lock; `None` when none runs. A
+    /// child that has exited counts as none before the loop collects it, so a dead daemon's token is never given
+    /// out.
+    #[must_use]
+    pub fn own_daemon(&self) -> Option<OwnDaemon> {
+        let mut guard = lock(&self.shared);
+        let token = guard.window_token.clone()?;
+        let child = guard.child.as_mut()?;
+        matches!(child.try_wait(), Ok(None)).then(|| OwnDaemon {
+            pid: child.id(),
+            token,
+        })
+    }
+
     #[must_use]
     pub fn sidecar_log(&self) -> PathBuf {
         self.log_dir.join(SIDECAR_LOG)
@@ -501,7 +510,7 @@ struct ChildEnd {
 
 fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_dir: &Path) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_MAX);
-    let mut freezes = FreezeKills::new();
+    let mut freezes = FreezeKills::default();
     // Consecutive starts killed for hanging; a start that finished resets it.
     let mut hung_starts: u32 = 0;
     loop {
@@ -516,14 +525,15 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
         }
         let started = Instant::now();
         let frozen_after = freezes.frozen_after(started);
-        let spawned = spawn_daemon(resource_dir, log_dir);
+        let spawned = spawn_daemon(resource_dir, log_dir).and_then(hand_over_token);
         let end = {
             let mut guard = lock(shared);
             guard.spawning = false;
             match spawned {
-                Ok(mut child) => {
+                Ok((mut child, token)) => {
                     // Stored under the same lock that clears `spawning`: a concurrent `stop` sees the child.
                     guard.stdin = child.stdin.take();
+                    guard.window_token = Some(token);
                     guard.child = Some(child);
                     guard.started_at_ms = Some(now_ms());
                     drop(guard);
@@ -715,6 +725,7 @@ fn release_child(
 ) -> Option<i32> {
     let deadline = Instant::now() + wait;
     let mut kill = kill;
+    lock(shared).window_token = None;
     loop {
         {
             let mut guard = lock(shared);
@@ -873,6 +884,7 @@ fn daemon_command(node: &Path, entry: &Path) -> Command {
         // Port 0: the daemon picks a free port and announces it in daemon.json.
         .env("TENDB_PORT", "0")
         .env("TENDB_PARENT_STDIN", "1")
+        .env("TENDB_WINDOW_TOKEN_STDIN", "1")
         .stdin(Stdio::piped());
     for name in DEV_ONLY_VARS {
         command.env_remove(name);
@@ -896,6 +908,29 @@ fn spawn_daemon(resource_dir: &Path, log_dir: &Path) -> io::Result<Child> {
         .stdout(log.try_clone()?)
         .stderr(log)
         .spawn()
+}
+
+/// Makes the window's token for `child` and writes it as the first line of its stdin, where the daemon waits for
+/// it. A child that can't be handed one is no use to any window, so it is killed and the start has failed.
+fn hand_over_token(mut child: Child) -> io::Result<(Child, WindowToken)> {
+    let handed = WindowToken::make().and_then(|token| {
+        let stdin = child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| io::Error::other("the daemon has no stdin"))?;
+        stdin.write_all(format!("{}\n", token.expose()).as_bytes())?;
+        Ok(token)
+    });
+    match handed {
+        Ok(token) => Ok((child, token)),
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(io::Error::other(format!(
+                "could not hand it the window's token: {error}"
+            )))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -936,7 +971,7 @@ mod tests {
     fn each_freeze_kill_in_the_window_doubles_the_threshold_up_to_the_max_and_a_quiet_window_starts_over()
      {
         let start = Instant::now();
-        let mut freezes = FreezeKills::new();
+        let mut freezes = FreezeKills::default();
         let mut now = start;
         let mut thresholds = vec![freezes.frozen_after(now).as_secs()];
         for _ in 0..5 {
@@ -977,21 +1012,6 @@ mod tests {
     }
 
     #[test]
-    fn the_kill_line_lists_how_long_the_latest_probes_took() {
-        let probes = [
-            Some(Duration::from_millis(3_240)),
-            Some(Duration::from_millis(9_960)),
-            None,
-            None,
-        ];
-        assert_eq!(
-            describe_probes(&probes),
-            "3.2 s, 10.0 s, no answer, no answer"
-        );
-        assert_eq!(describe_probes(&[]), "none");
-    }
-
-    #[test]
     fn try_again_while_the_loop_waits_clears_the_report_and_cuts_the_wait_short() {
         // Try Again once did nothing while the loop sat in its backoff between failed starts.
         let shared = Arc::new(Mutex::new(Shared {
@@ -1024,6 +1044,39 @@ mod tests {
         assert!(guard.exit.is_none());
         assert_eq!(guard.failed_starts, 0);
         assert!(!guard.wake);
+    }
+
+    #[test]
+    fn a_daemon_that_has_exited_is_no_longer_ours_before_the_loop_collects_it() {
+        // `cat` stands in for the daemon: it lives until its stdin closes.
+        let child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("spawn");
+        let pid = child.id();
+        let (mut child, token) = hand_over_token(child).expect("handed over");
+        let stdin = child.stdin.take();
+        let shared = Arc::new(Mutex::new(Shared {
+            child: Some(child),
+            window_token: Some(token.clone()),
+            ..Shared::default()
+        }));
+        let data_dir = std::env::temp_dir();
+        let supervisor = Supervisor {
+            shared: Arc::clone(&shared),
+            resource_dir: data_dir.clone(),
+            log_dir: data_dir.join(LOGS_DIR),
+            data_dir,
+        };
+        assert_eq!(supervisor.own_daemon(), Some(OwnDaemon { pid, token }));
+        drop(stdin);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while supervisor.own_daemon().is_some() {
+            assert!(Instant::now() < deadline, "still ours after it exited");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(lock(&shared).child.is_some(), "the loop still collects it");
     }
 
     #[test]
@@ -1085,6 +1138,11 @@ mod tests {
         assert_eq!(value("TENDB_PORT"), Some(Some(std::ffi::OsStr::new("0"))));
         assert_eq!(
             value("TENDB_PARENT_STDIN"),
+            Some(Some(std::ffi::OsStr::new("1")))
+        );
+        // The variable says a token is coming on stdin; the token itself is in no variable.
+        assert_eq!(
+            value("TENDB_WINDOW_TOKEN_STDIN"),
             Some(Some(std::ffi::OsStr::new("1")))
         );
         for name in [

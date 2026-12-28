@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InboxKind } from '@10db/contracts';
 import {
@@ -11,41 +10,32 @@ import {
   approvedCallKeys,
   getWorkstream,
   getWorkstreamRow,
-  insertBatch,
   insertInboxItem,
   listInbox,
   patchWorkstream,
   setWorkstreamNotice,
-  transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
-import { createDeliveryJobs, heldLeftOutNotices } from '../delivery';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
+import { tempDir, waitFor, gitIn } from '../../test/fixtures';
+import { heldLeftOutNotices } from '../delivery';
 import { createGit } from '../git';
-import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import type { FakeScriptBook } from '../sessions';
 import { raiseBuilderCheck } from './builder-check';
 import { yieldClaimsWhileWaiting, yieldFolderWhileWaiting } from './claim-yield';
+import { curl, turn, worktreeBatch } from '../../test/runner-scenario';
 
 type FakeStep = FakeScriptBook[string][number][number];
 
 let engine: TestEngine;
-let worktrees: { path: string; cleanup(): void };
+let worktrees: { cleanup(): void };
 afterEach(async () => {
   await engine.close();
   worktrees.cleanup();
 });
 
-const curl: FakeStep = {
-  do: 'tool',
-  toolName: 'Bash',
-  input: { command: 'curl -s https://example.com' },
-};
 const blocked: FakeStep = { do: 'mcp', tool: 'report_blocked', args: { reason: 'It needs it.' } };
-const turn: FakeStep = { do: 'turn_complete' };
 
 const firstCommit: FakeStep[] = [
   {
@@ -68,32 +58,13 @@ async function blockedLane(extra: readonly FakeStep[], commits = true) {
     },
     { workspaceMode: 'worktree', delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
   );
-  worktrees = tempDir('branch-hold-worktree');
-  const path = join(worktrees.path, 'wt');
-  execFileSync('git', ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path], {
-    env: isolatedGitEnv(),
-    stdio: 'pipe',
-  });
-  const batch = engine.state.write((ctx) => {
-    const inserted = insertBatch(ctx, {
-      projectId: engine.project.id,
-      title: 'One task',
-      baseBranch: 'main',
-      worktreePath: realpathSync(path),
-    });
-    return transitionBatch(ctx, inserted.id, {
-      to: 'OPEN',
-      patch: { branch: 'batch/one', baseSha: 'x' },
-    });
-  });
+  const made = worktreeBatch(engine, { title: 'One task' });
+  worktrees = made;
+  const { batch, path } = made;
   const { task, workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
   engine.launch(workstream.id);
   await engine.runner.idle();
-  const tip = () =>
-    execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], {
-      env: isolatedGitEnv(),
-      encoding: 'utf8',
-    }).trim();
+  const tip = () => gitIn(path, 'rev-parse', 'HEAD');
   return { id: workstream.id, taskId: task.id, tip };
 }
 
@@ -102,23 +73,8 @@ const heldCards = () =>
     (i) => i.kind === InboxKind.Flag && i.title.startsWith('A task stopped and is waiting on you'),
   );
 
-const recover = () =>
-  recoverOnStartup({
-    state: engine.state,
-    inbox: engine.inbox,
-    git: createGit(),
-    processes: systemProcesses,
-    jobs: createDeliveryJobs(silentLogger),
-    clock: engine.clock,
-    maxRecoveryAttempts: 3,
-    logger: silentLogger,
-  });
+const recover = () => recoverEngine(engine);
 
-// Value: protects=a run that reports itself blocked ends HELD on one card with its branch intact, frees
-// its claims only when nothing uncommitted sits under them, and a restart keeps it so and charges it no
-// attempt; fails_when=the run fails as before (its work taken out, rescues counted), a held run hands
-// uncommitted files to another run, or a restart re-queues or fails it; why_new=core: claims and
-// recovery; replaces a FAILED that rescues counted; no_claim=a lane-branch run's park (scheduler tests).
 describe('a run that reports itself blocked', () => {
   it('ends HELD on its branch and frees its claims once its tree is clean', async () => {
     const { id, taskId, tip } = await blockedLane([], false);
@@ -152,18 +108,6 @@ describe('a run that reports itself blocked', () => {
     expect(approvedCallKeys(engine.store.db, taskId)).toHaveLength(1);
   });
 
-  it('keeps its claims while it has commits on its batch branch, even with a clean tree', async () => {
-    const { id } = await blockedLane([]);
-    const row = getWorkstreamRow(engine.store.db, id);
-    if (row.nextAction.kind !== 'held') throw new Error('not held');
-    const deps = { state: engine.state, git: createGit() };
-    expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(false);
-    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
-  });
-
-  // Value: protects=a held run its batch left out (commits reverted) lets go of its claims once its tree
-  // is clean; fails_when=the reverted commits still pin its claims for good; why_new=core: claims;
-  // no_claim=a left-out run with an edit under its claims, which the test above keeps.
   it('lets go of its claims once its batch left it out and its tree is clean', async () => {
     const { id } = await blockedLane([]);
     const row = getWorkstreamRow(engine.store.db, id);
@@ -201,10 +145,6 @@ describe('a run that reports itself blocked', () => {
   });
 });
 
-// Value: protects=a run parked on a question before the upgrade becomes HELD on that card at the next start,
-// keeping its claims over an uncommitted file, and its answer still re-queues it; fails_when=recovery queues
-// it for a session with nothing to do, lets go of claims over uncommitted work, or loses its answer;
-// why_new=core: recovery of runs parked before the upgrade; no_claim=check and plan cards (recovery tests).
 describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
   it('becomes held on its question card with its claims kept, and its answer re-queues it', async () => {
     engine = await createTestEngine({ Alpha: [[turn]] });
@@ -216,7 +156,6 @@ describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
         projectId: engine.project.id,
         workstreamId: id,
         requests: [{ kind: 'area', name: 'api' }],
-        leaseExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       });
       if (!acquired.ok) throw new Error('claim conflict');
       const item = insertInboxItem(ctx, {
@@ -293,7 +232,6 @@ describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
       const checkCard = raiseBuilderCheck(ctx, {
         workstreamId: beside,
         projectId: engine.project.id,
-        taskTitle: task.title,
         baseHead: 'a'.repeat(40),
         head: 'b'.repeat(40),
         commits: [],
@@ -326,7 +264,6 @@ describe('a run waiting on the builder in Your folder', () => {
         projectId: engine.project.id,
         workstreamId: id,
         requests: [FOLDER_CLAIM, { kind: 'area', name: 'api' }],
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!held.ok) throw new Error('the claims were refused');
       for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)

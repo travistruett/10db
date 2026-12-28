@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Answerer } from './entities';
 import { InvalidError } from './errors';
 import { ConversationFileId, InboxItemId, TaskId } from './ids';
 import { ReviewNoteId } from './review';
@@ -12,7 +13,6 @@ type ValueOf<T> = T[keyof T];
 
 const Timestamp = z.iso.datetime();
 
-/** What a conversation belongs to. */
 export const ConversationOwnerKind = {
   Chat: 'chat',
   Task: 'task',
@@ -48,6 +48,14 @@ export const ConversationState = {
   Sealed: 'sealed',
 } as const;
 export type ConversationState = ValueOf<typeof ConversationState>;
+
+/** The states a turn is under way in. */
+export const IN_TURN_STATES: ReadonlySet<ConversationState> = new Set([
+  ConversationState.Starting,
+  ConversationState.Running,
+  ConversationState.WaitingCard,
+  ConversationState.Stopping,
+]);
 
 export const ConversationItemAuthor = {
   Builder: 'builder',
@@ -114,6 +122,19 @@ export const HandedToNotice = z.object({
 });
 export type HandedToNotice = z.infer<typeof HandedToNotice>;
 
+/**
+ * A notice that the session's browser took a picture: what it shows in words, and the conversation file
+ * holding the PNG.
+ */
+export const PictureNotice = z.object({
+  kind: z.literal('picture'),
+  text: z.string(),
+  fileId: ConversationFileId,
+  width: z.int().positive(),
+  height: z.int().positive(),
+});
+export type PictureNotice = z.infer<typeof PictureNotice>;
+
 /** What a notice reads as text: its own, the model change or the handover in words. */
 export function noticeText(body: { text: string } | ModelChangeNotice | HandedToNotice): string {
   if ('text' in body) return body.text;
@@ -123,6 +144,12 @@ export function noticeText(body: { text: string } | ModelChangeNotice | HandedTo
       : `Handed to the task ‘${body.title}’ in its own copy`;
   return `Now on ${body.label} · ${body.model}`;
 }
+
+/**
+ * Set on a line 10db worded that an agent asked for. It takes its turns as an agent's own message does: never one of
+ * the builder's, and never one with Full access.
+ */
+const AskedBy = z.literal(Answerer.Agent).optional();
 
 /** Each item kind's body, as it is stored in `conversation_items.body`. */
 export const ConversationItemBody = {
@@ -141,11 +168,13 @@ export const ConversationItemBody = {
     purpose: z.enum(['brief', 'carry_on']).optional(),
     /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
     shown: z.string().optional(),
+    askedBy: AskedBy,
   }),
   agent_message: TextBody,
   reasoning: TextBody,
   tool_call: ToolCallView,
-  notice: z.union([TextBody, ModelChangeNotice, HandedToNotice]),
+  // A picture's body holds `text` too, so it is read before a plain one, which would drop its picture.
+  notice: z.union([PictureNotice, TextBody, ModelChangeNotice, HandedToNotice]),
   digest: TextBody,
   card: z.object({ inboxItemId: InboxItemId }),
   plan: z.object({
@@ -158,13 +187,9 @@ export const ConversationItemBody = {
     text: z.string(),
     /** What the press asks the session to do: a Propose or Rehearse is a turn starter (queued). */
     prompt: z.string().optional(),
-    /**
-     * An ask that rows written before reviewers ran as sessions of their own may carry; 10db no longer writes
-     * or reads it, and keeps it so those rows still parse.
-     */
-    promptInSession: z.string().optional(),
     /** The tasks a Rehearse turn rehearses, each with the hash it was proposed at. */
     rehearsing: z.array(z.object({ taskKey: z.string(), hash: z.string() })).optional(),
+    askedBy: AskedBy,
   }),
   turn_marker: z.object({ marker: z.enum(TurnMarker), resolvedAt: Timestamp.nullable() }),
   second_opinion: SecondOpinionBody,

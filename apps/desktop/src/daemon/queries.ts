@@ -3,9 +3,8 @@ import {
   fromTaskRow,
   BatchDto,
   BandTrialView,
+  AgentServerState,
   AgentSkillStatus,
-  AgentOsStatus,
-  type AgentOsApply,
   BoardColumnDto,
   CleanupReport,
   InboxItemDto,
@@ -99,7 +98,6 @@ export const queryKeys = {
   bandTrial: ['band-trial'],
   offsiteBackup: ['offsite-backup'],
   agentSkill: ['agent-skill'],
-  agentOs: ['agent-os'],
   cleanupReport: ['cleanup-report'],
   lanePermissions: ['lane-permissions'],
   inboxDelegation: ['inbox-delegation'],
@@ -226,6 +224,7 @@ export function useTasksOfProjects(projectIds: readonly ProjectId[]) {
     queries: projectIds.map((projectId) => ({
       queryKey: queryKeys.tasks(projectId),
       queryFn: () => readTaskList(client, projectId),
+      staleTime: LIST_FRESH_MS,
     })),
   });
 }
@@ -241,6 +240,7 @@ export function useBatchesOfProjects(projectIds: readonly ProjectId[]) {
           await client.projects[':projectId'].batches.$get({ param: { projectId }, query: {} }),
           BatchList,
         ),
+      staleTime: LIST_FRESH_MS,
     })),
   });
 }
@@ -401,24 +401,10 @@ export function workstreamChangesQuery(
 /**
  * What a workstream changed since it started: the diff a finished, ungated task is checked by. It is
  * keyed by the head the card names, so a new round never shows the previous round's diff.
- *
- * A view that follows a running task (`follow`) keys it by the run's last change instead, which moves
- * often: while the newer read is on its way, the same workstream and scope's last diff stays on screen.
  */
-export function useWorkstreamChanges(
-  id: WorkstreamId | undefined,
-  head: string | null,
-  scope: ChangesScope = ChangesScope.All,
-  follow = false,
-) {
+export function useWorkstreamChanges(id: WorkstreamId | undefined, head: string | null) {
   const { client } = useDaemon();
-  return useQuery({
-    ...workstreamChangesQuery(client, id, head, scope),
-    placeholderData: (previous, previousQuery) =>
-      follow && previousQuery?.queryKey[1] === id && previousQuery?.queryKey[3] === scope
-        ? previous
-        : undefined,
-  });
+  return useQuery(workstreamChangesQuery(client, id, head, ChangesScope.All));
 }
 
 export function useInbox() {
@@ -492,19 +478,18 @@ export function useOffsiteBackup() {
   });
 }
 
+const AGENT_SERVERS_POLL_MS = 2_000;
+
 export function useAgentSkill() {
   const { client } = useDaemon();
   return useQuery({
     queryKey: queryKeys.agentSkill,
     queryFn: async () => readJson(await client.settings['agent-skill'].$get(), AgentSkillStatus),
-  });
-}
-
-export function useAgentOs() {
-  const { client } = useDaemon();
-  return useQuery({
-    queryKey: queryKeys.agentOs,
-    queryFn: async () => readJson(await client.settings['agent-os'].$get(), AgentOsStatus),
+    // 10db settles its server in each agent tool in the background, and says nothing when it is done.
+    refetchInterval: (query) =>
+      query.state.data?.servers.some((server) => server.state === AgentServerState.Checking)
+        ? AGENT_SERVERS_POLL_MS
+        : false,
   });
 }
 
@@ -541,30 +526,35 @@ export function useSystemCheck() {
   });
 }
 
-/** Probes the tools and gh's login again (`GET /system?recheck=1`) and replaces the system query's data with the answer. */
-export function useRecheckSystem() {
+/** A mutation whose answer is the setting it saved, written into the cache under `key`. */
+export function useSettingMutation<Saved, Input = void>(
+  key: QueryKey,
+  call: (client: DaemonClient, input: Input) => Promise<Saved>,
+  meta?: Record<string, unknown>,
+) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () =>
-      readJson(await client.system.$get({ query: { recheck: '1' } }), SystemCheckDto),
-    onSuccess: (check) => {
-      queryClient.setQueryData(queryKeys.system, check);
+    ...(meta === undefined ? {} : { meta }),
+    mutationFn: async (input: Input) => call(client, input),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(key, saved);
     },
   });
 }
 
+/** Probes the tools and gh's login again (`GET /system?recheck=1`) and replaces the system query's data with the answer. */
+export function useRecheckSystem() {
+  return useSettingMutation(queryKeys.system, async (client) =>
+    readJson(await client.system.$get({ query: { recheck: '1' } }), SystemCheckDto),
+  );
+}
+
 /** Turns "Update Claude Code and Codex by itself" on or off, or null for the default; the answer is the system check. */
 export function useSetAgentUpdates() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (enabled: boolean | null) =>
-      readJson(await client.settings['agent-updates'].$put({ json: { enabled } }), SystemCheckDto),
-    onSuccess: (check) => {
-      queryClient.setQueryData(queryKeys.system, check);
-    },
-  });
+  return useSettingMutation(queryKeys.system, async (client, enabled: boolean | null) =>
+    readJson(await client.settings['agent-updates'].$put({ json: { enabled } }), SystemCheckDto),
+  );
 }
 
 /**
@@ -572,18 +562,12 @@ export function useSetAgentUpdates() {
  * system check.
  */
 export function useFetchAgentAgain() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (tool: AgentCopy['tool']) =>
-      readJson(
-        await client.system.agents[':tool']['fetch-again'].$post({ param: { tool } }),
-        SystemCheckDto,
-      ),
-    onSuccess: (check) => {
-      queryClient.setQueryData(queryKeys.system, check);
-    },
-  });
+  return useSettingMutation(queryKeys.system, async (client, tool: AgentCopy['tool']) =>
+    readJson(
+      await client.system.agents[':tool']['fetch-again'].$post({ param: { tool } }),
+      SystemCheckDto,
+    ),
+  );
 }
 
 /**
@@ -918,18 +902,12 @@ export function useLanePermissions() {
 }
 
 export function useSetLanePermissions() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (autoMode: boolean) =>
-      readJson(
-        await client.settings['lane-permissions'].$put({ json: { autoMode } }),
-        LanePermissionsDto,
-      ),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.lanePermissions, status);
-    },
-  });
+  return useSettingMutation(queryKeys.lanePermissions, async (client, autoMode: boolean) =>
+    readJson(
+      await client.settings['lane-permissions'].$put({ json: { autoMode } }),
+      LanePermissionsDto,
+    ),
+  );
 }
 
 /** The card kinds the builder lets a coordinating agent answer for them now; null when none. */
@@ -943,82 +921,31 @@ export function useInboxDelegation() {
 }
 
 export function useSetInboxDelegation() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (json: InboxDelegationInput) =>
-      readJson(await client.settings['inbox-delegation'].$put({ json }), InboxDelegationDto),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.inboxDelegation, status);
-    },
-  });
+  return useSettingMutation(queryKeys.inboxDelegation, async (client, json: InboxDelegationInput) =>
+    readJson(await client.settings['inbox-delegation'].$put({ json }), InboxDelegationDto),
+  );
 }
 
 export function useSetKeepAwake() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (mode: KeepAwakeMode) =>
-      readJson(await client.settings['keep-awake'].$put({ json: { mode } }), KeepAwakeStatus),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.keepAwake, status);
-    },
-  });
+  return useSettingMutation(queryKeys.keepAwake, async (client, mode: KeepAwakeMode) =>
+    readJson(await client.settings['keep-awake'].$put({ json: { mode } }), KeepAwakeStatus),
+  );
 }
 
 /** Null stops copying; the daemon refuses a folder it did not offer. */
 export function useSetOffsiteBackup() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (folder: string | null) =>
-      readJson(
-        await client.settings['offsite-backup'].$put({ json: { folder } }),
-        OffsiteBackupStatus,
-      ),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.offsiteBackup, status);
-    },
-  });
+  return useSettingMutation(queryKeys.offsiteBackup, async (client, folder: string | null) =>
+    readJson(
+      await client.settings['offsite-backup'].$put({ json: { folder } }),
+      OffsiteBackupStatus,
+    ),
+  );
 }
 
 export function useSetAgentSkill() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (enabled: boolean) =>
-      readJson(await client.settings['agent-skill'].$put({ json: { enabled } }), AgentSkillStatus),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.agentSkill, status);
-    },
-  });
-}
-
-/** Null returns to the default folder; the daemon refuses a path that is not a whole one. */
-export function useSetAgentOsFolder() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (folder: string | null) =>
-      readJson(await client.settings['agent-os'].$put({ json: { folder } }), AgentOsStatus),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.agentOs, status);
-    },
-  });
-}
-
-/** Takes agent-os's words for one principle; the daemon refuses words agent-os no longer says. */
-export function useApplyAgentOs() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: AgentOsApply) =>
-      readJson(await client['agent-os'].apply.$post({ json: input }), AgentOsStatus),
-    // A refusal means the card is out of date, so both outcomes read it again.
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
-    },
-  });
+  return useSettingMutation(queryKeys.agentSkill, async (client, enabled: boolean) =>
+    readJson(await client.settings['agent-skill'].$put({ json: { enabled } }), AgentSkillStatus),
+  );
 }
 
 export function useCreateBoardColumn(projectId: ProjectId) {

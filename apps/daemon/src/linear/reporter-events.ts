@@ -17,6 +17,7 @@ import {
   type DaemonEvent,
   type ProjectId,
   type TaskId,
+  TERMINAL_STATES,
 } from '@10db/contracts';
 import {
   enqueueLinearPost,
@@ -96,11 +97,7 @@ export interface LinearEventRead {
   };
 }
 
-const ENDED: ReadonlySet<unknown> = new Set([
-  WorkstreamState.Done,
-  WorkstreamState.Failed,
-  WorkstreamState.Cancelled,
-]);
+const ENDED: ReadonlySet<unknown> = new Set(TERMINAL_STATES);
 
 function text(value: Json | undefined): string | null {
   return typeof value === 'string' ? value : null;

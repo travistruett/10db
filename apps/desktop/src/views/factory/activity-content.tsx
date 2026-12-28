@@ -19,9 +19,11 @@ export function ActivityContent({ row }: { readonly row: ActivityRow }) {
   return (
     <Stack gap="sm" data-testid="activity-content">
       <Text fw={600}>{row.line}</Text>
-      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-        {row.body}
-      </Text>
+      {row.body === '' ? null : (
+        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+          {row.body}
+        </Text>
+      )}
       {row.count > 1 ? (
         <Text size="xs" c="dimmed">
           {`${String(row.count)} times, from ${when(row.firstAt)} to ${when(row.at)}`}

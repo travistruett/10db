@@ -12,7 +12,7 @@ import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import classes from './factory-overview.module.css';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 
 interface GoalRowLine {
   readonly title: string;
@@ -43,8 +43,6 @@ interface GoalLinkRowProps extends GoalRowLine {
 interface GoalFoldRowProps extends GoalRowLine {
   readonly goalId?: undefined;
   readonly expanded: boolean;
-  /** The region's rows are goal rows themselves (the Done line), so it keeps the card's columns: no inset. */
-  readonly flush?: boolean;
   readonly onToggle: () => void;
   /** The region under the row; rendered only while the row is open. */
   readonly children: ReactNode;
@@ -76,7 +74,6 @@ export function GoalRow(props: GoalRowProps) {
     button.current?.focus();
   }
 
-  const flush = fold?.flush ?? false;
   return (
     <Box
       onKeyDown={onKeyDown}
@@ -143,14 +140,7 @@ export function GoalRow(props: GoalRowProps) {
         </HoverCard.Dropdown>
       </HoverCard>
       {fold !== null && expanded ? (
-        <Box
-          id={regionId}
-          role="region"
-          aria-labelledby={titleId}
-          px={flush ? 0 : 'md'}
-          pt={flush ? 0 : 'xs'}
-          pb={flush ? 0 : 'md'}
-        >
+        <Box id={regionId} role="region" aria-labelledby={titleId}>
           {fold.children}
         </Box>
       ) : null}
@@ -174,10 +164,10 @@ function RowLine({
       <Box style={{ display: 'inline-flex', justifySelf: 'center' }}>
         {color ? <StatusDot color={color} /> : null}
       </Box>
-      <Text id={titleId} fw={600} size="sm" truncate>
+      <Text id={titleId} fw={600} size="sm" truncate className={classes['goalTitle']}>
         {title}
       </Text>
-      <Box>{bar}</Box>
+      <Box className={classes['goalBar']}>{bar}</Box>
       <Text
         size="sm"
         c={waitsOnYou ? 'yellow' : 'dimmed'}

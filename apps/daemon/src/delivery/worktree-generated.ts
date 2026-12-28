@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { BatchDto, ProjectDto } from '@10db/contracts';
 import type { Git } from '../git';
+import { singleQuoted } from '../sandbox';
 import type { WorktreeDependenciesDeps } from './worktree-dependencies';
 
 /**
@@ -15,16 +16,10 @@ export interface Generated {
 }
 
 /**
- * 10db's own generated directories, in the order they are generated: the database package reads the
- * contracts. They count in a project only where its manifests name these packages (`generatedIn`):
- * in any other project the same paths are just files.
+ * 10db's own generated directories. They count in a project only where its manifests name these
+ * packages (`ownGeneratedIn`): in any other project the same paths are just files.
  */
 export const GENERATED: readonly Generated[] = [
-  {
-    dir: 'packages/contracts/generated/',
-    manifest: 'packages/contracts/package.json',
-    name: '@10db/contracts',
-  },
   { dir: 'packages/db/drizzle/', manifest: 'packages/db/package.json', name: '@10db/db' },
 ];
 
@@ -100,8 +95,6 @@ export async function generatedFor(
 const declaredIn = (dirs: readonly string[]): string[] =>
   dirs.filter((dir) => !GENERATED.some((g) => g.dir === dir));
 
-const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
-
 /**
  * The command that regenerates `dirs`: each one's package's `generate` script, with the pnpm the
  * daemon resolved (`pnpm`, an absolute path outside every checkout). Like the install, the program
@@ -118,10 +111,10 @@ export function generateCommand(
     'pnpm_config_manage_package_manager_versions=false COREPACK_ENABLE_STRICT=0 COREPACK_ENABLE_AUTO_PIN=0';
   return GENERATED.filter((g) => dirs.includes(g.dir))
     .flatMap((g) => {
-      const run = `${env} ${quoted(pnpm)} --filter ${quoted(g.name)} --fail-if-no-match generate`;
+      const run = `${env} ${singleQuoted(pnpm)} --filter ${singleQuoted(g.name)} --fail-if-no-match generate`;
       if (g.dir !== MIGRATIONS_DIR || migrations.length === 0) return [run];
       return migrations.map(
-        ({ name, custom }) => `${run}${custom ? ' --custom' : ''} --name ${quoted(name)}`,
+        ({ name, custom }) => `${run}${custom ? ' --custom' : ''} --name ${singleQuoted(name)}`,
       );
     })
     .join(' && ');

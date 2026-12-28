@@ -11,13 +11,11 @@ import {
   type AccountId,
   type AccountModelDto,
   type SupportedAccountKind,
-  harnessesOf,
   signInHarnessOf,
 } from '@10db/contracts';
 import { isAbsolute, join } from 'node:path';
 import type { AccountRow } from '@10db/db';
 import type { AccountAgent } from './account-agent';
-import { CLAUDE_CODE_VERIFIED_ON } from './agent-pins';
 import { HARNESS_TRAITS } from './harness-traits';
 import { OPENROUTER_KEY_VAR } from './launch-vars';
 import { readAccountSecret } from './account-secret';
@@ -29,9 +27,6 @@ import {
   OWN_PREFIX,
   stripBillingSwitches,
 } from './session-env';
-
-/** The Claude Code version the account variables and `accountInfo()` fields were verified on: the pinned release. */
-export const ACCOUNT_NAMES_VERIFIED_ON = CLAUDE_CODE_VERIFIED_ON;
 
 /** A Bedrock session takes its AWS credentials from its account only, never from the login shell. */
 const AWS_LOGIN_VARS: readonly string[] = [
@@ -109,10 +104,8 @@ export class AccountLaunchError extends Error {
 /** A step named a tier, not a model: its account offered nothing to run, so there is nothing to launch. */
 export class ModelNotLaunchableError extends Error {
   override readonly name = 'ModelNotLaunchableError';
-  readonly model: string;
   constructor(model: string) {
     super(`"${model}" names a model tier, not a model, so there is nothing to launch`);
-    this.model = model;
   }
 }
 
@@ -491,13 +484,7 @@ export function createLauncher(opts: {
       };
     },
     probe(account) {
-      const harness = harnessesOf(account.kind)[0];
-      if (harness === undefined)
-        throw new AccountLaunchError(
-          account.id,
-          AccountProblem.CannotBill,
-          `no harness runs ${account.label} yet`,
-        );
+      const harness = signInHarnessOf(account.kind);
       return { env: build(account, harness), expect: expectation(account, harness) };
     },
     read(account, harness) {

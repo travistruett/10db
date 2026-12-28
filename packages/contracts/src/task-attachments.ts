@@ -32,14 +32,11 @@ export type AttachmentQuery = z.infer<typeof AttachmentQuery>;
 /** A file attached to a task. Where the daemon keeps it stays with the daemon. */
 export const TaskAttachmentDto = z.object({
   id: TaskAttachmentId,
-  taskId: TaskId,
   name: z.string(),
   size: z.int().min(0),
   mediaType: z.enum(TaskAttachmentKind),
   /** One line saying what it is: its first line of text, or its kind. */
   description: z.string(),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  createdAt: Timestamp,
 });
 export type TaskAttachmentDto = z.infer<typeof TaskAttachmentDto>;
 
@@ -55,7 +52,6 @@ export const THUMBNAIL_KINDS: ReadonlySet<TaskAttachmentKind> = new Set([
 export const TaskLinkKind = { File: 'file', Folder: 'folder', Gone: 'gone' } as const;
 export type TaskLinkKind = (typeof TaskLinkKind)[keyof typeof TaskLinkKind];
 
-/** The longest path a link names. */
 export const TASK_LINK_PATH_MAX_CHARS = 1024;
 
 /** `POST /tasks/:taskId/links`: an absolute path in the builder's home, or one under `~/`. */

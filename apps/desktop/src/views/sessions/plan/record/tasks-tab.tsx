@@ -13,15 +13,13 @@ import { useRunSteps } from '../../../../daemon/run-steps';
 import { saysStep } from '../../../factory/live-groups';
 import { latestRuns, taskRows } from '../../../factory/task-rows';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
-import { SearchFilter } from './record-filters';
+import { searchFilter } from './record-filters';
 import { NOT_NARROWED, useRecordPage } from './record-paging';
 import { emptyLine, RecordListStates } from './record-states';
 import { RecordTab, type RecordSearch } from './record-tabs';
 
 // Tasks: each task Convert made from the Plan, the section it was made from (which opens it), and its
 // state now, said as Factory and the Board say it.
-
-const NO_SORT = { columnAccessor: 'title', direction: 'asc' } as const;
 
 /** "p1#task-12 · revision 1". */
 export const refLabel = (ref: NonNullable<PlanTaskRow['planRef']>): string =>
@@ -44,7 +42,7 @@ export function TasksTab({
   readonly onSearch: (next: RecordSearch) => void;
 }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
-  const { query, page, paging } = useRecordPage(shapeId, 'tasks', narrowing);
+  const { query, page, paging, narrowed } = useRecordPage(shapeId, 'tasks', narrowing);
   const pageIds = (page?.rows ?? []).map((r) => r.taskId);
   // A plan's old finished tasks are in no default list: they are named, and their batches come with them.
   const reach = useNamedReach(projectId, pageIds);
@@ -72,15 +70,7 @@ export function TasksTab({
       accessor: 'title',
       ...TASK_COLUMNS.title,
       resizable: true,
-      filtering: narrowing.q.trim() !== '',
-      filter: (
-        <SearchFilter
-          value={narrowing.q}
-          onChange={(q) => {
-            setNarrowing({ ...narrowing, q });
-          }}
-        />
-      ),
+      ...searchFilter(narrowing, setNarrowing),
       render: (t) => <Text size="sm">{t.title}</Text>,
     },
     {
@@ -118,16 +108,13 @@ export function TasksTab({
       render: (t) => {
         const row = states.get(t.taskId);
         // Factory leaves a cancelled task out, so it is said here; one the project no longer has is
-        // Removed.
+        // Removed, which only a list read in full can say.
         if (row === undefined) {
           const task = tasks.data?.find((d) => d.id === t.taskId);
+          const unread = task === undefined && (!tasks.isSuccess || tasks.isPlaceholderData);
           return (
             <Text size="sm" c="dimmed">
-              {tasks.isPending
-                ? ''
-                : task?.status === TaskStatus.Cancelled
-                  ? 'Cancelled'
-                  : 'Removed'}
+              {unread ? '' : task?.status === TaskStatus.Cancelled ? 'Cancelled' : 'Removed'}
             </Text>
           );
         }
@@ -147,7 +134,7 @@ export function TasksTab({
       query={query}
       what="tasks"
       none={{
-        narrowed: narrowing.q.trim() !== '',
+        narrowed,
         text: 'Nothing from this Plan is on the Board yet. Accept puts its tasks there.',
       }}
     >
@@ -157,15 +144,8 @@ export function TasksTab({
         records={page?.rows ?? []}
         columns={columns}
         idOf={(t) => t.taskId}
-        sort={NO_SORT}
-        onSort={() => undefined}
         paging={paging}
-        empty={emptyLine(
-          query,
-          narrowing.q.trim() !== '',
-          'tasks',
-          'Nothing from this Plan is on the Board yet. Accept puts its tasks there.',
-        )}
+        empty={emptyLine(query, 'tasks')}
       />
     </RecordListStates>
   );

@@ -27,14 +27,13 @@ import {
   type ReviewLinkId,
   type ReviewLinkUrlDto,
   type ReviewNoteDto,
-  type ReviewNotesSentBody,
   type RouterCheckAnswer,
   type ShareCheckDto,
   type TaskId,
   copyStartCommand,
+  errorText,
 } from '@10db/contracts';
 import {
-  closeReviewNotes,
   endReviewLink,
   getPerson,
   getProject,
@@ -60,7 +59,7 @@ import {
   type ReviewLinkRow,
   type WriteContext,
 } from '@10db/db';
-import { timerAt, type Clock, type Timer } from '../clock';
+import { pause, timerAt, type Clock, type Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import type { PassWorkDeps } from '../pass';
@@ -76,7 +75,6 @@ import {
 } from './control-client';
 import type { ReviewCrops } from './crops';
 import { dayStart, doorLinks, linkServes } from './door-links';
-import { settleFeedbackCard } from './feedback-card';
 import { toReviewNoteDto } from './note-dto';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
 import { createRoadWatch, RoadWait } from './road-wait';
@@ -113,8 +111,6 @@ export interface ReviewLinks {
   revokeAll(): Promise<ReviewLinkDto[]>;
   /** Every note of the link, open first, oldest first. */
   notes(id: ReviewLinkId): ReviewNoteDto[];
-  /** Closes the named notes that are the link's and open, passes over the rest, and settles its Feedback card. */
-  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   /** Disconnect's: every link that hasn't ended, ended on the Mac. */
   endAll(): Promise<void>;
   start(): Promise<void>;
@@ -149,7 +145,6 @@ const LINK_CAP = 3;
 const TICK_MS = 60_000;
 const PROBE_GAP_MS = 1_000;
 const DAY_MS = 86_400_000;
-/** How long each `expiresIn` choice lasts. */
 const EXPIRY_MS: Record<ReviewLinkExpiry, number> = {
   [ReviewLinkExpiry.Hour]: 3_600_000,
   [ReviewLinkExpiry.Day]: DAY_MS,
@@ -179,8 +174,6 @@ const routerForgot = (error: unknown): boolean =>
   (error instanceof RouterRefusedError && error.status === 401);
 
 const OWED_WORDS = 'This Mac has made the change; the router will be told when it is next reached.';
-
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const counts = (link: ReviewLinkRow): boolean =>
   link.state === ReviewLinkState.Creating ||
@@ -265,25 +258,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   function letGo(id: ReviewLinkId): void {
     holds.get(id)?.();
     holds.delete(id);
-  }
-
-  /** `ms` on the clock, or less when `signal` aborts. */
-  function pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) {
-        resolve();
-        return;
-      }
-      const timer = clock.setTimeout(() => {
-        signal.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
-      const onAbort = (): void => {
-        timer.cancel();
-        resolve();
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
   }
 
   /** Ends each generation whose app has not been ended yet; safe to repeat. */
@@ -511,7 +485,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         state.write((ctx) =>
           setReviewGeneration(ctx, id, FIRST, {
             reviewSha: made.sha,
-            keptSha: made.keptSha,
             throughTurn: made.throughTurn,
           }),
         );
@@ -550,7 +523,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       (ctx) =>
         setReviewGeneration(ctx, id, FIRST, {
           state: ReviewGenerationState.Live,
-          liveAt: ctx.now,
         }) &&
         setReviewLinkState(ctx, id, {
           state: link.state,
@@ -570,7 +542,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     const watch = createRoadWatch(started);
     let first = true;
     let last: RouterCheckAnswer | null = null;
-    let lastError: string | null = null;
+    let lastError: string | null;
     for (;;) {
       let status: number | null = null;
       try {
@@ -580,11 +552,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           link.label,
           first && link.passwordSet,
         );
+        // An answered call leaves no earlier call's error to report.
+        lastError = null;
         if (last.ok) return null;
         status = last.status ?? null;
       } catch (error) {
         if (error instanceof RouterLinkGoneError) return 'The router no longer holds the link.';
-        lastError = words(error);
+        lastError = errorText(error);
       }
       first = false;
       const now = clock.now().getTime();
@@ -595,7 +569,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           lastError ?? (last?.status == null ? 'no answer' : `HTTP ${String(last.status)}`);
         return `The road check failed for ${String(Math.round(waited / 1000))} s (${got}); the tunnel is ${road.state}${road.refusal === null ? '' : `: ${road.refusal}`}.`;
       }
-      await pause(PROBE_GAP_MS, signal);
+      await pause(clock, PROBE_GAP_MS, signal);
       if (signal.aborted || life.stopped) return null;
     }
   }
@@ -628,7 +602,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     try {
       await client.putLink(current.address, current.install, link.label, { generation: FIRST });
     } catch (error) {
-      if (working() !== null) await fail(id, `The router didn't take the link: ${words(error)}`);
+      if (working() !== null)
+        await fail(id, `The router didn't take the link: ${errorText(error)}`);
       return;
     }
     link = working();
@@ -656,7 +631,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         log.warn({ linkId: id, err: error }, 'a review link could not be brought up');
         const link = row(id);
         if (!life.stopped && !abort.signal.aborted && link !== null)
-          await giveUp(link, `Not shared: ${words(error)}`);
+          await giveUp(link, `Not shared: ${errorText(error)}`);
       })
       .catch((error: unknown) => {
         log.warn({ linkId: id, err: error }, 'a review link was not taken down');
@@ -1042,15 +1017,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         .map((note) => toReviewNoteDto(note, link.route))
         .sort((a, b) => Number(a.closed) - Number(b.closed));
     },
-    notesSent(id, body) {
-      return state.write((ctx) => {
-        const link = getReviewLink(ctx.tx, id);
-        if (link === null) throw new NotFoundError('review link', id);
-        closeReviewNotes(ctx, id, body.noteIds);
-        settleFeedbackCard(ctx, link, "Sent to the page's agent");
-        return dto(link);
-      });
-    },
     async revoke(id) {
       return dto(await endOne(id));
     },
@@ -1118,7 +1084,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           setReviewGeneration(ctx, id, FIRST, {
             state: ReviewGenerationState.Queued,
             builtAt: null,
-            liveAt: null,
           });
         });
         await deps.crops.cancel(id);

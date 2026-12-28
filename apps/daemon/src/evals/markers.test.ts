@@ -27,9 +27,7 @@ describe('eval markers', () => {
         at: '2026-10-13T09:19:55.865Z',
       },
     ]);
-    expect(found.baselines).toEqual([
-      { path: 'apps/daemon/evals/lane-pipeline/baselines/standard.json', rigor: 'standard' },
-    ]);
+    expect(found.baselines).toEqual(['apps/daemon/evals/lane-pipeline/baselines/standard.json']);
     expect(found.definitions).toEqual([
       'amps/backend/evals/chat/answer.py',
       'tests/eval/test_billing_eval.py',

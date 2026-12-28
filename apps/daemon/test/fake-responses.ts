@@ -198,11 +198,38 @@ function answer(res: ServerResponse, step: FakeStep, n: number): void {
   res.end();
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+export async function readBody(req: IncomingMessage): Promise<string> {
   req.setEncoding('utf8');
   let body = '';
   for await (const chunk of req) body += String(chunk);
   return body;
+}
+
+/** Serves `handle` on a free loopback port; a request it fails answers 500, and `close` drops the rest. */
+export async function serveLoopback(
+  handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
+): Promise<{ readonly port: number; readonly close: () => Promise<void> }> {
+  const server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  // A listening TCP server's address is always an AddressInfo.
+  const { port } = server.address() as AddressInfo;
+  return {
+    port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+        server.closeAllConnections();
+      }),
+  };
 }
 
 /**
@@ -268,17 +295,7 @@ export async function startFakeResponses(): Promise<FakeResponses> {
     answer(res, steps?.[outputs.length] ?? { say: 'finished' }, served);
   };
 
-  const server = createServer((req, res) => {
-    handle(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
-    });
-  });
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  // A listening TCP server's address is always an AddressInfo.
-  const { port } = server.address() as AddressInfo;
+  const { port, close } = await serveLoopback(handle);
   return {
     baseUrl: `http://127.0.0.1:${String(port)}/v1`,
     script(steps) {
@@ -290,12 +307,6 @@ export async function startFakeResponses(): Promise<FakeResponses> {
       const id = MARKER.exec(prompt)?.[1];
       return id === undefined ? undefined : latest.get(id);
     },
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve();
-        });
-        server.closeAllConnections();
-      }),
+    close,
   };
 }

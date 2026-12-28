@@ -1,6 +1,7 @@
 # The app an install replaces is kept as one zip outside Applications
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-12-25-an-install-keeps-one-database-backup-a-day.md`, for which database backups stay
 - **Amends:** `decisions/2026-10-29-install-app-from-main-ci-build.md`
 
 ## Decision

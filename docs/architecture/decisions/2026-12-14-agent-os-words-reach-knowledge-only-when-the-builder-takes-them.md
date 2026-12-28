@@ -1,6 +1,7 @@
 # agent-os's words reach Knowledge only when the builder takes them
 
 - **Date:** 2026-12-14
+- **Superseded by:** `decisions/2026-12-24-10db-reads-nothing-from-agent-os.md`
 
 ## Decision
 

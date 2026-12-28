@@ -9,17 +9,13 @@ const LOOK_EVERY_MS = 30_000;
  * sweeps until someone killed it: a worktree removed under a running `pnpm dev` left one for eight hours. The
  * look is one `stat` per folder and never keeps the process alive. Returns what ends the watch.
  */
-export function stopWhenGone(
-  folders: readonly string[],
-  stop: (gone: string) => void,
-  everyMs: number = LOOK_EVERY_MS,
-): () => void {
+export function stopWhenGone(folders: readonly string[], stop: (gone: string) => void): () => void {
   const timer = setInterval(() => {
     const gone = folders.find((folder) => !existsSync(folder));
     if (gone === undefined) return;
     clearInterval(timer);
     stop(gone);
-  }, everyMs);
+  }, LOOK_EVERY_MS);
   timer.unref();
   return () => {
     clearInterval(timer);

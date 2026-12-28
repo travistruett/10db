@@ -3,7 +3,8 @@ import type { TaskId } from '@10db/contracts';
 import { ActionIcon, Button, Group, Menu, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconDots, IconSearch } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
-import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
+import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
+import { RecordTable } from '../../shell/record-table';
 import { useState, type ReactNode } from 'react';
 import { useRemoveTask } from '../../daemon/queries';
 import { withColumnHeader } from '../../shell/column-header';
@@ -19,7 +20,6 @@ import {
 import {
   blockedReason,
   changedLine,
-  othersOf,
   pageLabelIn,
   type JoinableTask,
   type PickTicks,
@@ -329,7 +329,7 @@ export function PageList({
           )}
         </SectionHead>
         <RaisedPanel>
-          <DataTable<PassStartPageDto>
+          <RecordTable<PassStartPageDto>
             aria-label="Pages"
             records={shown}
             columns={columns}
@@ -364,7 +364,7 @@ export function PageList({
         <Stack gap="xs" role="group" aria-label="Open UI Tasks">
           <SectionHead title="Open UI Tasks" count={tasks.length} />
           <RaisedPanel>
-            <DataTable<JoinableTask>
+            <RecordTable<JoinableTask>
               aria-label="Open UI Tasks"
               records={[...tasks]}
               idAccessor="taskId"
@@ -384,7 +384,7 @@ export function PageList({
               }}
               isRecordSelectable={(task) =>
                 ticks.tasks.some((t) => t.taskId === task.taskId) ||
-                blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas) === null
+                blockedReason(task, ticks, areas) === null
               }
               getRecordSelectionCheckboxProps={(task) => ({ 'aria-label': task.title })}
               allRecordsSelectionCheckboxProps={{ 'aria-label': 'Tick every task' }}
@@ -395,7 +395,7 @@ export function PageList({
                   render: (task) => {
                     const blocked = ticks.tasks.some((t) => t.taskId === task.taskId)
                       ? null
-                      : blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas);
+                      : blockedReason(task, ticks, areas);
                     return (
                       <NameCell label={task.title} notes={blocked === null ? [] : [blocked]} />
                     );

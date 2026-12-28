@@ -1,6 +1,7 @@
 # A small lane proposal with no risk tag files itself to the Icebox, with no Inbox card
 
 - **Date:** 2026-11-03
+- **Amended by:** `decisions/2026-12-24-only-harm-files-a-task-and-an-untouched-one-is-retired.md`, for the harm a proposal names before it files itself
 
 ## Decision
 

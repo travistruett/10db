@@ -117,19 +117,6 @@ function getMark(db: DbReader, id: PassPreviewMarkId): PassPreviewMarkRow | unde
   return db.select().from(schema.passPreviewMarks).where(eq(schema.passPreviewMarks.id, id)).get();
 }
 
-function emitMarkChanged(
-  ctx: WriteContext,
-  mark: PassPreviewMarkRow,
-  data: { turns: number },
-): void {
-  ctx.emit({
-    type: EventType.PassChanged,
-    entityType: 'pass',
-    entityId: mark.passId,
-    data: { projectId: getPass(ctx.tx, mark.passId).projectId, previewTurns: data.turns },
-  });
-}
-
 /** One more turn of the page loaded the preview broken; answers how many turns running it has. */
 export function countPreviewTurn(ctx: WriteContext, id: PassPreviewMarkId): number {
   const mark = getMark(ctx.tx, id);
@@ -140,7 +127,12 @@ export function countPreviewTurn(ctx: WriteContext, id: PassPreviewMarkId): numb
     .set({ turns, updatedAt: ctx.now })
     .where(eq(schema.passPreviewMarks.id, id))
     .run();
-  emitMarkChanged(ctx, mark, { turns });
+  ctx.emit({
+    type: EventType.PassChanged,
+    entityType: 'pass',
+    entityId: mark.passId,
+    data: { projectId: getPass(ctx.tx, mark.passId).projectId, previewTurns: turns },
+  });
   return turns;
 }
 

@@ -3,6 +3,7 @@ import {
   ScreenTheme,
   type ScreenViewport,
   type TaskScreenId,
+  andList,
 } from '@10db/contracts';
 import type { TaskScreenRow } from '@10db/db';
 import { ariaCaption } from './aria-caption';
@@ -137,11 +138,7 @@ export function alsoInWords(
       o.viewport.width !== lead.viewport.width ? `at ${String(o.viewport.width)}` : null;
     return [theme === null ? null : `in ${theme}`, width].filter((p) => p !== null).join(' ');
   });
-  const list =
-    named.length === 1
-      ? (named[0] ?? '')
-      : `${named.slice(0, -1).join(', ')} and ${named.at(-1) ?? ''}`;
-  return `same ${list}`;
+  return `same ${andList(named)}`;
 }
 
 /**

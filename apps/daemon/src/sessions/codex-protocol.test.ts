@@ -137,17 +137,10 @@ const ROWS: readonly { readonly type: string; readonly runtime: z.ZodType }[] = 
  */
 const ABSENT_FROM_PIN: ReadonlySet<string> = new Set<string>();
 
-const JsonSchemaFile = z.record(z.string(), z.unknown());
 const FixtureFile = z.array(z.unknown());
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-function schemaFile(type: string): z.ZodType {
-  return z.fromJSONSchema(
-    JsonSchemaFile.parse(readJson(join(GENERATED, 'schema', `${type}.json`))),
-  );
 }
 
 function fixtureFile(type: string): unknown[] {
@@ -167,11 +160,9 @@ const ThreadItemTypes = z.object({
 
 describe('the runtime Codex schemas', () => {
   it.each(ROWS)('read every payload the generated schema allows for $type', ({ type, runtime }) => {
-    const generated = schemaFile(type);
     const payloads = fixtureFile(type);
     expect(payloads.length).toBeGreaterThan(0);
     for (const payload of payloads) {
-      expect(generated.safeParse(payload).success, JSON.stringify(payload)).toBe(true);
       expect(runtime.safeParse(payload).success, JSON.stringify(payload)).toBe(true);
     }
   });

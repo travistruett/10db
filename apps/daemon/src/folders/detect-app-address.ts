@@ -2,12 +2,15 @@ import { posix } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { equalOrUnder } from '../git';
+import { jsonOrNull } from '../json-or-null';
+import { packageOf } from './detect-changed-check';
 
 // Workbench setup: where the builder's dev server answers, from what is running now and from the
 // repository's files at the commit its caller trusts (origin's base). Nothing of the repository runs.
 
 /** A TCP port a process on this Mac listens on, as `lsof` lists it. */
 export interface Listener {
+  readonly pid: number;
   readonly port: number;
   /** The address it is bound to as `lsof -n` prints it: `127.0.0.1`, `*`, `[::1]`, `[::]`. */
   readonly host: string;
@@ -218,20 +221,6 @@ function composeCandidates(text: string): { service: string; port: number }[] {
 
 const TauriConfig = z.looseObject({ build: z.looseObject({ devUrl: z.string() }) });
 
-function jsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-const PackageJson = z.looseObject({
-  scripts: z.record(z.string(), z.string()).optional(),
-  dependencies: z.record(z.string(), z.string()).optional(),
-  devDependencies: z.record(z.string(), z.string()).optional(),
-});
-
 /** The text inside the braces that open at `open`, or the rest of the text when they never close. */
 function braced(text: string, open: number): string {
   let level = 0;
@@ -295,7 +284,7 @@ export function appAddressCandidates(input: AppAddressInput): AddressCandidate[]
   }
 
   for (const path of paths.filter((p) => TAURI_CONFIG.test(p))) {
-    const parsed = TauriConfig.safeParse(jsonOf(text(path) ?? ''));
+    const parsed = TauriConfig.safeParse(jsonOrNull(text(path) ?? ''));
     if (parsed.success) add(loopbackOrigin(parsed.data.build.devUrl), `from ${path}: devUrl`);
   }
 
@@ -331,12 +320,12 @@ export function appAddressCandidates(input: AppAddressInput): AddressCandidate[]
       if (port !== null) add(onPort(port), `from ${path}: server.port`);
     }
     const pkgPath = inUnit(unit, 'package.json');
-    const pkg = PackageJson.safeParse(jsonOf(text(pkgPath) ?? ''));
-    if (pkg.success) {
-      const dev = pkg.data.scripts?.['dev'];
+    const pkg = packageOf(text(pkgPath) ?? '');
+    if (pkg !== null) {
+      const dev = pkg.scripts?.['dev'];
       const port = dev === undefined ? null : devScriptPort(dev);
       if (port !== null) add(onPort(port), `from ${pkgPath}: the dev script`);
-      const deps = { ...pkg.data.dependencies, ...pkg.data.devDependencies };
+      const deps = { ...pkg.dependencies, ...pkg.devDependencies };
       if ('next' in deps) add(onPort(3000), "Next.js's default port", CandidateKind.Guess);
       if ('vite' in deps) add(onPort(5173), "Vite's default port", CandidateKind.Guess);
     }

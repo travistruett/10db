@@ -13,7 +13,6 @@ import {
 } from '@10db/contracts';
 import {
   ActionIcon,
-  Badge,
   Box,
   Button,
   Group,
@@ -34,7 +33,7 @@ import {
   IconListCheck,
   IconPencil,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useActivityRows } from '../../daemon/activity-queries';
 import { useTaskDiscussion } from '../../daemon/chat-queries';
 import { useInbox, usePatchTask } from '../../daemon/queries';
@@ -45,6 +44,7 @@ import { cardOfRun } from '../inbox/task-card-answer';
 import { CARD_LINE_ICON } from './card-line-icon';
 import { ciLine } from './ci-line';
 import { shownStatus } from './column-of';
+import { criteriaToSuggest, SUGGEST_CRITERIA } from './criteria-to-suggest';
 import { parkedDependencyOf } from './parked-dependency';
 import { ExternalLink, PullRequestLink } from './pull-request-link';
 import type { StartNote } from './start-note';
@@ -60,11 +60,14 @@ import {
   type TaskEditScope,
 } from './task-draft';
 import { TaskEditForm } from './task-edit-form';
+import classes from './task-drawer.module.css';
 import { openProblems, taskHeadline, type TaskHeadline } from './task-headline';
 import { ActionAnswer } from './task-now';
 import { taskQuestions } from './task-questions';
 import { taskTimeline } from './task-timeline';
+import { useSuggestedCriteria } from './use-suggested-criteria';
 import { useTaskActions, type TaskAction } from './use-task-actions';
+import { ModalActions } from '../../shell/modal-actions';
 
 const DrawerTab = { Brief: 'brief', Chat: 'chat', Activity: 'activity' } as const;
 type DrawerTab = (typeof DrawerTab)[keyof typeof DrawerTab];
@@ -81,35 +84,30 @@ export interface TaskDrawerProps {
     TaskId,
     Pick<TaskDto, 'title' | 'shortTitle' | 'status' | 'boardColumnId'>
   >;
-  /** The task's workstream, when it has one. */
   readonly workstream?: WorkstreamSummaryDto;
   /** The batch the workstream ships in; its branch, pull request and actions show in the drawer. */
   readonly batch?: BatchDto;
   /** A pass left the task with a cancelled run the drawer doesn't show: Close marks it Done. */
-  readonly closeFinishes?: boolean;
+  readonly closeFinishes: boolean;
   /** Every batch of the project: a CI fix batch finds the root that holds the required checks. */
-  readonly batches?: readonly BatchDto[];
+  readonly batches: readonly BatchDto[];
   /** Every workstream, so the batch knows its members; used for Ship anyway and fix tasks. */
-  readonly workstreams?: readonly WorkstreamSummaryDto[];
-  /**
-   * Whether the project delivers by pull request, the only delivery where a task can run in a
-   * separate copy; the placement control shows only then, and only while the placement is open.
-   */
-  readonly placementEditable?: boolean;
+  readonly workstreams: readonly WorkstreamSummaryDto[];
+  /** Whether a task here can run in a separate copy; the control shows only while the placement is open. */
+  readonly placementEditable: boolean;
   /** The project's gate command, named beside a failed gate's exit code. */
-  readonly gateCommand?: string | null;
-  /** The project's account, whose models the task's own model setting offers; the field shows only with it. */
-  readonly accountId?: AccountId;
-  /** The project's Auto-start setting. */
-  readonly autoStart?: boolean;
+  readonly gateCommand: string | null;
+  /** The project's account, whose models the task's own model setting offers. */
+  readonly accountId: AccountId;
+  readonly autoStart: boolean;
   /** The eval suites the task's change touched, as its card has them. */
   readonly evals?: readonly EvalMarkerDto[];
   /** Starts the task afresh, where the view that holds the drawer can say how the start went. */
   readonly onStart?: () => void;
   /** What a Start asked for has come to, in place of the task's own line. */
-  readonly startNote?: StartNote | null;
+  readonly startNote: StartNote | null;
   /** Cancels the task's run once the builder confirms; the board holds the confirm. */
-  readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
+  readonly onCancelRun: (workstream: WorkstreamSummaryDto) => void;
   /** A queued task's place in line, counting from 1. */
   readonly place?: number;
   /**
@@ -118,14 +116,12 @@ export interface TaskDrawerProps {
    */
   readonly pullRequestBase?: string;
   /**
-   * The project's areas, which give the task's pages their labels. With them, an open task that isn't
-   * running can have its areas changed here; without them, or while it runs, they are only shown.
+   * The project's areas, which give the task's pages their labels. An open task that isn't running can
+   * have its areas changed here; while it runs, they are only shown.
    */
-  readonly projectAreas?: readonly AreaDef[];
-  /** Offers Open Session when a plan's session made the task; without it (a drawer outside the router), nothing. */
-  readonly offersPlanSession?: boolean;
+  readonly projectAreas: readonly AreaDef[];
   /** Opens the Workbench, from a task waiting for the pass that holds Your folder. */
-  readonly onOpenWorkbench?: () => void;
+  readonly onOpenWorkbench: () => void;
   /** Opens the task on the Board, for the drawer opened over another view. */
   readonly onOpenBoard?: () => void;
   readonly onClose: () => void;
@@ -133,7 +129,7 @@ export interface TaskDrawerProps {
 
 /**
  * A task's drawer. Its head stays put: where the task stands, its title, and three tabs. Brief says what to do now
- * and what the task promises; Chat holds what the builder asked about it, from the box at the foot; Activity what
+ * and what must be true when the task is done; Chat holds what the builder asked about it, from the box at the foot; Activity what
  * happened to it. Editing takes the body and the foot over, from the menu.
  */
 export function TaskDrawer({
@@ -142,21 +138,20 @@ export function TaskDrawer({
   peers,
   workstream: listedRun,
   batch,
-  closeFinishes = false,
-  batches = [],
-  workstreams = [],
-  placementEditable = false,
-  gateCommand = null,
+  closeFinishes,
+  batches,
+  workstreams,
+  placementEditable,
+  gateCommand,
   accountId,
-  autoStart = false,
+  autoStart,
   evals = [],
   onStart,
-  startNote = null,
+  startNote,
   onCancelRun,
   place,
   pullRequestBase,
   projectAreas,
-  offersPlanSession = false,
   onOpenWorkbench,
   onOpenBoard,
   onClose,
@@ -171,6 +166,8 @@ export function TaskDrawer({
   const [tab, setTab] = useState<DrawerTab>(DrawerTab.Brief);
   // The form's fields while the builder edits; null while they read.
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  // The form was opened to write the acceptance criteria, so it starts there.
+  const [writing, setWriting] = useState(false);
   const [refused, setRefused] = useState<{
     readonly error: string;
     readonly field: 'landing' | null;
@@ -181,10 +178,7 @@ export function TaskDrawer({
   const scope: TaskEditScope = {
     // Areas are the claims each launch takes, so they change between lanes; the daemon refuses while a
     // run still holds them.
-    areas:
-      projectAreas !== undefined &&
-      task.status === TaskStatus.Open &&
-      task.boardStatus !== BoardStatus.InProgress,
+    areas: task.status === TaskStatus.Open && task.boardStatus !== BoardStatus.InProgress,
     // Once the task has run its batch decides where its pull request lands.
     landing: pullRequestBase !== undefined && task.workstreamId === null,
   };
@@ -240,6 +234,14 @@ export function TaskDrawer({
   const live = run !== undefined && !isTerminal(run.state);
   const editing = draft !== null;
   const chat = useTaskDiscussion(task.id);
+  const suggested = useSuggestedCriteria(task, chat, () => {
+    setTab(DrawerTab.Brief);
+  });
+  // The box at the foot asks, whichever button the question came from.
+  const ask = useRef<(question: string) => void>(null);
+  useEffect(() => {
+    if (criteriaToSuggest.take(task.id)) ask.current?.(SUGGEST_CRITERIA);
+  }, [task.id]);
   // The thread scrolls on its own, so the body gives it all of its room.
   const threadShown = !editing && tab === DrawerTab.Chat && chat !== null;
 
@@ -270,18 +272,20 @@ export function TaskDrawer({
             more={actions.more}
             editing={editing}
             onEdit={() => {
+              setWriting(false);
               setDraft(taskDraftOf(task));
             }}
           />
         </>
       }
       pinned={
-        <Stack gap="sm">
+        <Stack gap="md">
           <Title order={3} size={17} fw={600} lh={1.35} style={{ overflowWrap: 'anywhere' }}>
             {editing ? 'Edit Task' : task.title}
           </Title>
           {editing ? null : (
             <Tabs
+              classNames={{ list: classes['tabs'] ?? '', tab: classes['tab'] ?? '' }}
               value={tab}
               onChange={(value) => {
                 if (isTab(value)) setTab(value);
@@ -294,9 +298,9 @@ export function TaskDrawer({
                   value={DrawerTab.Activity}
                   rightSection={
                     events.length === 0 ? null : (
-                      <Badge size="xs" circle variant="light" color="gray">
+                      <Text span size="xs" c="dimmed">
                         {events.length}
-                      </Badge>
+                      </Text>
                     )
                   }
                 >
@@ -340,7 +344,9 @@ export function TaskDrawer({
               question: card !== null,
               problems: openProblems(run).length > 0,
               waitsOnTasks: (task.unmetDependencies ?? []).length > 0,
+              criteria: task.acceptanceCriteria.length > 0,
             })}
+            askRef={ask}
             chatShown={tab === DrawerTab.Chat}
             onAsk={() => {
               setTab(DrawerTab.Chat);
@@ -361,6 +367,7 @@ export function TaskDrawer({
         <TaskEditForm
           task={task}
           draft={draft}
+          startsAtCriteria={writing}
           scope={scope}
           onChange={(change) => {
             setDraft({ ...draft, ...change });
@@ -387,11 +394,18 @@ export function TaskDrawer({
           gateCommand={gateCommand}
           // Only a pull-request project is given its base, so a batch with a worktree and none is a local copy.
           localCopy={pullRequestBase === undefined}
-          offersPlanSession={offersPlanSession}
           onOpenWorkbench={onOpenWorkbench}
+          suggested={suggested}
+          onSuggest={() => {
+            ask.current?.(SUGGEST_CRITERIA);
+          }}
+          onWrite={() => {
+            setWriting(true);
+            setDraft(taskDraftOf(task));
+          }}
         />
       ) : tab === DrawerTab.Chat ? (
-        <TaskChat task={task} run={run} chat={chat} actions={actions} />
+        <TaskChat task={task} run={run} chat={chat} actions={actions} suggested={suggested} />
       ) : (
         <TaskActivity
           events={events}
@@ -411,7 +425,7 @@ export function TaskDrawer({
         centered
         size="sm"
       >
-        <Group justify="flex-end" gap="sm">
+        <ModalActions>
           <Button
             variant="default"
             onClick={() => {
@@ -429,7 +443,7 @@ export function TaskDrawer({
           >
             Keep Editing
           </Button>
-        </Group>
+        </ModalActions>
       </Modal>
     </SurfaceDrawer>
   );

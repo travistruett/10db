@@ -1,0 +1,48 @@
+/* More: the sections the bottom bar leaves out, as grouped rows a thumb can hit. */
+.page {
+  padding: 4px 16px 24px;
+}
+
+.title {
+  margin: 0;
+  height: 44px;
+  line-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mantine-color-bright);
+}
+
+.group {
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-default);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px 0 14px;
+  color: var(--mantine-color-text);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+.row + .row {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.row:active {
+  background: var(--mantine-color-default-hover);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}
+
+.go {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}

@@ -1,9 +1,8 @@
-import { ProjectDto, WorkstreamDto } from '@10db/contracts';
+import { ProjectDto } from '@10db/contracts';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { daemonUrl, server, TEST_CONNECTION } from '../test/daemon';
-import { workstreamDto } from '../test/fixtures';
 import { createDaemonClient, readJson } from './client';
 
 const client = createDaemonClient(TEST_CONNECTION);
@@ -24,23 +23,6 @@ describe('the daemon client', () => {
       ),
     );
     expect(await readJson(await client.projects.$get(), z.array(ProjectDto))).toEqual([]);
-  });
-
-  it('passes typed query parameters', async () => {
-    const finished = workstreamDto({ state: 'DONE' });
-    server.use(
-      http.get(daemonUrl('/workstreams'), ({ request }) =>
-        HttpResponse.json(
-          new URL(request.url).searchParams.get('active') === 'false' ? [finished] : [],
-        ),
-      ),
-    );
-    expect(
-      await readJson(
-        await client.workstreams.$get({ query: { active: 'false' } }),
-        z.array(WorkstreamDto),
-      ),
-    ).toEqual([finished]);
   });
 
   it('sends typed JSON bodies', async () => {

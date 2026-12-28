@@ -18,14 +18,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { storedBody, type InboxService } from '../inbox';
 import { capStatus } from './cap';
-import {
-  accountFoldKey,
-  capCard,
-  cardFields,
-  refusedCard,
-  rewordedDetail,
-  usageLimitCard,
-} from './cards';
+import { accountFoldKey, capCard, refusedCard, rewordedDetail, usageLimitCard } from './cards';
 import { moveTargets, projectsWithWork } from './moves';
 import { usageLimitEnd, type AccountPause, type AccountPauses, type PauseRequest } from './pauses';
 import { unready } from './readiness';
@@ -106,7 +99,7 @@ export function createAccountRuntime(opts: {
     const item = opts.inbox.flag({
       projectId: project.id,
       workstreamId: null,
-      ...cardFields(card),
+      ...card,
     });
     // A card still open folds this one in. The cards of one account's projects all show the pause in
     // force and the accounts free now, so one raised earlier is rewritten.

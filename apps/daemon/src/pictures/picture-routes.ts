@@ -13,8 +13,6 @@ import {
 } from '@10db/contracts';
 import { areaMatches } from '../guard';
 
-export { pageRouteLoads } from '@10db/contracts';
-
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
 // and "How": which tasks take pictures, of which routes, and which turns are worth one.
 
@@ -127,12 +125,11 @@ export function takesPictures(
   task: Pick<TaskDto, 'areas' | 'passId' | 'workspaceMode'>,
   reported: readonly string[] = [],
   inPicturedCopy = false,
-  changed?: ChangedFiles,
 ): boolean {
   if (task.passId != null) return true;
   return (
     (task.workspaceMode === WorkspaceMode.Shared || inPicturedCopy) &&
-    pictureRoutes(project, task, reported, changed).length > 0
+    pictureRoutes(project, task, reported).length > 0
   );
 }
 

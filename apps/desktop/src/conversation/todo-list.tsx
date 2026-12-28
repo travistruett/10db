@@ -75,7 +75,6 @@ export function TodoList({ steps, working, cardWaiting = false }: TodoListProps)
     <Box
       px="md"
       py={6}
-      data-todo-list
       style={{ flex: 'none', borderTop: '1px solid var(--mantine-color-default-border)' }}
     >
       <UnstyledButton

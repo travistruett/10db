@@ -1,0 +1,49 @@
+.frame {
+  container-type: inline-size;
+}
+
+.facts {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-md);
+  min-width: 0;
+}
+
+.name {
+  flex: none;
+  width: 220px;
+}
+
+.state {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The state goes under the name, in line with its words, and is said whole. */
+@container (max-width: 520px) {
+  .facts {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .name {
+    width: 100%;
+  }
+
+  .state {
+    flex: none;
+    width: 100%;
+    padding-left: 28px;
+  }
+
+  .detail {
+    white-space: normal;
+  }
+}

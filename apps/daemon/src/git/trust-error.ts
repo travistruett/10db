@@ -38,8 +38,6 @@ export type GitTrustDetail =
   | { readonly kind: typeof GitTrustFailure.Config; readonly keys: readonly RefusedKey[] }
   | {
       readonly kind: typeof GitTrustFailure.Moved;
-      readonly pinned: string;
-      readonly found: string;
       /** The checkout as 10db recorded it. */
       readonly pin: CheckoutPin;
       /** The checkout as it was found, which the builder's Trust answer pins if it still holds. */

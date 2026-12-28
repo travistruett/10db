@@ -1,10 +1,10 @@
-import { WorkPlace, type ChatDto } from '@10db/contracts';
+import type { ChatDto } from '@10db/contracts';
 import { Text } from '@mantine/core';
-import { useState, type ReactNode, type RefObject } from 'react';
-import { useChatWork, useChooseWork, type ChoseWork } from '../../daemon/chat-work-queries';
+import type { ReactNode, RefObject } from 'react';
+import { useChatWork, useChooseWork } from '../../daemon/chat-work-queries';
 import { useProjectFolder } from '../../daemon/project-folder-queries';
 import { useProjects } from '../../daemon/queries';
-import { barHidden } from '../sessions/bar-hidden';
+import { useWorkChoiceBar } from '../sessions/use-work-choice-bar';
 import { settledWords, WorkBar } from '../sessions/work-bar';
 
 /**
@@ -32,21 +32,9 @@ export function DockedWorkChoice({
   const folder = useProjectFolder(chat.projectId);
   const projects = useProjects();
   const choose = useChooseWork();
-  const askedAt = chat.work?.askedAt ?? null;
-  // Esc hides the bar until a refused change asks again, which changes `askedAt`.
-  const [hiddenFor, setHiddenFor] = useState<string | null | undefined>(() =>
-    barHidden.get(chat.id),
-  );
-  // What a lost choice said, kept with the question it answered so it never shows under a later one.
-  const [settled, setSettled] = useState<{
-    readonly work: ChoseWork['work'];
-    readonly askedAt: string | null;
-  } | null>(null);
+  const { askedAt, asking, shownSettled: shown, hide, settle } = useWorkChoiceBar(chat);
   const removed =
     projects.data !== undefined && !projects.data.some((project) => project.id === chat.projectId);
-  const asking = chat.work?.place === WorkPlace.Choosing && hiddenFor !== askedAt;
-  const shown =
-    settled !== null && (askedAt === null || settled.askedAt === askedAt) ? settled.work : null;
   if (sealed || removed) return null;
   if (!asking)
     return shown === null ? null : (
@@ -64,8 +52,7 @@ export function DockedWorkChoice({
       settled={shown}
       error={choose.error?.message ?? null}
       onHide={() => {
-        barHidden.set(chat.id, askedAt);
-        setHiddenFor(askedAt);
+        hide();
         input?.current?.focus();
       }}
       onChoose={(place) => {
@@ -73,7 +60,7 @@ export function DockedWorkChoice({
           { chatId: chat.id, place },
           {
             onSuccess: (answer) => {
-              setSettled(answer.chosen ? null : { work: answer.work, askedAt });
+              settle(answer);
               input?.current?.focus();
             },
           },

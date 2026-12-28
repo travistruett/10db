@@ -43,7 +43,12 @@ export function StarterRow({ children }: { readonly children: ReactNode }) {
   return (
     <Box
       mt="md"
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}
+      style={{
+        display: 'grid',
+        // Three across where each still reads as a card, stacked where it would not.
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+        gap: 10,
+      }}
     >
       {children}
     </Box>

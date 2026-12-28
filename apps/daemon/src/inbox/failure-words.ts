@@ -1,4 +1,4 @@
-import { clipText, WorkstreamFailure } from '@10db/contracts';
+import { clipText, WorkstreamFailure, andList } from '@10db/contracts';
 import { CARD_SENTENCE_LIMIT } from './card-words';
 
 /**
@@ -32,14 +32,6 @@ function words(happened: string, note: readonly string[]): FailureWords {
   };
 }
 
-/** "test", "test and migrations", "test, lint and build": names read as a list. */
-function nameList(names: readonly string[]): string {
-  const last = names.at(-1);
-  if (last === undefined) return '';
-  const rest = names.slice(0, -1);
-  return rest.length === 0 ? last : `${rest.join(', ')} and ${last}`;
-}
-
 function andMore(items: readonly string[]): string {
   const [first = '', ...rest] = items;
   return rest.length === 0 ? first : `${first} and ${String(rest.length)} more`;
@@ -71,8 +63,6 @@ const TIMED_OUT = 'The checks ran past their time limit and were stopped';
 export function gateWords(input: {
   readonly exitCode: number | null;
   readonly checks: readonly FailedCheck[];
-  /** The first line of the output that names an error, when one does. */
-  readonly line: string | null;
   /** The lines of the output worth quoting. */
   readonly quote: string;
   /** The gate ran out of time and no check of it had failed. */
@@ -97,8 +87,8 @@ export function gateWords(input: {
       : first === undefined
         ? `The checks failed${exit}.`
         : test.length > 0
-          ? `${String(test.length)} test${test.length === 1 ? '' : 's'} failed in the ${nameList(input.checks.filter((c) => c.tests.length > 0).map((c) => c.name))} check${input.checks.filter((c) => c.tests.length > 0).length === 1 ? '' : 's'}.`
-          : `The ${nameList(input.checks.map((c) => c.name))} check${input.checks.length === 1 ? '' : 's'} failed.`;
+          ? `${String(test.length)} test${test.length === 1 ? '' : 's'} failed in the ${andList(input.checks.filter((c) => c.tests.length > 0).map((c) => c.name))} check${input.checks.filter((c) => c.tests.length > 0).length === 1 ? '' : 's'}.`
+          : `The ${andList(input.checks.map((c) => c.name))} check${input.checks.length === 1 ? '' : 's'} failed.`;
   return words(happened, [
     `The checks failed${exit}. Fix this before anything else.`,
     ...input.checks.map(
@@ -330,10 +320,7 @@ export function couldNotFinishWords(
   /** The question, when it is too long for a card's sentence: the card then shows it whole. */
   readonly question: string | null;
 } {
-  const did =
-    tries === 0
-      ? ''
-      : `10db tried it again ${tries === 1 ? 'once' : tries === 2 ? 'twice' : `${String(tries)} times`} by itself. `;
+  const did = tries === 0 ? '' : `It has run ${String(tries + 1)} times. `;
   const question =
     parked.needs === ParkedNeed.Answer && parked.why.length > CARD_SENTENCE_LIMIT
       ? parked.why

@@ -256,6 +256,7 @@ describe('a planning effort through 10db', () => {
     const dir = join(out.path, 'pairing');
     const exported = await api().post(`/shapes/${shapeId}/export`, PlanExportResult, { dir });
     expect(exported.files).toContain('documents/plan.md');
+    expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain('# Pairing');
     expect(readFileSync(join(dir, 'documents', 'research.md'), 'utf8')).toBe(read('research.md'));
     expect(readFileSync(join(dir, 'documents', 'plan.md'), 'utf8')).toBe(read('plan-2.md'));
   });

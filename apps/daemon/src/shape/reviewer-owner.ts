@@ -1,15 +1,19 @@
 import {
-  ConversationItemKind,
   DeniedBy,
   JudgeKind,
-  parseItemBody,
   TrustSurface,
   type Effort,
   type ProjectId,
   type ShapeId,
 } from '@10db/contracts';
 import { getProject, getShape, listPrecedents, type ConversationRow } from '@10db/db';
-import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
+import {
+  pictureLimitsFor,
+  type ExploreOwnerHooks,
+  type ExploreStart,
+  releaseOnce,
+  runOwnerHooks,
+} from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
@@ -91,14 +95,7 @@ export function reviewerHooks(deps: ReviewerHooksDeps): ExploreOwnerHooks {
             signal: ending.signal,
             observer: start.observer,
           });
-    let released: Promise<void> | null = null;
-    const release = (): Promise<void> => {
-      released ??= (async () => {
-        ending.abort();
-        await prepared?.release();
-      })();
-      return released;
-    };
+    const release = releaseOnce(ending, prepared);
     try {
       const commands = prepared?.commands;
       const access: ShapeAccess = {
@@ -197,42 +194,10 @@ export function reviewerHooks(deps: ReviewerHooksDeps): ExploreOwnerHooks {
   return {
     freshAtContextPct: FRESH_AT_CONTEXT_PCT,
 
-    async spec(conv, start) {
-      try {
-        return await build(conv, start);
-      } catch (error) {
-        // The run fails with the real reason, whichever step of the start threw.
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
-
-    describeModel(conv) {
-      try {
-        return describe(conv).view;
-      } catch (error) {
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
+    ...runOwnerHooks({ runs: deps.runs, describe, build }),
 
     // A run is told what it reads in its first message, so there is nothing to carry over.
     digest: () => '',
     keepsResume: () => false,
-
-    outgoing(_conv, item) {
-      const text =
-        item.kind === ConversationItemKind.Message ? parseItemBody(item.kind, item.body).text : '';
-      return { text, images: [], blocks: [], sent: () => undefined };
-    },
-
-    onTurnEnded(conv, end) {
-      deps.runs.turnEnded(conv, end);
-      return Promise.resolve();
-    },
-
-    onState(conv, to) {
-      deps.runs.stateChanged(conv, to);
-    },
   };
 }

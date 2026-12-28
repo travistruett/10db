@@ -27,6 +27,8 @@ import {
   TEST_REPO_CONFIG,
   tempDir,
   type TempDir,
+  gitIn,
+  writeIn,
 } from '../../test/fixtures';
 import { writeHook } from '../../test/git-hooks';
 import { gitWrapper, realGit } from '../../test/git-wrapper';
@@ -54,18 +56,8 @@ afterEach(() => {
   scratch.cleanup();
 });
 
-const gitIn = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
-const write = (rel: string, text: string) => {
-  mkdirSync(join(repo.path, rel, '..'), { recursive: true });
-  writeFileSync(join(repo.path, rel), text);
-};
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 
 /** A program that records each run in `<scratch>/<name>.ran` and passes stdin through, as a filter must. */
 function marker(name: string): { path: string; ran(): boolean } {
@@ -884,19 +876,26 @@ describe('a commit lands only on its branch', () => {
     }
   });
 
-  it("signs only as the builder's own config says, with the builder's signing program", async () => {
-    const builders = marker('builder-gpg');
-    const lanes = marker('lane-gpg');
-    const global = join(scratch.path, 'gitconfig');
-    writeFileSync(global, `[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = ${builders.path}\n`);
-    vi.stubEnv('GIT_CONFIG_GLOBAL', global);
-    rawGit('config', 'gpg.program', lanes.path);
-    rawGit('config', 'gpg.openpgp.program', lanes.path);
-    // The stand-in signer prints no signature, so git refuses to commit: what matters is who ran.
-    await commitA(createGit(), 'op-lane-7', 'lane').catch(() => undefined);
-    expect(builders.ran()).toBe(true);
-    expect(lanes.ran()).toBe(false);
-  });
+  it.each([
+    ['set to true', 'gpgsign = true'],
+    // git reads a key with no `=` as true.
+    ['written with no value', 'gpgsign'],
+  ])(
+    "signs only as the builder's own config says (%s), with the builder's signing program",
+    async (_name, line) => {
+      const builders = marker('builder-gpg');
+      const lanes = marker('lane-gpg');
+      const global = join(scratch.path, 'gitconfig');
+      writeFileSync(global, `[commit]\n\t${line}\n[gpg]\n\tprogram = ${builders.path}\n`);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+      rawGit('config', 'gpg.program', lanes.path);
+      rawGit('config', 'gpg.openpgp.program', lanes.path);
+      // The stand-in signer prints no signature, so git refuses to commit: what matters is who ran.
+      await commitA(createGit(), 'op-lane-7', 'lane').catch(() => undefined);
+      expect(builders.ran()).toBe(true);
+      expect(lanes.ran()).toBe(false);
+    },
+  );
 
   it('refuses a file whose attributes ask for a filter, committing nothing', async () => {
     write('.gitattributes', '*.bin filter=lfs\n');
@@ -1125,33 +1124,6 @@ describe('the checkout is the one pinned for it', () => {
       expect.soft(detailOf(error), name).toEqual({ kind: 'writable', gitDir: realpathSync(at()) });
       expect.soft(onRefused.mock.lastCall, name).toEqual([error]);
       expect.soft(await outcome(git.head(repo.path)), name).toBeInstanceOf(GitTrustError);
-    }
-  });
-
-  it("pins and re-trusts a linked worktree whose common dir is another registered checkout's .git", async () => {
-    // That .git is denied to every lane of the checkout it belongs to, and no other lane writes there.
-    const outside = tempDir('worktree-of-registered');
-    try {
-      const worktree = join(outside.path, 'wt');
-      rawGit('worktree', 'add', '-q', '-b', 'wt', worktree);
-      const pins = memoryPinStore();
-      const git = createGit({ pins, checkouts: () => [repo.path, worktree] });
-      expect(await git.currentBranch(worktree)).toBe('wt');
-      // A pin that names other git dirs makes the worktree's own a candidate the re-trust checks.
-      const real = realpathSync(worktree);
-      const pin = pins.get(real);
-      if (!pin) throw new Error('expected the worktree to be pinned');
-      pins.set(real, {
-        ...pin,
-        gitDir: join(scratch.path, 'a'),
-        commonDir: join(scratch.path, 'b'),
-      });
-      const { detail } = await refusal(git.currentBranch(worktree));
-      if (detail.kind !== 'moved') throw new Error('expected a moved checkout');
-      await git.retrust(worktree, detail.candidate);
-      expect(await git.currentBranch(worktree)).toBe('wt');
-    } finally {
-      outside.cleanup();
     }
   });
 

@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { alive } from '../../test/orphan-gate';
 import { tempDir, waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { captureLoginEnv, LOGIN_ENV_MARKER, parseEnvBlock } from './index';
@@ -21,15 +22,6 @@ function fakeShell(name: string, body: string): string {
   return path;
 }
 const RUN_LAST_ARG = 'for last; do :; done\nexec /bin/sh -c "$last"';
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 describe('parseEnvBlock', () => {
   it.each([

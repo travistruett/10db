@@ -9,7 +9,6 @@ import { FindingsList, FullReview } from './review-findings';
 
 /** The review that failed a workstream, read from its card; null for any other card. */
 export function reviewRejection(item: InboxItemDto): ReviewCardDetail | null {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const parsed = ReviewCardDetail.safeParse(item.detail?.[REVIEW_CARD_DETAIL]);
   return parsed.success ? parsed.data : null;
 }

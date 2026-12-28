@@ -61,7 +61,6 @@ export class RouterCpuLimitError extends RouterUnreachableError {
 /** The router answered and refused (4xx), in its own words; the API answers 409. */
 export class RouterRefusedError extends DomainError {
   override readonly name = 'RouterRefusedError';
-  /** The router's HTTP status. */
   readonly status: number;
   constructor(status: number, message: string) {
     super('conflict', message);

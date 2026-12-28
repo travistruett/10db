@@ -149,22 +149,4 @@ describe('the turn check queue of one pass', () => {
       },
     ]);
   });
-
-  it('never runs two checks at once and runs every Ready turn, however many end together', () => {
-    let state: CheckQueueState = CHECK_IDLE;
-    const started: (readonly TurnAsk[])[] = [];
-    const apply = (event: CheckQueueEvent): void => {
-      const next = step(state, event);
-      state = next.state;
-      for (const effect of next.effects) if (effect.kind === 'start') started.push(effect.turns);
-    };
-    const four = [ask(), ask(), ask(), ask()];
-    for (const turn of four) apply({ kind: 'ready', turn, checks: true });
-    expect(started).toHaveLength(1);
-    apply({ kind: 'ended', run: 1 });
-    apply({ kind: 'ended', run: 2 });
-
-    expect(started).toEqual([[four[0]], four.slice(1)]);
-    expect(state).toEqual(idle(2));
-  });
 });

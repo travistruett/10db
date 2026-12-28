@@ -24,7 +24,7 @@ import {
   type AreaDraft,
 } from './area-drafts';
 import { AreaRoleFields } from '../settings/area-role-fields';
-import { MONO_INPUT } from './folder-field';
+import { MONO_INPUT } from '../settings/project-fields-state';
 
 export interface AreasFieldProps {
   /** Null while the daemon is still looking at the repository. */
@@ -161,6 +161,7 @@ export function AreasField({ drafts, note, onChange }: AreasFieldProps) {
                 index={index + 1}
                 role={draft.role}
                 route={draft.route}
+                routeError={row?.route}
                 onChange={(next) => {
                   onChange(setRole(drafts, draft.key, next));
                 }}

@@ -1,7 +1,34 @@
-import type { ToolCallView } from '@10db/contracts';
+import { PREVIEW_CHARS, type ToolCallView } from '@10db/contracts';
 
 // Workbench spec §4.3: what a tool call aims at, for a working page's live line ("editing
 // settings/page.tsx"), and the files it writes, which a turn counts as touched.
+
+/** What every kind of tool call view carries, whichever agent made the call. */
+export type Common = Pick<
+  ToolCallView,
+  | 'id'
+  | 'harnessTool'
+  | 'status'
+  | 'startedAt'
+  | 'durationMs'
+  | 'parentId'
+  | 'refusal'
+  | 'deniedBy'
+  | 'limit'
+  | 'soft'
+  | 'failure'
+>;
+
+/** The start of a tool's input as JSON, for a call with no view of its own. */
+export function preview(input: unknown): string {
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(input);
+  } catch {
+    json = undefined;
+  }
+  return (json ?? '').slice(0, PREVIEW_CHARS);
+}
 
 /** A tool call as the live line names it. */
 export interface ToolTarget {

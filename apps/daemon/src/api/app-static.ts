@@ -1,5 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import type { MiddlewareHandler } from 'hono';
 
 /** The page every address without a file of its own gets: the served app routes by itself. */
@@ -17,6 +19,11 @@ const MEDIA_TYPES: Readonly<Record<string, string>> = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
 };
+
+const gzipped = promisify(gzip);
+
+/** The files that shrink when compressed: the rest are pictures and fonts, compressed already. */
+const COMPRESSED = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg', '.map']);
 
 /**
  * What the served app may load. No inline script: the page's one script and the worker are files of its own.
@@ -65,7 +72,8 @@ async function readFileIfPresent(path: string): Promise<Buffer | null> {
  * Serves the built served app (`dist-app/`) for `GET /app/*`: a file the build made, else the app's page for
  * an address the app routes itself (an address with a file extension that is not there is a 404). Hashed files
  * are cached for good; the page and the worker are always asked for again, so a new build reaches the phone.
- * With no build on disk it answers 404.
+ * With no build on disk it answers 404. Text is sent compressed to a browser that takes it: the app is several
+ * megabytes of script, fetched over a phone's connection after every update.
  */
 export function serveApp(dir: string | null): MiddlewareHandler {
   return async (c) => {
@@ -83,7 +91,11 @@ export function serveApp(dir: string | null): MiddlewareHandler {
       ? 'text/html; charset=utf-8'
       : (MEDIA_TYPES[extname(appPath)] ?? 'application/octet-stream');
     const hashed = !isPage && appPath.startsWith('assets/');
-    return c.body(new Uint8Array(body), 200, {
+    const shrinks = isPage || COMPRESSED.has(extname(appPath));
+    const compress = shrinks && /\bgzip\b/.test(c.req.header('accept-encoding') ?? '');
+    return c.body(new Uint8Array(compress ? await gzipped(body) : body), 200, {
+      ...(shrinks ? { vary: 'accept-encoding' } : {}),
+      ...(compress ? { 'content-encoding': 'gzip' } : {}),
       'content-type': type,
       'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
       'content-security-policy': appContentSecurityPolicy(c.req.header('host')),

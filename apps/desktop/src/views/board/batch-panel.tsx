@@ -9,34 +9,17 @@ import {
   WorkstreamState,
   type BatchDto,
   type WorkstreamSummaryDto,
+  andList,
 } from '@10db/contracts';
-import {
-  ActionIcon,
-  Alert,
-  Anchor,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useAbandonBatch, useShipBatch } from '../../daemon/queries';
 import { FAILURE_LABELS } from './batch-labels';
 import { abandonNote } from './batch/abandon-note';
 import { AddFixTask } from './batch/add-fix-task';
+import { CopyName } from './copy-name';
 
 const B = BatchState;
-
-/** `A`, `A and B`, `A, B and C`. */
-function joinNames(names: readonly string[]): string {
-  return names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
-}
 
 export interface BatchPanelProps {
   readonly batch: BatchDto;
@@ -47,12 +30,23 @@ export interface BatchPanelProps {
   /** The batch is a separate copy of a project that delivers locally, not a pull request's worktree. */
   readonly localCopy?: boolean | undefined;
   /** Opens the Workbench, from a Workbench pass's batch. */
-  readonly onOpenWorkbench?: (() => void) | undefined;
+  readonly onOpenWorkbench: () => void;
+}
+
+/** Whether there is anything about a batch besides its branch's name: a folder, a failed ship, or what to do with it. */
+export function batchHasMore(batch: BatchDto): boolean {
+  return (
+    batch.passId != null ||
+    batch.worktreePath !== null ||
+    batch.failure !== null ||
+    batch.state === B.Open ||
+    batch.state === B.Failed
+  );
 }
 
 /**
- * Where a task's work ships: its branch, why a ship failed and what the builder can do about it. The
- * pull request link is on the drawer's status line, beside the CI link, and is not repeated here.
+ * Where a task's work ships, under its branch's name: its folder, why a ship failed and what the builder can do
+ * about it. The pull request opens from the top of the drawer and is not repeated here.
  */
 export function BatchPanel({
   batch,
@@ -104,57 +98,25 @@ export function BatchPanel({
   if (batch.passId != null)
     return (
       <Stack gap="xs" aria-label="Delivery" role="group" align="flex-start">
-        {batch.branch ? <Code>{batch.branch}</Code> : null}
         <Text size="xs" c="dimmed">
           It ships when the UI Workbench pass closes, and is abandoned with it.
         </Text>
-        {onOpenWorkbench ? (
-          <Button size="xs" variant="default" onClick={onOpenWorkbench}>
-            Open UI Workbench
-          </Button>
-        ) : null}
+        <Button size="xs" variant="default" onClick={onOpenWorkbench}>
+          Open UI Workbench
+        </Button>
       </Stack>
     );
 
   return (
     <Stack gap="xs" aria-label="Delivery" role="group">
-      <Group gap="xs" wrap="nowrap">
-        {batch.branch ? (
-          // The branch is a slug of the title; a long one is cut with an ellipsis, whole in its tooltip.
-          <Code
-            title={batch.branch}
-            style={{
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {batch.branch}
-          </Code>
-        ) : null}
-        {path ? (
-          <CopyButton value={path}>
-            {({ copied, copy }) => (
-              <Tooltip label={copied ? 'Copied' : `Copy worktree path: ${path}`} withArrow>
-                <ActionIcon
-                  size="sm"
-                  variant="subtle"
-                  color={copied ? 'green' : 'gray'}
-                  aria-label="Copy worktree path"
-                  onClick={copy}
-                >
-                  {copied ? (
-                    <IconCheck size={16} stroke={1.5} />
-                  ) : (
-                    <IconCopy size={16} stroke={1.5} />
-                  )}
-                </ActionIcon>
-              </Tooltip>
-            )}
-          </CopyButton>
-        ) : null}
-      </Group>
+      {path === null ? null : (
+        <Group gap={4} wrap="nowrap">
+          <Text size="xs" ff="monospace" c="dimmed" truncate title={path}>
+            {path}
+          </Text>
+          <CopyName name={path} what="Worktree Path" />
+        </Group>
+      )}
       {batch.failure ? (
         <Stack gap={2}>
           <Text size="sm" c="red">
@@ -203,7 +165,7 @@ export function BatchPanel({
       ) : null}
       {canShipAnyway && shipsFailed.length > 0 ? (
         <Text size="xs" c="dimmed">
-          {`Ship anyway puts the commits of ${joinNames(shipsFailed)}, which failed, in the pull request.`}
+          {`Ship anyway puts the commits of ${andList(shipsFailed)}, which failed, in the pull request.`}
         </Text>
       ) : null}
       {canAbandon ? (

@@ -30,7 +30,6 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/goals/:goalId' },
   { route: '/goals/:goalId/shape' },
   { route: '/tasks/:taskId/shape' },
-  { route: '/tasks/:taskId/step-plan' },
   { route: '/shapes/:shapeId' },
   // A mock-up the builder dropped into Plan: one file read from the data directory, drawn as an <img>.
   { route: '/shapes/:shapeId/attachments/:attachmentId/image' },
@@ -78,6 +77,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
 
 /** A GET a screen may not read, with why. A route nothing draws is refused as well: less to reach. */
 export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
+  '/actions': 'What can be done in 10db is listed for agents; no screen draws it.',
+  '/actions/:name': 'What can be done in 10db is listed for agents; no screen draws it.',
   '/projects/:projectId/integrations/linear/reads':
     "A saved Linear credential's workspace and viewer are kept to the builder's Settings.",
   '/projects/:projectId/linear/issues':
@@ -94,8 +95,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "Reading a goal's digest moves the goal's last-opened mark, which is a write.",
   '/accounts/:accountId/identity':
     "Reading an account's identity runs a command against the account's login.",
-  '/accounts/:accountId/signin':
-    "The sign-in command is for the builder's own terminal, not for a screen; a screen can't start a sign-in either (POST /accounts/:accountId/connect).",
   '/system':
     'A system check probes the machine and runs commands; ?recheck=1 runs them again on every read.',
   '/workstreams/:id/changes':
@@ -192,7 +191,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/auto-ceiling': 'No screen draws a setting.',
   '/projects/:projectId/precedents': 'No screen draws a setting.',
   '/projects/:projectId/candidates': 'No screen draws what Run next would pick.',
-  '/passes/:passId': 'Only the UI Workbench draws a pass, and it is not a screen.',
   '/passes': 'Only the UI Workbench draws a pass, and it is not a screen.',
   '/pass-turns/:turnId/activity': 'Only the UI Workbench draws a pass, and it is not a screen.',
   '/goals/:goalId/pass-pages': "A goal's pass pages are read from its tasks' commits with git.",
@@ -230,13 +228,10 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/stakeholders/timers': 'No screen draws a setting.',
   '/tasks/:taskId/question-routes': 'No screen draws who answers a task.',
   '/inbox/:id/compose': "A drafted message is for the builder's own window, not for a screen.",
-  '/model-profiles': 'No screen draws a setting.',
   '/kinds': 'No screen draws a setting.',
   '/playbook': 'No screen draws a setting.',
-  '/playbook/move-report': 'No screen draws a setting.',
   '/projects/:projectId/playbook': 'No screen draws a setting.',
   '/judge': 'No screen draws a setting.',
-  '/judge/calls': 'No screen draws a setting.',
   '/judge/calls/page': 'No screen draws a setting.',
   '/judge/decisions': 'No screen draws a setting.',
   '/judge/replay': 'No screen draws a setting.',
@@ -244,7 +239,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/rules/stats': 'No screen draws a setting.',
   '/judge/models': 'No screen draws a setting.',
   '/benchmarks/status': 'No screen draws a benchmark.',
-  '/benchmarks/models': 'No screen draws a benchmark.',
   '/models': 'No screen draws the model list.',
   '/models/picks': 'No screen draws the model list.',
   '/models/measures': 'No screen draws the model list.',
@@ -254,11 +248,9 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/keep-awake': 'No screen draws a setting.',
   '/settings/band-trial': 'No screen draws a setting.',
   '/settings/offsite-backup': 'No screen draws a setting.',
-  '/settings/agent-os': 'No screen draws a setting.',
   '/settings/missing-repos': 'It reads which repository folders are on this Mac, for one notice.',
   '/settings/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/watchpoints': 'No screen draws a setting.',
-  '/projects/:projectId/eval-suggest': "No screen draws the New Eval wizard's suggestion status.",
   '/projects/:projectId/evals/:suiteKey/live/billing':
     "A Run's billing reads an account's key and calls OpenRouter with it; only the 10db app's Run window asks.",
   '/projects/:projectId/eval-markers': 'No screen draws a task marker.',
@@ -284,6 +276,9 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/self-update': 'No screen draws a setting.',
   '/settings/codex-features': 'No screen draws a setting.',
   '/projects/:projectId/knowledge': 'Only the Knowledge view draws it, and it is not a screen.',
+  '/projects/:projectId/parts': 'Only the Knowledge view draws it, and it is not a screen.',
+  '/projects/:projectId/paths': 'Only the Knowledge view draws it, and it is not a screen.',
+  '/projects/:projectId/applies': 'Only the Knowledge view draws it, and it is not a screen.',
   '/radar/runs': 'Only the Radar view draws it, and it is not a screen.',
   '/radar/runs/:id': 'Only the Radar view draws it, and it is not a screen.',
   '/radar/findings/:id': 'Only the Radar view draws it, and it is not a screen.',
@@ -295,6 +290,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/radar/recommendations': 'Only New Topic draws it, and it is not a screen.',
   '/settings/radar': 'No screen draws a setting.',
   '/tasks/:taskId/radar-finding': 'Only the task drawer draws it, and it is not a screen.',
+  '/tasks/:taskId/open-checks': 'Only the task drawer draws it, and it is not a screen.',
   '/tasks/:taskId/ship-together': 'Only the task drawer draws it, and it is not a screen.',
   '/dev-ui/connection': "The dev UI's token is for the app's Open Page, not for a screen.",
   '/decisions/:id/provenance': 'Only the Knowledge view draws it, and it is not a screen.',
@@ -306,12 +302,12 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/tasks/:taskId/discussion':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
+  '/inbox/:id/discussion':
+    "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId/files':
     "A session's files are the builder's own, and no screen Plan draws shows them.",
-  '/second-opinions/:id':
-    "A second opinion is the builder's own brief to another model, and no screen Plan draws shows it.",
   '/chats/:chatId/work':
     "A session's git state reads its checkout, and no screen Plan draws shows it.",
   '/chats/:chatId/changes':

@@ -5,6 +5,11 @@
   padding: 10px 12px 6px;
 }
 
+/* A row lays itself out by its own width, not the window's. */
+.frame {
+  container-type: inline-size;
+}
+
 .row {
   position: relative;
   display: flex;
@@ -27,6 +32,9 @@
 .title {
   flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--mantine-color-text);
   text-decoration: none;
 }
@@ -50,6 +58,12 @@ a.title:hover {
   text-decoration: none;
 }
 
+/* What happened to it: short words, but the criteria a chat suggests can run long. */
+.meta {
+  flex: none;
+  max-width: 60%;
+}
+
 /* Undo waits for the pointer or the keyboard; a touch screen has neither, so it stays there. */
 .undo {
   position: relative;
@@ -66,5 +80,28 @@ a.title:hover {
   .row:hover .undo,
   .row:focus-within .undo {
     opacity: 1;
+  }
+}
+
+/* The title is said whole, and what happened to it goes under it. In the box Undo keeps its place beside it. */
+@container (max-width: 520px) {
+  .row {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .title {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    max-width: 75%;
+  }
+
+  .filed .row {
+    flex-wrap: nowrap;
+    padding-block: 4px;
   }
 }

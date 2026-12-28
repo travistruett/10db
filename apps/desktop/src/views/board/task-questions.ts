@@ -1,4 +1,5 @@
 import { CardLineKind } from './card-line';
+import { SUGGEST_CRITERIA } from './criteria-to-suggest';
 
 /** What the suggested questions go by: the task's headline, and what of the task changes what is worth asking. */
 export interface QuestionInput {
@@ -11,6 +12,8 @@ export interface QuestionInput {
   readonly problems: boolean;
   /** Other tasks hold it up. */
   readonly waitsOnTasks: boolean;
+  /** It says what must be true when it is done. */
+  readonly criteria: boolean;
 }
 
 /** The two or three questions the builder most likely has about a task as it stands now, likeliest first. */
@@ -32,9 +35,11 @@ export function taskQuestions(input: QuestionInput): readonly string[] {
     case CardLineKind.PullRequest:
     case CardLineKind.Passed:
       return ['What should I look at first?', 'What could this break?', 'Is it safe to merge?'];
-    case CardLineKind.Waits:
+    case CardLineKind.Waits: {
+      const said = input.criteria ? 'What did I forget to ask for?' : SUGGEST_CRITERIA;
       return input.waitsOnTasks
-        ? ['What is it waiting for?', 'Could it start now?']
-        : ['What will I see when it’s done?', 'Is anything unclear in it?'];
+        ? ['What is it waiting for?', 'Could it start now?', said]
+        : [said, 'What will I see when it’s done?', 'Is anything unclear in it?'];
+    }
   }
 }

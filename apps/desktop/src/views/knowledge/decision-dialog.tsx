@@ -1,11 +1,10 @@
-import { KnowledgeScope, type KnowledgeTarget, type ProjectViewDto } from '@10db/contracts';
+import type { ProjectViewDto } from '@10db/contracts';
 import { Button, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
 import { FormModal } from '../../shell/form-modal';
-import { TargetSelect } from './target-select';
+import { AppliesToField, newApplies, type Applies } from './applies-to-field';
 
-export interface DecisionFields {
-  readonly target: KnowledgeTarget;
+export interface DecisionFields extends Applies {
   readonly question: string;
   readonly choice: string;
   readonly rationale: string;
@@ -20,6 +19,7 @@ export function DecisionDialog({
   title,
   submitLabel,
   initial,
+  part = null,
   fixedTarget,
   pending,
   error,
@@ -30,6 +30,8 @@ export function DecisionDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: DecisionFields;
+  /** The part a new record starts at; none is the whole project. */
+  readonly part?: string | null;
   /** Where the decision goes, said as a line in place of the scope choice, for a caller that decides it. */
   readonly fixedTarget?: string;
   readonly pending: boolean;
@@ -41,9 +43,17 @@ export function DecisionDialog({
   const [question, setQuestion] = useState(initial?.question ?? '');
   const [choice, setChoice] = useState(initial?.choice ?? '');
   const [rationale, setRationale] = useState(initial?.rationale ?? '');
-  const [target, setTarget] = useState<KnowledgeTarget>(
-    initial?.target ?? { scope: KnowledgeScope.Project, projectId: project.id },
+  const [applies, setApplies] = useState<Applies>(
+    initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
   );
+  const [about, setAbout] = useState('');
+  const written = [question, choice, rationale].map((text) => text.trim());
+  const settle = (): void => {
+    const before = [initial?.question, initial?.choice, initial?.rationale].join(' ');
+    // Asked about once it is whole: a question alone rarely says where its answer applies.
+    if (written.every((text) => text !== '') && written.join(' ') !== before)
+      setAbout(written.join(' '));
+  };
   const [missing, setMissing] = useState(false);
   const submit = (event: SyntheticEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -57,7 +67,7 @@ export function DecisionDialog({
       return;
     }
     setMissing(false);
-    onSubmit({ target, ...fields });
+    onSubmit({ ...applies, ...fields });
   };
   return (
     <FormModal
@@ -86,6 +96,7 @@ export function DecisionDialog({
             onChange={(e) => {
               setQuestion(e.currentTarget.value);
             }}
+            onBlur={settle}
           />
           <TextInput
             label="Choice"
@@ -93,6 +104,7 @@ export function DecisionDialog({
             onChange={(e) => {
               setChoice(e.currentTarget.value);
             }}
+            onBlur={settle}
           />
           <Textarea
             label="Rationale"
@@ -102,9 +114,10 @@ export function DecisionDialog({
             onChange={(e) => {
               setRationale(e.currentTarget.value);
             }}
+            onBlur={settle}
           />
           {fixedTarget === undefined ? (
-            <TargetSelect project={project} value={target} onChange={setTarget} />
+            <AppliesToField project={project} value={applies} onChange={setApplies} about={about} />
           ) : (
             <Text size="xs" c="dimmed">
               {fixedTarget}

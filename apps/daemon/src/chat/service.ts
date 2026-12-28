@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { copyFiles, planningSwitch } from '../shape';
 import {
   ACTIVE_STATES,
+  agentWordsOf,
+  Answerer,
   CHAT_DEFAULT_TITLE,
   ChatTitleSource,
   ConflictError,
@@ -39,6 +41,7 @@ import {
   type ConversationFileId,
   type ConversationId,
   type ConversationItemId,
+  type InboxItemId,
   type ProjectId,
   type ShapeModelOption,
   type TaskId,
@@ -50,6 +53,7 @@ import {
   deleteAppSetting,
   findOpenByFoldKey,
   chatOrigins,
+  cardDiscussion,
   taskDiscussion,
   chatView,
   getChat,
@@ -89,8 +93,7 @@ import {
   planOfChat,
   planWaitingOfChat,
 } from '@10db/db';
-import type { Clock } from '../clock';
-import { keepBuilderMessage, type ExploreEngine, type PastedFile } from '../conversation';
+import { BUSY, keepBuilderMessage, type ExploreEngine, type PastedFile } from '../conversation';
 import type { StateStore } from '../events';
 import { chatWorktreePinKey } from '../git';
 import { withdrawCard } from '../inbox';
@@ -100,7 +103,7 @@ import type { Logger } from '../log';
 import { chatFolder } from './hooks';
 import { forgetAskedFor } from './last-choice';
 import type { ChatWorkService } from './work-service';
-import { discussTask } from './task-discussion';
+import { discussCard, discussTask } from './discussion';
 import { chatWorkCardKey } from './work-card';
 
 // Sessions spec §7.1, §10: a chat's life on the daemon. It is made with its conversation on the
@@ -127,9 +130,7 @@ export class ChatArchiveWarning extends ConflictError {
   }
 }
 
-/** What a message to an archived chat is refused with. */
 export const CHAT_ARCHIVED = 'This session is archived.';
-/** What a message to a sealed chat, whose work moved to a task, is refused with. */
 export const SEALED_NO_MESSAGES =
   'This session’s work moved to a task, so it takes no more messages.';
 /** What a session nested deeper than the panel shows is refused with. */
@@ -180,13 +181,6 @@ function droppedFilesOf(
 /** Matches a panel search returns at a time. */
 const CHAT_SEARCH_PAGE = 30;
 
-const BUSY: ReadonlySet<ConversationState> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
-
 /** The title a chat's first message gives it: its first line cut at a word, or the default for a picture alone. */
 export function firstMessageTitle(text: string): string {
   const line = text.split('\n').find((l) => l.trim() !== '') ?? '';
@@ -200,6 +194,8 @@ export interface ChatMessageInput {
   readonly pictures: readonly PastedFile[];
   /** The chat's dropped files the message is sent with; absent for none. */
   readonly fileIds?: readonly ConversationFileId[];
+  /** The words are 10db's own, whoever asked for them: kept with no agent's mark on them, only a note that one asked. */
+  readonly ours?: true;
 }
 
 export interface ChatService {
@@ -208,6 +204,10 @@ export interface ChatService {
   taskDiscussion(taskId: TaskId): ChatDto | null;
   /** The same chat, made when there is none. It starts no turn and opens no tab. */
   discussTask(taskId: TaskId): ChatDto;
+  /** The chat the builder asks about the Inbox card in; null while there is none open. */
+  cardDiscussion(cardId: InboxItemId): ChatDto | null;
+  /** The same chat, made when there is none, on the account of the card's project. */
+  discussCard(cardId: InboxItemId): ChatDto;
   get(id: ChatId): ChatDto;
   open(): ChatDto[];
   /** The chats nested in this one, oldest first, closed and archived ones included. */
@@ -230,41 +230,39 @@ export interface ChatService {
   /**
    * The chat branch of the message route: the message stored queued, the chat touched, a turn asked for.
    * With `wait`, a turn Your folder keeps out waits for it to free, ahead of any task that hasn't started;
-   * the latest send's choice applies to everything queued.
+   * the latest send's choice applies to everything queued. An agent's message is stored under its mark, and
+   * refused (ForbiddenError) where the session has Full access, as its redo and send-now are.
    */
   send(
     conversationId: ConversationId,
     input: ChatMessageInput,
+    by: Answerer,
     folder?: FolderWhileHeld,
   ): ConversationItemRow;
   /** Stops the turn, or drops what waits for Your folder. */
   stop(conversationId: ConversationId): Promise<void>;
   /** Runs what waits for Your folder now, reading only. Refused with the engine's words when nothing waits. */
-  sendNow(conversationId: ConversationId): void;
+  sendNow(conversationId: ConversationId, by: Answerer): void;
   /**
    * A turn that needs Your folder found it taken as it began: its starters park, and run once the folder can be
    * the chat's, as a blocked Here send's do.
    */
   parkForFolder(chatId: ChatId): void;
-  /** Stops waiting for Your folder: the queue runs reading only. A chat that waits for nothing is left as it is. */
-  stopWaiting(chatId: ChatId): void;
   /** Whether the conversation's message waits for Your folder. */
   waiting(conversationId: ConversationId): boolean;
   /** Stop, then the edited message as the next turn, with its own choice for a folder in use. */
   redo(
     conversationId: ConversationId,
     input: ChatMessageInput,
+    by: Answerer,
     folder?: FolderWhileHeld,
   ): Promise<ConversationItemRow>;
   /**
    * The line that resumes a session after the builder chose where it works, as a system line in the thread (the
    * builder reads `shown`, the agent `text`), and the turn it asks for: held behind the checkout when this session works there and a Board task has it.
+   * `by` is who chose. An agent's isn't sent where the session has Full access by now, and the thread says so.
    */
-  carryOn(chatId: ChatId, text: string, shown: string): void;
-  /** The message stored queued and the chat touched, with no turn asked for: what a Redo posts. */
-  post(conversationId: ConversationId, input: ChatMessageInput): ConversationItemRow;
-  /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
-  seal(chatId: ChatId): Promise<void>;
+  carryOn(chatId: ChatId, text: string, shown: string, by: Answerer): void;
   /**
    * Waits for Your folder on the chat's behalf: each time it can be the chat's, its parked starters run. What
    * Hand Back does for the messages held while the chat was in the builder's terminal.
@@ -284,19 +282,15 @@ export interface ChatServiceDeps {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
   readonly folderHold: FolderHold;
-  readonly clock: Pick<Clock, 'now'>;
   readonly dataDir: string;
   /** Where each plan's folder lives, `<shapesDir>/<plan>`. */
   readonly shapesDir: string;
   readonly log: Logger;
-  readonly now: () => Date;
   /** The models a project's account offers for a conversation, and its default. */
   modelsOf(
     projectId: ProjectId,
     accountId?: AccountId,
   ): { default: string | null; offered: readonly ShapeModelOption[] };
-  /** Whether the agent of the project's account searches the web (`capabilities.webSearch`). */
-  webSearchOf(projectId: ProjectId): boolean;
   /** Removes what the chat's second opinions read from; run when the chat is archived. */
   readonly dropContexts?: (chat: ChatRow) => Promise<void>;
   /** The takeover service, read when a chat is archived (it is made after this service). */
@@ -376,9 +370,9 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     deps.worktrees !== undefined;
   const previewOf = async (chat: ChatRow): Promise<ArchivePreviewDto> => {
     if (!ownsWorktree(chat) || deps.worktrees === undefined)
-      return { worktree: null, branch: chat.branch, uncommitted: [], ignored: [] };
+      return { branch: chat.branch, uncommitted: [], ignored: [] };
     const losses = await deps.worktrees.losses(chat);
-    return { worktree: chat.worktreePath, branch: chat.branch, ...losses };
+    return { branch: chat.branch, ...losses };
   };
   const refuseUnwarned = async (
     chat: ChatRow,
@@ -408,12 +402,14 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     const conv = getConversation(state.db, conversationId);
     return conv.state !== null && BUSY.has(conv.state);
   };
+  // The open session says what the turn runs with; before one opens, what the turn was given as it started.
+  const runningAccess = (conversationId: ConversationId): boolean | null => {
+    const launch = engine.openLaunch(conversationId);
+    return launch === null ? engine.turnAccess(conversationId) : (launch.fullAccess ?? false);
+  };
   // A change is pending while the session that runs the turn was opened with other access than the stored choice.
   const accessPending = (chat: ChatRow): boolean => {
-    // The open session says what the turn runs with; before one opens, what the turn was given as it started.
-    const launch = engine.openLaunch(chat.conversationId);
-    const running =
-      launch === null ? engine.turnAccess(chat.conversationId) : (launch.fullAccess ?? false);
+    const running = runningAccess(chat.conversationId);
     return running !== null && running !== chat.fullAccess;
   };
   const refuseFullAccessChange = (chat: ReturnType<typeof getChat>, on: boolean): void => {
@@ -514,6 +510,13 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     discussTask: (taskId) => dtoOf(discussTask(state, taskId)),
 
+    cardDiscussion(cardId) {
+      const id = cardDiscussion(state.db, cardId);
+      return id === null ? null : dtoOf(id);
+    },
+
+    discussCard: (cardId) => dtoOf(discussCard(state, cardId)),
+
     get: dtoOf,
 
     open: () => {
@@ -598,7 +601,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return {
         default: models.default,
         offered: [...models.offered],
-        webSearch: deps.webSearchOf(projectId),
       };
     },
 
@@ -671,12 +673,12 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return dtoOf(id);
     },
 
-    send(conversationId, input, folder) {
+    send(conversationId, input, by, folder) {
       const chat = requireChat(conversationId);
       refuseArchived(state.db, chat.projectId);
-      const item = post(conversationId, input);
+      const item = post(conversationId, input, by);
       dispatch(chat, conversationId, folder);
-      deps.planHeard?.(conversationId, item.id);
+      if (by === Answerer.Builder) deps.planHeard?.(conversationId, item.id);
       return item;
     },
 
@@ -690,8 +692,9 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       engine.releaseStarts(conversationId);
     },
 
-    sendNow(conversationId) {
+    sendNow(conversationId, by) {
       const chat = requireChat(conversationId);
+      engine.refuseAgent(conversationId, by);
       if (deps.folderHold.waiting(chat.id)) {
         stopWaiting(chat);
         return;
@@ -701,15 +704,11 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     waiting: (conversationId) => deps.folderHold.waiting(requireChat(conversationId).id),
 
-    stopWaiting: (chatId) => {
-      const chat = getChat(state.db, chatId);
-      // The wait may have ended since the builder saw it: there is then nothing to run or to refuse.
-      if (deps.folderHold.waiting(chat.id)) stopWaiting(chat);
-    },
-
-    async redo(conversationId, input, folder) {
+    async redo(conversationId, input, by, folder) {
       const chat = requireChat(conversationId);
       refuseArchived(state.db, chat.projectId);
+      // Before the stop, so a refused redo stops nothing.
+      engine.refuseAgent(conversationId, by);
       if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
       deps.folderHold.cancelWait(chat.id);
       await engine.stop(conversationId);
@@ -717,23 +716,24 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       const wait =
         (folder !== undefined || getChat(state.db, chat.id).fullAccess) && mustWait(chat);
       if (wait) engine.holdStarts(conversationId);
-      const edit = await engine.redo(conversationId, () => post(conversationId, input));
+      const edit = await engine.redo(conversationId, by === Answerer.Agent, () =>
+        post(conversationId, input, by),
+      );
       if (wait) watchFolder(chat);
-      deps.planHeard?.(conversationId, edit.id);
+      if (by === Answerer.Builder) deps.planHeard?.(conversationId, edit.id);
       return edit;
     },
 
-    post: (conversationId, input) => post(conversationId, input),
-
-    carryOn(chatId, text, shown) {
+    carryOn(chatId, text, shown, by) {
       const chat = getChat(state.db, chatId);
-      post(chat.conversationId, { text, mentions: [], pictures: [] }, 'carry_on', shown);
+      post(
+        chat.conversationId,
+        { text, mentions: [], pictures: [], ours: true },
+        by,
+        'carry_on',
+        shown,
+      );
       dispatch(getChat(state.db, chatId), chat.conversationId, FolderWhileHeld.Wait);
-    },
-
-    async seal(chatId) {
-      const chat = getChat(state.db, chatId);
-      await engine.seal(chat.conversationId);
     },
 
     parkForFolder(chatId) {
@@ -808,9 +808,11 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     if (!engine.releaseStarts(chat.conversationId)) engine.sendNow(chat.conversationId);
   }
 
+  /** The message stored queued and the chat touched, with no turn asked for: what a Redo posts. */
   function post(
     conversationId: ConversationId,
     input: ChatMessageInput,
+    by: Answerer,
     purpose?: 'carry_on',
     shown?: string,
   ): ConversationItemRow {
@@ -820,34 +822,45 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     // A sealed chat runs no turn again: a message kept in it would wait for ever.
     if (getConversation(state.db, conversationId).state === ConversationState.Sealed)
       throw new ConflictError(SEALED_NO_MESSAGES);
-    return keepBuilderMessage(input, {
-      limits: {
-        maxChars: TASK_MESSAGE_MAX_CHARS,
-        maxPictures: TASK_MESSAGE_PICTURES_MAX,
-        maxPicturesBytes: TASK_MESSAGE_PICTURES_MAX_BYTES,
+    return keepBuilderMessage(
+      { ...input, by: input.ours === true ? Answerer.Builder : by },
+      {
+        limits: {
+          maxChars: TASK_MESSAGE_MAX_CHARS,
+          maxPictures: TASK_MESSAGE_PICTURES_MAX,
+          maxPicturesBytes: TASK_MESSAGE_PICTURES_MAX_BYTES,
+        },
+        filesDir: join(chatFolder(deps.dataDir, conversationId), 'pictures'),
+        write: (body, files) =>
+          state.write((ctx) => {
+            // A choice already made is not refused its line: the engine leaves one it may not send unsent.
+            if (purpose === undefined) engine.refuseAgent(conversationId, by);
+            const first = !hasItemOfKind(ctx.tx, conversationId, ConversationItemKind.Message);
+            const attached = droppedFilesOf(ctx.tx, conversationId, input.fileIds ?? []);
+            const row = insertItem(ctx, conversationId, {
+              author: ConversationItemAuthor.Builder,
+              kind: ConversationItemKind.Message,
+              body: {
+                text: body,
+                ...(input.mentions.length === 0 ? {} : { mentions: [...input.mentions] }),
+                ...(attached.length === 0 ? {} : { attached }),
+                ...(purpose === undefined ? {} : { purpose }),
+                ...(shown === undefined ? {} : { shown }),
+                ...(input.ours === true && by === Answerer.Agent ? { askedBy: by } : {}),
+              },
+            });
+            insertFiles(ctx, conversationId, row.id, files);
+            if (first && purpose === undefined)
+              setChatTitle(
+                ctx,
+                chat.id,
+                firstMessageTitle(agentWordsOf(body)),
+                ChatTitleSource.Agent,
+              );
+            touchChat(ctx, chat.id, ctx.now);
+            return row;
+          }),
       },
-      filesDir: join(chatFolder(deps.dataDir, conversationId), 'pictures'),
-      write: (body, files) =>
-        state.write((ctx) => {
-          const first = !hasItemOfKind(ctx.tx, conversationId, ConversationItemKind.Message);
-          const attached = droppedFilesOf(ctx.tx, conversationId, input.fileIds ?? []);
-          const row = insertItem(ctx, conversationId, {
-            author: ConversationItemAuthor.Builder,
-            kind: ConversationItemKind.Message,
-            body: {
-              text: body,
-              ...(input.mentions.length === 0 ? {} : { mentions: [...input.mentions] }),
-              ...(attached.length === 0 ? {} : { attached }),
-              ...(purpose === undefined ? {} : { purpose }),
-              ...(shown === undefined ? {} : { shown }),
-            },
-          });
-          insertFiles(ctx, conversationId, row.id, files);
-          if (first && purpose === undefined)
-            setChatTitle(ctx, chat.id, firstMessageTitle(body), ChatTitleSource.Agent);
-          touchChat(ctx, chat.id, ctx.now);
-          return row;
-        }),
-    });
+    );
   }
 }

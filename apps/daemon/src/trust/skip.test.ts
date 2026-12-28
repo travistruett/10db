@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { quotedValue } from './quoted-value';
-import { approvedLine, skipMessage, stoppedBySkip } from './skip';
+import { approvedLine, skipMessage } from './skip';
 
 describe('skipMessage', () => {
   it('names the limit, or carries the reason, and tells the agent to carry on', () => {
@@ -14,16 +14,6 @@ describe('skipMessage', () => {
       .toBe(
         'Skipped: Monitor needs a command to run. Carry on without it and say in your handoff what you skipped.',
       );
-  });
-});
-
-describe('stoppedBySkip', () => {
-  it('stops the turn only when its last call was skipped', () => {
-    const last = { limit: null, reason: 'x' };
-    expect.soft(stoppedBySkip({ lastCallSkipped: true, last, skips: 1 }), 'last call').toBe(true);
-    expect
-      .soft(stoppedBySkip({ lastCallSkipped: false, last, skips: 1 }), 'earlier in the turn')
-      .toBe(false);
   });
 });
 

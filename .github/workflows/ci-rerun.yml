@@ -1,16 +1,17 @@
 name: ci-rerun
 
-# Runs the failed jobs of one run on main again: once for a ci run whose e2e jobs alone failed (ci.yml's
-# rerun-e2e job starts it), up to three times for a build of main that no macOS runner took
-# (release-dry-run.yml's rerun job). A run can't be rerun while it is in progress, and the job that asks is part of it.
+# Runs the failed jobs of one run again: once for a ci run on main that failed (ci.yml's main-red job asks), up to
+# three times for a run with a job no macOS runner took (main-red, ci.yml's rerun-desktop job for a pull request,
+# and the rerun job of release-dry-run.yml and release.yml). A run can't be rerun while it is in progress, and the job
+# that asks is part of it.
 # A green rerun turns the run's conclusion to success, which is what install-app.sh reads
-# (decisions/2026-12-07-main-reruns-failed-e2e-once.md).
+# (decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md).
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: The ci or release-dry-run run on main whose failed jobs run again
+        description: The ci run, the build of main or the release whose failed jobs run again
         required: true
         type: string
 
@@ -22,6 +23,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
+      pull-requests: read
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -29,28 +31,34 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: |
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be a number"; exit 1; }
+          asked=
           # The run may still be finishing. The job's timeout bounds the wait, failed reads included.
           while :; do
             if facts="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
-              --jq '"\(.path) \(.event) \(.head_branch) \(.run_attempt) \(.status) \(.conclusion)"')"; then
-              read -r path event branch attempt status conclusion <<< "$facts"
+              --jq '"\(.path) \(.event) \(.head_branch) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"')"; then
+              read -r path event branch attempt status conclusion sha <<< "$facts"
               case "${path%%@*} $event $branch" in
-                '.github/workflows/ci.yml push main' | '.github/workflows/release-dry-run.yml push main' | \
-                  '.github/workflows/release-dry-run.yml workflow_dispatch main') ;;
-                *) echo "Run $RUN_ID is not ci or a build of main"; exit 1 ;;
+                '.github/workflows/ci.yml push main' | '.github/workflows/ci.yml pull_request '* | \
+                  '.github/workflows/release-dry-run.yml push main' | \
+                  '.github/workflows/release-dry-run.yml workflow_dispatch main' | \
+                  '.github/workflows/release.yml push v'*) ;;
+                *) echo "Run $RUN_ID is not ci, a build of main or a release"; exit 1 ;;
               esac
-              most=1
-              [ "${path%%@*}" != .github/workflows/release-dry-run.yml ] || most=3
-              if [ "$attempt" -gt "$most" ]; then
-                echo "Run $RUN_ID has been rerun $most time(s) already"
+              if [ "$attempt" -gt 3 ]; then
+                echo "Run $RUN_ID has been rerun 3 times already"
+                exit 0
+              fi
+              # Someone else's rerun has its own result to wait for.
+              if [ "$attempt" != "${asked:=$attempt}" ]; then
+                echo "Run $RUN_ID was rerun meanwhile"
                 exit 0
               fi
               [ "$status" != completed ] || break
             fi
             sleep 10
           done
-          # A build of main asks only when a job of it was cancelled for want of a runner.
-          if [ "$conclusion" != failure ] && [ "${path%%@*} $conclusion" != '.github/workflows/release-dry-run.yml cancelled' ]; then
+          # A build asks only when a job of it was cancelled for want of a runner.
+          if [ "$conclusion" != failure ] && { [ "$conclusion" != cancelled ] || [ "${path%%@*}" = .github/workflows/ci.yml ]; }; then
             echo "Run $RUN_ID ended in $conclusion; nothing to rerun"
             exit 0
           fi
@@ -60,6 +68,15 @@ jobs:
               --jq '.workflow_runs[0].id')"
             if [ "$newest" != "$RUN_ID" ]; then
               echo "Run $newest builds a newer commit; nothing to rerun"
+              exit 0
+            fi
+          fi
+          # A pull request keeps one run: a rerun for an older push would cancel the newest push's checks.
+          if [ "$event" = pull_request ]; then
+            newest="$(SHA="$sha" gh api "repos/$GH_REPO/commits/$sha/pulls" \
+              --jq 'any(.[]; .state == "open" and .head.sha == env.SHA)')"
+            if [ "$newest" != true ]; then
+              echo "Run $RUN_ID is not for the newest push of an open pull request; nothing to rerun"
               exit 0
             fi
           fi

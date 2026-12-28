@@ -19,7 +19,6 @@ import { Effort, KnowledgeScope, PrincipleKind } from './states';
 import { SeeScreenInput } from './shape-screens';
 
 // Shape spec: ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md (§5.3, §5.5, §6, §13).
-// Contracts only; the daemon module that runs a conversation comes in later tasks.
 
 const Timestamp = z.iso.datetime();
 
@@ -342,19 +341,6 @@ export const ShapeDto = z.object({
   updatedAt: Timestamp,
 });
 export type ShapeDto = z.infer<typeof ShapeDto>;
-
-/** A model the builder may choose for a conversation (Shape spec §5.1): any model ID the project's account lists. */
-export const ShapeModel = z.string().trim().min(1).max(200);
-
-/**
- * `PUT /shapes/:id/model`: the model ID to run the conversation on, or null for the `plan` role's, and the
- * effort to run it at, or null for the model's own default.
- */
-export const ShapeModelInput = z.strictObject({
-  model: ShapeModel.nullable(),
-  effort: z.enum(Effort).nullable().default(null),
-});
-export type ShapeModelInput = z.infer<typeof ShapeModelInput>;
 
 export const ShapeMessageDto = z.object({
   id: ConversationItemId,

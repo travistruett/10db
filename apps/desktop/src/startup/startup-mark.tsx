@@ -31,7 +31,6 @@ export function StartupMark({ look }: { readonly look: MarkLook }) {
       viewBox="-42 -868.5 2054 1027"
       aria-hidden="true"
       focusable="false"
-      data-look={look}
     >
       <path className={classes['ten']} d={TEN_PATH} />
       {/* A hairline of the whole outline, so "db" holds its place and the wordmark reads centred. */}

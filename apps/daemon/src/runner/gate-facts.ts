@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import { EvidenceKind, type WorkstreamId } from '@10db/contracts';
 import {
   getWorkstreamRow,
@@ -72,16 +73,15 @@ export async function gateFacts(
             await git.filesChangedBetween(input.checkout, input.startHead, head).catch(() => [])
           ).filter((p) => !own.has(p));
   }
-  const candidates =
-    input.scope === 'folder'
-      ? [...new Set([...uncommitted, ...committed])]
-      : input.baseChanged.filter((p) => !own.has(p));
+  // A copy reads neither: other tasks' files reach it only by the base.
+  const candidates = [...new Set([...uncommitted, ...committed])];
   const logs = await Promise.all(input.steps.map(readCapped));
   const { foreign, ownNamed } = namedGateFiles({
     output: [input.tail, ...logs].join('\n'),
     failingTestFiles: input.steps.flatMap((s) => s.tests.map((t) => t.file)),
     foreign: candidates,
     own: input.ownFiles,
+    roots: [input.checkout, await realpath(input.checkout).catch(() => input.checkout)],
   });
   const writer = writerCheck(deps, input, head, new Set(uncommitted));
   const named: GateFileFacts[] = [];
@@ -121,7 +121,6 @@ export async function gateFacts(
     timedOut: input.timedOut,
     named,
     ownNamed,
-    baseChanged: input.baseChanged,
     signature,
     infra,
     infraSeenElsewhere: peers.seen.length > 0,

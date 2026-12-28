@@ -10,8 +10,6 @@ export interface SkipFollowUp {
   readonly taskId: TaskId;
   readonly title: string;
   readonly sourceWorkstreamId: WorkstreamId;
-  readonly sourceBatchId: BatchId | null;
-  readonly startedAt: string | null;
 }
 
 export function insertSkipFollowUp(
@@ -35,8 +33,6 @@ function live(db: DbReader, where: ReturnType<typeof and>): SkipFollowUp[] {
       taskId: schema.skipFollowUps.taskId,
       title: schema.tasks.title,
       sourceWorkstreamId: schema.skipFollowUps.sourceWorkstreamId,
-      sourceBatchId: schema.skipFollowUps.sourceBatchId,
-      startedAt: schema.skipFollowUps.startedAt,
     })
     .from(schema.skipFollowUps)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.skipFollowUps.taskId))

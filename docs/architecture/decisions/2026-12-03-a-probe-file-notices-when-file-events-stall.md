@@ -1,6 +1,7 @@
 # A probe file notices when the system stops delivering file events
 
 - **Date:** 2026-12-03
+- **Amended by:** `decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`, when the card is raised
 
 ## Decision
 

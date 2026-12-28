@@ -121,12 +121,6 @@
   pointer-events: auto;
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-}
-
 /* The chevron says a row opens; it shows on hover or focus, and stays, turned, while the row is open. */
 .rowChevron {
   margin-top: 3px;

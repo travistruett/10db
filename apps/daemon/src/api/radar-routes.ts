@@ -1,4 +1,5 @@
 import type {
+  Answerer,
   FindingDecisionBody,
   FindingDiscussBody,
   FindingNotDoingBody,
@@ -31,7 +32,6 @@ import type {
 
 // Typed from contracts alone: the desktop typechecks the API's types, so this file must not reach the daemon.
 
-/** What the HTTP routes call. */
 export interface RadarRoutes {
   start(body: StartResearchRunBody): ResearchRunDto;
   list(): ResearchRunDto[];
@@ -40,10 +40,12 @@ export interface RadarRoutes {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
+  /** Records a decision the run proposed for the finding. */
   decision(id: ResearchFindingId, body: FindingDecisionBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
+  /** A chat about the whole report; changes no finding. */
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
-  /** Archives a settled one-off check, or brings it back; a 409 names why not. */
+  /** Archives a settled one-off check or brings it back; a 409 names why not. An archived report's open card closes. */
   archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
   /** Names a report; the builder's name replaces the one the run filed. */
   renameRun(id: ResearchRunId, name: string): ResearchRunDto;
@@ -54,7 +56,7 @@ export interface RadarRoutes {
   recommendations(project: ProjectId): Promise<TopicRecommendationsDto>;
   draftTopic(body: StartTopicDraftBody): ResearchTopicDto;
   /** Starts a draft's conversation, once; the topic comes back with its chat. */
-  startTopicConversation(id: ResearchTopicId): ResearchTopicDto;
+  startTopicConversation(id: ResearchTopicId, by: Answerer): ResearchTopicDto;
   patchTopic(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
   saveTopic(id: ResearchTopicId): ResearchTopicDto;
   pauseTopic(id: ResearchTopicId): ResearchTopicDto;

@@ -1,0 +1,28 @@
+.search {
+  width: clamp(96px, 16vw, 200px);
+}
+
+.goal {
+  width: clamp(96px, 20vw, 220px);
+}
+
+/* Too narrow for the three side by side (the intro is the container): the goal filter takes a row of its own, so
+   its choice reads whole. */
+@container (max-width: 600px) {
+  .controls {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .search {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  .goal {
+    order: 1;
+    flex: 1 1 100%;
+    width: auto;
+  }
+}

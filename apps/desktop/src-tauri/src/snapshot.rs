@@ -108,13 +108,3 @@ fn png_bytes(image: &objc2_app_kit::NSImage) -> Option<Vec<u8>> {
         unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &properties) }?;
     Some(data.to_vec())
 }
-
-#[cfg(not(target_os = "macos"))]
-fn platform_snapshot(
-    _platform: &tauri::webview::PlatformWebview,
-    _rect: Rect,
-    _dpr: f64,
-    send: mpsc::Sender<Option<Vec<u8>>>,
-) {
-    let _ = send.send(None);
-}

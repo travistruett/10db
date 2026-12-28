@@ -30,7 +30,6 @@ import {
   type SessionId,
   type TaskId,
   type ToolCallView,
-  type UploadLinearPictureInput,
 } from '@10db/contracts';
 import {
   attachLinearCommentId,
@@ -280,8 +279,6 @@ export interface LinearReporter {
    * 10db picks the move from them and answers the `save_issue` that sets it, the only one the guard lets through.
    */
   reportPost(sessionId: SessionId, input: ReportLinearPostInput): Promise<ReportedPost>;
-  /** `upload_linear_picture`: refused, 10db uploads the pictures itself. */
-  uploadPicture(sessionId: SessionId, input: UploadLinearPictureInput): Promise<{ ok: true }>;
   /**
    * Reads the task's linked Linear issue, its comments and its named relations through the account's own Linear
    * sign-in, in a read-only run, for a lane's brief. Null for a task with no link; a run that can't read says why.
@@ -353,7 +350,6 @@ export interface LinearReporterRuns {
     /** The project's saved Linear key could not be used: its rows hold on `message`, and its account is left as it is. */
     keyUnusable?: true,
   ): void;
-  /** The conversation's turn ended. */
   turnEnded(conv: ConversationRow, end: TurnEnd): void;
   /** The conversation's state changed: settles a run whose session left without a turn end. */
   stateChanged(conv: ConversationRow, to: ConversationState): void;
@@ -380,7 +376,6 @@ export interface LinearReporterDeps {
 export interface ReconciledCheck {
   readonly projectId: ProjectId;
   readonly taskId: TaskId;
-  readonly postId: LinearPostId;
   /** The status and label Linear took for it; null when the issue was left as it is or the check did not run. */
   readonly set: StatusMove | null;
 }
@@ -457,10 +452,9 @@ interface Flight {
   runPickAt: string | null;
   /** Where the run's own conversation items begin: its closing message names the comment ids. */
   readonly afterSeq: number;
-  /** A snapshot run's wait: what the lane's start is waiting on, and where the run's own items begin. */
+  /** A snapshot run's wait: what the lane's start is waiting on. */
   readonly snapshot: {
     readonly resolve: (result: LinearSnapshot) => void;
-    readonly afterSeq: number;
     /**
      * A match run: the brief that says what to look for, and the text of every Linear answer the run read, which
      * is what its answer is checked against. It resolves with the session's raw last message. A start check is a
@@ -539,7 +533,6 @@ export function createLinearReporter(
       deps.onReconciled?.({
         projectId: getTask(state.db, post.taskId).projectId,
         taskId: post.taskId,
-        postId: post.id,
         set,
       });
     } catch (error) {
@@ -915,14 +908,15 @@ export function createLinearReporter(
   };
 
   const timeOut = (flight: Flight): void => {
+    const reason =
+      flight.snapshot === null
+        ? 'the run did not finish within 15 minutes'
+        : 'reading the issue took too long';
     const done = (): void => {
-      settle(
-        flight,
-        flight.snapshot === null
-          ? 'the run did not finish within 15 minutes'
-          : 'reading the issue took too long',
-      );
+      settle(flight, reason);
     };
+    // Set before the stop, which can settle the run from its state change first.
+    flight.error ??= reason;
     // The conversation is stopped first, so what it still sends reaches a run that is over.
     engine.stop(flight.conversationId).then(done, (error: unknown) => {
       log.warn({ err: error, taskId: flight.taskId }, 'a timed-out reporter run did not stop');
@@ -986,12 +980,15 @@ export function createLinearReporter(
       return missing('A Linear update for this task was still running.');
     if (halted()) return missing('10db is shutting down.');
     if (flights.has(taskId)) return missing('A Linear update for this task was running.');
-    const conversationId = deps.conversations.reporterOf(taskId, task.projectId);
-    const afterSeq = lastItems(state.db, conversationId, 1)[0]?.seq ?? -1;
     return await new Promise<LinearSnapshot>((resolve) => {
-      trigger(taskId, task.projectId, [], { resolve, afterSeq, match }, on, signIns);
+      trigger(taskId, task.projectId, [], { resolve, match }, on, signIns);
     });
   };
+
+  const agentTexts = (flight: Flight): string[] =>
+    listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
+      .filter((item) => item.kind === ConversationItemKind.AgentMessage)
+      .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text);
 
   /** What a snapshot run made: the last thing its session said when its turn completed, else why not. */
   const snapshotOf = (
@@ -1002,9 +999,8 @@ export function createLinearReporter(
   ): LinearSnapshot => {
     if (complete) {
       try {
-        const said = listItems(state.db, flight.conversationId, { afterSeq: snapshot.afterSeq })
-          .filter((item) => item.kind === ConversationItemKind.AgentMessage)
-          .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text.trim())
+        const said = agentTexts(flight)
+          .map((text) => text.trim())
           .filter((text) => text !== '');
         const text = said.at(-1);
         // A match run's answer is read by `readMatchAnswer`, against what Linear showed the run.
@@ -1023,11 +1019,7 @@ export function createLinearReporter(
 
   /** The agent's own closing message says Linear answered that it is not signed in (`SIGNED_OUT_LINE`). */
   const saidSignedOut = (flight: Flight): boolean =>
-    listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
-      .filter((item) => item.kind === ConversationItemKind.AgentMessage)
-      .some((item) =>
-        saysSignedOut(parseItemBody(ConversationItemKind.AgentMessage, item.body).text),
-      );
+    agentTexts(flight).some((text) => saysSignedOut(text));
 
   /**
    * What the run's closing message says of the comments the guard let out: the id Linear gave each, which is
@@ -1038,9 +1030,7 @@ export function createLinearReporter(
   const settleWritten = (flight: Flight): void => {
     // 10db's own writes name their ids from Linear's answer; only the agent's carry a closing message.
     if (flight.written.size === 0 || flight.guard?.direct === true) return;
-    const said = listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
-      .filter((item) => item.kind === ConversationItemKind.AgentMessage)
-      .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text);
+    const said = agentTexts(flight);
     const lines = said.flatMap(parseWrittenLines).filter((l) => flight.written.has(l.postId));
     state.write((ctx) => {
       for (const line of lines) {
@@ -1891,8 +1881,6 @@ export function createLinearReporter(
         state.write((ctx) => {
           recordLinearPosts(ctx, [post.id], {
             state: 'recorded',
-            commentIds: [],
-            statusSet: null,
             attachmentUrl: null,
           });
         });
@@ -1968,14 +1956,21 @@ export function createLinearReporter(
         log.warn({ err: error, taskId: flight.taskId }, 'the pictures for a Linear comment failed');
       }
       const text = commentText(body, post, pictures.text);
+      // The upload took time: the builder may have turned updates off, or a second call written this one.
+      // Nothing awaits between this and the record.
+      if (flight.written.has(post.id))
+        throw new ConflictError('That update is already recorded; nothing more is written for it.');
+      if (
+        !pendingLinearPosts(state.db, { taskId: flight.taskId }).some((p) => p.id === post.id) ||
+        reporterBlockedBy(state.db, flight.projectId) !== null
+      )
+        throw new ConflictError('That update is no longer owed, so nothing is written for it.');
       // 10db's own write. The row is recorded first, so a crash or a retry never writes the comment twice; the
       // id is added when Linear answers. Only a certain refusal reopens the row with a try spent; a write Linear
       // may have taken without answering stays recorded.
       state.write((ctx) => {
         recordLinearPosts(ctx, [post.id], {
           state: 'recorded',
-          commentIds: [],
-          statusSet: null,
           attachmentUrl: pictures.attachmentUrl,
         });
       });
@@ -2029,12 +2024,6 @@ export function createLinearReporter(
         refreshCard(flight.projectId);
         return { ok: true, written: 'unknown', why, ...withMove };
       }
-    },
-
-    uploadPicture() {
-      return Promise.reject(
-        new ConflictError('10db uploads the pictures itself; the reporter uploads none.'),
-      );
     },
 
     toolResult(sessionId, result) {
@@ -2110,8 +2099,6 @@ export function createLinearReporter(
           state.write((ctx) => {
             recordLinearPosts(ctx, [wrote], {
               state: 'recorded',
-              commentIds: [],
-              statusSet: null,
               attachmentUrl: flight.attachments.get(wrote) ?? null,
             });
           });

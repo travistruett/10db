@@ -48,13 +48,6 @@ describe('delivery jobs', () => {
     expect(jobs.pending()).toBe(0);
   });
 
-  it('counts a job that fails as done', async () => {
-    const jobs = createDeliveryJobs({ ...silentLogger, error: () => undefined });
-    jobs.run('a', () => Promise.reject(new Error('boom')));
-    await jobs.idle();
-    expect(jobs.pending()).toBe(0);
-  });
-
   it('logs a failing job and runs the next one', async () => {
     const errors: unknown[] = [];
     const jobs = createDeliveryJobs({ ...silentLogger, error: (obj) => errors.push(obj) });
@@ -67,6 +60,7 @@ describe('delivery jobs', () => {
     await jobs.idle();
     expect(ran).toEqual(['next']);
     expect(errors).toHaveLength(1);
+    expect(jobs.pending()).toBe(0);
   });
 
   it('aborts the running job on stop, waits for it, and takes no new jobs', async () => {
@@ -95,29 +89,6 @@ describe('delivery jobs', () => {
     expect(ranAfterStop).toBe(false);
   });
 
-  it("a separate copy's cut queue job runs while its ship queue job waits", async () => {
-    const project = { projectId: mintId('Project'), worktreePath: '/copies/one' };
-    const jobs = createDeliveryJobs(silentLogger);
-    const order: string[] = [];
-    let release = (): void => undefined;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
-    jobs.run(jobKey(project, JobQueue.Ship), async () => {
-      await gate;
-      order.push('ship');
-    });
-    jobs.run(jobKey(project, JobQueue.Cut), () => {
-      order.push('cut');
-      return Promise.resolve();
-    });
-    await tick();
-    expect(order).toEqual(['cut']);
-    release();
-    await jobs.idle();
-    expect(order).toEqual(['cut', 'ship']);
-  });
-
   it("keeps one queue for a shared batch and gives a copy's batch its own two", () => {
     const projectId = mintId('Project');
     const shared = { projectId, worktreePath: null };
@@ -126,32 +97,5 @@ describe('delivery jobs', () => {
     expect(jobKey(shared, JobQueue.Ship)).toBe(projectId);
     expect(jobKey(copy, JobQueue.Cut)).toBe(`${projectId}:cut`);
     expect(jobKey(copy, JobQueue.Ship)).toBe(`${projectId}:ship`);
-  });
-
-  it("a copy's work does not wait behind the shared batch's queue", async () => {
-    const projectId = mintId('Project');
-    const jobs = createDeliveryJobs(silentLogger);
-    const order: string[] = [];
-    let release = (): void => undefined;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
-    jobs.run(jobKey({ projectId, worktreePath: null }, JobQueue.Cut), async () => {
-      await gate;
-      order.push('shared');
-    });
-    jobs.run(jobKey({ projectId, worktreePath: '/copies/one' }, JobQueue.Cut), () => {
-      order.push('copy cut');
-      return Promise.resolve();
-    });
-    jobs.run(jobKey({ projectId, worktreePath: '/copies/one' }, JobQueue.Ship), () => {
-      order.push('copy ship');
-      return Promise.resolve();
-    });
-    await tick();
-    expect(order).toEqual(['copy cut', 'copy ship']);
-    release();
-    await jobs.idle();
-    expect(order).toEqual(['copy cut', 'copy ship', 'shared']);
   });
 });

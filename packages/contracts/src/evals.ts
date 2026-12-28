@@ -42,7 +42,6 @@ export const EvalGateDto = z.object({
 });
 export type EvalGateDto = z.infer<typeof EvalGateDto>;
 
-/** One model's result in one run. */
 export const EvalModelResultDto = z.object({
   /** The model as the run asked for it (a slug or preset). */
   model: z.string(),
@@ -77,7 +76,6 @@ export const EvalRunSummaryDto = z.object({
 });
 export type EvalRunSummaryDto = z.infer<typeof EvalRunSummaryDto>;
 
-/** One run in a suite's trend. */
 export const EvalTrendPointDto = z.object({ passed: z.boolean(), evalChanged: z.boolean() });
 export type EvalTrendPointDto = z.infer<typeof EvalTrendPointDto>;
 
@@ -90,7 +88,7 @@ export const EvalSuiteDto = z.object({
   /** The cases, goldens and gates that define it. */
   definitionPaths: z.array(RepoPath),
   /** Where its results are read from; null when no result file was found. */
-  format: z.enum([EvalResultFormat.GateReport, EvalResultFormat.LanePipeline]).nullable(),
+  format: z.enum(EvalResultFormat).nullable(),
   runCount: z.int().min(0),
   latest: z
     .object({
@@ -127,13 +125,7 @@ export type EvalGap = z.infer<typeof EvalGap>;
 export const EvalGapSource = { Assessed: 'assessed', Found: 'found' } as const;
 export type EvalGapSource = (typeof EvalGapSource)[keyof typeof EvalGapSource];
 
-/** A gap as the page shows it. */
-export const EvalGapDto = z.object({
-  label: z.string().min(1).max(200),
-  where: z.string().min(1).max(300),
-  why: z.string().max(500),
-  source: z.enum([EvalGapSource.Assessed, EvalGapSource.Found]),
-});
+export const EvalGapDto = EvalGap.extend({ source: z.enum(EvalGapSource) });
 export type EvalGapDto = z.infer<typeof EvalGapDto>;
 
 /** The most matches one read of a project's call sites keeps, across all its patterns. */
@@ -174,12 +166,7 @@ export const EvalAssessmentState = {
 export type EvalAssessmentState = (typeof EvalAssessmentState)[keyof typeof EvalAssessmentState];
 
 export const EvalAssessmentDto = z.object({
-  state: z.enum([
-    EvalAssessmentState.Idle,
-    EvalAssessmentState.Assessing,
-    EvalAssessmentState.Failed,
-    EvalAssessmentState.Unavailable,
-  ]),
+  state: z.enum(EvalAssessmentState),
   /** Why the last assessment gave nothing, in a sentence for the builder; null otherwise. */
   reason: z.string().nullable(),
 });
@@ -262,9 +249,6 @@ export const EvalSuiteDetailDto = z.object({
     .object({
       path: RepoPath,
       at: z.iso.datetime(),
-      passed: z.boolean(),
-      /** The dataset's fingerprint, when the format records one. */
-      fingerprint: z.string().nullable(),
       repeat: z.int().min(1).nullable(),
       models: z.array(EvalModelResultDto),
     })
@@ -440,7 +424,6 @@ export const EvalLiveRun = z
   );
 export type EvalLiveRun = z.infer<typeof EvalLiveRun>;
 
-/** One suite as an assessment records it. */
 export const EvalManifestSuite = z.strictObject({
   key: EvalSuiteKey,
   label: z.string().min(1).max(200).optional(),
@@ -449,7 +432,7 @@ export const EvalManifestSuite = z.strictObject({
   coveredPaths: z.array(PathPattern).max(50).default([]),
   /** The free arm that runs in the project's own gate, such as a replay. */
   freeCommand: z.string().min(1).max(300).optional(),
-  /** The paid arm. 10db shows it and never runs it. */
+  /** The paid arm. 10db runs it only when the builder presses Run. */
   liveCommand: z.string().min(1).max(300).optional(),
   /** What the live arm needs, so the builder can run it from 10db; none means no Run. */
   live: EvalLiveRun.optional(),
@@ -550,9 +533,7 @@ export type EvalManifestSource = (typeof EvalManifestSource)[keyof typeof EvalMa
 export const StoredEvalManifest = z.object({
   manifest: EvalManifest,
   /** Who recorded it: a builder's agent, or 10db's own assessment, which only an agent's later one replaces. */
-  source: z
-    .enum([EvalManifestSource.Agent, EvalManifestSource.Auto])
-    .default(EvalManifestSource.Agent),
+  source: z.enum(EvalManifestSource).default(EvalManifestSource.Agent),
   commit: z.string().nullable(),
   assessedAt: z.iso.datetime(),
 });
@@ -573,6 +554,8 @@ export const NewEvalOrigin = {
   Gap: 'gap',
   /** A goal's proposed eval in a Shape plan. */
   PlanEval: 'plan_eval',
+  /** One of the evals 10db suggested, which the builder picked. */
+  Suggestion: 'suggestion',
   /** A suite's drawer: Let 10db Pick Models, which has its live command read its models from an env var. */
   PickModels: 'pick_models',
 } as const;
@@ -592,13 +575,16 @@ const RationaleText = z
   .refine(plainText, 'no control characters other than newlines and tabs');
 
 /** A path the brief names in backticks: one line, and no backtick to end the span early. */
-const BriefPath = RepoPath.refine(
+export const BriefPath = RepoPath.refine(
   (p) => !/[\p{Cc}`]/u.test(p),
   'no control characters or backticks',
 );
 
 /** The most examples the wizard files; more are added by the agent that writes the eval. */
 export const MAX_NEW_EVAL_CASES = 30;
+
+/** The most models one new eval compares. */
+export const MAX_NEW_EVAL_MODELS = 12;
 
 /** Which way a result is judged, in the builder's words. */
 export const EvalCheckKind = { Rule: 'rule', Judge: 'judge', Review: 'review' } as const;
@@ -619,12 +605,23 @@ export type EvalPick = (typeof EvalPick)[keyof typeof EvalPick];
 export const EvalCaseVerdict = { Good: 'good', Bad: 'bad' } as const;
 export type EvalCaseVerdict = (typeof EvalCaseVerdict)[keyof typeof EvalCaseVerdict];
 
-/** One real input, as the builder marked it. Only the builder marks good or bad; a suggestion arrives unmarked. */
-export const EvalCaseInput = z.strictObject({
-  input: RationaleText.min(1).max(1000),
-  verdict: z.enum(EvalCaseVerdict),
-  reason: RationaleText.max(300).default(''),
-});
+/**
+ * One example: what goes in and what a good answer does. It may carry an answer the model really gave, which the
+ * builder, never a model, marks good or bad: those are what an AI judge is checked against.
+ */
+export const EvalCaseInput = z
+  .strictObject({
+    input: RationaleText.min(1).max(1000),
+    expected: RationaleText.min(1).max(600),
+    /** A real answer to this input; empty when the builder has none. */
+    answer: RationaleText.max(2000).default(''),
+    /** The builder's mark of `answer`. */
+    verdict: z.enum(EvalCaseVerdict).nullable().default(null),
+  })
+  .refine(
+    (c) => (c.answer === '') === (c.verdict === null),
+    'a real answer and its mark come together',
+  );
 export type EvalCaseInput = z.output<typeof EvalCaseInput>;
 
 /** A model id as the model list gives it: one line, no backtick. */
@@ -656,7 +653,7 @@ export const NewEvalRequest = z.strictObject({
   execution: RationaleText.default(''),
   /** What a good result looks like, in the builder's words; the wizard's first step. */
   goal: RationaleText.default(''),
-  /** Real examples the builder marked good or bad, each with one line on why. */
+  /** The builder's examples: an input, what a good answer does, and a marked real answer where there is one. */
   cases: z.array(EvalCaseInput).max(MAX_NEW_EVAL_CASES).default([]),
   /** How a result is checked; null when the builder left it to the agent. */
   check: z.enum(EvalCheckKind).nullable().default(null),
@@ -665,7 +662,7 @@ export const NewEvalRequest = z.strictObject({
   /** How often a model must pass; null when not chosen. */
   bar: z.enum(EvalBarChoice).nullable().default(null),
   /** Model ids to compare, each as the project's models list them. */
-  modelIds: z.array(ModelIdText).max(12).default([]),
+  modelIds: z.array(ModelIdText).max(MAX_NEW_EVAL_MODELS).default([]),
   /** The most one run may cost, in dollars; null for no cap. */
   costCapUsd: z.number().min(0).max(10_000).nullable().default(null),
   /** What to do when several models pass; null when not chosen. */
@@ -674,9 +671,7 @@ export const NewEvalRequest = z.strictObject({
   where: z.array(BriefPath).max(20).default([]),
   /** The suite Let 10db Pick Models asks for, so a second click finds the task the first one filed. */
   suiteKey: EvalSuiteKey.optional(),
-  origin: z
-    .enum([NewEvalOrigin.Page, NewEvalOrigin.Gap, NewEvalOrigin.PlanEval, NewEvalOrigin.PickModels])
-    .default('page'),
+  origin: z.enum(NewEvalOrigin).default('page'),
 });
 export type NewEvalBody = z.output<typeof NewEvalRequest>;
 
@@ -687,15 +682,16 @@ const SuggestContext = {
   where: z.array(BriefPath).max(10).default([]),
 };
 
-/** A case as the model is shown it: input and the builder's mark, if any. */
+/** A case as the model is shown it. */
 const SuggestCaseInput = z.strictObject({
   input: RationaleText.max(1000),
-  verdict: z.enum(EvalCaseVerdict).nullable().default(null),
-  reason: RationaleText.max(300).default(''),
+  expected: RationaleText.max(600).default(''),
 });
 
-/** One question to the project's model from the New Eval wizard: no chat, no tool, one answer. */
+/** One question to the project's model about a new eval: no chat, no tool, one answer. */
 export const EvalSuggestRequest = z.discriminatedUnion('kind', [
+  /** Which evals the project is missing, from what 10db finds in it. */
+  z.strictObject({ kind: z.literal('evals') }),
   z.strictObject({ kind: z.literal('tighten'), ...SuggestContext }),
   z.strictObject({
     kind: z.literal('cases'),
@@ -710,19 +706,64 @@ export const EvalSuggestRequest = z.discriminatedUnion('kind', [
 ]);
 export type EvalSuggestRequest = z.output<typeof EvalSuggestRequest>;
 
-/** A proposed example: unmarked, since only the builder says whether a result is good or bad. */
+/** A proposed example, which counts only once the builder takes it. */
 export const EvalSuggestedCase = z.strictObject({
   input: z.string().min(1).max(1000),
+  /** What a good answer to it does, for the builder to correct. */
+  expected: z.string().min(1).max(600),
   /** What makes this input worth testing, in a line. */
   reason: z.string().max(300),
 });
 export type EvalSuggestedCase = z.infer<typeof EvalSuggestedCase>;
+
+/** What in the project a suggested eval rests on. */
+export const EvalEvidenceKind = {
+  /** A model call no eval covers. */
+  Gap: 'gap',
+  /** A commit that fixed something. */
+  Fix: 'fix',
+  /** An open bug on the Board. */
+  Bug: 'bug',
+} as const;
+export type EvalEvidenceKind = (typeof EvalEvidenceKind)[keyof typeof EvalEvidenceKind];
+
+/** One thing 10db found, in the project's own words: never the model's. */
+export const EvalEvidence = z.strictObject({
+  kind: z.enum(EvalEvidenceKind),
+  text: z.string().min(1).max(300),
+  /** Where to look: `path:line`, a short commit or a task's id. */
+  ref: z.string().min(1).max(300),
+});
+export type EvalEvidence = z.infer<typeof EvalEvidence>;
+
+/** The most evals one ask suggests. */
+export const MAX_SUGGESTED_EVALS = 5;
+
+/** An eval the project is missing, drafted far enough to open New Eval filled in. */
+export const EvalProposal = z.strictObject({
+  name: z.string().min(1).max(150),
+  behavior: z.string().min(1).max(600),
+  /** Why this one, in a line. */
+  why: z.string().max(300),
+  evidence: z.array(EvalEvidence).min(1).max(4),
+  /** Tracked paths the behavior lives in. */
+  where: z.array(BriefPath).max(10),
+  check: z.enum(EvalCheckKind),
+  rule: z.string().max(400),
+  cases: z.array(EvalSuggestedCase).max(5),
+});
+export type EvalProposal = z.infer<typeof EvalProposal>;
 
 /** The model's answer, by what was asked; or why there is none. */
 export const EvalSuggestResult = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
     answer: z.discriminatedUnion('kind', [
+      /** Empty when nothing in the project points at an eval worth writing. */
+      z.strictObject({
+        kind: z.literal('evals'),
+        evals: z.array(EvalProposal).max(MAX_SUGGESTED_EVALS),
+      }),
       z.strictObject({ kind: z.literal('tighten'), behavior: z.string().min(1).max(600) }),
       z.strictObject({
         kind: z.literal('cases'),
@@ -744,15 +785,6 @@ export const EvalSuggestResult = z.discriminatedUnion('ok', [
 ]);
 export type EvalSuggestResult = z.infer<typeof EvalSuggestResult>;
 
-/** Whether the project has a model the wizard can ask, and when not, why. */
-export const EvalSuggestStatusDto = z.strictObject({
-  available: z.boolean(),
-  /** Why not, when it is not available; null when it is. */
-  reason: z.string().nullable(),
-});
-export type EvalSuggestStatusDto = z.infer<typeof EvalSuggestStatusDto>;
-
-/** Where a live run is. */
 export const EvalLiveRunState = {
   Running: 'running',
   Passed: 'passed',
@@ -826,19 +858,15 @@ export class EvalLiveRefused extends Error {
 /** One live run of a suite: its state, exit and the output's last lines. */
 export const EvalLiveRunDto = z.object({
   id: EvalLiveRunId,
-  projectId: ProjectId,
   suiteKey: EvalSuiteKey,
   state: z.enum(EvalLiveRunState),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   exitCode: z.number().nullable(),
   tail: z.string(),
-  costShownUsd: z.number().nullable(),
   stopRan: z.boolean(),
   /** Stop was pressed (or the run is being ended) and the run has not settled yet. */
   stopping: z.boolean(),
-  /** The account the run bills; null for a run started before runs named one, or a sweep's step. */
-  accountId: AccountId.nullable(),
   /** That account's label, or null when it is gone. */
   accountLabel: z.string().nullable(),
   /** How the run's spend is counted; null when it bills no account. */
@@ -889,7 +917,6 @@ export type EvalFiledTaskDto = z.infer<typeof EvalFiledTaskDto>;
 
 /** What the confirm window shows before a Run: the command and everything it may touch. */
 export const EvalLivePreviewDto = z.object({
-  suiteKey: EvalSuiteKey,
   /** The suite's name as the manifest gives it; null when it gives none. */
   suiteLabel: z.string().nullable(),
   command: z.string(),
@@ -922,15 +949,6 @@ export const RunEvalLiveBody = z.strictObject({
   capUsd: z.number().positive().max(EVAL_LIVE_MAX_CAP_USD).optional(),
 });
 export type RunEvalLiveBody = z.infer<typeof RunEvalLiveBody>;
-
-/** `eval.live_run_changed`: a live run started, was asked to stop, or ended. */
-export const EvalLiveRunChangedData = z.object({
-  projectId: ProjectId,
-  suiteKey: EvalSuiteKey,
-  runId: EvalLiveRunId,
-  state: z.enum(EvalLiveRunState),
-});
-export type EvalLiveRunChangedData = z.infer<typeof EvalLiveRunChangedData>;
 
 export const EvalSweepKind = { Try: 'try', Cheapest: 'cheapest' } as const;
 export type EvalSweepKind = (typeof EvalSweepKind)[keyof typeof EvalSweepKind];
@@ -992,8 +1010,6 @@ export const EvalSweepDto = z.object({
       runId: EvalLiveRunId.nullable(),
     }),
   ),
-  startedAt: z.string(),
-  endedAt: z.string().nullable(),
 });
 export type EvalSweepDto = z.infer<typeof EvalSweepDto>;
 
@@ -1015,12 +1031,3 @@ export const EvalSwitchBody = z.strictObject({
   slot: z.string().min(1).max(100).nullable(),
 });
 export type EvalSwitchBody = z.infer<typeof EvalSwitchBody>;
-
-/** `eval.sweep_changed`: a sweep started, moved to its next step or ended. */
-export const EvalSweepChangedData = z.object({
-  projectId: ProjectId,
-  suiteKey: EvalSuiteKey,
-  sweepId: EvalSweepId,
-  state: z.enum(EvalSweepState),
-});
-export type EvalSweepChangedData = z.infer<typeof EvalSweepChangedData>;

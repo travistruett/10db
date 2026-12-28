@@ -1,4 +1,4 @@
-import { lstatSync, statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import {
@@ -7,11 +7,11 @@ import {
   McpToolName,
   WHOLE_PROJECT_PAGE,
   type AreaDef,
-  type Delivery,
   type HazardDef,
   type JudgeKind,
   type LimitName,
 } from '@10db/contracts';
+import { isDirectory } from './path-probes';
 import { isOwnFile, isOwnToolResult, pathRefusal, type ProtectedPath } from './account-rules';
 import { commandForms, runCommandStarts, startsWithWords } from './command-forms';
 import { editPathOf, isEditTool } from './edit-path';
@@ -24,6 +24,7 @@ import {
   type JudgedContext,
 } from './judged-rules';
 import { runsInBackground } from './background-loops';
+import { isHereString, SHELL_C_FLAG, SHELLS, shellScripts } from './shell-scripts';
 import { executableTails, FEEDERS } from './wrapped-commands';
 import { gitVerdict } from './git-rules';
 import { passGitCall } from './pass-git';
@@ -45,6 +46,7 @@ import {
   parseShell,
   hidesEnvCommand,
   redirectionSpan,
+  withoutRedirections,
   redirectionHidesCommand,
   stripCommandPrefixes,
   type ShellSegment,
@@ -92,8 +94,6 @@ export interface GuardInput {
      */
     readonly baseBranch: string;
   };
-  /** The project's delivery; absent means local. In pull-request projects only the daemon pushes. */
-  readonly delivery?: Delivery;
   /** Paths the file tools may not touch: the data directory and the default account's sign-in. */
   readonly protectedPaths: readonly ProtectedPath[];
   /**
@@ -205,17 +205,6 @@ const DEPLOY = [
   /^gh release create\b/,
 ];
 const PATH_READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
-/** Programs that read a script from `-c` or from standard input. */
-export const SHELLS: ReadonlySet<string> = new Set([
-  'sh',
-  'bash',
-  'zsh',
-  'dash',
-  'ksh',
-  'csh',
-  'tcsh',
-  'fish',
-]);
 export { stringField };
 
 function claimed(input: GuardInput, kind: ClaimKind, name: string): boolean {
@@ -349,14 +338,6 @@ function holdsGit(directory: string): boolean {
   }
 }
 
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Judges a plain directory followed by one wildcard segment (`dist/*`, `build/*.o`). Nothing is
  * listed or matched: the directory must be inside the repository and hold no `.git` entry, since
@@ -463,51 +444,6 @@ function rmVerdict(
 
 export const shellQuote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
 
-export const SHELL_C_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
-
-/** A here-string word: `<<<`, optionally on a file descriptor, with or without its text attached. */
-const HERE_STRING = /^\d*<<<(.*)$/s;
-
-/** Shell options whose value is the next word (`-o pipefail`, `+O extglob`), alone or ending a cluster. */
-const OPTION_WITH_VALUE = /^[-+][a-zA-Z]*[oO]$/;
-
-/**
- * The word a shell runs after its `-c` flag: the first operand once the options between are
- * skipped, as bash and zsh read them (`bash -c -e 'cmd'`, `sh -c -- 'cmd'`, `bash -c -o x 'cmd'`).
- */
-function commandString(words: readonly string[], flagAt: number): string | undefined {
-  for (let at = flagAt + 1; at < words.length; at += 1) {
-    const word = words[at] ?? '';
-    const span = redirectionSpan(words, at);
-    if (span > 0) {
-      at += span - 1;
-    } else if (word === '--' || word === '-') {
-      return words[at + 1];
-    } else if (OPTION_WITH_VALUE.test(word)) {
-      at += 1;
-    } else if (!/^[-+]./.test(word)) {
-      return word;
-    }
-  }
-  return undefined;
-}
-
-/** The scripts a shell's words hand it: its `-c` command string and every `<<<` here-string. */
-export function shellScripts(words: readonly string[]): string[] {
-  const flag = words.findIndex((w) => SHELL_C_FLAG.test(w));
-  const command = flag === -1 ? undefined : commandString(words, flag);
-  const scripts = command === undefined ? [] : [command];
-  words.forEach((word, at) => {
-    const here = HERE_STRING.exec(word);
-    if (here === null) return;
-    const text = here[1] ?? '';
-    const next = words[at + 1];
-    if (text !== '') scripts.push(text);
-    else if (next !== undefined) scripts.push(next);
-  });
-  return scripts;
-}
-
 /**
  * The shell command lines a command's words run: the words themselves when a shell heads them, and
  * a shell a runner chain runs (`docker compose exec -T backend sh -c '…'`, `uv run bash -c '…'`).
@@ -521,27 +457,13 @@ export function shellLines(words: readonly string[]): string[][] {
   words.forEach((word, at) => {
     if (at === 0 || !SHELLS.has(commandName(word))) return;
     const rest = words.slice(at + 1);
-    const script = rest.some((w) => SHELL_C_FLAG.test(w) || HERE_STRING.test(w));
+    const script = rest.some((w) => SHELL_C_FLAG.test(w) || isHereString(w));
     if (starts.includes(at) || script) lines.push(words.slice(at));
   });
   return lines;
 }
 
 const DIRECTORY_CHANGES: ReadonlySet<string> = new Set(['cd', 'pushd', 'popd']);
-
-/**
- * The words with every redirection and its target dropped, so `pnpm 2>/dev/null add x` reads as
- * `pnpm add x`: the shell removes a redirection before it runs the command, wherever it stands.
- */
-export function withoutRedirections(words: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let i = 0; i < words.length;) {
-    const span = redirectionSpan(words, i);
-    if (span > 0) i += span;
-    else kept.push(words[i++] ?? '');
-  }
-  return kept;
-}
 
 /**
  * The readings of a command's words a matcher must try. The parser keeps no mark of a quoted word,

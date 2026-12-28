@@ -2,16 +2,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MergeBaseResult } from '@10db/contracts';
 import { getWorkstreamRow } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { checkoutOf, commitIn, opened as openedWorld } from '../../test/delivery-worlds';
 import { createBaseUpdates, createLaneBaseMerges, runCommits } from './index';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const signal = new AbortController().signal;
 
 /** One task started in a copy of its own, its batch open. */

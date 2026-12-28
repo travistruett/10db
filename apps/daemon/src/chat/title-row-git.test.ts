@@ -1,11 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ChatDto } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chatWorld, type ChatWorld } from '../../test/chat-world';
 import { FakeGh } from '../../test/fake-gh';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn, writeIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { secretFilesIn } from '../sandbox';
 import { createChatWorkStateReader } from './work-state';
@@ -21,17 +20,6 @@ afterEach(async () => {
   await w.close();
   repo.cleanup();
 });
-
-const gitIn = (dir: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-
-function write(dir: string, rel: string, text: string): void {
-  const file = join(dir, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
 
 /** A project on GitHub, its checkout on `main`, and a session working Here. */
 function setup(): ChatDto {
@@ -70,8 +58,8 @@ function setup(): ChatDto {
 describe('Commit', () => {
   it('refuses a secret file by name and commits nothing', async () => {
     const chat = setup();
-    write(repo.path, '.env.local', 'TOKEN=1\n');
-    write(repo.path, 'src/a.ts', 'a\n');
+    writeIn(repo.path, '.env.local', 'TOKEN=1\n');
+    writeIn(repo.path, 'src/a.ts', 'a\n');
     const before = gitIn(repo.path, 'rev-parse', 'HEAD');
     await expect(
       titleRow.commit(

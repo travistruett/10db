@@ -1,7 +1,8 @@
 import { closeSync, constants, fstatSync, read, realpathSync } from 'node:fs';
-import { lstat, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { existsAsEntry } from '../git';
 import { foldPathCase, realPathOf } from '../guard';
 import { LinkInPathError, openInRoot } from '../sessions';
 import { isDirectoryInside } from './worktree-seed';
@@ -66,7 +67,7 @@ async function copyOne(
   realTo: string,
 ): Promise<boolean> {
   const target = join(input.to, file);
-  const source = (await exists(target)) ? null : openOwnFile(realFrom, file);
+  const source = existsAsEntry(target) ? null : openOwnFile(realFrom, file);
   if (source === null) return false;
   try {
     return (
@@ -133,22 +134,13 @@ async function writeNew(source: OwnFile, target: string, signal: AbortSignal): P
   return true;
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Makes each missing folder above `file` in `to`, one at a time; false when one is a link or not a folder. */
 async function makeParents(to: string, file: string, realTo: string): Promise<boolean> {
   const parts = file.split('/').slice(0, -1);
   let at = to;
   for (const part of parts) {
     at = join(at, part);
-    if (!(await exists(at))) await mkdir(at);
+    if (!existsAsEntry(at)) await mkdir(at);
     if (!(await isDirectoryInside(at, realTo))) return false;
   }
   return isDirectoryInside(dirname(join(to, file)), realTo);

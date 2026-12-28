@@ -25,6 +25,7 @@ import {
 import { browserTools } from '../src/mcp/browser-tools';
 import { createLedgerSweep, systemProcessTable } from '../src/sandbox';
 import { silentLogger } from '../src/log';
+import { laneBrowserSession } from './lane-browser-session';
 import { createTestStore } from '@10db/db';
 
 const STARTED = 'Thu Oct 30 12:00:00 2026';
@@ -179,30 +180,9 @@ function startBrowsers(
 
   const { store, close } = createTestStore(() => new Date());
   closeStore = close;
-  const session: LaneBrowserSession = {
-    sessionId: mintId('Session'),
-    projectId: mintId('Project'),
-    taskId: mintId('Task'),
-    workstreamId: mintId('Workstream'),
-    copy: root,
-    tempDir: root,
-    fileAccess: {
-      checkout: root,
-      home: root,
-      protectedReads: [],
-      readList: [],
-      configDir: root,
-      providerSessionId: null,
-      sandboxTemp: { roots: [root], own: root },
-    },
-    registeredCheckouts: [],
-    loopback: true,
-    docker: false,
-    builderApp: null,
-    runtimeApp: null,
-    copySignIn: null,
+  const session = laneBrowserSession(root, {
     members: () => [{ pid: LANE_PID, startedAt: STARTED, pgid: LANE_PID }],
-  };
+  });
   const openFor = (lane: LaneBrowserSession) => {
     const tools = browserTools({
       state: createStateStore(store, createEventBus()),
@@ -305,7 +285,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
     sessionId: mintId('Session'),
     runtimeApp: runtimeAppOn(b.port),
     copySignIn: {
-      taskId: session.taskId,
+      taskId: mintId('Task'),
       appUrl,
       copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: root, appUrl: null },
     },
@@ -351,7 +331,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
     copySession({
       runtimeApp: runtimeAppOn(a.port, [OTHER_PID], 'b'),
       copySignIn: {
-        taskId: session.taskId,
+        taskId: mintId('Task'),
         appUrl: AppUrl.parse(`http://127.0.0.1:${String(a.port)}`),
         copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: root, appUrl: null },
       },
@@ -423,7 +403,7 @@ it('does not launch with cookies after losing the publisher while waiting for an
     docker: true,
     runtimeApp: runtimeAppOn(b.port, [], 'c', () => Promise.resolve(held)),
     copySignIn: {
-      taskId: session.taskId,
+      taskId: mintId('Task'),
       appUrl,
       copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
     },
@@ -451,7 +431,7 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
       return Promise.resolve(held);
     }),
     copySignIn: {
-      taskId: session.taskId,
+      taskId: mintId('Task'),
       appUrl,
       copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
     },

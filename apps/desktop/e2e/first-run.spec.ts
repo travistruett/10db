@@ -174,6 +174,14 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.getByRole('radio', { name: 'Separate Copies' })).toBeChecked();
   // Copies under Commit Directly land on the base branch, which setup took from the repository.
   await expect(page.locator('input[aria-label="Base Branch"]')).toHaveValue('main');
+  // Setting flaky test files aside is off until a number is saved, and stays saved.
+  const quarantine = page.getByRole('textbox', { name: 'Quarantine Flaky Tests After' });
+  await expect(quarantine).toHaveValue('');
+  await quarantine.fill('3');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(quarantine).toHaveValue('3');
   await page.getByRole('button', { name: 'How Your Folder and Separate Copies Work' }).click();
   await expect(page.getByRole('dialog').getByText('Several copies at once')).toBeVisible();
   await page.getByRole('button', { name: 'Got It' }).click();

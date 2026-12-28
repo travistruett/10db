@@ -1,5 +1,5 @@
 import {
-  requireProjectHarness,
+  projectHarness,
   signInHarnessOf,
   type Provider,
   type ProjectDto,
@@ -13,15 +13,12 @@ export interface AccountAgent {
   readonly harness: Provider;
 }
 
-/**
- * Project work: the kind and the harness the project runs on the account; a kind with no harness is refused
- * with `requireProjectHarness`'s message.
- */
+/** Project work: the kind and the harness the project runs on the account. */
 export function projectAgentOf(
   project: Pick<ProjectDto, 'harnesses'>,
-  account: Pick<AccountRow, 'id' | 'kind' | 'label'>,
+  account: Pick<AccountRow, 'id' | 'kind'>,
 ): AccountAgent {
-  return { kind: account.kind, harness: requireProjectHarness(project, account) };
+  return { kind: account.kind, harness: projectHarness(project, account) };
 }
 
 /** Account errands (sign-in, probe, model refresh, cards): the kind's sign-in harness. */

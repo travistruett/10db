@@ -6,9 +6,9 @@ import {
   type AccountDto,
   type AccountId,
 } from '@10db/contracts';
-import { Badge, Group, Stack, Text, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAccounts } from '../../../daemon/account-queries';
+import { Badge, Button, Group, Stack, Text, Title } from '@mantine/core';
+import { useCallback, useEffect, useRef } from 'react';
+import { useAccounts, useCheckAccountIdentity } from '../../../daemon/account-queries';
 import { useJudgeStatus } from '../../../daemon/judge-queries';
 import { useProjects } from '../../../daemon/queries';
 import { SurfaceDrawer } from '../../../shell/surface-drawer';
@@ -16,16 +16,16 @@ import { ACCOUNT_KIND_LABEL } from '../account-kind-label';
 import { AccountBalance } from './account-balance';
 import { AccountPause } from './account-pause';
 import { ArchiveAccount } from './archive-account';
+import { ConnectAccount } from './connect-account';
 import { EditAccountForm } from './edit-account-form';
 import { IdentityCheck } from './identity-check';
 import { SecretForm } from './secret-form';
-import { SignInSteps } from './sign-in-steps';
 import { TestAccount } from './test-account';
 import { accountUsedBy, harnessLine, usedByText } from './used-by';
 import { UsageByProject } from './usage-by-project';
 
 /** A badge is never cut to its first letters, as the Factory's state badges aren't. */
-const WHOLE_BADGE = {
+export const WHOLE_BADGE = {
   style: { minWidth: 'max-content' },
   styles: { label: { overflow: 'visible', textOverflow: 'clip' } },
 } as const;
@@ -44,20 +44,17 @@ function AccountDrawerBody({
   account,
   onClose,
   onArchived,
-  confirmingArchive,
-  onConfirmingArchiveChange,
 }: {
   readonly account: AccountDto;
-  readonly confirmingArchive: boolean;
-  readonly onConfirmingArchiveChange: (confirming: boolean) => void;
   readonly onClose: () => void;
   readonly onArchived: () => void;
 }) {
-  // Each finished browser sign-in, and each click on the steps' check, asks the identity check to run once.
-  const [checkRequests, setCheckRequests] = useState(0);
+  // Each finished browser sign-in, and each click on the steps' check, runs the identity check once.
+  const check = useCheckAccountIdentity();
+  const { mutate: runCheck } = check;
   const onConnected = useCallback(() => {
-    setCheckRequests((n) => n + 1);
-  }, []);
+    runCheck(account.id);
+  }, [runCheck, account.id]);
   const projects = useProjects();
   const judge = useJudgeStatus();
   const agents = harnessesOf(account.kind).length > 0;
@@ -90,15 +87,19 @@ function AccountDrawerBody({
       <Stack gap="xs">
         <Title order={4}>{sectionTitle(account)}</Title>
         {signInSteps ? (
-          <SignInSteps account={account} onConnected={onConnected} onCheck={onConnected} />
+          <ConnectAccount
+            account={account}
+            onConnected={onConnected}
+            beside={
+              <Button variant="default" onClick={onConnected}>
+                Check Sign-In
+              </Button>
+            }
+          />
         ) : null}
         {needsSecret(account.kind, account.settings) ? <SecretForm account={account} /> : null}
         {agents ? (
-          <IdentityCheck
-            account={account}
-            checkRequests={checkRequests}
-            withButton={!signInSteps}
-          />
+          <IdentityCheck account={account} check={check} withButton={!signInSteps} />
         ) : account.archived ? null : (
           <TestAccount account={account} />
         )}
@@ -118,8 +119,6 @@ function AccountDrawerBody({
           <Stack gap="xs">
             <ArchiveAccount
               account={account}
-              confirming={confirmingArchive}
-              onConfirmingChange={onConfirmingArchiveChange}
               onArchived={() => {
                 onArchived();
                 onClose();
@@ -152,8 +151,6 @@ export function AccountDrawer({
   readonly onArchived?: () => void;
 }) {
   const accounts = useAccounts();
-  // The archive confirmation's open state; the drawer leaves Esc to a modal open over it.
-  const [confirmingArchive, setConfirmingArchive] = useState(false);
   const account = accounts.data?.find((a) => a.id === accountId);
   // The drawer returns focus in its own effect's cleanup, which runs before this effect, so a caller's
   // focus move here wins.
@@ -176,8 +173,6 @@ export function AccountDrawer({
         <AccountDrawerBody
           key={account.id}
           account={account}
-          confirmingArchive={confirmingArchive}
-          onConfirmingArchiveChange={setConfirmingArchive}
           onClose={onClose}
           onArchived={onArchived ?? noop}
         />

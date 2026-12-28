@@ -1,3 +1,4 @@
+import { cutWhole } from '@10db/contracts';
 import { lstatSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { TaskId, WorkstreamId } from '@10db/contracts';
@@ -27,7 +28,6 @@ import { readSharedHandEdits } from './shared-hand-edits';
 // shared files edited by hand are named on the thread and at the head of the message the agent gets,
 // so it keeps them.
 
-/** What a fold of the builder's edits found and kept. */
 export interface HandEditFold {
   readonly kept: KeptWork;
   /** Files the builder changed since the page's last turn. */
@@ -72,7 +72,7 @@ function cutPatches(patches: readonly string[], moreFiles: boolean): string {
     lines: patch
       .split('\n')
       .filter((line) => line !== '')
-      .map((line) => (line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS)}…` : line)),
+      .map((line) => (line.length > LINE_CHARS ? `${cutWhole(line, LINE_CHARS)}…` : line)),
     // A file's patch read to its cap was cut by the read.
     cutByRead: Buffer.byteLength(patch) >= FILE_PATCH_BYTES,
     shown: new Array<string>(),
@@ -134,7 +134,6 @@ function lastWritten(repo: string, path: string): number | undefined {
   return lstatSync(repo, { throwIfNoEntry: false })?.mtimeMs;
 }
 
-/** The thread's notice for a fold. */
 function noticeOf(fold: HandEditFold): string {
   const parts: string[] = [];
   const [only] = fold.byHand;

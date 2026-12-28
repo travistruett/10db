@@ -1,3 +1,4 @@
+import { errorText } from '@10db/contracts';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProjectId, SessionId } from '@10db/contracts';
@@ -97,14 +98,11 @@ interface Entry {
 /** Read through a call: the entry may end, and the daemon close, while a call awaits. */
 const isEnded = (entry: Entry): boolean => entry.end.signal.aborted;
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** The driver as one call sees it: each method also stops when the call's deadline or session ends. */
-function boundTo(driver: LaneDriver, call: AbortSignal): LaneDriver {
+function boundTo(driver: LaneDriver, call: AbortSignal, msLeft: () => number): LaneDriver {
   const joined = (signal: AbortSignal): AbortSignal => AbortSignal.any([signal, call]);
   return {
-    open: (url, viewport, signal) => driver.open(url, viewport, joined(signal)),
+    open: (url, viewport, signal) => driver.open(url, viewport, joined(signal), msLeft),
     snapshot: (signal) => driver.snapshot(joined(signal)),
     act: (input, signal) => driver.act(input, joined(signal)),
     upload: (ref, files, via, signal) => driver.upload(ref, files, via, joined(signal)),
@@ -177,7 +175,7 @@ export function createLaneBrowsers(deps: {
       );
     } catch (error) {
       logger.warn(
-        { sessionId, err: message(error) },
+        { sessionId, err: errorText(error) },
         'the lane browser did not close cleanly; its processes are stopped from its ledger',
       );
     }
@@ -342,7 +340,7 @@ export function createLaneBrowsers(deps: {
       pending.catch(() => undefined);
       if (error instanceof DeadlineError) throw new LaneBrowserError(FETCHING);
       if (signal.aborted) throw new LaneBrowserError('the session ended');
-      throw new LaneBrowserError(`10db's browser could not be fetched: ${message(error)}`);
+      throw new LaneBrowserError(`10db's browser could not be fetched: ${errorText(error)}`);
     }
     if (isClosed() || isEnded(entry)) throw new LaneBrowserError('the session ended');
     const signedIn = await signInFor(entry, session, ledgers.root, signal);
@@ -360,7 +358,7 @@ export function createLaneBrowsers(deps: {
         if (reported.has(failure)) return;
         reported.add(failure);
         logger.warn(
-          { sessionId: session.sessionId, failure, err: message(error) },
+          { sessionId: session.sessionId, failure, err: errorText(error) },
           "could not watch the lane browser's processes",
         );
       },
@@ -424,10 +422,10 @@ export function createLaneBrowsers(deps: {
       await ledger.end();
       await proxy?.close();
       logger.warn(
-        { sessionId: session.sessionId, err: message(error) },
+        { sessionId: session.sessionId, err: errorText(error) },
         'the lane browser did not launch',
       );
-      throw new LaneBrowserError(`the browser could not start: ${message(error)}`);
+      throw new LaneBrowserError(`the browser could not start: ${errorText(error)}`);
     }
     if (made.driver === null) {
       throw new LaneBrowserError('the browser could not start');
@@ -453,6 +451,7 @@ export function createLaneBrowsers(deps: {
     entry: Entry,
     session: LaneBrowserSession,
     call: AbortSignal,
+    msLeft: () => number,
     fn: (driver: LaneDriver, proxy: LaneProxy, notes: string[]) => Promise<T>,
   ): Promise<T> {
     const sessionId = session.sessionId;
@@ -484,7 +483,7 @@ export function createLaneBrowsers(deps: {
       try {
         await running.check();
         if (stopped() || isEnded(entry)) throw new LaneBrowserError('the session ended');
-        const answer = await fn(boundTo(running.driver, call), running.proxy, notes);
+        const answer = await fn(boundTo(running.driver, call, msLeft), running.proxy, notes);
         await running.check();
         if (stopped() || isEnded(entry)) throw new LaneBrowserError('the session ended');
         return answer;
@@ -503,7 +502,7 @@ export function createLaneBrowsers(deps: {
   function asLaneError(error: unknown): LaneBrowserError {
     if (error instanceof LaneBrowserError) return error;
     if (error instanceof DeadlineError) return new LaneBrowserError('timed out');
-    return new LaneBrowserError(message(error));
+    return new LaneBrowserError(errorText(error));
   }
 
   return {
@@ -533,8 +532,11 @@ export function createLaneBrowsers(deps: {
       let settled = false;
       const isSettled = (): boolean => settled;
       // The session's end stops the call in flight as its own deadline does, so the end never waits on it.
+      // Counted from arrival, as the deadline below is: a wait in the queue spends it too.
+      const due = deps.clock.now().getTime() + CALL_DEADLINE_MS;
+      const msLeft = (): number => due - deps.clock.now().getTime();
       const job = enqueue(own, () =>
-        work(own, session, AbortSignal.any([call.signal, own.end.signal]), fn),
+        work(own, session, AbortSignal.any([call.signal, own.end.signal]), msLeft, fn),
       );
       const done = (): void => {
         settled = true;
@@ -558,7 +560,7 @@ export function createLaneBrowsers(deps: {
             own.carry.push(RESTARTED);
             shutBrowser(own, sessionId, 'a call that would not stop').catch((error: unknown) => {
               logger.warn(
-                { sessionId, err: message(error) },
+                { sessionId, err: errorText(error) },
                 'a stuck lane browser was not stopped',
               );
             });

@@ -13,24 +13,21 @@ import { useEffect } from 'react';
 import { fetchRowOf, useInboxRows } from '../daemon/inbox-queries';
 import { useDaemon } from '../daemon/provider';
 import { useInbox } from '../daemon/queries';
-import { ViewBoundary } from '../shell/view-boundary';
 import { AppError } from '../shell/app-error';
+import { appRoutes } from '../routes';
 import { InboxItemId, InboxListState } from '@10db/contracts';
-import { inboxSearch, InboxTab, rememberSelected } from '../views/inbox/inbox-search';
-import { InboxView } from '../views/inbox/inbox-view';
+import { InboxTab, ON_CARD, rememberSelected } from '../views/inbox/inbox-search';
 import { useInOpenChat } from '../views/inbox/open-chat-cards';
 import { ResolvedContent } from '../views/inbox/resolved-content';
-import { openCardDirectly } from './deep-link';
-import { FactoryGlance } from './factory-glance';
+import { SettingsSectionKey } from '../views/settings/sections';
 import { ServedFrame } from './served-frame';
-import { ThisDevice } from './this-device';
 
-/** The phone's place for an address the window has and the phone does not (the Board, a session): back to the Inbox. */
-function NotOnThePhone() {
+/** An address 10db has no page for, such as an old link. */
+function NoSuchPage() {
   return (
     <Stack gap="xs" mt="xl" align="center">
-      <Text>That is in the 10db window on your Mac.</Text>
-      <Link to="/inbox">Back to the Inbox</Link>
+      <Text>10db has no page at that address.</Text>
+      <Link to="/sessions">Go to Sessions</Link>
     </Stack>
   );
 }
@@ -38,7 +35,7 @@ function NotOnThePhone() {
 const rootRoute = createRootRoute({
   component: ServedFrame,
   errorComponent: AppError,
-  notFoundComponent: NotOnThePhone,
+  notFoundComponent: NoSuchPage,
 });
 
 const indexRoute = createRoute({
@@ -46,20 +43,21 @@ const indexRoute = createRoute({
   path: '/',
   beforeLoad: () => {
     // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
-    throw redirect({ to: '/inbox' });
+    throw redirect({ to: '/sessions' });
   },
 });
 
-// The routes keep the window's ids, so the views that read `from: '/inbox'` work unchanged.
-const inboxRoute = createRoute({
+const settingsIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/inbox',
-  validateSearch: inboxSearch,
-  component: () => (
-    <ViewBoundary name="Inbox">
-      <InboxView />
-    </ViewBoundary>
-  ),
+  path: '/settings',
+  beforeLoad: () => {
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
+    throw redirect({
+      to: '/settings/$section',
+      params: { section: SettingsSectionKey.General },
+      state: { phoneList: true },
+    });
+  },
 });
 
 // A notification can outlive the question. Never substitute the first unrelated Open row.
@@ -99,8 +97,8 @@ function NotificationTarget({ id }: { readonly id: InboxItemId }) {
       return;
     }
     rememberSelected(InboxTab.Decisions, row.key);
-    openCardDirectly(id);
-    void navigate({ to: '/inbox', replace: true });
+    // The entry opens on the card, not on the list the bare address shows.
+    void navigate({ to: '/inbox', replace: true, state: ON_CARD });
   }, [current, hidden, id, list, navigate, row]);
 
   const failed = open.error ?? (current ? (list.error ?? list.moreError) : resolved.error);
@@ -129,33 +127,11 @@ function NotificationTarget({ id }: { readonly id: InboxItemId }) {
   );
 }
 
-const factoryRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/factory',
-  component: () => (
-    <ViewBoundary name="Factory">
-      <FactoryGlance />
-    </ViewBoundary>
-  ),
-});
-
-// The window's Settings address, so the phone's one section reads as Settings › This Device.
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/$section',
-  component: () => (
-    <ViewBoundary name="Settings">
-      <ThisDevice />
-    </ViewBoundary>
-  ),
-});
-
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  inboxRoute,
+  settingsIndexRoute,
   inboxCardRoute,
-  factoryRoute,
-  settingsRoute,
+  ...appRoutes(rootRoute),
 ]);
 
 /** The phone's router, under `/app`, where the daemon serves it. */

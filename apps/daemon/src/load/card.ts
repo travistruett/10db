@@ -2,8 +2,8 @@ import { StatusKind } from '@10db/contracts';
 import type { StatusHold } from '../status';
 import { isProgramScanner } from './culprits';
 import type { Culprit, Owner, OverloadNote, OverloadReport } from './guard';
+import type { MemoryReading } from './memory';
 
-export const OVERLOAD_FOLD_KEY = 'machine-overloaded';
 export const DISK_FOLD_KEY = 'machine-disk-low';
 export const MEMORY_FOLD_KEY = 'machine-memory-short';
 
@@ -28,8 +28,10 @@ function whose(owner: Owner): string {
   }
 }
 
-/** The macOS services that follow every file a worktree's installs and test runs touch. */
-const FILE_WATCHERS = /(?:^|\/)(?:mds_stores|mdworker|fseventsd)/;
+/** Spotlight's indexers, which read every file a worktree's installs and test runs write. */
+const SPOTLIGHT = /(?:^|\/)(?:mds_stores|mdworker)/;
+/** The macOS service that tells every app which files changed. It runs with Spotlight off too. */
+const FILE_CHANGES = /(?:^|\/)fseventsd/;
 
 /** The macOS per-program security scan found busy in a sample: the CPU it used and whether its Inbox card is open. */
 export interface ProgramScan {
@@ -44,9 +46,13 @@ function advice(culprits: readonly Culprit[], scan: ProgramScan | null): string 
   const left = culprits.filter((c) => c.owner.kind === 'ended-lane');
   const other = culprits.filter((c) => c.owner.kind === 'other');
   const parts: string[] = [];
-  if (culprits.some((c) => FILE_WATCHERS.test(c.command)))
+  if (culprits.some((c) => FILE_CHANGES.test(c.command)))
     parts.push(
-      'Spotlight and the file-change watcher follow every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
+      'macOS’s file-change service (fseventsd) tells apps about every file that worktrees’ installs and test runs touch. It is not Spotlight, and it runs with Spotlight off. If it is stuck, an Inbox card says how to restart it.',
+    );
+  if (culprits.some((c) => SPOTLIGHT.test(c.command)))
+    parts.push(
+      'Spotlight indexes every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
     );
   if (scan !== null)
     parts.push(
@@ -72,7 +78,7 @@ function friendlyName(culprit: Culprit): string {
   if (isProgramScanner(name)) return 'macOS’s program security scan';
   switch (name) {
     case 'fseventsd':
-      return 'file indexing';
+      return 'macOS’s file-change service';
     case 'mds':
     case 'mds_stores':
       return 'Spotlight';
@@ -114,7 +120,21 @@ export function gigabytes(bytes: number): string {
   return String(Math.floor(bytes / 1_000_000_000));
 }
 
-/** The one card the builder gets while free disk is below the floor. */
+/**
+ * The free space, with the floor only while it is below it: the hold lasts until the floor is cleared by
+ * a margin.
+ */
+export function diskFree(
+  reading: { readonly freeBytes: number; readonly floorBytes: number },
+  where = '',
+): string {
+  const free = `${gigabytes(reading.freeBytes)} GB free${where}`;
+  return reading.freeBytes < reading.floorBytes
+    ? `${free}, below the ${gigabytes(reading.floorBytes)} GB floor`
+    : free;
+}
+
+/** The one card the builder gets while free disk is low. */
 export function diskCard(reading: {
   readonly freeBytes: number;
   readonly floorBytes: number;
@@ -122,21 +142,13 @@ export function diskCard(reading: {
 }): OverloadCard {
   return {
     title: 'Free disk is low, so new tasks are waiting',
-    body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its copy.`,
+    body: `${diskFree(reading, ' on the volume 10db makes worktrees on')}. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its copy.`,
     foldKey: DISK_FOLD_KEY,
   };
 }
 
 /** What is short, in a clause: the sentence of the admission line and the card both say it. */
-export function memoryShortage(
-  reading: {
-    readonly pressure: number | null;
-    readonly engineFreeBytes: number | null;
-    readonly engineTotalBytes: number | null;
-    readonly floorBytes: number;
-  },
-  clearBytes: number,
-): string {
+export function memoryShortage(reading: MemoryReading, clearBytes: number): string {
   const parts: string[] = [];
   // An engine whose whole memory is at or under the floor never holds, so it is never the shortage.
   const engineCounts =
@@ -160,15 +172,7 @@ export function memoryShortage(
 }
 
 /** The one card the builder gets when memory has held new tasks for ten minutes with nothing of 10db's running. */
-export function memoryCard(
-  reading: {
-    readonly pressure: number | null;
-    readonly engineFreeBytes: number | null;
-    readonly engineTotalBytes: number | null;
-    readonly floorBytes: number;
-  },
-  clearBytes: number,
-): OverloadCard {
+export function memoryCard(reading: MemoryReading, clearBytes: number): OverloadCard {
   return {
     title: 'Memory is short, so new tasks are waiting',
     body: `${memoryShortage(reading, clearBytes)}, and nothing of 10db's is running, so quitting apps or stopping containers is what frees it. 10db starts new tasks again by itself when it eases. The Memory Floor in Capacity sets the container engine's limit; 0 turns it off.`,

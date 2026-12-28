@@ -1,4 +1,4 @@
-import { BatchState, WorkstreamState, type BatchId, type WorkstreamId } from '@10db/contracts';
+import { BatchState, type BatchId, type WorkstreamId, LANE_STATES } from '@10db/contracts';
 import {
   getBatch,
   isMergeWaiting,
@@ -6,12 +6,6 @@ import {
   listWorkstreamPlaces,
   type DbReader,
 } from '@10db/db';
-
-const RUNNING: readonly WorkstreamState[] = [
-  WorkstreamState.Starting,
-  WorkstreamState.Running,
-  WorkstreamState.Verifying,
-];
 
 /**
  * Whether a lane, a gate or a ship check of the batch runs in its copy, so its app is not stopped from under it:
@@ -22,12 +16,12 @@ export function batchBusy(db: DbReader, batchId: BatchId): boolean {
   const batch = getBatch(db, batchId);
   if (batch.state === BatchState.Shipping) return true;
   if (batch.state === BatchState.Cutting && !isMergeWaiting(db, batchId)) return true;
-  return listWorkstreamPlaces(db, { batchId, states: RUNNING }).length > 0;
+  return listWorkstreamPlaces(db, { batchId, states: LANE_STATES }).length > 0;
 }
 
 /** How many lanes run and batches cut or ship besides `forRun`: each keeps part of the Mac for itself. */
 export function busyLaneCount(db: DbReader, forRun: WorkstreamId | null): number {
-  const lanes = listWorkstreamPlaces(db, { states: RUNNING }).filter(
+  const lanes = listWorkstreamPlaces(db, { states: LANE_STATES }).filter(
     (place) => place.id !== forRun,
   ).length;
   const batches = listBatchIds(db, [BatchState.Cutting, BatchState.Shipping]);

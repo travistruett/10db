@@ -50,6 +50,9 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/auto-ceiling',
   '/projects/:projectId/candidates',
   '/projects/:projectId/knowledge',
+  '/projects/:projectId/parts',
+  '/projects/:projectId/paths',
+  '/projects/:projectId/applies',
   '/radar/runs',
   '/radar/runs/:id',
   '/radar/findings/:id',
@@ -60,9 +63,9 @@ export const DEV_UI_READS: readonly string[] = [
   '/radar/search',
   '/settings/radar',
   '/tasks/:taskId/radar-finding',
+  '/tasks/:taskId/open-checks',
   '/tasks/:taskId/ship-together',
   '/passes',
-  '/passes/:passId',
   '/pass-turns/:turnId/activity',
   '/shape-measures',
   '/accounts',
@@ -78,13 +81,10 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/archived',
   '/tasks/:taskId/question-routes',
   '/inbox/:id/compose',
-  '/model-profiles',
   '/kinds',
   '/playbook',
-  '/playbook/move-report',
   '/projects/:projectId/playbook',
   '/judge',
-  '/judge/calls',
   '/judge/calls/page',
   '/judge/decisions',
   '/judge/replay',
@@ -92,7 +92,6 @@ export const DEV_UI_READS: readonly string[] = [
   '/rules/stats',
   '/judge/models',
   '/benchmarks/status',
-  '/benchmarks/models',
   '/models',
   '/models/picks',
   '/models/measures',
@@ -104,8 +103,6 @@ export const DEV_UI_READS: readonly string[] = [
   // Settings › Lanes: each handoff arm's share and counts of finished tasks. A database read.
   '/settings/band-trial',
   '/settings/offsite-backup',
-  // A folder path, and how many principles one file in it names.
-  '/settings/agent-os',
   // Project names and folder paths, which the project list already answers.
   '/settings/missing-repos',
   '/settings/watchpoints',
@@ -130,6 +127,8 @@ export const DEV_UI_READS: readonly string[] = [
 
 /** The GETs the dev UI may not make, with why: each writes, runs a command, or hands out a token. */
 export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
+  '/actions': 'What can be done in 10db is listed for agents; no screen draws it.',
+  '/actions/:name': 'What can be done in 10db is listed for agents; no screen draws it.',
   '/projects/:projectId/integrations/linear/reads':
     "A saved Linear credential's workspace and viewer are kept to the builder's app.",
   '/projects/:projectId/linear/issues':
@@ -151,14 +150,11 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/goals/:goalId/digest': "Reading a goal's digest moves its last-opened mark, which is a write.",
   '/accounts/:accountId/identity':
     "Reading an account's identity runs a command against its login.",
-  '/accounts/:accountId/signin': 'The sign-in command is for the builder, in the 10db app.',
   '/system': 'A system check runs commands on the machine.',
   '/github': 'A GitHub status check runs gh on the machine.',
   '/workstreams/:id/changes': "A lane's changes are read by running git in its copy.",
   '/radar/recommendations':
     "Recommendations read the project's manifests with git, which only the 10db app does.",
-  '/projects/:projectId/eval-suggest':
-    "Only the 10db app's New Eval wizard asks whether the project has a model to ask.",
   '/projects/:projectId/evals/:suiteKey/live/billing':
     "A Run's billing reads an account's key and calls OpenRouter with it, which only the 10db app's Run window does.",
   '/projects/:projectId/eval-markers':
@@ -222,10 +218,9 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/chats/search': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/tasks/:taskId/discussion':
     "A chat is the builder's own words to an agent, kept to the 10db app.",
+  '/inbox/:id/discussion': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId/files': "A session's files are the builder's own, kept to the 10db app.",
-  '/second-opinions/:id':
-    "A second opinion is the builder's own brief to another model, kept to the 10db app.",
   '/chats/:chatId/work': "A session's git state reads its checkout, kept to the 10db app.",
   '/chats/:chatId/changes': "A session's changes read its checkout with git, kept to the 10db app.",
   '/chats/:chatId/full-access/preview':

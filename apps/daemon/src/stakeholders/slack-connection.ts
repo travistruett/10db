@@ -20,7 +20,6 @@ export interface SlackConnections {
     detail?: {
       readonly identity?: SlackIdentity;
       readonly error?: string | null;
-      readonly at?: string;
     },
   ): void;
   drop(teamId: string): void;
@@ -29,9 +28,7 @@ export interface SlackConnections {
 
 interface Found {
   readonly state: SlackWorkspaceState;
-  readonly botUserId: string | null;
   readonly botName: string | null;
-  readonly checkedAt: string;
   readonly error: string | null;
 }
 
@@ -53,10 +50,8 @@ export function createSlackConnections(deps: {
     return {
       teamId,
       teamName: workspace.teamName,
-      botUserId: workspace.botUserId ?? last?.botUserId ?? null,
       botName: workspace.botName ?? last?.botName ?? null,
       state: last?.state ?? SlackWorkspaceState.Checking,
-      checkedAt: last?.checkedAt ?? null,
       error: last?.error ?? null,
     };
   }
@@ -74,9 +69,7 @@ export function createSlackConnections(deps: {
       const last = found.get(teamId);
       found.set(teamId, {
         state: next,
-        botUserId: detail.identity?.botUserId ?? last?.botUserId ?? null,
         botName: detail.identity?.botName ?? last?.botName ?? null,
-        checkedAt: detail.at ?? deps.state.now(),
         error: detail.error ?? null,
       });
       if (next !== before)

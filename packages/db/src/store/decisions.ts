@@ -9,7 +9,7 @@ import {
   mintId,
   NotFoundError,
   type DecisionId,
-  type KnowledgeHit,
+  type KnowledgeTags,
   type ProjectId,
   type QuestionCategory,
   type SourceId,
@@ -19,6 +19,7 @@ import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { composed } from './compose';
+import { checkedAt, StoredTags, tagsFor } from './knowledge-tags';
 import type { DbReader, WriteContext } from './store';
 
 export interface NewDecision {
@@ -29,6 +30,8 @@ export interface NewDecision {
   readonly decidedBy: string;
   readonly scope: KnowledgeScope;
   readonly area: string | null;
+  /** What it applies to inside its scope; absent is everything in it, or what a decision it replaces had. */
+  readonly tags?: KnowledgeTags | undefined;
   readonly sourceId: SourceId;
   /** The decision this one replaces; absent or null for a new chain. */
   readonly supersedesId?: DecisionId | null;
@@ -47,7 +50,7 @@ export const decisionStateSql = sql`CASE WHEN d.withdrawn_at IS NOT NULL THEN ${
 
 // Column aliases match DecisionDto, so each row parses as one; the state is derived here, never stored.
 const SELECT_DECISION = sql`
-  SELECT d.id AS id, d.project_id AS projectId, d.scope AS scope, d.area AS area,
+  SELECT d.id AS id, d.project_id AS projectId, d.scope AS scope, d.area AS area, d.tags AS tags,
     d.question AS question, d.choice AS choice, d.rationale AS rationale, d.decided_by AS decidedBy,
     d.supersedes_id AS supersedesId, ${SUCCESSOR} AS supersededById,
     ${decisionStateSql} AS state,
@@ -56,7 +59,17 @@ const SELECT_DECISION = sql`
     d.created_at AS createdAt, d.updated_at AS updatedAt
   FROM decisions d`;
 
+const DecisionRows = DecisionDto.extend({ tags: StoredTags }).array();
+
 export function insertDecision(ctx: WriteContext, input: NewDecision): DecisionId {
+  return insertRow(ctx, input, undefined);
+}
+
+function insertRow(
+  ctx: WriteContext,
+  input: NewDecision,
+  replaced: DecisionDto | undefined,
+): DecisionId {
   const id = mintId('Decision');
   const question = composed(input.question);
   ctx.tx
@@ -64,6 +77,13 @@ export function insertDecision(ctx: WriteContext, input: NewDecision): DecisionI
     .values({
       id,
       ...input,
+      tags: tagsFor(input, input.tags, replaced),
+      tagsCheckedAt: checkedAt(
+        ctx,
+        input,
+        input.tags,
+        replaced && getDecision(ctx.tx, replaced.id),
+      ),
       question,
       choice: composed(input.choice),
       rationale: composed(input.rationale),
@@ -95,7 +115,7 @@ export function getDecision(db: DbReader, id: DecisionId): DecisionRow {
 
 /** One decision with its derived state and the decision that replaced it. */
 export function getDecisionDto(db: DbReader, id: DecisionId): DecisionDto {
-  const row = DecisionDto.array().parse(db.all(sql`${SELECT_DECISION} WHERE d.id = ${id}`))[0];
+  const row = DecisionRows.parse(db.all(sql`${SELECT_DECISION} WHERE d.id = ${id}`))[0];
   if (!row) throw new NotFoundError('decision', id);
   return row;
 }
@@ -138,8 +158,6 @@ function currentOne(db: DbReader, id: DecisionId): string {
 
 export interface DecisionFilter {
   readonly projectId: ProjectId;
-  readonly scope?: KnowledgeScope;
-  readonly area?: string;
   /** Also superseded and withdrawn decisions. */
   readonly history?: boolean;
   /** Only these, in this order. */
@@ -150,8 +168,6 @@ export interface DecisionFilter {
 export function listDecisions(db: DbReader, filter: DecisionFilter): DecisionDto[] {
   if (filter.ids?.length === 0) return [];
   const where: SQL[] = [sql`(d.project_id = ${filter.projectId} OR d.project_id IS NULL)`];
-  if (filter.scope) where.push(sql`d.scope = ${filter.scope}`);
-  if (filter.area) where.push(sql`d.area = ${filter.area}`);
   if (!filter.history) where.push(currentDecisionSql);
   if (filter.ids)
     where.push(
@@ -160,7 +176,7 @@ export function listDecisions(db: DbReader, filter: DecisionFilter): DecisionDto
         sql`, `,
       )})`,
     );
-  const rows = DecisionDto.array().parse(
+  const rows = DecisionRows.parse(
     db.all(sql`${SELECT_DECISION} WHERE ${sql.join(where, sql` AND `)} ORDER BY d.id DESC`),
   );
   const ids = filter.ids;
@@ -183,7 +199,7 @@ export function supersedeDecision(
     throw new ConflictError(
       `Decision ${id} is ${old.state}; only a current decision can be superseded${currentOne(ctx.tx, id)}`,
     );
-  return insertDecision(ctx, { ...input, supersedesId: id });
+  return insertRow(ctx, { ...input, supersedesId: id }, old);
 }
 
 /**
@@ -235,6 +251,8 @@ export interface DecidedQuestion {
   readonly decisionId: DecisionId;
   readonly decidedAt: string;
   readonly current: boolean;
+  /** Whether it names folders or files of the project, so that it speaks only for them. */
+  readonly namesParts: boolean;
   readonly sourceKind: SourceKind;
   readonly card: Pick<
     typeof schema.inboxItems.$inferSelect,
@@ -269,6 +287,7 @@ export function decidedQuestions(
       decisionId: d.id,
       decidedAt: d.createdAt,
       current: sql<boolean>`${currentDecisionSql}`.mapWith(Boolean),
+      namesParts: sql<boolean>`json_array_length(${d.tags}, '$.parts') > 0`.mapWith(Boolean),
       sourceKind: schema.sources.kind,
       card: {
         title: schema.inboxItems.title,
@@ -292,35 +311,4 @@ export function decidedQuestions(
     )
     .orderBy(desc(d.id))
     .all();
-}
-
-export function listRecentDecisions(
-  db: DbReader,
-  projectId: ProjectId,
-  limit: number,
-): KnowledgeHit[] {
-  return db
-    .select({
-      id: schema.decisions.id,
-      question: schema.decisions.question,
-      choice: schema.decisions.choice,
-      rationale: schema.decisions.rationale,
-      scope: schema.decisions.scope,
-      area: schema.decisions.area,
-    })
-    .from(schema.decisions)
-    .where(
-      and(
-        or(eq(schema.decisions.projectId, projectId), isNull(schema.decisions.projectId)),
-        isNull(schema.decisions.withdrawnAt),
-        // A decision a later one replaced is history, not context.
-        sql`NOT EXISTS (
-          SELECT 1 FROM decisions s WHERE s.supersedes_id = ${schema.decisions.id} AND s.withdrawn_at IS NULL
-        )`,
-      ),
-    )
-    .orderBy(desc(schema.decisions.id))
-    .limit(limit)
-    .all()
-    .map((r) => ({ kind: 'decision', ...r }));
 }

@@ -72,17 +72,13 @@ function rankOne(path: string, query: readonly string[]): Ranked | null {
 
 const alphabetical = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-export function rankFiles(
-  paths: readonly string[],
-  query: string,
-  limit: number = PROJECT_FILES_MAX,
-): ProjectFileMatchDto[] {
+export function rankFiles(paths: readonly string[], query: string): ProjectFileMatchDto[] {
   const all = paths.map((p) => p.normalize('NFC'));
   const q = Array.from(query.normalize('NFC'), (c) => c.toLocaleLowerCase('en'));
   if (q.length === 0)
     return [...all]
       .sort(alphabetical)
-      .slice(0, limit)
+      .slice(0, PROJECT_FILES_MAX)
       .map((path) => ({ path, matches: [] }));
   return all
     .flatMap((path) => rankOne(path, q) ?? [])
@@ -93,6 +89,6 @@ export function rankFiles(
         a.path.length - b.path.length ||
         alphabetical(a.path, b.path),
     )
-    .slice(0, limit)
+    .slice(0, PROJECT_FILES_MAX)
     .map(({ path, matches }) => ({ path, matches }));
 }
