@@ -4,6 +4,7 @@ import {
   OUTPUT_TAIL_CHARS,
   PREVIEW_CHARS,
   ToolCallStatus,
+  cutWhole,
   type LimitName,
   type ToolCallHunk,
   type ToolCallView,
@@ -241,7 +242,7 @@ function untitled(
     case 'Bash': {
       const input = BashInput.safeParse(use.input);
       if (!input.success) return other;
-      const said = (input.data.description ?? '').trim().slice(0, PREVIEW_CHARS);
+      const said = cutWhole((input.data.description ?? '').trim(), PREVIEW_CHARS);
       return {
         ...common,
         kind: 'command',
