@@ -41,6 +41,8 @@ interface Row {
   readonly place?: 'here' | 'branch';
   readonly agentId?: string;
   readonly judgeKind?: JudgeKind;
+  /** The one message is 10db's own wording, around text someone else wrote. */
+  readonly ours?: true;
   readonly card: boolean;
 }
 const pullRequest = { choice: 'pull_request', confidence: 0.95 };
@@ -71,6 +73,13 @@ it.each<Row>([
     card: true,
   },
   { what: 'a push with no judge', tool: PUSH, judge: null, card: true },
+  {
+    what: 'a pull request only an imported issue asks for',
+    tool: PULL_REQUEST,
+    judge: pullRequest,
+    ours: true,
+    card: true,
+  },
   { what: 'an asked merge', tool: MERGE, judge: pullRequest, card: true },
   { what: 'a subagent’s push', tool: PUSH, judge: pullRequest, agentId: 'agent-1', card: true },
   { what: 'a push from the checkout', tool: PUSH, judge: pullRequest, place: 'here', card: true },
@@ -139,7 +148,12 @@ it.each<Row>([
   };
   w.chat.send(
     chat.conversationId,
-    { text: 'Widen the sidebar and take it to a pull request.', mentions: [], pictures: [] },
+    {
+      text: 'Widen the sidebar and take it to a pull request.',
+      mentions: [],
+      pictures: [],
+      ...(row.ours === true ? { ours: true } : {}),
+    },
     Answerer.Builder,
   );
   await w.engine.settled(chat.conversationId);

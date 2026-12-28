@@ -14,6 +14,7 @@ else, an unsure answer and no judge included, is the card, as before.
 - **The judge is shown the builder's words**: their first message and newest 15, and their answers to the session's
   questions, each with what the session had asked just before it, so a "yes" to "shall I push?" counts. Nothing else
   the session wrote is shown: a model took its "the builder asked me to open a pull request" for the builder's word.
+  Nor is a line 10db worded, which can carry an imported issue's text. A no on the push's own card is shown.
 - **Asking for a pull request, or to ship or land the work, asks for the push.** Asking only for a push does not ask for
   a pull request, and "not yet" takes either back. The code holds that rule, not the model: asked whether the push was
   asked for, the small model a plan account answers on said no to "open a PR when it is done".
