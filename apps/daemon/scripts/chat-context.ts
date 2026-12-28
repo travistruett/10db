@@ -5,7 +5,8 @@
  * It needs no login and costs nothing; the token counts are a quarter of the characters, so read them as
  * shares, not as the model's count. Manual, never part of the gate.
  *
- *   pnpm --filter @10db/daemon exec tsx scripts/chat-context.ts --claude <path to claude> [--model m]
+ *   pnpm --filter @10db/daemon exec tsx scripts/chat-context.ts --claude <path to claude> --model <id> \
+ *     [--unsearchable-model <id of a model Claude Code gives no tool search>]
  */
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
@@ -309,10 +310,13 @@ async function measure(
 const { values } = parseArgs({
   options: {
     claude: { type: 'string' },
-    model: { type: 'string', default: 'claude-sonnet-4-6' },
+    model: { type: 'string' },
+    'unsearchable-model': { type: 'string' },
   },
 });
 if (values.claude === undefined) throw new Error('Name the Claude Code to run with --claude.');
+if (values.model === undefined) throw new Error('Name the model to ask for with --model.');
+const unsearchable = values['unsearchable-model'];
 
 const without = chatProfile(true).tools.filter((name) => name !== 'ToolSearch');
 const withSearch = [...without, 'ToolSearch'];
@@ -328,11 +332,15 @@ try {
   for (const variant of [
     { label: 'without ToolSearch', tools: without },
     { label: 'with ToolSearch', tools: withSearch },
-    {
-      label: 'with ToolSearch, a Haiku model',
-      tools: withSearch,
-      model: 'claude-haiku-4-5-20251001',
-    },
+    ...(unsearchable === undefined
+      ? []
+      : [
+          {
+            label: 'with ToolSearch, a model without tool search',
+            tools: withSearch,
+            model: unsearchable,
+          },
+        ]),
     {
       label: 'with ToolSearch, experimental betas off',
       tools: withSearch,
