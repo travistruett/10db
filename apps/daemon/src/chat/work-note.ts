@@ -110,7 +110,7 @@ export function carryOnText(refused: Refused, chosen: CarriedOn): string {
   const redo = `${steps.join(', and ')}.`;
   const where =
     chosen.place === 'branch'
-      ? `The builder chose a new branch, ${chosen.branch ?? 'of its own'}, and you now work there. It starts from ${chosen.from}, so a file may differ from the one you read.`
+      ? `The builder chose a new branch, ${chosen.branch ?? 'of its own'}, and you now work there. It starts from ${chosen.from}. A file may differ from the one you read.`
       : `The builder chose to work here, in their checkout${chosen.branch === null ? '' : `, on ${chosen.branch}`}.${chosen.lag === '' ? '' : ` It is ${chosen.lag}: say so before your first edit, and offer to pull.`}`;
   return [
     '10db paused your turn to ask the builder where this work happens. The builder did not interrupt you.',

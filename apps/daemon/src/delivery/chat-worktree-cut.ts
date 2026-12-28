@@ -52,6 +52,8 @@ export async function cutChatWorktree(
       lockedOwner(entry)?.kind === 'chat' &&
       lockedOwner(entry)?.id === chat.id,
   );
+  // A function, so a check after an await is not narrowed away by the one before it.
+  const stopped = (): boolean => signal.aborted;
   let madeWorktree = false;
   /** Where the branch this cut made is, so an undo deletes it only while it is still there. */
   let madeAt: string | null = null;
@@ -71,6 +73,8 @@ export async function cutChatWorktree(
     if (ours === undefined) {
       const base = reopened ? null : await sessionBase(ctx, project, signal);
       from = base?.from ?? null;
+      // A stop during the fetch reads as origin out of reach: nothing is cut there, and the restart fetches again.
+      if (stopped()) return null;
       const filters = await ctx.git.filtersIn(main, base?.start ?? branch);
       if (filters.length > 0)
         throw new ChatWorktreeError(
@@ -80,7 +84,7 @@ export async function cutChatWorktree(
         throw new ChatWorktreeError(
           `${path} already exists, so the branch can't be started there.`,
         );
-      if (signal.aborted) return null;
+      if (stopped()) return null;
       let cutAt: string;
       try {
         cutAt = await ctx.git.addWorktree({
@@ -126,7 +130,7 @@ export async function cutChatWorktree(
       case 'skipped':
         break;
     }
-    if (signal.aborted) return null;
+    if (stopped()) return null;
     ctx.logger.info({ chatId: chat.id, branch, path, baseHead }, 'session worktree cut');
     return { baseHead, from };
   } catch (error) {

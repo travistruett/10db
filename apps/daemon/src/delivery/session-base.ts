@@ -9,7 +9,7 @@ const BEHIND_FETCH_MS = 10_000;
 
 type SessionBaseContext = Pick<DeliveryContext, 'git' | 'logger' | 'networkEnv' | 'limits'>;
 
-/** The commit a session's new branch starts at, and that place in words that follow "from". */
+/** The commit a session's new branch starts at, and that place in words that follow "from", with no last period. */
 interface SessionBase {
   readonly start: string;
   readonly from: string;
@@ -62,21 +62,21 @@ export async function sessionBase(
   const base = await ctx.git.remoteTrackingCommit(main, baseBranch);
   if (base === null) return here;
   const own = await ctx.git.countCommits(main, base, head);
-  const age = fetched
+  const stale = fetched
     ? ''
-    : `, last fetched when its newest commit was from ${await dayOf(ctx, main, base)} because origin could not be reached`;
+    : `. origin/${baseBranch} could not be fetched, and its newest commit here is from ${await dayOf(ctx, main, base)}`;
   if (branch === baseBranch && own > 0) {
     const behind = await ctx.git.countCommits(main, head, base);
     return {
       start: head,
-      from: `${baseBranch} in your checkout, which has ${commits(own)} origin does not${behind === 0 ? '' : ` and is ${commits(behind)} behind it`}${age}`,
+      from: `${baseBranch} in your checkout, which has ${commits(own)} origin does not${behind === 0 ? '' : ` and is ${commits(behind)} behind it`}${stale}`,
     };
   }
   const left =
     own === 0
       ? ''
       : `, without the ${commits(own)} your checkout has on ${branch ?? 'a detached HEAD'}`;
-  return { start: base, from: `origin/${baseBranch} (${base.slice(0, 7)})${age}${left}` };
+  return { start: base, from: `origin/${baseBranch} (${base.slice(0, 7)})${left}${stale}` };
 }
 
 /**
@@ -92,7 +92,20 @@ export async function checkoutBehindBase(
   if (project.delivery === Delivery.Local) return 0;
   if ((await ctx.git.currentBranch(main)) !== baseBranch) return 0;
   if ((await ctx.git.remoteUrl(main, 'origin')) === null) return 0;
-  await fetchBase(ctx, project, AbortSignal.any([signal, AbortSignal.timeout(BEHIND_FETCH_MS)]));
+  // The limit covers the wait behind another fetch of the repository too, which the fetch's own signal does not.
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(BEHIND_FETCH_MS)]);
+  await Promise.race([
+    fetchBase(ctx, project, limit),
+    new Promise<void>((resolve) => {
+      limit.addEventListener(
+        'abort',
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+    }),
+  ]);
   const base = await ctx.git.remoteTrackingCommit(main, baseBranch);
   return base === null ? 0 : ctx.git.countCommits(main, 'HEAD', base);
 }

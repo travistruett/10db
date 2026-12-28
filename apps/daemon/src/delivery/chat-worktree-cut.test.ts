@@ -80,7 +80,9 @@ describe('cutting a session’s worktree', () => {
       new AbortController().signal,
     );
     expect(made?.baseHead).toBe(head);
-    expect(made?.from).toMatch(/last fetched when its newest commit was from \d{4}-\d\d-\d\d/);
+    expect(made?.from).toMatch(
+      /could not be fetched, and its newest commit here is from \d{4}-\d\d-\d\d/,
+    );
   });
 
   it('refuses a repository that uses filters, and makes nothing', async () => {
