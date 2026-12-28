@@ -151,6 +151,12 @@ export function noticeText(body: { text: string } | ModelChangeNotice | HandedTo
  */
 const AskedBy = z.literal(Answerer.Agent).optional();
 
+/**
+ * Set on a message 10db worded, whoever asked for it: it can hold text someone else wrote (an imported issue, a
+ * goal's title), so nothing in it is the builder asking for anything.
+ */
+const Ours = z.literal(true).optional();
+
 /** Each item kind's body, as it is stored in `conversation_items.body`. */
 export const ConversationItemBody = {
   /** A builder's message, with the paths its `@` mentions name (the `@path` stays in the text). */
@@ -169,6 +175,7 @@ export const ConversationItemBody = {
     /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
     shown: z.string().optional(),
     askedBy: AskedBy,
+    ours: Ours,
   }),
   agent_message: TextBody,
   reasoning: TextBody,

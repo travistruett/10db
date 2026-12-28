@@ -116,6 +116,7 @@ import {
   startingJudge,
   type PrecedentEvents,
 } from '../trust';
+import { createAskedPush, isAskedTool } from './asked-push';
 import { digestText, type AttachedFileLines } from './brief';
 import {
   FULL_ACCESS_BROWSER_ASK,
@@ -275,6 +276,8 @@ export interface ChatHooksDeps {
    * outside the sandbox asks again once it moves.
    */
   readonly checkoutState: (checkout: string) => Promise<string>;
+  /** The branch checked out in a folder; null when none is. */
+  readonly currentBranch: (folder: string) => Promise<string | null>;
   /**
    * The sessions whose next start tells them they moved to a branch before their last change. The move adds a
    * chat; the start takes it, so it is said once and a restart drops it.
@@ -1009,6 +1012,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             : () => ready.endJobs();
       if (endJobs !== undefined) sessionJobs.set(conv.id, endJobs);
       let marked = false;
+      const askedPush = createAskedPush(
+        { state, judge: deps.judge, currentBranch: deps.currentBranch, log },
+        chat.id,
+      );
+      // The calls the session itself made to a tool that reaches GitHub: a subagent's is never taken as asked for.
+      const ownPushes = new Set<string>();
       let released: Promise<void> | null = null;
       const release = (): Promise<void> => {
         released ??= (async () => {
@@ -1235,12 +1244,25 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           yourMcpServers: ready?.yourMcpServers ?? {},
           claudeConnectors,
           claudeConnectorsOff: ready?.claudeConnectorsOff ?? [],
-          canUseTool: (req) =>
-            ready === null
-              ? Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb })
-              : ready.canUseTool(req),
+          canUseTool: async (req) => {
+            if (ready === null)
+              return { behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb };
+            if (
+              req.toolUseId !== null &&
+              ownPushes.delete(req.toolUseId) &&
+              (await askedPush.allows(req))
+            )
+              return { behavior: 'allow' };
+            return ready.canUseTool(req);
+          },
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {
+            if (
+              req.agentId === undefined &&
+              req.toolUseId !== undefined &&
+              isAskedTool(req.toolName)
+            )
+              ownPushes.add(req.toolUseId);
             if (full !== null || fullOwn) {
               const verdict = judgeFullAccessCall(chatCallOf(req), root, folder);
               return readsNow()?.preToolUse(req, verdict) ?? verdict;

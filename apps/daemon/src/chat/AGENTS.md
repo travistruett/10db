@@ -54,10 +54,11 @@
 - `push_branch`, `open_pull_request` and `merge_pull_request` (also `git-tools.ts`) reach GitHub through the daemon's pinned push
   and `gh -R` on the pinned repository: the push names one qualified ref and never forces, a pull request opens only for a branch
   pushed at its commit with its body in a file under the chat's folder that is removed after, and a merge builds its address from
-  the pinned repository and the number and refuses a pull request whose head or base is under `10db/`. They are out of `allowedTools` so
-  the session's judge sees each call (`JUDGED_OWN_TOOLS` in `trust/fast-path.ts`, which the fast path never settles; `JUDGED_CHAT_TOOLS` in `git-rule.ts`); the hook answers a bare allow only where 10db's judge runs: Claude's auto mode approved all three
-  unasked in a live check, so on it and on the rules floor the hook asks, and the chat's trust policy tells the judge a push and a pull request send data out and a merge writes
-  to a live system.
+  the pinned repository and the number and refuses a pull request whose head or base is under `10db/`. They are out of `allowedTools` and
+  the hook asks for each on every judge and with Full access (`JUDGED_CHAT_TOOLS` in `git-rule.ts`), so every call stops in `hooks.ts`'s `canUseTool`. There `asked-push.ts`
+  lets a push or a pull request go on with no card when the builder asked for it: a question (`asked_push`) that shows the judge what the builder wrote and answered,
+  since the session's own judge never sees that. It is asked only for the branch the session's move made, while the worktree is on it, and never for a subagent's call; a merge
+  is always a card (`decisions/2026-12-28-a-push-the-builder-asked-for-does-not-ask-again.md`).
 - The folder routes (sessions spec §7.3): `GET /projects/:projectId/folder` (`FolderDto`, built by `folderView` in
   `folder-hold/view.ts` with each holder's words and whether it keeps a chat out; the branch is `symbolic-ref`, null
   when detached or unreadable), `folder` (`wait`) in the message and redo bodies (JSON and multipart),

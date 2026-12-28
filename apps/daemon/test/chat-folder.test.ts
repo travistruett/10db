@@ -9,13 +9,10 @@ import {
 } from '@10db/contracts';
 import { listInbox, listItems, setChatWork } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createPermissionBroker } from '../src/inbox';
-import { silentLogger } from '../src/log';
-import { EMPTY_SETUP, type FileAccessContext } from '../src/sandbox';
 import type { ToolDecision } from '../src/sessions';
-import type { ShapePrepareInput, ShapePrepared } from '../src/shape';
+import { brokerPrepare } from './broker-prepare';
 import { chatWorld, type ChatWorld } from './chat-world';
-import { waitFor, NO_GIT } from './fixtures';
+import { waitFor } from './fixtures';
 
 // Sessions spec §7.3: a chat holds Your folder exactly while its turn runs, takes it only when nothing of
 // 10db's holds it, and says so in its thread, on a real store, the explore engine and the fake adapter.
@@ -67,57 +64,6 @@ describe('a chat’s turn and Your folder', () => {
   });
 });
 
-/** The file access a broker that reads no real checkout needs. */
-const FILE_ACCESS: FileAccessContext = {
-  checkout: '/repo',
-  home: '/home',
-  protectedReads: [],
-  readList: [],
-  systemDocRoots: [],
-  configDir: '/home/.claude',
-  providerSessionId: null,
-  sandboxTemp: { roots: ['/tmp/10db'], own: '/tmp/10db/own' },
-};
-
-/** A session with the real permission broker and no sandbox, so a command outside it reaches the builder. */
-function brokerPrepare(input: ShapePrepareInput): Promise<ShapePrepared> {
-  const broker = createPermissionBroker(
-    { state: w.state, inbox: w.inbox, git: NO_GIT, logger: silentLogger },
-    {
-      projectId: input.projectId,
-      workstreamId: null,
-      conversationId: input.conversationId,
-      chat: true,
-      sessionId: input.sessionId,
-      observer: input.observer,
-      signal: input.signal,
-      sandbox: {
-        fileAccess: FILE_ACCESS,
-        hazards: [],
-        commandsAsk: true,
-        ...(input.unsandboxedAsk === undefined
-          ? {}
-          : { unsandboxed: { agent: input.harness, ...input.unsandboxedAsk } }),
-      },
-    },
-  );
-  return Promise.resolve({
-    sandbox: null,
-    openReads: null,
-    projectMcpServers: {},
-    yourMcpServers: {},
-    note: null,
-    credentialsExpireAt: null,
-    instructions: null,
-    setup: EMPTY_SETUP,
-    canUseTool: broker,
-    trackProcesses: () => undefined,
-    markOwn: () => undefined,
-    endJobs: () => Promise.resolve(),
-    release: () => Promise.resolve(),
-  });
-}
-
 const outsideTest = () => ({
   toolName: 'Bash',
   input: { command: 'pnpm test', dangerouslyDisableSandbox: true },
@@ -129,7 +75,7 @@ const openCards = (): InboxItemDto[] => listInbox(w.state.db, { states: ['OPEN']
 
 describe('a chat’s remembered command outside the sandbox', () => {
   it('forgets it when the turn ends and when another chat joins the checkout', async () => {
-    w = chatWorld({ prepare: brokerPrepare });
+    w = chatWorld({ prepare: brokerPrepare(() => w) });
     const chat = openHere();
     const other = openHere(1);
     const seen: {
