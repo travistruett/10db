@@ -62,6 +62,7 @@ export {
   inlineImageIds,
   pathImageReasons,
   pathReasonText,
+  type PathReason,
 } from './picture-budget';
 export {
   PICTURES_MOST,
