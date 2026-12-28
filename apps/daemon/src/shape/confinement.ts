@@ -19,6 +19,7 @@ import {
 import {
   expandHome,
   isEqualOrUnder,
+  namesOwnToolResult,
   readAccess,
   readPathsOf,
   type FileAccessContext,
@@ -89,6 +90,15 @@ export interface ShapeAccess {
   readonly filesDir: string;
   /** A plan's folder, readable as `filesDir` is; absent for a session with no plan. */
   readonly planFilesDir?: string;
+  /**
+   * The session, for the one place in Claude Code's config it reads: a result too large to show is saved under
+   * the session's own id there, and the agent is pointed at the file. Absent, that stays closed too. The id is
+   * read at each call, since a session has none until it starts.
+   */
+  readonly ownSession?: {
+    readonly configDir: string;
+    readonly providerSessionId: string | null;
+  };
   /**
    * Every root 10db keeps sandboxes' temp dirs and files in: no Shape session reads there, even
    * inside a checkout that holds one.
@@ -274,9 +284,8 @@ function fileAccessContext(access: ShapeAccess): FileAccessContext {
     ...(access.openReads === undefined ? {} : { openReads: access.openReads }),
     ...(access.secretPatterns === undefined ? {} : { secretPatterns: access.secretPatterns }),
     readList: [access.filesDir],
-    // Nothing of Claude Code's is readable: a large result is read back through a narrower search.
-    configDir: join(NOWHERE, 'no-claude-config'),
-    providerSessionId: null,
+    configDir: access.ownSession?.configDir ?? join(NOWHERE, 'no-claude-config'),
+    providerSessionId: access.ownSession?.providerSessionId ?? null,
     sandboxTemp: { roots: access.sandboxRoots, own: join(NOWHERE, 'no-own-temp-dir') },
     ...(setupReads.length === 0 ? {} : { setupReads }),
   };
@@ -343,9 +352,15 @@ function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
     for (current of paths) {
       if (isOverLongPath(current)) return deny(OVER_LONG_PATH_REFUSAL);
       const { access: where } = readAccess(current, ctx, call.toolName !== 'Read');
-      // `allowed` is the read list, which holds only the conversation's files directory here.
+      // `allowed` is the read list, which holds only the conversation's files directory here, and the
+      // session's own saved tool results.
       if (where === 'inside' || where === 'allowed') {
-        if (open && call.toolName === 'Grep' && !isGrepScope(current, access))
+        if (
+          open &&
+          call.toolName === 'Grep' &&
+          !isGrepScope(current, access) &&
+          !namesOwnToolResult(current, ctx)
+        )
           return deny(GREP_OUTSIDE);
         continue;
       }

@@ -262,7 +262,8 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       },
       [ChatToolName.ListProjects]: (args) => run(BuilderToolName.ListProjects, args),
       [ChatToolName.ListKinds]: (args) => run(BuilderToolName.ListKinds, args),
-      [ChatToolName.ListTasks]: () => run(BuilderToolName.ListTasks, { projectId }),
+      [ChatToolName.ListTasks]: (args) =>
+        run(BuilderToolName.ListTasks, inProject(args, projectId)),
       [ChatToolName.ListGoals]: () => run(BuilderToolName.ListGoals, { projectId }),
       [ChatToolName.GetGoal]: (args) => {
         ownGoal(args);

@@ -218,6 +218,11 @@ function isOwnToolResult(realPath: string, ctx: FileAccessContext): boolean {
   return false;
 }
 
+/** Whether every file `spelled` could name is one of the session's own saved tool results. */
+export function namesOwnToolResult(spelled: string, ctx: FileAccessContext): boolean {
+  return candidates(spelled, ctx).every((real) => isOwnToolResult(real, ctx));
+}
+
 /**
  * Claude Code's name for a working dir's project: every character but an ASCII letter or digit made
  * `-`. A name it would shorten and hash (over 200 characters) is not derived; such a session's task
