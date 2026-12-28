@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import type {
@@ -1346,7 +1347,9 @@ function startSession(
         notes.length > 0 ? `${spec.prompt}\n\n${notes.join('\n')}` : spec.prompt,
         undefined,
         spec.images ?? [],
-        session.profile === 'lane' ? session.spec.promptUuid : undefined,
+        // A lane's prompt always carries one: a turn that takes it lists it, so a prompt folded into a turn
+        // Claude Code began itself never reads as one that took nothing (`own`).
+        session.profile === 'lane' ? (session.spec.promptUuid ?? randomUUID()) : undefined,
       ),
     );
     promptSent = true;
