@@ -199,11 +199,18 @@ test('a pull request that conflicts: Resolve Conflicts has the session merge mai
   request,
 }) => {
   const name = 'sessions-conflict';
-  const projectId = await createProject(request, name, undefined, NOTES, 'pull_request', true);
+  const projectId = await createProject(
+    request,
+    name,
+    undefined,
+    NOTES,
+    'pull_request',
+    true,
+    'git@github.com:acme/widgets.git',
+  );
   const repo = join(E2E_DIR, `${name}-repo`);
   const bare = `${repo}-origin.git`;
   writeFileSync(join(workerDir(WORKER_INDEX), 'fake-gh.json'), JSON.stringify({ bare }));
-  git(repo, 'remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git');
   await claudeIsInstalled(page);
   await selectProject(page, projectId);
   await page.goto('/board');
