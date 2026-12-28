@@ -16,6 +16,7 @@ import { blockingHolder, checkoutHolderWords } from './checkout-words';
 import { gitSteps, type GitStepsDeps, type StepSite } from './git-steps';
 import { branchFor } from './chat-worktree';
 import { refuseOwnBranch } from './git-names';
+import { checkoutElsewhereWords, conflictWords } from './next-git-step';
 import type { ChatWorkService } from './work-service';
 
 // The git steps the title row runs (sessions spec §4.6): a daemon route each, with no warm session and no turn.
@@ -198,10 +199,7 @@ export function createTitleRowGit(deps: TitleRowGitDeps): TitleRowGit {
     try {
       // Read again under the reservation: the checkout may have changed while the step waited.
       const on = await deps.git.currentBranch(repo);
-      if (on !== base)
-        throw new ConflictError(
-          `Your checkout is on ${on === null ? 'no branch' : `\`${on}\``}; it must be on \`${base}\` to take the merge.`,
-        );
+      if (on !== base) throw new ConflictError(checkoutElsewhereWords(on, base));
       if ((await deps.git.changedPaths(repo)).length > 0)
         throw new ConflictError('Your checkout has uncommitted changes, so it can’t take a merge.');
       const merged = await deps.git.mergeIntoBranch({
@@ -236,6 +234,8 @@ export function createTitleRowGit(deps: TitleRowGitDeps): TitleRowGit {
           await mergeLocally(chatId, signal);
         } else {
           const pull = now.pullRequest;
+          if (now.next === ChatGitStep.UpdateBranch)
+            throw new ConflictError(conflictWords(project.baseBranch));
           if (now.next !== ChatGitStep.Merge || pull === null)
             throw new ConflictError(now.refusal ?? 'This session has no pull request to merge.');
           if (now.refusal !== null) throw new ConflictError(now.refusal);

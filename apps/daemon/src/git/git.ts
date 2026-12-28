@@ -5872,6 +5872,12 @@ export function createGit(opts: GitOptions = {}): Git {
       configValue: async (c, key) =>
         (await configEntries(c)).filter((entry) => entry.name === key).at(-1)?.value ?? null,
       isAncestor,
+      mergeTree: (c, ours, theirs) => mergeTree(c, ours, theirs),
+      untrackedInTheWay: async (c, tip, tree) =>
+        untrackedInTheWay(c, tip, tree, new Set(await writtenBy(c, tip, tree))),
+      textOnDisk: (c, path) => mergeableNow(c, path)?.toString('utf8') ?? null,
+      holdsMarkers: (c, object) => holdsMarkers(c, object).catch(() => false),
+      mergeIntoBranch,
       fetch: (repo, branch, net) =>
         serialized(fetches, realpathSync(repo), () => fetchOnce(repo, branch, net)),
       moveCheckedOutBranch,

@@ -18,4 +18,4 @@ export const JUDGED_CHAT_TOOL_ASK =
  * `show`) run in the shell as they do for a lane.
  */
 export const CHAT_GIT_REFUSAL =
-  'A chat changes git and GitHub through its tools, not its shell: make_branch, switch_branch, pull, commit_changes, push_branch, open_pull_request and merge_pull_request. Reading (git status, diff, log, show) runs here.';
+  'A chat changes git and GitHub through its tools, not its shell: make_branch, switch_branch, pull, update_branch (merges the base into your own branch), cancel_update, commit_changes, push_branch, open_pull_request and merge_pull_request. Reading (git status, diff, log, show) runs here.';

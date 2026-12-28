@@ -14,6 +14,8 @@ export interface GitStepButtonProps {
   readonly title: string;
   /** The session's own turn is running: a step then waits for it to end. */
   readonly turnRunning: boolean;
+  /** Sends the session a message as the builder: a conflict is its to resolve. */
+  readonly onAsk: (text: string) => Promise<void>;
   /** A step failed; the screen shows it as a notification. */
   readonly onError: (message: string) => void;
 }
@@ -22,9 +24,9 @@ export interface GitStepButtonProps {
 function mergeBlocked(state: ChatWorkStateDto): string | null {
   const pr = state.pullRequest;
   if (pr === null) return null;
+  if (pr.mergeable === false) return 'Needs a merge from the base branch';
   const checks = checksWords(pr.checks);
   if (checks !== 'checks passing') return `${checks.charAt(0).toUpperCase()}${checks.slice(1)}`;
-  if (pr.mergeable === false) return 'Needs a merge from the base branch';
   return null;
 }
 
@@ -38,9 +40,11 @@ export function GitStepButton({
   state,
   title,
   turnRunning,
+  onAsk,
   onError,
 }: GitStepButtonProps): ReactNode {
   const [committing, setCommitting] = useState(false);
+  const [asking, setAsking] = useState(false);
   const commit = useCommitChat();
   const openPullRequest = useOpenPullRequestChat();
   const merge = useMergeChat();
@@ -49,7 +53,7 @@ export function GitStepButton({
   // The form stays while it is being filled even if the daemon's next step moves on under it.
   if (step === null && !committing) return null;
 
-  const pending = commit.isPending || openPullRequest.isPending || merge.isPending;
+  const pending = commit.isPending || openPullRequest.isPending || merge.isPending || asking;
   const fail = (error: Error): void => {
     onError(error.message);
   };
@@ -66,6 +70,8 @@ export function GitStepButton({
       case ChatGitStep.OpenPullRequest:
         // With a pull request already open the step only pushes the new commits to it.
         return state.pullRequest === null ? 'Open Pull Request' : 'Push';
+      case ChatGitStep.UpdateBranch:
+        return 'Resolve Conflicts';
       case ChatGitStep.Merge:
         return 'Merge';
       case ChatGitStep.MergeLocal:
@@ -85,6 +91,14 @@ export function GitStepButton({
       case ChatGitStep.OpenPullRequest:
         openPullRequest.mutate(chatId, { onError: fail });
         return;
+      case ChatGitStep.UpdateBranch:
+        setAsking(true);
+        void onAsk(
+          `Merge ${base} into this branch, resolve the conflicts, then commit and push it.`,
+        ).finally(() => {
+          setAsking(false);
+        });
+        return;
       case ChatGitStep.Merge:
       case ChatGitStep.MergeLocal:
         merge.mutate(chatId, { onError: fail });
@@ -102,7 +116,9 @@ export function GitStepButton({
             // The row's one primary action, at the header's xs size.
             size="xs"
             // A disabled button is not a tooltip's target, so the reason is also its name.
-            disabled={blocked !== null || pending}
+            disabled={
+              blocked !== null || pending || (step === ChatGitStep.UpdateBranch && turnRunning)
+            }
             loading={pending && !turnRunning}
             onClick={run}
           >
