@@ -97,6 +97,8 @@ export function chatWorld(
     readonly checkout?: string;
     /** The project's own fields, such as the real `repoPath` a git-reading test needs. */
     readonly project?: Partial<ProjectInput>;
+    /** What cuts a chosen branch's worktree; a world with none fails the move. */
+    readonly move?: ChatMoveDeps;
     /** What the title row's facts read of git and GitHub; a world with none refuses them. */
     readonly facts?: (world: {
       readonly state: StateStore;
@@ -197,7 +199,7 @@ export function chatWorld(
     engine,
     folderHold,
     firstStartAfterMove,
-    move: NO_MOVE,
+    move: opts.move ?? NO_MOVE,
     facts: opts.facts === undefined ? NO_FACTS : opts.facts({ state, folderHold, clock }),
     carryOn: (chatId, text, shown, by) => {
       chatService?.carryOn(chatId, text, shown, by);

@@ -3,6 +3,7 @@ import {
   ConversationState,
   type AccountId,
   type AgentCapabilitiesDto,
+  type BackgroundTaskDto,
   type ContextMakeup,
   type ConversationId,
   type ConversationItemId,
@@ -248,6 +249,8 @@ export interface EngineCore {
   /** Runs `work` on the conversation's chain, after every effect before it. */
   enqueue(rt: Runtime, work: () => Promise<void> | void): void;
   notice(rt: Runtime, text: string): void;
+  /** Says which background jobs a closing session stopped, in the thread and to the owner. */
+  tasksStopped(rt: Runtime, tasks: readonly BackgroundTaskDto[], byBuilder: boolean): void;
   /** Resolves whoever waits for the conversation to move. */
   wake(rt: Runtime): void;
 }

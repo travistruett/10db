@@ -58,6 +58,13 @@ export function createStops(core: EngineCore, turns: ExploreTurns): ExploreStops
     stopSession(rt, session, reason) {
       session.asked = true;
       session.endReason = reason;
+      // Read before the stop: the report belongs to the open session and goes with it. A `stopped` close is
+      // the builder's Stop, except while the daemon closes.
+      core.tasksStopped(
+        rt,
+        session.open.backgroundTasks(),
+        reason === 'stopped' && !core.isClosed(),
+      );
       session.open.detach();
       rt.lastSession = session;
       if (rt.session === session) rt.session = null;

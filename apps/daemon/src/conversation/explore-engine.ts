@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   ModelSwitch,
   TurnMarker,
+  type BackgroundTaskDto,
   type ConversationDto,
   type ConversationId,
   type ConversationLiveDto,
@@ -81,9 +82,12 @@ export const FRESH_SESSION_NOTICE = 'Continued in a fresh session. Nothing is lo
 export const HAND_BACK_NOTICE =
   "Turns from your terminal are in the agent's memory; they aren't shown here.";
 /** What a chat reads when its session closed with background jobs still running: they ended with it. */
-export const stoppedJobsNotice = (jobs: readonly { readonly description: string }[]): string => {
+export const stoppedJobsNotice = (jobs: readonly BackgroundTaskDto[]): string => {
   const count = jobs.length === 1 ? 'a background job' : `${String(jobs.length)} background jobs`;
-  return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
+  const again = jobs.some((job) => job.kind === BackgroundTaskKind.Agent)
+    ? ' The agent may start a subagent again.'
+    : '';
+  return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.${again}`;
 };
 export const pausedNotice = (until: Date, now: Date): string => {
   // The Mac's own time, with the day when it isn't today.
@@ -521,6 +525,12 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     beginTurn,
     enqueue,
     notice,
+    tasksStopped(rt, tasks, byBuilder) {
+      if (tasks.length === 0) return;
+      notice(rt, stoppedJobsNotice(tasks));
+      const conv = conversation(rt.id);
+      hooksOf(conv).onBackgroundStopped?.(conv, tasks, byBuilder);
+    },
     wake,
   };
   const turns = createTurns(core);
@@ -579,10 +589,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         turns.handBack(rt);
         const reason = rt.closeReason ?? (taken.event === 'context_full' ? 'continued' : 'idle');
         rt.closeReason = null;
-        // Read before the stop: the report belongs to the open session and goes with it.
-        const stopped = session.open.backgroundTasks();
         await stops.stopSession(rt, session, reason);
-        if (stopped.length > 0) notice(rt, stoppedJobsNotice(stopped));
         return;
       }
       case E.HandBackNotice:

@@ -1,5 +1,6 @@
 import type {
   AccountId,
+  BackgroundTaskDto,
   ConversationState,
   ConversationFileId,
   ConversationItemId,
@@ -131,6 +132,15 @@ export interface ExploreOwnerHooks {
     },
   ): Outgoing;
   onTurnEnded(conv: ConversationRow, end: TurnEnd): Promise<void>;
+  /**
+   * Told the background jobs a closing session stopped before they finished; `byBuilder` where the builder's
+   * Stop closed it.
+   */
+  onBackgroundStopped?(
+    conv: ConversationRow,
+    tasks: readonly BackgroundTaskDto[],
+    byBuilder: boolean,
+  ): void;
   /**
    * What reading the agent's own conversation back needs after a restart; absent for an owner
    * whose agent keeps no conversation to read (Claude Code's).

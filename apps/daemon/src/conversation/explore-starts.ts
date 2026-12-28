@@ -363,6 +363,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
           rt.grace?.cancel();
           rt.grace = null;
           rt.lastSession = self;
+          core.tasksStopped(rt, self.open.backgroundTasks(), false);
           // A turn that ran took what it began with; the rest of what the session held goes back to
           // the queue before it stops counting as live.
           if (self.started && rt.inTurn) turns.settleTurn(rt);
