@@ -122,6 +122,19 @@ export const HandedToNotice = z.object({
 });
 export type HandedToNotice = z.infer<typeof HandedToNotice>;
 
+/**
+ * A notice that the session's browser took a picture: what it shows in words, and the conversation file
+ * holding the PNG.
+ */
+export const PictureNotice = z.object({
+  kind: z.literal('picture'),
+  text: z.string(),
+  fileId: ConversationFileId,
+  width: z.int().positive(),
+  height: z.int().positive(),
+});
+export type PictureNotice = z.infer<typeof PictureNotice>;
+
 /** What a notice reads as text: its own, the model change or the handover in words. */
 export function noticeText(body: { text: string } | ModelChangeNotice | HandedToNotice): string {
   if ('text' in body) return body.text;
@@ -160,7 +173,8 @@ export const ConversationItemBody = {
   agent_message: TextBody,
   reasoning: TextBody,
   tool_call: ToolCallView,
-  notice: z.union([TextBody, ModelChangeNotice, HandedToNotice]),
+  // A picture's body holds `text` too, so it is read before a plain one, which would drop its picture.
+  notice: z.union([PictureNotice, TextBody, ModelChangeNotice, HandedToNotice]),
   digest: TextBody,
   card: z.object({ inboxItemId: InboxItemId }),
   plan: z.object({

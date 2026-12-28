@@ -208,7 +208,7 @@ export function ConversationEntryView({ entry }: { readonly entry: ConversationE
               : IconInfoCircle;
       const iconColor =
         entry.tone === 'allowed' ? 'green' : entry.tone === 'refused' ? 'red' : undefined;
-      return (
+      const line = (
         <Text
           fz={entry.tone === 'allowed' || entry.tone === 'refused' ? 13 : 'xs'}
           c={entry.tone === 'error' ? 'red' : 'dimmed'}
@@ -238,6 +238,14 @@ export function ConversationEntryView({ entry }: { readonly entry: ConversationE
             </>
           )}
         </Text>
+      );
+      return entry.extra === undefined ? (
+        line
+      ) : (
+        <div>
+          {line}
+          {entry.extra}
+        </div>
       );
     }
     case 'turn_length':

@@ -273,6 +273,12 @@ describe('fastPathAllows', () => {
       fastPathAllows({ toolName, input: placed, cwd: checkout, hunk: hunk ?? null }, ctx),
     ).toBe(fast);
   });
+
+  it('never settles a 10db tool the session names for its judge', () => {
+    const call = { toolName: 'mcp__10db__browser_act', input: {}, cwd: checkout, hunk: null };
+    expect(fastPathAllows(call, ctx)).toBe(true);
+    expect(fastPathAllows(call, { ...ctx, judgedOwnTools: new Set(['browser_act']) })).toBe(false);
+  });
 });
 
 describe('namesSecret', () => {

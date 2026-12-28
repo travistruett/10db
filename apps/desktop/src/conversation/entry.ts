@@ -47,6 +47,8 @@ export type ConversationEntry =
       readonly tone: 'info' | 'error' | 'allowed' | 'refused';
       /** A button after the line, such as Continue on a stopped session. */
       readonly action?: { readonly label: string; readonly onClick: () => void };
+      /** What the line stands over, such as the picture it names. */
+      readonly extra?: ReactNode;
     }
   /** A dim line closing an agent's turn: "Worked for 1m 12s". */
   | { readonly kind: 'turn_length'; readonly id: string; readonly text: string }

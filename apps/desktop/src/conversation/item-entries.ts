@@ -13,6 +13,7 @@ import {
   counted,
 } from '@10db/contracts';
 import { createElement } from 'react';
+import { BrowserPicture } from './browser-picture';
 import { formatElapsed } from './elapsed';
 import { type ConversationEntry, MessageSender } from './entry';
 import type { LiveCall, LiveItems } from './live-items';
@@ -163,6 +164,16 @@ export function itemEntry(
                     openTask({ taskId, title, place });
                   },
                 },
+        };
+      }
+      if (item.picture !== undefined) {
+        const { conversationId, picture, text } = item;
+        return {
+          kind: 'notice',
+          id,
+          text,
+          tone: 'info',
+          extra: createElement(BrowserPicture, { conversationId, picture, alt: text }),
         };
       }
       return item.change === undefined

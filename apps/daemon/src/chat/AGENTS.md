@@ -16,7 +16,8 @@
   is kept, since the plan reads it.
 - `hooks.ts` is the chat as an engine owner: the attended explore profile (Plan's read-only sandbox through the
   shape preparer, read tools, `Task` and `Agent`, the web where a judge sees each call, the builder's setup, no
-  write tool and none of Plan's agents), the attended `TrustPolicy`, and every chat tool in `allowedTools`.
+  write tool and none of Plan's agents), the attended `TrustPolicy`, and every chat tool in `allowedTools` but the
+  three that reach GitHub.
   `confinement.ts` is its PreToolUse hook. `live-sessions.ts` names each chat's open session, so a tool's card
   is told to the engine and goes when the session ends. When 10db's judge stops answering mid-session, the hook judge's `onFloor` writes one notice in the
   chat's thread (`floorNoticeText`); Plan's owner does the same in its own thread.
@@ -81,4 +82,13 @@
 - A chat about an Inbox card (`discussion.ts`, `chats.about_card_id`) is the same: one per card, on its project's account, named to the agent by id and read with `get_inbox_card` (`card-view.ts`: the words, the answers numbered as the card draws them, how it was answered, its tasks and the last messages of where it came from, each clipped), which refuses a card of another project. The Inbox draws only what the agent writes, not its reasoning, so the prompt asks for the whole answer in the last message; an agent that stopped to call `set_title` left its answer in the reasoning, so a chat started about something is told not to call it.
 - A chat's prompt (`prompt.ts`) says, for a Radar discussion (`chatOrigins` finds the chat in a run's or finding's discussion column), that a question about a report is not a change: answer directly, with no size, process or plan line. The standing rules a session with nothing to resume starts with (`principlesBrief(db, project, false)`) tell it the bracketed keys and the braces after each rule are 10db's references, never quoted to the builder; a Radar run's knowledge text (`radar/knowledge-text.ts`) keeps the default, which asks it to cite ids.
 - `first-change.ts` reads the edit tools from the guard's `isEditTool`, which holds Claude Code's tool names; Codex's `apply_patch` reaches the guard as one `Edit` per hunk. A new harness maps its edits to these names or adds its own.
+- A chat's browser (`lane-browser/AGENTS.md`) is built in `hooks.ts` as its session opens, from what the sandbox
+  lends (`ShapePrepared.browser`) or, with Full access, from the chat's root and folder. A contained chat's tools
+  never ask (`chatProfile`, `judgeOwnTool`), since the browser reaches only what the chat started. A Full access
+  chat's reaches any server on this Mac, so `FULL_ACCESS_JUDGED_BROWSER_TOOLS` (`browser_open`, `browser_act`)
+  go to its judge: they are out of `allowedTools` for Claude's mode, and named to the fast path
+  (`judgedOwnTools`) for Codex, where 10db's judge would otherwise settle any 10db tool with no model. `release`
+  closes the browser before the sandbox goes, and `prompt.ts` tells the agent to start the app and picture it in
+  one turn: `endJobs` stops a contained chat's server with the turn, while a Full access chat's keeps running and
+  holds the folder until it exits, so that chat is told to stop it.
 - A chat on the open read base (`ShapePrepared.openReads`, see `sandbox/AGENTS.md`) gets `ShapeAccess.openReads` in `hooks.ts`, and its `secretFiles` (also the hook judge's fast path) add `openReads.secretFiles`, so its Read, Glob and LS reach the Mac but for secrets, credential stores and `~/Library`/`/Volumes`; Grep searches the project only (`shape/AGENTS.md`). `request_read` needs no branch: `readAccess` answers allowed, a card for a closed region, or a refusal. The prepared `note` tells the chat which scope it has (`machine` or `projects`); a start-check fallback to the closed twin keeps the file tools as prepared, while its first message says the commands read only the project.

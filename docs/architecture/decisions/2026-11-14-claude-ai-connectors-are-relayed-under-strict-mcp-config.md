@@ -3,6 +3,7 @@
 - **Date:** 2026-11-14
 - **Amended by:** `decisions/2026-12-10-a-connector-off-in-claude-code-stays-off.md`, for a connector the builder turned off
 - **Amended by:** `decisions/2026-12-14-an-account-without-connectors-says-why.md`, for accounts that get no connectors
+- **Amended by:** `decisions/2026-12-28-an-expired-connector-list-is-served-while-it-is-read-again.md`, for how long an answer is used
 
 ## Decision
 

@@ -27,6 +27,7 @@ import type { ClaudeOAuth } from './claude-oauth';
 import type { AgentCapabilities } from './capabilities';
 import type { McpAuthState } from './codex-mcp-auth';
 import type { RemoteMcpServer } from './project-mcp';
+import type { StartStep } from './start-steps';
 import type { TakeoverCommand, TakeoverSpec } from './takeover-command';
 import type { DeniedCall, PatchHunk, ReportedMode } from '../trust';
 
@@ -176,6 +177,8 @@ export interface AgentSessionCore {
    * human wait plus five minutes. Absent, the `/mcp` tool wait.
    */
   readonly hookWaitMs?: number;
+  /** Told as each step of the start finishes, so the time from Send to the first word can be read. */
+  readonly onStartStep?: (step: StartStep) => void;
   readonly mcp: {
     readonly url: string;
     readonly token: string;

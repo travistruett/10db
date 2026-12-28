@@ -1,5 +1,6 @@
 import type { ConversationId, SessionId } from '@10db/contracts';
 import type { ReadRequest, WaitObserver } from '../inbox';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { ToolImages } from '../mcp';
 
 // A chat's session that is open now, as its tools need it: a card a tool raises is told to the
@@ -28,6 +29,10 @@ export interface ChatLive {
   readonly showImages?: (images: ToolImages) => void;
   /** How the session asks the builder to read a folder outside its checkout; absent with no sandbox. */
   readonly readRequest?: ReadRequest;
+  /** What the session lends its browser; absent with no sandbox, unless Full access is on. */
+  readonly browser?: LaneBrowserSession;
+  /** The sentence each browser tool answers when the session has no browser to lend. */
+  readonly noBrowser?: string;
 }
 
 export interface ChatLiveSessions {

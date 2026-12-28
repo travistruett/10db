@@ -8,8 +8,15 @@ import type {
 } from '@10db/contracts';
 import type { AccountExpectation } from '../environment';
 import type { LimitNotes, ReadRequest, UnsandboxedAsk, WaitObserver } from '../inbox';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { FileAccessContext, LaneSandboxSpec, OpenReads, SessionSetup } from '../sandbox';
-import type { SessionMcpServer, ToolDecision, ToolRequest, YourSessionServer } from '../sessions';
+import type {
+  SessionMcpServer,
+  StartStep,
+  ToolDecision,
+  ToolRequest,
+  YourSessionServer,
+} from '../sessions';
 import type { ShapeAccess } from './confinement';
 
 // What a Plan conversation's session is built from: the launch the project's account resolves, and
@@ -65,6 +72,8 @@ export interface ShapePrepareInput {
   readonly signal: AbortSignal;
   /** Told when a call waits on the builder's card. */
   readonly observer: WaitObserver;
+  /** Told as the setup and the sandbox finish. */
+  readonly onStartStep?: (step: StartStep) => void;
   /**
    * The session's turn holds Your folder, so its commands may write the checkout (never git state). Absent, the
    * sandbox is read-only, as Plan's always is.
@@ -141,6 +150,8 @@ export interface ShapePrepared {
   canUseTool(req: ToolRequest): Promise<ToolDecision>;
   /** How the session asks the builder to read a folder outside its checkout; present with the sandbox. */
   readonly readRequest?: ReadRequest;
+  /** What the sandbox lends a browser that reaches the session's own servers; present with the sandbox. */
+  readonly browser?: Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess' | 'members'>;
   /** Watches what runs under the session's Claude Code process, so its commands end with it. */
   trackProcesses(pid: number): void;
   /** Remembers what the session runs now (its agent and servers), at its first command. */

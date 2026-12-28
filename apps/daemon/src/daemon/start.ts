@@ -55,6 +55,7 @@ import {
   QueueWaitKind,
   type PassId,
   type ProjectId,
+  type SessionId,
   type SelfUpdateStatusDto,
   type SystemCheckDto,
   type CodexFeaturesDto,
@@ -2943,6 +2944,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // The chat's open sessions: the shape service takes a session's owed planning rules from them.
   const chatLive = createChatLiveSessions();
+  /** A chat's open session by its session id, found by its conversation; undefined for any other. */
+  const chatOfSession = (id: SessionId) => {
+    const conversationId = getSession(db, id).conversationId;
+    return conversationId === null ? undefined : (chatLive.get(conversationId, id) ?? undefined);
+  };
   const shape = createShapeService({
     state,
     adapter,
@@ -3222,6 +3228,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       firstChange: (chatId, kind) => {
         chatWork.firstChange(chatId, kind);
       },
+      ...(laneBrowsers === null ? {} : { endLaneBrowser: (id) => laneBrowsers.end(id) }),
     }),
   );
   const conversationFiles = createConversationFiles({
@@ -5711,7 +5718,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
       ...(laneBrowsers === null
         ? {}
-        : { laneBrowser: { browsers: laneBrowsers, sessionOf: (id) => live.get(id)?.browser } }),
+        : {
+            laneBrowser: {
+              browsers: laneBrowsers,
+              sessionOf: (id) => live.get(id)?.browser ?? chatOfSession(id)?.browser,
+              whyNot: (id) => chatOfSession(id)?.noBrowser,
+            },
+          }),
       reporter: linearReporter,
       radar: radar.tools,
       reviewer: shape.reviewerRuns,

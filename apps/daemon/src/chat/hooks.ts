@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { ConversationFileId, SessionId, ShapeId } from '@10db/contracts';
 import {
+  BrowserToolName,
   ChatToolName,
   FolderAsker,
   JudgeDecision,
@@ -43,6 +44,7 @@ import {
   hasItemOfKind,
   listItems,
   listPrecedents,
+  listProjects,
   planIdOfChat,
   planOfChat,
   planOfConversation,
@@ -73,14 +75,17 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import type { CommittedReader, ComposeServices } from '../folders';
+import { realPathOrNull } from '../guard';
 import { createHookJudge, createLimitNotes } from '../inbox';
 import type { Judge } from '../judge';
 import { principlesBrief } from '../knowledge';
+import type { LaneBrowserSession } from '../lane-browser';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
 import {
   fullAccessSettings,
+  StartStep,
   type ExploreProfile,
   type FullAccessSettings,
   type SessionHandle,
@@ -110,6 +115,9 @@ import {
 } from '../trust';
 import { digestText, type AttachedFileLines } from './brief';
 import {
+  FULL_ACCESS_BROWSER_ASK,
+  FULL_ACCESS_JUDGED_BROWSER_TOOLS,
+  isJudgedBrowserTool,
   judgeChatCall,
   judgeFullAccessCall,
   outsideSandboxRefusal,
@@ -200,6 +208,10 @@ export const CHAT_MCP_TOOLS: readonly string[] = Object.values(ChatToolName).map
   (name) => `mcp__10db__${name}`,
 );
 
+const BROWSER_MCP_TOOLS: readonly string[] = Object.values(BrowserToolName).map(
+  (name) => `mcp__10db__${name}`,
+);
+
 /** Every Plan tool as a session names it on 10db's own server. */
 const PLAN_MCP_TOOLS: readonly string[] = Object.values(ShapeToolName).map(
   (name) => `mcp__10db__${name}`,
@@ -208,10 +220,12 @@ const PLAN_MCP_TOOLS: readonly string[] = Object.values(ShapeToolName).map(
 /**
  * A chat's tools by whether it has a sandbox to run commands in. The web tools stay out of
  * `allowedTools`: an allow rule would approve a call before auto mode's classifier sees it, and with
- * no judge the hook refuses them.
+ * no judge the hook refuses them. `anyLoopback` is a Full access chat, whose browser reaches any server on
+ * this Mac: the tools that can change one stay out too.
  */
 export function chatProfile(
   sandboxed: boolean,
+  anyLoopback = false,
 ): Omit<ExploreProfile, 'kind' | 'systemPrompt' | 'judge'> {
   return {
     tools: [
@@ -228,6 +242,11 @@ export function chatProfile(
       'Glob',
       'Skill',
       ...CHAT_MCP_TOOLS.filter((tool) => !JUDGED_CHAT_TOOLS.has(tool.slice('mcp__10db__'.length))),
+      // A contained chat's browser reaches only what the chat started, so it never asks.
+      ...BROWSER_MCP_TOOLS.filter(
+        (tool) =>
+          !anyLoopback || !FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(tool.slice('mcp__10db__'.length)),
+      ),
       // Plan's tools never ask, and every session has them: the confinement judges who calls which, and a
       // session started before its plan could not gain them later.
       ...PLAN_MCP_TOOLS,
@@ -311,6 +330,8 @@ export interface ChatHooksDeps {
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
   readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
+  /** Closes a session's browser once the session ends; absent, no chat has one. */
+  readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
 }
 
 /**
@@ -711,6 +732,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const limits = limitsOf(launch);
       // A chat asks for its agent's judge, as Plan does; 10db's judge where it is the account's and ready.
       const tendbReady = (await deps.judge?.ready(JudgeDecision.CrossesLimit)) ?? false;
+      start.onStartStep?.(StartStep.Judge);
       const judge = startingJudge(deps.judgeOf(launch.account, launch.modelId), true, tendbReady);
       const project = getProject(state.db, conv.projectId);
       const { root } = chatRoot(withWorktreeOnDisk(chat), { repoPath: launch.cwd });
@@ -807,6 +829,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...(root === launch.cwd ? {} : { checkout: root }),
         signal: ending.signal,
         observer: start.observer,
+        ...(start.onStartStep === undefined ? {} : { onStartStep: start.onStartStep }),
         limits: limitNotes,
         chat: true,
         ...(asksOutside
@@ -867,11 +890,56 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           : null;
       let noSubagents = false;
       let opened: SessionHandle | null = null;
+      // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
+      // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
+      const open = fullOwn
+        ? { docker: true, localhost: true }
+        : sessionDevAccess(project, {
+            sandboxed: (ready?.sandbox ?? null) !== null,
+            writes: writable,
+          });
+      // The browser over what the chat started itself, or, with Full access, over any server on this Mac.
+      const host =
+        full !== null || fullOwn
+          ? {
+              copy: realPathOrNull(root) ?? root,
+              tempDir: chatFolder(deps.dataDir, conv.id),
+              fileAccess: null,
+              members: () => [],
+              loopback: true,
+              anyLoopback: true,
+              docker: false,
+            }
+          : ready?.browser === undefined
+            ? null
+            : { ...ready.browser, loopback: open.localhost, docker: open.docker };
+      const browser: LaneBrowserSession | null =
+        host === null
+          ? null
+          : {
+              ...host,
+              sessionId: start.sessionId,
+              projectId: project.id,
+              owner: {
+                kind: 'chat',
+                conversationId: conv.id,
+                picturesDir: chatFolder(deps.dataDir, conv.id),
+              },
+              registeredCheckouts: listProjects(state.db).map(
+                (other) => realPathOrNull(other.repoPath) ?? other.repoPath,
+              ),
+              builderApp: null,
+              runtimeApp: null,
+              copySignIn: null,
+            };
       deps.live.open(conv.id, {
         sessionId: start.sessionId,
         observer: start.observer,
         signal: ending.signal,
         planRules,
+        ...(browser === null
+          ? { noBrowser: 'This chat has no sandbox, so 10db can’t give it a browser.' }
+          : { browser }),
         noSubagents: () => noSubagents,
         // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
         // message steered into the turn, under 10db's own caption and never the tool's text.
@@ -923,6 +991,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             outsideForget.delete(chat.id);
           if (owedRules.get(conv.id)?.sessionId === start.sessionId) owedRules.delete(conv.id);
           deps.live.end(conv.id, start.sessionId);
+          // Before the sandbox goes: the browser reaches only what that sandbox's processes serve.
+          try {
+            await deps.endLaneBrowser?.(start.sessionId);
+          } catch (error) {
+            log.warn(
+              { err: error, conversationId: conv.id },
+              'a chat session’s browser could not be closed',
+            );
+          }
           try {
             await ready?.release();
           } catch (error) {
@@ -973,14 +1050,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(log));
       const claudeConnectors =
         (ready?.claudeConnectors ?? false) && usesClaudeAiConnectors(harness, launch.account.kind);
-      // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
-      // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
-      const open = fullOwn
-        ? { docker: true, localhost: true }
-        : sessionDevAccess(project, {
-            sandboxed: (ready?.sandbox ?? null) !== null,
-            writes: writable,
-          });
       const policyOf = (compose: ComposeServices | null): TrustPolicy =>
         buildTrustPolicy({
           surface: TrustSurface.Chat,
@@ -1086,7 +1155,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
                   }`,
-            ...chatProfile(full !== null || fullOwn || ready?.commands !== undefined),
+            ...chatProfile(
+              full !== null || fullOwn || ready?.commands !== undefined,
+              full !== null || fullOwn,
+            ),
             ...(plan === undefined
               ? {}
               : {
@@ -1199,6 +1271,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       secretFiles: access.secretFiles ?? [],
                       preExisting: [],
                       setupReads: access.setupReads ?? [],
+                      // Codex's Full access chat is the one of the two that 10db's judge watches.
+                      ...(fullOwn ? { judgedOwnTools: FULL_ACCESS_JUDGED_BROWSER_TOOLS } : {}),
                     },
                     policy: policy ?? policyOf(null),
                     allowLines: () => projectGrantLines(state.db, project.id),
@@ -1213,6 +1287,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                         { ...access, judge: JudgeKind.Rules },
                         folder,
                       );
+                      // A Full access chat's browser reaches any server on this Mac, so with no judge to read
+                      // the call the builder decides.
+                      if (
+                        fullOwn &&
+                        floor.decision === 'allow' &&
+                        isJudgedBrowserTool(req.toolName)
+                      )
+                        return { decision: 'ask', reason: FULL_ACCESS_BROWSER_ASK };
                       // A rewrite of the call is the guard's; its decision is what the floor gives.
                       return 'updatedInput' in floor ? { decision: 'allow' } : floor;
                     },

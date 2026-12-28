@@ -425,6 +425,72 @@ describe('portVerdict: the builder app rule', () => {
   });
 });
 
+describe("portVerdict: a chat's browser", () => {
+  const listener = (address: string, c = others) => ({ address, chain: c });
+  const chat = (over: Partial<PortSession> = {}) => session({ chat: true, ...over });
+  const fullAccess = chat({ anyLoopback: true, members: new Set(), loopback: false });
+  it.each<[string, Readings, PortSession, number, object]>([
+    [
+      "Full access reaches a server it didn't start",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      fullAccess,
+      3000,
+      owned('127.0.0.1'),
+    ],
+    [
+      "Full access never reaches 10db's own port",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      fullAccess,
+      7433,
+      { kind: 'refused', why: "7433 is 10db's own port" },
+    ],
+    [
+      "Full access never reaches a browser's proxy",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      fullAccess,
+      4444,
+      refused,
+    ],
+    [
+      'Full access never leaves loopback',
+      { listeners: [listener('192.168.1.5')], compose: null },
+      fullAccess,
+      3000,
+      { kind: 'refused', why: '3000 is not bound to loopback' },
+    ],
+    [
+      'a contained chat is refused a server it did not start',
+      { listeners: [listener('127.0.0.1')], compose: null },
+      chat(),
+      3000,
+      { kind: 'refused', why: '3000 is not a server this chat started' },
+    ],
+    [
+      'a contained chat with localhost off is told the switch',
+      { listeners: [listener('127.0.0.1', mine)], compose: null },
+      chat({ loopback: false }),
+      3000,
+      {
+        kind: 'refused',
+        why: "3000 is out of reach while this project's Allow localhost is off (Settings › Sandbox)",
+      },
+    ],
+    [
+      // With localhost off its server cannot bind, so nothing listens is the usual case.
+      'a contained chat with localhost off and nothing listening is told the switch',
+      { listeners: [], compose: null },
+      chat({ loopback: false }),
+      3000,
+      {
+        kind: 'refused',
+        why: "3000 is out of reach while this project's Allow localhost is off (Settings › Sandbox)",
+      },
+    ],
+  ])('%s', (_name, readings, s, p, expected) => {
+    expect(judge(readings, s, p)).toMatchObject(expected);
+  });
+});
+
 describe('ledgerMemberKeys', () => {
   it("counts a session's and a browser's ledger and not a preview's", () => {
     const root = mkdtempSync(join(tmpdir(), 'ledgers-'));
@@ -459,6 +525,7 @@ describe('createPortOwner', () => {
   const lane = (runtimeApp: LaneBrowserSession['runtimeApp']): LaneBrowserSession => {
     const members: ProcessMember[] = [{ pid: 100, startedAt: 't0', pgid: 100 }];
     return {
+      owner: { kind: 'lane' },
       copy: '/work/copy',
       tempDir: '/work/tmp',
       registeredCheckouts: [],
@@ -629,6 +696,7 @@ describe.skipIf(process.platform !== 'darwin')(
 
     const ownerFor = (members: () => readonly ProcessMember[]) => {
       const lane = {
+        owner: { kind: 'lane' },
         copy: '/work/copy',
         tempDir: '/work/tmp',
         registeredCheckouts: [],

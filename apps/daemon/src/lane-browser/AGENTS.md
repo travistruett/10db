@@ -1,6 +1,16 @@
 # apps/daemon/src/lane-browser
 
-The browser a lane drives against its own servers: its reach (what a page may load), its lifecycle, its driver and its tools.
+The browser a lane or a chat drives against its own servers: its reach (what a page may load), its lifecycle, its driver and its tools.
+Below, "lane" holds for a chat too unless the first bullet says otherwise
+(`decisions/2026-12-28-a-chat-gets-the-lane-browser-for-the-app-it-started.md`).
+
+- **A chat's browser** (`session.owner.kind` is `chat`, built by `chat/hooks.ts`): refusals say "chat", the tools
+  carry `CHAT_BROWSER_TOOL_DESCRIPTIONS`, and it has no builder app, runtime app or sign-in. A Full access
+  chat's session sets `anyLoopback`: any loopback listener is owned, with no ledger, probe or compose reading
+  (the daemon's and the proxies' ports are still refused first), and `fileAccess` is null, so `browser_upload`
+  refuses. A chat with no sandbox and no Full access is offered the tools and each answers `noBrowser`. Its
+  screenshot is a `conversation_files` row on a `notice` item whose body is a `picture`, not a task screen; its
+  budget is the conversation's inline files.
 
 - **Targets** (`lane-reach.ts`, pure): http or https to exactly `localhost`, `127.0.0.1` or `[::1]`, any
   other spelling (`0.0.0.0`, `127.0.0.2`, `[::ffff:127.0.0.1]`, `*.localhost`, a decimal or hex address)

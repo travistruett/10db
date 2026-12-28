@@ -17,8 +17,7 @@ export function laneBrowserSession(
   return {
     sessionId: mintId('Session'),
     projectId: mintId('Project'),
-    taskId: mintId('Task'),
-    workstreamId: mintId('Workstream'),
+    owner: { kind: 'lane', taskId: mintId('Task'), workstreamId: mintId('Workstream') },
     copy,
     tempDir: copy,
     fileAccess: {
