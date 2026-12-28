@@ -279,6 +279,8 @@ export function createPortOwner(
       tempDir: session.tempDir,
       registeredCheckouts: session.registeredCheckouts,
       loopback: session.loopback,
+      anyLoopback: session.anyLoopback === true,
+      chat: session.owner.kind === 'chat',
       builderAppPort: session.builderApp?.port ?? null,
       laneMembers:
         runtimePublisher || port === session.builderApp?.port
@@ -422,7 +424,7 @@ export function createPortOwner(
       if (!free && !counted && fresh.length >= PORT_CHECKS_PER_MINUTE) {
         return {
           kind: 'refused',
-          why: `this lane checked ${String(PORT_CHECKS_PER_MINUTE)} ports in a minute; wait before trying another`,
+          why: `this ${session.owner.kind === 'chat' ? 'chat' : 'lane'} checked ${String(PORT_CHECKS_PER_MINUTE)} ports in a minute; wait before trying another`,
         };
       }
       const entry = { port, at: now };

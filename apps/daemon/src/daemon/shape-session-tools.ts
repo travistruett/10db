@@ -15,7 +15,7 @@ import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { HARNESS_TRAITS, sessionConfigDir, type AwsCredentialsExporter } from '../environment';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import type { ProtectedPath } from '../guard';
+import { realPathOrNull, type ProtectedPath } from '../guard';
 import {
   createPermissionBroker,
   createProjectMcpReader,
@@ -620,6 +620,12 @@ export function createShapePreparer(
             agent: input.harness,
           },
         ),
+        browser: {
+          copy: realPathOrNull(sandboxed.spec.checkout) ?? sandboxed.spec.checkout,
+          tempDir: realPathOrNull(sandboxed.tmpDir) ?? sandboxed.tmpDir,
+          fileAccess: sandboxed.fileAccess,
+          members: () => sandboxed.processMembers(),
+        },
         trackProcesses: (pid) => {
           tracked = true;
           void sandboxed.trackProcesses({ pid, startedAt: null });

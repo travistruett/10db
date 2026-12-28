@@ -1394,8 +1394,7 @@ function laneBrowserSession(
   return {
     sessionId,
     projectId: project.id,
-    taskId,
-    workstreamId,
+    owner: { kind: 'lane', taskId, workstreamId },
     copy: realPathOr(laneSession.spec.checkout),
     tempDir: realPathOr(laneSession.tmpDir),
     fileAccess: laneSession.fileAccess,

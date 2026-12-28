@@ -1,4 +1,4 @@
-import { ChatToolName } from '@10db/contracts';
+import { BrowserToolName, ChatToolName } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { chatProfile } from './hooks';
 
@@ -13,6 +13,16 @@ describe('chatProfile', () => {
     const allowed = chatProfile(true).allowedTools;
     for (const name of Object.values(ChatToolName))
       expect(allowed.includes(`mcp__10db__${name}`)).toBe(!JUDGED.includes(name));
+  });
+
+  it('leaves opening and acting out of allowedTools when the browser reaches any server', () => {
+    const contained = chatProfile(true).allowedTools;
+    const fullAccess = chatProfile(true, true).allowedTools;
+    for (const name of Object.values(BrowserToolName)) {
+      const judged = name === BrowserToolName.Open || name === BrowserToolName.Act;
+      expect(contained).toContain(`mcp__10db__${name}`);
+      expect(fullAccess.includes(`mcp__10db__${name}`)).toBe(!judged);
+    }
   });
 
   it('never gives a chat Monitor, and without a sandbox neither Bash nor a file tool', () => {

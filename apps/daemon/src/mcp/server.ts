@@ -151,17 +151,7 @@ function laneTools(
   const readRequest = deps.readRequestFor?.(sessionId);
   if (readRequest !== undefined) tools.push(requestReadTool(readRequest));
   // A lane with a sandbox is offered its own browser, held to the servers the lane started.
-  if (deps.laneBrowser !== undefined && deps.dataDir !== undefined) {
-    for (const tool of browserTools({
-      state: deps.state,
-      dataDir: deps.dataDir,
-      laneBrowser: deps.laneBrowser,
-      pictures: deps.pictures,
-      sessionId,
-      signal: deps.sessionSignal(sessionId),
-    }))
-      tools.push(tool);
-  }
+  tools.push(...sessionBrowserTools(deps, sessionId));
   return tools.map((tool) => ({ ...tool, alwaysLoad: ALWAYS_LOADED_LANE_TOOLS.has(tool.name) }));
 }
 
@@ -311,7 +301,21 @@ function conversationTools(deps: McpDeps, session: SessionRow): RegisteredTool[]
     ...own,
     ...(shapeTools(deps, session.id, chat) ?? []),
     ...(readRequest === undefined ? [] : [requestReadTool(readRequest)]),
+    ...sessionBrowserTools(deps, session.id),
   ];
+}
+
+/** A session's browser tools; empty when the daemon runs no browser or the session is offered none. */
+function sessionBrowserTools(deps: McpDeps, sessionId: SessionId): RegisteredTool[] {
+  if (deps.laneBrowser === undefined || deps.dataDir === undefined) return [];
+  return browserTools({
+    state: deps.state,
+    dataDir: deps.dataDir,
+    laneBrowser: deps.laneBrowser,
+    pictures: deps.pictures,
+    sessionId,
+    signal: deps.sessionSignal(sessionId),
+  });
 }
 
 /** Stateless streamable-HTTP MCP endpoint; the bearer token identifies the calling session. */

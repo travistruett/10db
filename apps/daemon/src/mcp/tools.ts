@@ -402,10 +402,12 @@ export interface McpDeps {
   readonly onboardingTools?: (workstreamId: WorkstreamId) => ReturnType<typeof onboardingTools>;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
-  /** Each lane session's browser; absent, a lane is not offered the browser tools. */
+  /** Each lane's and chat session's browser; absent, none is offered the browser tools. */
   readonly laneBrowser?: {
     readonly browsers: LaneBrowsers;
     sessionOf(sessionId: SessionId): LaneBrowserSession | undefined;
+    /** Why a session offered the tools has no browser, in the sentence each answers; absent, it has one or none. */
+    whyNot?(sessionId: SessionId): string | undefined;
   };
 }
 

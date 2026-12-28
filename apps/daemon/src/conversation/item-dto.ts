@@ -70,6 +70,9 @@ export function itemDtoOf(
         ...('kind' in body && body.kind === 'handed_to'
           ? { handedTo: { taskId: body.taskId, title: body.title, place: body.place } }
           : {}),
+        ...('kind' in body && body.kind === 'picture'
+          ? { picture: { fileId: body.fileId, width: body.width, height: body.height } }
+          : {}),
         ...(extras.offer === null ? {} : { offer: extras.offer }),
       });
     }

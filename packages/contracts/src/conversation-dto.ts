@@ -164,6 +164,8 @@ export const ConversationItemDto = z.discriminatedUnion('kind', [
       .optional(),
     /** What a task's notice offers the builder to send; absent when it offers nothing. */
     offer: NoticeOffer.optional(),
+    /** Set on the notice of a picture the session's browser took: the conversation file that holds it. */
+    picture: z.object({ fileId: ConversationFileId, width: z.int(), height: z.int() }).optional(),
   }),
   z.object({ ...ItemCommon, kind: z.literal('tool_call'), call: ToolCallView }),
   z.object({ ...ItemCommon, kind: z.literal('card'), inboxItemId: InboxItemId }),

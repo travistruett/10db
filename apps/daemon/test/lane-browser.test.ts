@@ -285,7 +285,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
     sessionId: mintId('Session'),
     runtimeApp: runtimeAppOn(b.port),
     copySignIn: {
-      taskId: session.taskId,
+      taskId: mintId('Task'),
       appUrl,
       copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: root, appUrl: null },
     },
@@ -331,7 +331,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
     copySession({
       runtimeApp: runtimeAppOn(a.port, [OTHER_PID], 'b'),
       copySignIn: {
-        taskId: session.taskId,
+        taskId: mintId('Task'),
         appUrl: AppUrl.parse(`http://127.0.0.1:${String(a.port)}`),
         copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: root, appUrl: null },
       },
@@ -403,7 +403,7 @@ it('does not launch with cookies after losing the publisher while waiting for an
     docker: true,
     runtimeApp: runtimeAppOn(b.port, [], 'c', () => Promise.resolve(held)),
     copySignIn: {
-      taskId: session.taskId,
+      taskId: mintId('Task'),
       appUrl,
       copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
     },
@@ -431,7 +431,7 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
       return Promise.resolve(held);
     }),
     copySignIn: {
-      taskId: session.taskId,
+      taskId: mintId('Task'),
       appUrl,
       copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
     },

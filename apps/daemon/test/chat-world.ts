@@ -31,6 +31,7 @@ import { createFolderHold, type FolderHold } from '../src/folder-hold';
 import { createExploreEngine, pictureLimitsFor, type ExploreEngine } from '../src/conversation';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../src/events';
 import { createInboxService, type InboxService } from '../src/inbox';
+import type { Judge } from '../src/judge';
 import { silentLogger } from '../src/log';
 import { mintSessionToken } from '../src/mcp';
 import { fileAccessJudge } from '../src/sandbox';
@@ -83,6 +84,8 @@ export interface ChatWorld {
 export function chatWorld(
   opts: {
     readonly prepare?: ChatHooksDeps['prepare'];
+    /** 10db's judge, which then judges every session's calls; a world with none leaves them to auto mode. */
+    readonly judge?: (world: { readonly state: StateStore; readonly clock: ManualClock }) => Judge;
     /** A daemon restart: a new engine, hold and service over the earlier world's store and folders. */
     readonly over?: ChatWorld;
     /** The project's checkout the session works in: a real repository, where a test reads what landed. */
@@ -213,7 +216,8 @@ export function chatWorld(
       launch: (_projectId, model, effort) => launch(model, effort),
       ...(opts.prepare === undefined ? {} : { prepare: opts.prepare }),
       limitsFor: pictureLimitsFor,
-      judgeOf: () => JudgeKind.Native,
+      judgeOf: () => (opts.judge === undefined ? JudgeKind.Native : JudgeKind.Tendb),
+      ...(opts.judge === undefined ? {} : { judge: opts.judge({ state, clock }) }),
       webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,

@@ -75,15 +75,36 @@ export const BrowserToolInputs = {
   }),
 } as const satisfies Record<BrowserToolName, z.ZodType>;
 
-const REACH =
-  'It reaches only servers this lane started (a process of its own, or a Docker Compose stack started from its copy or temp dir) on localhost, 127.0.0.1 or [::1]; anything else is refused, and a refusal is final and says why.';
+/** The five tools' descriptions, for a browser of the one `whose` names. */
+function describeTools(
+  whose: 'lane' | 'chat',
+  reach: string,
+  kept: string,
+): Record<BrowserToolName, string> {
+  return {
+    [BrowserToolName.Open]: `Open a page in the ${whose}'s own browser and answer with a snapshot of it. ${reach} Pass a viewport to set the window size. Refs in the snapshot come from this answer and stay valid until the next snapshot.`,
+    [BrowserToolName.Snapshot]: `Read the current page again as an accessibility snapshot with a [ref=...] on each element you can act on. Refs come from the latest snapshot: take a new one after the page changes. ${reach}`,
+    [BrowserToolName.Act]: `Click, fill, select, check or press a key on an element named by a ref from the latest snapshot, then answer with a new snapshot. fill, select and press need a value; click and check take none. A confirm or prompt the action raises is dismissed unless dialog is "accept". ${reach}`,
+    [BrowserToolName.Upload]: `Put files into a file input named by a ref from the latest snapshot. When the page hides the input behind a button or other control that opens the file chooser, pass that control's ref with via "chooser": it is clicked once and the files go to the chooser it opens; when none opens, nothing is uploaded, and the page must be loaded again before another chooser upload. An upload takes files in the ${whose}'s copy or temp dir; any other path is refused, and a refusal is final and says why. ${reach}`,
+    [BrowserToolName.Screenshot]: `Take a picture of the current page. ${kept}, sent to you as an image when it fits the account's limits, and its PNG's path is in every answer. Pass fullPage for the whole page and a note to say what it shows. ${reach}`,
+  };
+}
 
-export const BROWSER_TOOL_DESCRIPTIONS: Record<BrowserToolName, string> = {
-  [BrowserToolName.Open]: `Open a page in the lane's own browser and answer with a snapshot of it. ${REACH} Pass a viewport to set the window size. Refs in the snapshot come from this answer and stay valid until the next snapshot.`,
-  [BrowserToolName.Snapshot]: `Read the current page again as an accessibility snapshot with a [ref=...] on each element you can act on. Refs come from the latest snapshot: take a new one after the page changes. ${REACH}`,
-  [BrowserToolName.Act]: `Click, fill, select, check or press a key on an element named by a ref from the latest snapshot, then answer with a new snapshot. fill, select and press need a value; click and check take none. A confirm or prompt the action raises is dismissed unless dialog is "accept". ${REACH}`,
-  [BrowserToolName.Upload]: `Put files into a file input named by a ref from the latest snapshot. When the page hides the input behind a button or other control that opens the file chooser, pass that control's ref with via "chooser": it is clicked once and the files go to the chooser it opens; when none opens, nothing is uploaded, and the page must be loaded again before another chooser upload. An upload takes files in the lane's copy or temp dir; any other path is refused, and a refusal is final and says why. ${REACH}`,
-  [BrowserToolName.Screenshot]: `Take a picture of the current page. It is kept on the task as evidence, sent to you as an image when it fits the account's limits, and its PNG's path is in every answer. Pass fullPage for the whole page and a note to say what it shows. ${REACH}`,
+export const BROWSER_TOOL_DESCRIPTIONS: Record<BrowserToolName, string> = describeTools(
+  'lane',
+  'It reaches only servers this lane started (a process of its own, or a Docker Compose stack started from its copy or temp dir) on localhost, 127.0.0.1 or [::1]; anything else is refused, and a refusal is final and says why.',
+  'It is kept on the task as evidence',
+);
+
+const CHAT_DESCRIPTIONS = describeTools(
+  'chat',
+  "It reaches only this Mac's localhost, 127.0.0.1 or [::1]: a server this chat's own commands started (or a Docker Compose stack started from its checkout or temp dir), and with Full access any server there. Anything else is refused, and a refusal is final and says why. Start the app and use the browser in the same turn: a server your command leaves running stops when your turn ends, except with Full access, where it runs until you stop it.",
+  'It shows to the builder in this chat',
+);
+
+export const CHAT_BROWSER_TOOL_DESCRIPTIONS: Record<BrowserToolName, string> = {
+  ...CHAT_DESCRIPTIONS,
+  [BrowserToolName.Upload]: `${CHAT_DESCRIPTIONS[BrowserToolName.Upload]} With Full access the browser takes no uploads.`,
 };
 
 /** The most characters of a snapshot an answer carries; a longer one is cut and says so. */
