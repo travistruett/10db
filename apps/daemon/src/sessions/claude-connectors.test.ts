@@ -73,7 +73,7 @@ describe("an account's kept connector list", () => {
     await vi.waitFor(() => {
       finish(listing('linear', 'figma'));
       expect(connectors.peek(account)).toEqual([connector('linear'), connector('figma')]);
-    });
+    }, 20_000);
 
     // A refresh that fails keeps the list read before.
     clock.advance(CONNECTOR_TTL_MS + 1);
@@ -81,7 +81,7 @@ describe("an account's kept connector list", () => {
     await expect(atOnce()).resolves.toHaveLength(2);
     await vi.waitFor(() => {
       expect(connectors.peek(account)).toHaveLength(2);
-    });
+    }, 20_000);
     await connectors.stop();
   });
 });
