@@ -15,6 +15,12 @@ describe('chatProfile', () => {
       expect(allowed.includes(`mcp__10db__${name}`)).toBe(!JUDGED.includes(name));
   });
 
+  // Claude Code defers MCP tools only where ToolSearch is one of the session's built-ins.
+  it('gives every chat ToolSearch, so a connector tool loads when a message needs it', () => {
+    expect(chatProfile(true).tools).toContain('ToolSearch');
+    expect(chatProfile(false).tools).toContain('ToolSearch');
+  });
+
   it('never gives a chat Monitor, and without a sandbox neither Bash nor a file tool', () => {
     expect(chatProfile(false).disallowedTools).toEqual([
       'Monitor',
