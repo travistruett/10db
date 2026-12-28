@@ -181,13 +181,6 @@ export interface PlanParts {
   inlineSpent(shapeId: ShapeId, limits: PictureLimits): number;
   /** The pictures and PDF pages the live session carries, which the model's count holds (`maxPictures`). */
   picturesHeld(shapeId: ShapeId): number;
-  /** Tells the builder these files reach the agent no more: the model's count is full (§5.4). */
-  noticeOverCount(
-    ctx: WriteContext,
-    shapeId: ShapeId,
-    files: readonly { readonly storedPath: string }[],
-    limits: PictureLimits,
-  ): void;
   /** False when resuming would resend more pictures than this account or model takes (carriedTooMuch). */
   keepsResume(shapeId: ShapeId, limits: PictureLimits, accountLabel: string): boolean;
   /** The plan's checks at a turn's end: a turn that failed, a rehearsal that didn't read every task. */
@@ -638,8 +631,6 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     inlineSpent: (shapeId, limits) => inlineBytesSpent(state, deps.filesDir, shapeId, limits),
 
     picturesHeld: (shapeId) => picturesCarried(state, shapeId),
-
-    noticeOverCount,
 
     keepsResume(shapeId, limits, accountLabel) {
       // A resumed session resends every earlier picture to the account that resumes it, which is not

@@ -63,6 +63,8 @@ export interface ExploreLaunch {
   readonly writes?: boolean;
   /** Whether the session was opened with Full access; false where absent. */
   readonly fullAccess?: boolean;
+  /** Whether the session's sandbox lets a command listen on this Mac; absent where it has no sandbox. */
+  readonly localhost?: boolean;
   /** Ends what the session was prepared with; runs once, however often it is called. */
   release(): Promise<void>;
   /** Watches what runs under the agent's process, whose pid its start reports. */
@@ -183,7 +185,7 @@ export interface ExploreOwnerHooks {
   turnStarting?(conv: ConversationRow): { readonly writes: boolean };
   /**
    * Why a session opened with `launch` no longer fits the conversation (a choice made during its turn, such as
-   * Full access), or null while it does. Asked before a turn is pushed to a warm session; a session that no longer
+   * Full access, or a project setting its sandbox was built on), or null while it does. Asked before a turn is pushed to a warm session; a session that no longer
    * fits is closed and the turn starts a fresh one from the digest.
    */
   launchStale?(conv: ConversationRow, launch: ExploreLaunch): string | null;

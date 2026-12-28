@@ -80,7 +80,11 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     });
   const push = (message: DeliverableMessage, lead?: string | null): void => {
     const conversation = deps.conversation();
-    const files = conversation === null ? [] : listFiles(state.db, conversation);
+    // What the session holds besides this message, whose own pictures go again.
+    const own = new Set(message.files.map((file) => file.id));
+    const files = (conversation === null ? [] : listFiles(state.db, conversation)).filter(
+      (file) => !own.has(file.id),
+    );
     const spent = heldInlineBytes(files, limits);
     const out = outgoingMessage(
       message,

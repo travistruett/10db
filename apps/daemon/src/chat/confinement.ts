@@ -123,7 +123,7 @@ export const CHAT_ONLY_RUNS_OUTSIDE =
   'Only the chat itself runs a command outside the sandbox. Run it inside the sandbox, or say what it needs.';
 /** What a chat on its own branch reads when it asks to run a command outside the sandbox. */
 export const BRANCH_RUNS_INSIDE =
-  'A chat on its own branch runs commands inside its sandbox. Run it there, or the builder can turn on Full access for this chat.';
+  "A chat on its own branch runs commands inside its sandbox. To see or picture the app's UI, use 10db's browser_open and browser_screenshot: no other browser starts here. Run anything else inside the sandbox, or say what it needs: the builder can turn on Full access for this chat.";
 /** What a session opened read-only reads when it asks to run a command outside the sandbox. */
 export const OUTSIDE_NEEDS_A_TURN =
   'This session opened read-only, because something else held your checkout or the work had no place yet, so it cannot run a command outside the sandbox. The next turn can.';
@@ -197,11 +197,8 @@ export interface ChatCall {
   readonly cwd?: string | undefined;
 }
 
-/**
- * A call to one of 10db's own tools. `asksForJudged` is whether the builder is asked before a tool that pushes,
- * opens or merges a pull request.
- */
-function judgeOwnTool(call: ChatCall, asksForJudged: boolean): ShapeVerdict {
+/** A call to one of 10db's own tools. One that pushes, or opens or merges a pull request, asks on every judge. */
+function judgeOwnTool(call: ChatCall): ShapeVerdict {
   const own = call.toolName.slice(OWN_PREFIX.length);
   // Every session has Plan's tools; who calls which is Plan's judge's (`report_finding` only from a reviewer).
   if (PLAN_TOOLS.has(own))
@@ -215,8 +212,7 @@ function judgeOwnTool(call: ChatCall, asksForJudged: boolean): ShapeVerdict {
   // Full access chat leaves out of `allowedTools` still meets its judge.
   if (BROWSER_TOOLS.has(own)) return ALLOW;
   if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
-  if (JUDGED_CHAT_TOOLS.has(own) && asksForJudged)
-    return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
+  if (JUDGED_CHAT_TOOLS.has(own)) return { decision: 'ask', reason: JUDGED_CHAT_TOOL_ASK };
   return ALLOW;
 }
 
@@ -277,10 +273,7 @@ export function judgeChatCall(
     const unoffered = unofferedAgentModel(call.input, access);
     return unoffered === null ? ALLOW : deny(unoffered);
   }
-  // Only 10db's judge settles a push, a pull request or a merge. Claude's auto mode lets them through unasked,
-  // so on it, and on the rules floor, the builder is asked.
-  if (call.toolName.startsWith(OWN_PREFIX))
-    return judgeOwnTool(call, access.judge !== JudgeKind.Tendb);
+  if (call.toolName.startsWith(OWN_PREFIX)) return judgeOwnTool(call);
   // A tool of an MCP server the session runs goes to the session's judge, as Plan's do.
   if (call.toolName.startsWith('mcp__')) return judgeShapeCall(asSession, access);
   return deny(`${call.toolName} is not a tool this chat uses.`);
@@ -307,8 +300,6 @@ export function judgeFullAccessCall(call: ChatCall, root: string, folder: ChatPl
     }
     return deny(CHAT_TURN_ENDED);
   }
-  // Pushing, opening and merging a pull request go through 10db's own tools, so the builder is asked as
-  // it is on a chat whose judge doesn't settle them.
-  if (call.toolName.startsWith(OWN_PREFIX)) return judgeOwnTool(call, true);
+  if (call.toolName.startsWith(OWN_PREFIX)) return judgeOwnTool(call);
   return ALLOW;
 }

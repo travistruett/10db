@@ -29,6 +29,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import {
+  fitPictures,
   itemDtoOf,
   itemsWithFull,
   readConversationPicture,
@@ -52,6 +53,7 @@ export type ConversationApiServices = Pick<
   | 'getConversation'
   | 'conversationItems'
   | 'conversationLive'
+  | 'fitPictures'
   | 'postConversationMessage'
   | 'sendConversationNow'
   | 'stopConversation'
@@ -220,6 +222,7 @@ export function createConversationServices(deps: {
         waitingForFolder: deps.chat.waiting(id),
       };
     },
+    fitPictures: (pictures) => fitPictures(pictures),
     async postConversationMessage(id, message, by) {
       const owner = ownerOf(id);
       switch (owner.kind) {

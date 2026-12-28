@@ -9,16 +9,15 @@ import {
 import {
   ActionIcon,
   Anchor,
-  Badge,
   Box,
   Button,
   Container,
   Grid,
   Group,
   Menu,
-  Paper,
   Stack,
   Text,
+  Tooltip,
 } from '@mantine/core';
 import {
   IconArrowLeft,
@@ -36,27 +35,20 @@ import { useShapeOf } from '../../daemon/shape-queries';
 import { ContentWidth } from '../../shell/content-width';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
-import { GOAL_STATUS_LOOK } from '../board/goal-status';
-import {
-  GoalBar,
-  GoalFooter,
-  NeedsYou,
-  Stopped,
-  SinceYouLooked,
-  WaitingOnOthers,
-  type OpenedDigest,
-} from '../factory/goal-digest';
-import { goalStatusWord } from '../factory/goal-status';
-import { GoalTasks } from '../factory/goal-tasks';
-import { PlannedIn } from '../factory/planned-in';
-import type { TaskRow } from '../factory/task-rows';
+import { BriefRow } from '../board/brief-row';
+import { gist } from '../board/gist';
+import { TaskGroup, teamLine, type TaskRow } from '../factory/task-rows';
 import { useDecisions } from '../inbox/open-rows';
-import { OpenPlanSession } from '../sessions/plan/open-plan-session';
+import { useOpenSessionNotice } from '../sessions/open-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
+import { formatTokens } from '../settings/accounts/usage-text';
 import { WorkOnThis } from '../workbench/work-on-this';
 import { DiscussButton } from './discuss-button';
 import { GoalEditForm } from './goal-edit-form';
 import { NextAction, nextStep } from './goal-next-step';
+import { SinceRow, type OpenedDigest } from './goal-since';
+import { GoalStanding } from './goal-standing';
+import { GoalTasks } from './goal-tasks';
 import { QaChecklist } from './qa-checklist';
 
 export interface GoalPageProps {
@@ -79,24 +71,28 @@ const CHECK_LABEL: Readonly<Record<CriterionCheck, string>> = {
 };
 
 /**
- * A goal on its own page. The left column says where it stands and its one next step, then what needs the
- * builder, its tasks and what changed; the right says what it is for: the objective, the notes, the
- * criteria and the session it was planned in. Its actions sit with its title, not in the title row.
+ * A goal on its own page. The left column says where it stands, with what holds it up, then its tasks; the
+ * right says what it is for, when it is done, and a line for each thing there is to look into.
  */
 export function GoalPage({
   project,
   summary,
-  rows,
+  rows: allRows,
   loading,
   error,
   opened,
   onStart,
 }: GoalPageProps) {
   const { goal, digest } = summary;
-  const look = GOAL_STATUS_LOOK[digest.status];
+  const asked = useDecisions(project.id).runs;
+  // A stopped run with an open question stands as the question, in the panel, the bar and the list alike.
+  const rows = allRows.map((row) =>
+    row.failed !== null && asked.has(row.failed.id)
+      ? { ...row, failed: null, group: TaskGroup.NeedsYou }
+      : row,
+  );
   const ready = rows.filter((r) => r.bucket === 'ready').length;
   const step = nextStep(digest, ready);
-  const asked = useDecisions(project.id).runs;
   const removal = useRemoveDraftGoalAction(summary);
   const [editing, setEditing] = useState(false);
   const startEditing = () => {
@@ -108,85 +104,69 @@ export function GoalPage({
         title={goal.title}
         meta={<ScopeBadge name={project.name} projectId={project.id} />}
       />
-      <Stack gap={6} pb="md">
+      <Group wrap="nowrap" align="center" gap="xs" pb="md">
         <Anchor
           renderRoot={(props) => <Link {...props} to="/goals" />}
           size="xs"
           c="dimmed"
-          style={{ alignSelf: 'flex-start' }}
+          mr="auto"
         >
           <Group gap={4} wrap="nowrap">
             <IconArrowLeft size={12} aria-hidden />
             All Goals
           </Group>
         </Anchor>
-        <Group justify="space-between" wrap="nowrap" align="center" gap="xs">
-          <Group gap="xs" mr="auto">
-            <Badge color={look.color} variant="light" size="md" tt="none">
-              {goalStatusWord(digest)}
-            </Badge>
-            {summary.newItems > 0 ? (
-              <Text size="sm" c="dimmed">{`${String(summary.newItems)} new since you looked`}</Text>
+        <WorkOnThis project={project} goalId={goal.id} />
+        <DiscussButton goalId={goal.id} />
+        <Menu position="bottom-end">
+          <Menu.Target>
+            <ActionIcon variant="default" size={30} aria-label="More goal actions">
+              <IconDots size={16} aria-hidden />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              renderRoot={(props) => <Link {...props} to="/board" search={{ goal: goal.id }} />}
+            >
+              Show on Board
+            </Menu.Item>
+            <Menu.Item leftSection={<IconPencil size={14} aria-hidden />} onClick={startEditing}>
+              Edit Goal
+            </Menu.Item>
+            {removal.offer === 'available' ? (
+              <>
+                <Menu.Divider />
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconTrash size={14} aria-hidden />}
+                  onClick={removal.open}
+                >
+                  Remove Draft Goal
+                </Menu.Item>
+              </>
             ) : null}
-          </Group>
-          <WorkOnThis project={project} goalId={goal.id} />
-          <DiscussButton goalId={goal.id} />
-          <Menu position="bottom-end">
-            <Menu.Target>
-              <ActionIcon variant="default" size={30} aria-label="More goal actions">
-                <IconDots size={16} aria-hidden />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                renderRoot={(props) => <Link {...props} to="/board" search={{ goal: goal.id }} />}
-              >
-                Show on Board
-              </Menu.Item>
-              <Menu.Item leftSection={<IconPencil size={14} aria-hidden />} onClick={startEditing}>
-                Edit Goal
-              </Menu.Item>
-              {removal.offer === 'available' ? (
-                <>
-                  <Menu.Divider />
-                  <Menu.Item
-                    color="red"
-                    leftSection={<IconTrash size={14} aria-hidden />}
-                    onClick={removal.open}
-                  >
-                    Remove Draft Goal
-                  </Menu.Item>
-                </>
-              ) : null}
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
-      </Stack>
+          </Menu.Dropdown>
+        </Menu>
+      </Group>
       {removal.modal}
-      <Grid gap="xl" pb="xl">
+      <Grid gap={40} pb="xl">
         <Grid.Col span={{ base: 12, md: 7.5 }}>
-          <Stack gap="lg">
-            <NextStepPanel line={step.line} color={look.color}>
+          <Stack gap="xl">
+            <GoalStanding digest={digest} rows={rows}>
               <NextStepAction
                 action={step.action}
                 ready={ready}
                 goalId={goal.id}
                 onStart={onStart}
               />
-            </NextStepPanel>
-            <GoalBar digest={digest} rows={rows} />
-            <NeedsYou digest={digest} />
-            <Stopped rows={rows} asked={asked} />
-            <WaitingOnOthers digest={digest} />
+            </GoalStanding>
             <GoalTasks rows={rows} loading={loading} error={error} />
-            <SinceYouLooked opened={opened} />
-            <GoalFooter digest={digest} />
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4.5 }}>
-          <Stack gap="md">
+          <Stack gap="xl">
             {editing ? (
-              <SideCard title="Edit Goal">
+              <Section title="Edit Goal">
                 <GoalEditForm
                   // A form seeded from one goal never saves onto another.
                   key={goal.id}
@@ -195,15 +175,15 @@ export function GoalPage({
                     setEditing(false);
                   }}
                 />
-              </SideCard>
+              </Section>
             ) : (
               <>
-                <AboutCard summary={summary} onEdit={startEditing} />
+                <About objective={goal.objective} onEdit={startEditing} />
                 <DoneWhen summary={summary} />
               </>
             )}
-            <QaChecklistCard projectId={project.id} goalId={goal.id} />
-            <PlanCard summary={summary} />
+            <QaChecklistSection projectId={project.id} goalId={goal.id} />
+            <More summary={summary} opened={opened} />
           </Stack>
         </Grid.Col>
       </Grid>
@@ -226,32 +206,24 @@ function NextStepAction({
   const navigate = useNavigate();
   switch (action) {
     case null:
-    case NextAction.Retry:
+    case NextAction.Answer:
       return null;
+    case NextAction.Retry:
     case NextAction.Start:
+      if (ready === 0) return null;
       return (
         <Group gap="sm">
-          <Button size="xs" onClick={onStart}>
+          <Button
+            size="xs"
+            variant={action === NextAction.Start ? 'filled' : 'default'}
+            onClick={onStart}
+          >
             {`Start ${String(ready)} Ready Task${ready === 1 ? '' : 's'}`}
           </Button>
           <Text size="xs" c="dimmed">
             The rest start as what they wait on merges.
           </Text>
         </Group>
-      );
-    case NextAction.Answer:
-      return (
-        <Button
-          size="xs"
-          color="yellow"
-          variant="light"
-          style={{ alignSelf: 'flex-start' }}
-          onClick={() => {
-            void navigate({ to: '/inbox' });
-          }}
-        >
-          Answer in Inbox
-        </Button>
       );
     case NextAction.Merge:
       return (
@@ -269,183 +241,96 @@ function NextStepAction({
   }
 }
 
-/** The goal's next step, ruled in its status colour, or the accent while it has not begun. */
-function NextStepPanel({
-  line,
-  color,
-  children,
-}: {
-  readonly line: string;
-  readonly color: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <Paper
-      variant="raised"
-      radius="md"
-      p="md"
-      role="region"
-      aria-label="Next step"
-      style={{
-        borderLeft: `3px solid var(--mantine-color-${color === 'gray' ? 'blue' : color}-6)`,
-      }}
-    >
-      <Stack gap="sm">
-        <Text size="xs" c="dimmed" fw={600} tt="uppercase">
-          Next Step
-        </Text>
-        <Text size="sm" c="bright">
-          {line}
-        </Text>
-        {children}
-      </Stack>
-    </Paper>
-  );
-}
-
-function SideCard({
+/** A part of the right column: its name over its content, flat on the page. */
+function Section({
   title,
-  action,
+  aside,
   children,
 }: {
   readonly title: string;
-  readonly action?: ReactNode;
+  /** Beside the name, at the column's edge: a count in words, or an icon button. */
+  readonly aside?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <Paper variant="raised" radius="md" p="md" role="region" aria-label={title}>
-      <Stack gap="sm">
-        <Group justify="space-between" wrap="nowrap" align="center" mih={22}>
-          <Text size="xs" c="dimmed" fw={600} tt="uppercase">
-            {title}
-          </Text>
-          {action}
-        </Group>
-        {children}
-      </Stack>
-    </Paper>
+    <Stack component="section" gap="xs" aria-label={title}>
+      <Group justify="space-between" wrap="nowrap" align="center" mih={22}>
+        <Text size="sm" fw={600}>
+          {title}
+        </Text>
+        {aside}
+      </Group>
+      {children}
+    </Stack>
   );
 }
 
-/** Objective, what matters most and the notes (where a brief names its spec), folded to a few lines. */
-function AboutCard({
-  summary,
-  onEdit,
-}: {
-  readonly summary: GoalSummaryDto;
-  readonly onEdit: () => void;
-}) {
-  const { goal } = summary;
-  const [whole, setWhole] = useState(false);
-  const notes = goal.description.trim();
+function About({ objective, onEdit }: { readonly objective: string; readonly onEdit: () => void }) {
   return (
-    <SideCard
+    <Section
       title="About This Goal"
-      action={
+      aside={
         <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Edit Goal" onClick={onEdit}>
           <IconPencil size={14} aria-hidden />
         </ActionIcon>
       }
     >
-      <Stack gap={4}>
-        <Text size="xs" c="dimmed">
-          Objective
-        </Text>
-        <Text size="sm">{goal.objective}</Text>
-      </Stack>
-      {goal.caresMost === null ? null : (
-        <Stack gap={4}>
-          <Text size="xs" c="dimmed">
-            What matters most
-          </Text>
-          <Text size="sm" {...(whole ? {} : { lineClamp: 4 })}>
-            {goal.caresMost}
-          </Text>
-        </Stack>
-      )}
-      {notes === '' ? null : (
-        <Stack gap={4}>
-          <Text size="xs" c="dimmed">
-            Notes
-          </Text>
-          <Box
-            fz="sm"
-            style={
-              whole
-                ? undefined
-                : {
-                    maxHeight: 120,
-                    overflow: 'hidden',
-                    maskImage: 'linear-gradient(black 60%, transparent)',
-                  }
-            }
-          >
-            <Markdown text={notes} />
-          </Box>
-        </Stack>
-      )}
-      {notes === '' && goal.caresMost === null ? null : (
-        <Anchor
-          component="button"
-          size="xs"
-          style={{ alignSelf: 'flex-start' }}
-          aria-expanded={whole}
-          onClick={() => {
-            setWhole(!whole);
-          }}
-        >
-          {whole ? 'Show Less' : 'Show All'}
-        </Anchor>
-      )}
-    </SideCard>
+      <Text size="sm">{objective}</Text>
+    </Section>
   );
 }
 
-/** The goal's criteria, each with how it is proven and whether it is. */
+/** The goal's criteria, each a line with whether it is proven; its mark's tooltip says how it is. */
 function DoneWhen({ summary }: { readonly summary: GoalSummaryDto }) {
   const { criteria } = summary.goal;
   const proven = criteria.filter((c) => c.state === CriterionState.Proven).length;
   return (
-    <SideCard title="Done When">
+    <Section
+      title="Done When"
+      aside={
+        criteria.length === 0 ? null : (
+          <Text size="xs" c="dimmed">
+            {`${String(proven)} of ${String(criteria.length)} proven`}
+          </Text>
+        )
+      }
+    >
       {criteria.length === 0 ? (
         <Text size="sm" c="dimmed">
-          No criteria: the goal is done when every task has merged.
+          Every task has merged.
         </Text>
       ) : (
-        <Stack gap={8}>
-          <Text
-            size="xs"
-            c="dimmed"
-          >{`${String(proven)} of ${String(criteria.length)} proven`}</Text>
+        <Stack gap={10}>
           {criteria.map((c) => {
             const isProven = c.state === CriterionState.Proven;
             const Mark = isProven ? IconCircleCheck : IconCircleDashed;
             return (
-              <Group key={c.id} gap={8} wrap="nowrap" align="flex-start">
-                <Mark
-                  size={16}
-                  stroke={1.5}
-                  aria-label={isProven ? 'Proven' : 'Not proven yet'}
-                  color={isProven ? 'var(--mantine-color-green-5)' : 'var(--mantine-color-dimmed)'}
-                  style={{ flex: 'none', marginTop: 2 }}
-                />
-                <Stack gap={0} style={{ minWidth: 0 }}>
-                  <Text size="sm">{c.text}</Text>
-                  <Text size="xs" c="dimmed">
-                    {CHECK_LABEL[c.check]}
-                  </Text>
-                </Stack>
+              <Group key={c.id} gap={10} wrap="nowrap" align="flex-start">
+                <Tooltip label={CHECK_LABEL[c.check]}>
+                  <Mark
+                    size={16}
+                    stroke={1.5}
+                    aria-label={isProven ? 'Proven' : 'Not proven yet'}
+                    color={
+                      isProven ? 'var(--mantine-color-green-text)' : 'var(--mantine-color-dimmed)'
+                    }
+                    style={{ flex: 'none', marginTop: 2 }}
+                  />
+                </Tooltip>
+                <Text size="sm" {...(isProven ? { c: 'dimmed' } : {})}>
+                  {c.text}
+                </Text>
               </Group>
             );
           })}
         </Stack>
       )}
-    </SideCard>
+    </Section>
   );
 }
 
-/** The steps only the builder can try for this goal; no card while there are none. */
-function QaChecklistCard({
+/** The steps only the builder can try for this goal; nothing while there are none. */
+function QaChecklistSection({
   projectId,
   goalId,
 }: {
@@ -455,37 +340,84 @@ function QaChecklistCard({
   const checklist = useQaChecklist(projectId, goalId);
   if ((checklist.data ?? []).length === 0) return null;
   return (
-    <SideCard title="QA Checklist">
+    <Section title="QA Checklist">
       <QaChecklist projectId={projectId} goalId={goalId} />
-    </SideCard>
+    </Section>
   );
 }
 
-/** Where the goal was planned: the session, which keeps its plan, or a word that it came from a brief. */
-function PlanCard({ summary }: { readonly summary: GoalSummaryDto }) {
-  const of = useShapeOf({ goalId: summary.goal.id });
-  if (of.isPending) return null;
-  if (of.isError)
-    return (
-      <SideCard title="Plan">
-        <Text
-          size="sm"
-          c="dimmed"
-        >{`Couldn't read where it was planned: ${of.error.message}`}</Text>
-      </SideCard>
-    );
+function costLine(cost: GoalSummaryDto['digest']['cost']): string {
+  return [
+    `${formatTokens(cost.tokens)} tokens`,
+    `${String(cost.sessions)} ${cost.sessions === 1 ? 'session' : 'sessions'}`,
+    cost.dollars === null ? null : `$${cost.dollars.toFixed(2)}`,
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
+}
+
+/** One line for each thing there is to look into, as a task's Brief has them; each opens in place. */
+function More({
+  summary,
+  opened,
+}: {
+  readonly summary: GoalSummaryDto;
+  readonly opened: OpenedDigest;
+}) {
+  const { goal, digest } = summary;
+  const planned = useShapeOf({ goalId: goal.id });
+  const { open, notice } = useOpenSessionNotice();
+  const notes = goal.description.trim();
+  const team = teamLine(digest.team);
+  const chatId = planned.data?.chatId ?? null;
   return (
-    <SideCard title="Plan">
-      {of.data.chatId === null ? (
-        <Text size="sm" c="dimmed">
-          Adopted from a brief, with no session of its own.
-        </Text>
-      ) : (
-        <Stack gap={6}>
-          <PlannedIn goalId={summary.goal.id} />
-          <OpenPlanSession target={{ goalId: summary.goal.id }} />
-        </Stack>
-      )}
-    </SideCard>
+    <Section title="More">
+      <div>
+        {goal.caresMost === null ? null : (
+          <BriefRow label="Matters most" value={goal.caresMost} opening>
+            <Text size="sm">{goal.caresMost}</Text>
+          </BriefRow>
+        )}
+        {notes === '' ? null : (
+          <BriefRow label="Notes" value={gist(notes)} opening>
+            <Box fz="sm">
+              <Markdown text={notes} />
+            </Box>
+          </BriefRow>
+        )}
+        <SinceRow opened={opened} />
+        {planned.isPending ? null : (
+          <BriefRow
+            label="Planned in"
+            value={
+              planned.isError ? (
+                `Couldn't read it: ${planned.error.message}`
+              ) : chatId === null ? (
+                'A brief, with no session'
+              ) : (
+                <Anchor
+                  component="button"
+                  size="sm"
+                  onClick={() => {
+                    open(chatId);
+                  }}
+                >
+                  {planned.data.title ?? 'Its session'}
+                </Anchor>
+              )
+            }
+          />
+        )}
+        {team === '' ? null : (
+          <BriefRow label="Team" value={team} opening>
+            <Text size="sm">{team}</Text>
+          </BriefRow>
+        )}
+        {digest.cost.sessions === 0 ? null : (
+          <BriefRow label="Cost" value={costLine(digest.cost)} />
+        )}
+      </div>
+      {notice}
+    </Section>
   );
 }

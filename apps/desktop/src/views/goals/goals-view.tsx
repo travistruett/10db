@@ -138,6 +138,7 @@ function rowsOf(
     readonly steps: Parameters<typeof taskRows>[0]['steps'];
     readonly batches: Parameters<typeof taskRows>[0]['batches'];
     readonly gateCommand: string | null;
+    readonly autoStart: boolean;
   },
 ): TaskRow[] {
   const next = summary.digest.next;
@@ -148,6 +149,7 @@ function rowsOf(
     batches: input.batches,
     nextTaskId: next?.waitsOn.length === 0 ? next.taskId : null,
     gateCommand: input.gateCommand,
+    autoStart: input.autoStart,
   });
 }
 
@@ -185,6 +187,7 @@ function ProjectGoals({
     steps: runSteps,
     batches: batches.data ?? [],
     gateCommand: project.gateCommand,
+    autoStart: project.autoStart,
   };
 
   // Opening a goal's page reads its digest once, which moves its "since you last looked" mark; a ref keeps

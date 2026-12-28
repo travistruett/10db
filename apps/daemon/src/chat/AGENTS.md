@@ -47,13 +47,18 @@
   pass waits for its pull request and while HEAD or the named branch is under `10db/` (`git-names.ts`), and answers a warning naming
   the other chat when it commits everything in a shared folder. The shell's own git writes are refused with `CHAT_GIT_REFUSAL`
   (`git-rule.ts`), which names these tools.
+- `update_branch` and `cancel_update` (also `git-tools.ts`, git's side in `git/branch-update.ts`) work only while the worktree is on the
+  branch the session's move made. A conflicting merge waits as `MERGE_HEAD` beside the note `10db-update`, which says 10db started it: `cancel_update`
+  resets only such a merge, since any other may have begun over uncommitted work. `commit_changes` finishes it for a branch session alone; the title
+  row's Commit names files, so it never does. `branch-base.ts` says what a session's changes are counted from, for the title row and Changes alike.
 - `push_branch`, `open_pull_request` and `merge_pull_request` (also `git-tools.ts`) reach GitHub through the daemon's pinned push
   and `gh -R` on the pinned repository: the push names one qualified ref and never forces, a pull request opens only for a branch
   pushed at its commit with its body in a file under the chat's folder that is removed after, and a merge builds its address from
-  the pinned repository and the number and refuses a pull request whose head or base is under `10db/`. They are out of `allowedTools` so
-  the session's judge sees each call (`JUDGED_OWN_TOOLS` in `trust/fast-path.ts`, which the fast path never settles; `JUDGED_CHAT_TOOLS` in `git-rule.ts`); the hook answers a bare allow only where 10db's judge runs: Claude's auto mode approved all three
-  unasked in a live check, so on it and on the rules floor the hook asks, and the chat's trust policy tells the judge a push and a pull request send data out and a merge writes
-  to a live system.
+  the pinned repository and the number and refuses a pull request whose head or base is under `10db/`. They are out of `allowedTools` and
+  the hook asks for each on every judge and with Full access (`JUDGED_CHAT_TOOLS` in `git-rule.ts`), so every call stops in `hooks.ts`'s `canUseTool`. There `asked-push.ts`
+  lets a push or a pull request go on with no card when the builder asked for it: a question (`asked_push`) that shows the judge what the builder wrote and answered,
+  since the session's own judge never sees that. It is asked only for the branch the session's move made, while the worktree is on it, and never for a subagent's call; a merge
+  is always a card (`decisions/2026-12-28-a-push-the-builder-asked-for-does-not-ask-again.md`).
 - The folder routes (sessions spec §7.3): `GET /projects/:projectId/folder` (`FolderDto`, built by `folderView` in
   `folder-hold/view.ts` with each holder's words and whether it keeps a chat out; the branch is `symbolic-ref`, null
   when detached or unreadable), `folder` (`wait`) in the message and redo bodies (JSON and multipart),
@@ -90,5 +95,7 @@
   (`judgedOwnTools`) for Codex, where 10db's judge would otherwise settle any 10db tool with no model. `release`
   closes the browser before the sandbox goes, and `prompt.ts` tells the agent to start the app and picture it in
   one turn: `endJobs` stops a contained chat's server with the turn, while a Full access chat's keeps running and
-  holds the folder until it exits, so that chat is told to stop it.
+  holds the folder until it exits, so that chat is told to stop it. With the project's Allow
+  localhost off nothing in the sandbox can listen, so the prompt says that in place of how to picture a page, and
+  a session opened before the switch changed is replaced at its next turn (`launchStale`).
 - A chat on the open read base (`ShapePrepared.openReads`, see `sandbox/AGENTS.md`) gets `ShapeAccess.openReads` in `hooks.ts`, and its `secretFiles` (also the hook judge's fast path) add `openReads.secretFiles`, so its Read, Glob and LS reach the Mac but for secrets, credential stores and `~/Library`/`/Volumes`; Grep searches the project only (`shape/AGENTS.md`). `request_read` needs no branch: `readAccess` answers allowed, a card for a closed region, or a refusal. The prepared `note` tells the chat which scope it has (`machine` or `projects`); a start-check fallback to the closed twin keeps the file tools as prepared, while its first message says the commands read only the project.

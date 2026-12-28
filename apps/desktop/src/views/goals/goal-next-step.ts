@@ -10,7 +10,7 @@ export const NextAction = {
 export type NextAction = (typeof NextAction)[keyof typeof NextAction];
 
 export interface NextStep {
-  /** One sentence on where the goal stands and what moves it. */
+  /** One sentence on what moves it, read beside its status, which it does not repeat. */
   readonly line: string;
   /** The same in a few words, for the list's column. */
   readonly short: string;
@@ -30,12 +30,12 @@ function readiness(ready: number, total: number): string {
  * says how to begin, a waiting goal names who it waits on, and a moving one says what runs.
  */
 export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
-  const { total, merged } = digest.progress;
+  const { total } = digest.progress;
   const cards = digest.waitingOn.recent.length + digest.waitingOn.earlier.length;
   switch (digest.status) {
     case GoalStatus.Failed:
       return {
-        line: 'A task failed. Retry it, or close it to let the rest go on.',
+        line: 'What stopped has to be retried, started over or closed before the rest can finish.',
         short: 'A task failed',
         action: 'retry',
       };
@@ -48,14 +48,14 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
     case GoalStatus.WaitingOnSomeone: {
       const names = [...new Set(digest.waitingOnSomeone.flatMap((c) => c.names))];
       return {
-        line: `Waiting on ${andList(names)} to answer.`,
+        line: 'It goes on once they answer.',
         short: `${andList(names)} to answer`,
         action: null,
       };
     }
     case GoalStatus.Paused:
       return {
-        line: 'Paused. Nothing of it runs until you resume it.',
+        line: 'Nothing of it runs until you resume it.',
         short: 'Paused',
         action: null,
       };
@@ -63,7 +63,7 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
       const now = digest.workingNow[0];
       const line =
         now === undefined
-          ? 'Running.'
+          ? 'Its next step is about to start.'
           : `Working on “${now.taskTitle}”, step ${String(now.stepNumber)} of ${String(now.stepCount)}.`;
       const short = `${counted(digest.workingNow.length, 'task')} running`;
       return ready > 0
@@ -111,7 +111,7 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
           };
     case GoalStatus.Done:
       return {
-        line: `Done. ${String(merged)} of ${counted(total, 'task')} merged.`,
+        line: 'Every task has merged.',
         short: 'Every task merged',
         action: null,
       };

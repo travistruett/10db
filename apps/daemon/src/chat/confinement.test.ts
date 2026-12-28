@@ -406,16 +406,15 @@ describe("a chat's command outside the sandbox", () => {
   });
 });
 
-// Sessions spec §7.3: the tools that reach GitHub are 10db's judge's: a bare allow where it runs, a question where it
-// does not. Claude's auto mode approved all three unasked when it was the judge, so it earns no bare allow.
+// Sessions spec §7.3: the tools that reach GitHub ask on every judge, since none is shown whether the builder asked.
 describe('a chat’s tools that reach GitHub', () => {
   it.each([
     ['push_branch', JudgeKind.Native, 'ask'],
     ['open_pull_request', JudgeKind.Native, 'ask'],
     ['merge_pull_request', JudgeKind.Native, 'ask'],
-    ['push_branch', JudgeKind.Tendb, 'allow'],
-    ['open_pull_request', JudgeKind.Tendb, 'allow'],
-    ['merge_pull_request', JudgeKind.Tendb, 'allow'],
+    ['push_branch', JudgeKind.Tendb, 'ask'],
+    ['open_pull_request', JudgeKind.Tendb, 'ask'],
+    ['merge_pull_request', JudgeKind.Tendb, 'ask'],
     ['commit_changes', JudgeKind.Native, 'allow'],
     ['push_branch', JudgeKind.Rules, 'ask'],
     ['open_pull_request', JudgeKind.Rules, 'ask'],

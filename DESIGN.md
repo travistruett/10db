@@ -162,22 +162,18 @@ favors legibility and calm over decoration.
   shipping, idle, not started, then done goals under one collapsed "Done (n)". Goal rows and task lines inside a project card share one set of columns (chevron, dot,
   title, bar, a flexible middle, step progress, state, model, when), so titles, bars, states and times each
   run down one edge.
-- **An open goal has these zones, ordered by what the builder acts on:** a bar split by state with its counts
-  ("0 merged · 4 in review · 1 ready · 3 not started"; green only for merged) and Start Ready Tasks; a
-  Needs you block, drawn only when an Inbox card waits on a goal task; a Stopped block, drawn only when a run of
-  the goal stopped, each said in `failureLine`'s words with its Retry; one Tasks list; then two collapsed lines, "Since you last looked (3h)"
-  and "About this goal", and one dimmed `xs` footer line with the team and the cost. There are no label/value
-  rows. The team names each persona once with its distinct `model@effort` ("Implementer opus@high,
-  sonnet@medium · Reviewer opus@medium").
-- **A task row** is a state dot, the title, its state, a pull request link
-  and the last activity. Only a running row adds its step ("Implement 2/4 · sonnet") and context gauge; a
-  failed row says "Failed" and Retry is in Stopped; the first ready task the digest names as next says
-  "Ready · next", and a task that waits says "Waits on 2". Tasks that share a branch each carry a "Shared
-  branch" tag and the pull request link shows once, on the first. A row goes to the Board with that task's
-  drawer open and the Board filtered to the task's goal; a task not in a goal opens the Board unfiltered
-  (work in no goal is the Factory's live list).
-- **"Since you last looked"** holds the window's deviations and decisions, one clamped line each: session ids
-  are dropped from the line and kept in its tooltip, and Show Earlier adds the rest.
+- **A goal's page says each thing once.** Left, a raised panel says where the goal stands: its status, one
+  sentence, "4 of 7 merged" over a bar split as the list under it is grouped, then each thing that holds the goal up
+  (a stopped task, a question for the builder, a question out with someone) with what the builder can do about it:
+  Retry and Close Task, Open Task when the daemon takes no retry, or Answer. Under it, the tasks. Right, flat on the
+  page: About This Goal (the objective), Done When (one line a criterion; the mark's tooltip says how it is proven),
+  then one line for each thing there is to look into (Matters most, Notes, New, Planned in, Team, Cost), as a task's
+  Brief has them. The page's buttons are one height (30 px) on All Goals' line, and Discuss is one button.
+- **A task row** on that page is one line in a group: Stopped, Needs You, In Progress, In Review, Ready, Not Started,
+  Merged, in that order, a group with nothing in it not drawn. It holds the name the task's Board card has, in the text
+  color, the card's own few words with their icon and color, the pull request as an icon and a short age ("13d"), each on
+  its own edge down the list; where the list is narrow the name wraps and those few words go under it. What the group says the row doesn't, so a merged row is a name and an age, dimmed. It
+  opens the task's drawer over the page, where every action is.
 - **Content width:** a view's content grows to one of two widths, then centres in the content area: **Reading**
   (720 px) for prose and conversation (a session, the Inbox's card, a Plan's record, the Workbench setup) and
   **Page** (1080 px) for pages of rows, tables and figures (Factory, Settings, Knowledge). A workspace whose

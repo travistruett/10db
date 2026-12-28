@@ -1,5 +1,32 @@
+/* The tasks a turn filed, as one thing: a hairline box, so it reads apart from the agent's words without weight. */
+.filed {
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  padding: 10px 12px 6px;
+}
+
+/* A row lays itself out by its own width, not the window's. */
 .frame {
   container-type: inline-size;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.filed .row {
+  min-height: 32px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.filed .row:hover {
+  background: var(--mantine-color-default-hover);
 }
 
 .title {
@@ -8,23 +35,73 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--mantine-color-text);
+  text-decoration: none;
 }
 
-.space {
+a.title:hover {
+  text-decoration: underline;
+}
+
+/* In the box the whole line opens the task. */
+.filed a.title {
   flex: 1;
 }
 
-/* The title is said whole, and what happened to it goes under it with the row's buttons. */
+.filed a.title::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.filed a.title:hover {
+  text-decoration: none;
+}
+
+/* What happened to it: short words, but the criteria a chat suggests can run long. */
+.meta {
+  flex: none;
+  max-width: 60%;
+}
+
+/* Undo waits for the pointer or the keyboard; a touch screen has neither, so it stays there. */
+.undo {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-left: auto;
+}
+
+@media (hover: hover) {
+  .undo {
+    opacity: 0;
+  }
+
+  .row:hover .undo,
+  .row:focus-within .undo {
+    opacity: 1;
+  }
+}
+
+/* The title is said whole, and what happened to it goes under it. In the box Undo keeps its place beside it. */
 @container (max-width: 520px) {
   .row {
-    position: relative;
     flex-wrap: wrap;
     row-gap: 0;
   }
 
   .title {
-    flex: 1 1 calc(100% - 24px);
+    flex: 1 1 100%;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .meta {
+    max-width: 75%;
+  }
+
+  .filed .row {
+    flex-wrap: nowrap;
+    padding-block: 4px;
   }
 }

@@ -116,7 +116,7 @@ export function DiscussionThread({
   const [, setHidden] = useDiscussionHidden(chat.id);
   const [accessError, setAccessError] = useState<string | null>(null);
   const { open: openSession, notice } = useOpenSessionNotice();
-  const { conversation, entries, working, streaming, tool } = useDiscussionEntries(chat, {
+  const { conversation, entries, working, streaming } = useDiscussionEntries(chat, {
     // What an answer offers is drawn under it, where there is a foot to draw it in, and not as the call too.
     leaveOut: (item) =>
       foot !== null && item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind),
@@ -195,7 +195,6 @@ export function DiscussionThread({
           streaming={streaming}
           agentLabel={caps.label}
           starting="Working…"
-          {...(tool === undefined ? {} : { tool })}
         />
         {foot}
       </Box>

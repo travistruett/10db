@@ -1,12 +1,16 @@
 import { AccountKind, Answerer, BrowserToolName } from '@10db/contracts';
+import { patchProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createJudge } from '../src/judge';
 import { silentLogger } from '../src/log';
+import { EMPTY_SETUP } from '../src/sandbox';
+import type { ShapePrepared } from '../src/shape';
 import { chatWorld, type ChatWorld } from './chat-world';
+import { laneSandboxSpec } from '../src/sessions/claude-test-support';
 
 // Full access switched during a turn is stored at once and takes effect with the next turn, on a real store,
 // the explore engine and the fake adapter. And what a session opened with it lets the browser do when 10db's
-// judge can't answer.
+// judge can't answer. The project's Allow localhost, which a session's sandbox is made with, follows the same way.
 
 let w: ChatWorld;
 afterEach(async () => {
@@ -62,6 +66,41 @@ describe('Full access switched during a turn', () => {
     await w.engine.settled(chat.conversationId);
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess).toBe(true);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
+  });
+});
+
+/** A session's sandbox as far as the hooks read it: that there is one. The fake adapter runs no command in it. */
+const SANDBOXED: ShapePrepared = {
+  sandbox: laneSandboxSpec(),
+  openReads: null,
+  projectMcpServers: {},
+  yourMcpServers: {},
+  note: null,
+  credentialsExpireAt: null,
+  instructions: null,
+  setup: EMPTY_SETUP,
+  canUseTool: () => Promise.resolve({ behavior: 'allow' }),
+  trackProcesses: () => undefined,
+  markOwn: () => undefined,
+  endJobs: () => Promise.resolve(),
+  release: () => Promise.resolve(),
+};
+
+describe('the project’s Allow localhost switched between two messages', () => {
+  it('opens the next turn in a sandbox made with it as it stands', async () => {
+    w = chatWorld({ prepare: () => Promise.resolve(SANDBOXED) });
+    const chat = w.open();
+    const send = async (text: string): Promise<void> => {
+      w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
+      await w.engine.settled(chat.conversationId);
+    };
+    const opened: number[] = [];
+    for (const sandboxLoopback of [true, true, false]) {
+      w.state.write((ctx) => patchProject(ctx, w.project.id, { sandboxLoopback }));
+      await send('go on');
+      opened.push(w.adapter.shapeSessions.length);
+    }
+    expect(opened).toEqual([1, 1, 2]);
   });
 });
 

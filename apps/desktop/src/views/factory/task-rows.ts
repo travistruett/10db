@@ -5,7 +5,6 @@ import {
   WorkstreamState,
   type BatchDto,
   type DigestTeamMember,
-  type GoalProgress,
   type TaskDto,
   type TaskId,
   type WorkstreamSummaryDto,
@@ -14,29 +13,60 @@ import {
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import { withSteps, type RunSteps, type RunWithSteps } from '../../daemon/run-steps';
-import { canRetryRun, taskState } from '../board/task-state';
+import { cardLine, CardLineKind, type CardLine } from '../board/card-line';
+import { cardName } from '../board/task-card';
+import { canCloseRun, canRetryRun, taskState } from '../board/task-state';
 
 const S = WorkstreamState;
+
+/** Where a task stands, as a goal's list groups its rows and its bar splits them. */
+export const TaskGroup = {
+  Stopped: 'stopped',
+  NeedsYou: 'needs_you',
+  InProgress: 'in_progress',
+  InReview: 'in_review',
+  Ready: 'ready',
+  Waiting: 'waiting',
+  Merged: 'merged',
+} as const;
+export type TaskGroup = (typeof TaskGroup)[keyof typeof TaskGroup];
+
+/** The groups in the order the builder acts on them, finished work last. */
+export const TASK_GROUP_ORDER: readonly TaskGroup[] = [
+  TaskGroup.Stopped,
+  TaskGroup.NeedsYou,
+  TaskGroup.InProgress,
+  TaskGroup.InReview,
+  TaskGroup.Ready,
+  TaskGroup.Waiting,
+  TaskGroup.Merged,
+];
 
 export interface TaskRow {
   readonly taskId: TaskId;
   /** The task's title. */
   readonly label: string;
+  /** What its Board card calls it. */
+  readonly name: string;
+  /** What its Board card says under the name; null when where it stands says it all. */
+  readonly line: CardLine | null;
+  readonly group: TaskGroup;
   readonly color: MantineColor;
   /** The row's one state, such as "In review · Pull request open · checks passing". */
   readonly state: string;
   /** The raw reason behind a failure, for a tooltip. */
   readonly detail: string | null;
-  /** The step and context of a run that is under way; null for every other row. */
-  readonly running: { readonly step: string; readonly contextPct: number | null } | null;
+  /** The first ready task the digest names as next. */
+  readonly next: boolean;
   /** The task's failed latest run, which the Stopped block offers Retry on. */
   readonly failed: RunWithSteps | null;
   /** Whether `retryWorkstream` would accept a retry of `failed`; when not, the row offers no Retry and promises none. */
   readonly retryable: boolean;
-  /** The pull request link; a branch several tasks share shows it on its first row only. */
+  /** Whether the daemon closes the task as it stands. */
+  readonly closable: boolean;
+  /** What moves a blocked task on, in the daemon's words. */
+  readonly moves: string | null;
   readonly prUrl: string | null;
-  /** Several tasks of the goal share this task's branch. */
-  readonly shared: boolean;
   readonly activity: string | null;
   /** Where the task is in the bar. */
   readonly bucket: 'merged' | 'in_review' | 'in_progress' | 'ready' | 'not_started';
@@ -53,6 +83,8 @@ export interface TaskRowsInput {
   /** The digest's next task, when it is ready now. */
   readonly nextTaskId: TaskId | null;
   readonly gateCommand: string | null;
+  /** The project's Auto-start setting: a ready task it leaves for the builder says so. */
+  readonly autoStart: boolean;
 }
 
 /** Each task's latest run: the runs that rows say a step of are these. */
@@ -89,6 +121,14 @@ const BUCKET: Readonly<Record<BoardStatus, TaskRow['bucket']>> = {
   [BoardStatus.Backlog]: 'not_started',
 };
 
+const GROUP_OF: Readonly<Record<TaskRow['bucket'], TaskGroup>> = {
+  merged: TaskGroup.Merged,
+  in_review: TaskGroup.InReview,
+  in_progress: TaskGroup.InProgress,
+  ready: TaskGroup.Ready,
+  not_started: TaskGroup.Waiting,
+};
+
 /**
  * The goal's task list: one row per task that is not cancelled, each with its state said once. The
  * state is the Board card's own line (`taskState`), shortened where the row has a better place for
@@ -106,13 +146,7 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
       return dep !== undefined && dep.boardStatus !== BoardStatus.Done;
     }).length;
 
-  // The batches several of the goal's tasks share, and the first row of each, which holds the link.
-  const perBatch = new Map<string, number>();
-  for (const task of open) {
-    const batchId = runs.get(task.id)?.batchId;
-    if (batchId) perBatch.set(batchId, (perBatch.get(batchId) ?? 0) + 1);
-  }
-  const linked = new Set<string>();
+  const names = new Map(input.tasks.map((t) => [t.id, cardName(t)] as const));
 
   return open.map((task): TaskRow => {
     const ws = runs.get(task.id);
@@ -120,17 +154,27 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
     const bucket = BUCKET[task.boardStatus];
     const label = task.title;
     const next = bucket === 'ready' && task.id === input.nextTaskId;
-    const shared = ws?.batchId ? (perBatch.get(ws.batchId) ?? 0) > 1 : false;
-    let prUrl: string | null = null;
-    if (batch?.prUrl && !(ws?.batchId && linked.has(ws.batchId))) {
-      prUrl = batch.prUrl;
-      if (ws?.batchId) linked.add(ws.batchId);
-    }
+    const line = cardLine({
+      task,
+      run: ws,
+      batch,
+      batches: input.batches,
+      startNote: null,
+      place: undefined,
+      autoStart: input.autoStart,
+      names,
+      evals: [],
+    });
     const common = {
       taskId: task.id,
       label,
-      prUrl,
-      shared,
+      name: cardName(task),
+      line,
+      group: line?.kind === CardLineKind.Asks ? TaskGroup.NeedsYou : GROUP_OF[bucket],
+      closable: ws !== undefined && canCloseRun(ws, batch),
+      moves: task.blocked?.next ?? null,
+      next,
+      prUrl: batch?.prUrl ?? null,
       bucket,
       activity: ws?.lastActivityAt ?? null,
     };
@@ -152,19 +196,16 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
         color: 'gray',
         state,
         detail: null,
-        running: null,
         failed: null,
         retryable: false,
       };
     }
     if (LANE_STATES.includes(ws.state)) {
-      const step = runningStep(ws);
       return {
         ...common,
         color: 'blue',
-        state: step,
+        state: runningStep(ws),
         detail: null,
-        running: { step, contextPct: ws.contextPct },
         failed: null,
         retryable: false,
       };
@@ -176,7 +217,6 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
           color: 'blue',
           state: 'Stopped · 10db is working out why',
           detail: null,
-          running: null,
           failed: null,
           retryable: false,
         };
@@ -185,13 +225,14 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
         color: ws.stopped === null ? 'red' : 'gray',
         state: ws.stopped === null ? 'Failed' : "Couldn't finish",
         detail: ws.stopped?.why ?? ws.failureReason,
-        running: null,
+        group: TaskGroup.Stopped,
         failed: ws,
         retryable: canRetryRun(task, ws, batch),
       };
     }
     const said = taskState(ws, batch, input.gateCommand, undefined, input.batches, task);
-    const failed = ws.state === S.Failed ? ws : null;
+    // One shipped anyway is judged by its pull request, so its column is In review or Done.
+    const failed = ws.state === S.Failed && bucket === 'in_progress' ? ws : null;
     let state: string;
     let color: MantineColor = said?.color ?? 'gray';
     if (said) {
@@ -207,38 +248,11 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
       color,
       state,
       detail: said?.detail ?? null,
-      running: null,
+      ...(failed === null ? {} : { group: TaskGroup.Stopped }),
       failed,
       retryable: failed !== null && canRetryRun(task, failed, batch),
     };
   });
-}
-
-export interface BarCounts {
-  readonly merged: number;
-  readonly inReview: number;
-  readonly inProgress: number;
-  readonly ready: number;
-  readonly notStarted: number;
-  readonly total: number;
-}
-
-/**
- * The bar's segments: merged and in review as the daemon counts them, the rest of the not-cancelled
- * tasks split by their rows. A task whose row has not loaded yet counts as not started.
- */
-export function barCounts(progress: GoalProgress, rows: readonly TaskRow[]): BarCounts {
-  const inProgress = rows.filter((r) => r.bucket === 'in_progress').length;
-  const ready = rows.filter((r) => r.bucket === 'ready').length;
-  const rest = Math.max(0, progress.total - progress.merged - progress.inReview);
-  return {
-    merged: progress.merged,
-    inReview: progress.inReview,
-    inProgress: Math.min(inProgress, rest),
-    ready: Math.min(ready, Math.max(0, rest - inProgress)),
-    notStarted: Math.max(0, rest - inProgress - ready),
-    total: progress.total,
-  };
 }
 
 /** One entry per persona, each followed by its profiles as model@effort: "Implementer <model>@high, <model>@medium · Reviewer <model>@medium". */

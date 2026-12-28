@@ -27,7 +27,7 @@ export function WorkOnThis({ project, goalId }: WorkOnThisProps) {
   return (
     <Button
       variant="default"
-      size="sm"
+      size="xs"
       renderRoot={(props) => <Link {...props} to="/workbench" search={{ goal: goalId }} />}
     >
       Work on This

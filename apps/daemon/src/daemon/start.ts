@@ -68,6 +68,7 @@ import {
   OnboardingStopReason,
   BrowserState,
   TERMINAL_STATES,
+  WorkPlace,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -115,6 +116,7 @@ import {
   queryCount,
   seedDefaultAccount,
   setAppSetting,
+  setChatWork,
   getSessionOfConversationThread,
 } from '@10db/db';
 import { HARNESS_PLUGIN_DIR, readDefaultPersonas, readSkillBody } from '@10db/harness';
@@ -514,6 +516,7 @@ import {
   pictureLimitsFor,
 } from '../conversation';
 import {
+  baseRefOf,
   chatFolder,
   chatHooks,
   createChatLiveSessions,
@@ -3200,6 +3203,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       folderHold,
       checkoutState: (checkout) => checkoutState(git, checkout),
+      currentBranch: (folder) => git.currentBranch(folder),
       firstStartAfterMove,
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,
@@ -5746,9 +5750,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           filesDir: (conversationId) => chatFolder(opts.dataDir, conversationId),
           repoOf: (projectId) => getProject(state.db, projectId).repoPath,
           baseBranchOf: (projectId) => getProject(state.db, projectId).baseBranch,
+          baseRefOf: (projectId) => baseRefOf(getProject(state.db, projectId)),
+          recordBase: (chatId, baseHead) => {
+            state.write((ctx) => {
+              setChatWork(ctx, chatId, WorkPlace.Branch, { place: WorkPlace.Branch, baseHead });
+            });
+          },
           placeOf: (chatId) => {
             const row = getChat(state.db, chatId);
-            return { place: row.workPlace, worktree: row.worktreePath };
+            return { place: row.workPlace, worktree: row.worktreePath, branch: row.branch };
           },
           secretFilesOf: secretFilesIn,
           net: network,

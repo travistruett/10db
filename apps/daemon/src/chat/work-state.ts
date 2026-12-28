@@ -14,6 +14,7 @@ import type { StateStore } from '../events';
 import type { FolderHold } from '../folder-hold';
 import { GitError, type Git } from '../git';
 import { githubRepoOf, PrMergeable, PrState, type Gh, type GhCall } from '../github';
+import { baseRefOf, branchBase } from './branch-base';
 import { blockingHolder, checkoutHolderWords } from './checkout-words';
 import { readAskedFor, readLastChoice } from './last-choice';
 import { nextGitStep } from './next-git-step';
@@ -29,7 +30,16 @@ export const PULL_REQUEST_READ_MS = 2 * 60_000;
 
 export interface ChatWorkStateDeps {
   readonly state: Pick<StateStore, 'db'>;
-  readonly git: Pick<Git, 'currentBranch' | 'changedPaths' | 'countCommits' | 'pinnedPushUrl'>;
+  readonly git: Pick<
+    Git,
+    | 'currentBranch'
+    | 'changedPaths'
+    | 'countCommits'
+    | 'pinnedPushUrl'
+    | 'isAncestor'
+    | 'mergeBase'
+    | 'mergeUnderWay'
+  >;
   readonly gh: Pick<Gh, 'prView' | 'prStatus'>;
   /** How a GitHub call is made: in the login environment, bounded in time. */
   readonly net: () => GhCall;
@@ -164,11 +174,19 @@ export function createChatWorkStateReader(deps: ChatWorkStateDeps): ChatWorkStat
           ? checkoutChanges.filter((path) => !touched.includes(path)).length
           : checkoutChanges.length;
 
-      const aheadOf = local
-        ? baseBranch
-        : place === WorkPlace.Branch && chat.baseHead !== null
-          ? chat.baseHead
-          : `origin/${baseBranch}`;
+      const since =
+        place === WorkPlace.Branch && writes && chat.baseHead !== null
+          ? await orElse(
+              branchBase(git, {
+                root,
+                tip: 'HEAD',
+                recorded: chat.baseHead,
+                baseRef: baseRefOf(project),
+              }),
+              { base: chat.baseHead, merging: false },
+            )
+          : null;
+      const aheadOf = local ? baseBranch : (since?.base ?? `origin/${baseBranch}`);
       const ahead = writes ? await orElse(git.countCommits(root, aheadOf, 'HEAD'), 0) : 0;
 
       const repo = local ? null : githubRepoOf(await orElse(git.pinnedPushUrl(checkout), ''));
@@ -196,6 +214,8 @@ export function createChatWorkStateReader(deps: ChatWorkStateDeps): ChatWorkStat
         hasGithub: repo !== null,
         baseBranch,
         onBase: branch === baseBranch,
+        onOwnBranch: place === WorkPlace.Branch && branch === chat.branch,
+        merging: since?.merging === true,
         dirtyFiles: rootChanges.length,
         ahead,
         unpushed,

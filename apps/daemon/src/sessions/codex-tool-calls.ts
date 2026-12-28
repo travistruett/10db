@@ -236,6 +236,7 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
         ...base,
         kind: 'command',
         command: data.command,
+        description: null,
         cwd: data.cwd ?? null,
         outputTail: tail(output),
         outputBytes: Buffer.byteLength(output, 'utf8'),

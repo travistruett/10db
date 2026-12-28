@@ -28,6 +28,9 @@ export interface ChatGitToolsDeps {
     | 'makeBranchHere'
     | 'switchBranch'
     | 'pullFastForward'
+    | 'fetch'
+    | 'updateBranch'
+    | 'cancelUpdate'
     | 'commitInFolder'
     | 'push'
     | 'head'
@@ -42,10 +45,16 @@ export interface ChatGitToolsDeps {
   readonly repoOf: (projectId: ProjectId) => string;
   /** The project's base branch, which a pull request targets when the call names none. */
   readonly baseBranchOf: (projectId: ProjectId) => string;
+  /** The ref update_branch merges: origin's base, or the local one where the project lands locally. */
+  readonly baseRefOf: (projectId: ProjectId) => string;
+  /** Records the base commit a session's branch now holds, which its own changes are counted from. */
+  readonly recordBase: (chatId: ChatId, baseHead: string) => void;
   /** Where the session works, from its row: a branch session runs its tools in its own worktree. */
   readonly placeOf: (chatId: ChatId) => {
     readonly place: WorkPlace | null;
     readonly worktree: string | null;
+    /** The branch the session's move made; null for a session that never moved. */
+    readonly branch: string | null;
   };
   /** The checkout's secret files as a sandboxed session sees them (absolute): a commit never takes one. */
   readonly secretFilesOf: (repo: string) => Promise<readonly string[]>;
@@ -121,6 +130,22 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
     return { repo, branch };
   }
 
+  /** The session's worktree while it is on the branch the session's own move made. */
+  async function onOwnBranch(): Promise<{ repo: string; branch: string }> {
+    const { place, branch: own } = deps.placeOf(chatId);
+    if (place !== WorkPlace.Branch || own === null)
+      throw new ConflictError(
+        'Only a session on a new branch of its own merges the base this way. In the checkout, pull brings the current branch up to date.',
+      );
+    const { repo } = await holding();
+    const branch = await deps.git.currentBranch(repo);
+    if (branch !== own)
+      throw new ConflictError(
+        `This session's worktree is on ${branch ?? 'no branch'}, not on its own branch ${own}, so nothing was merged.`,
+      );
+    return { repo, branch };
+  }
+
   const steps = gitSteps(deps);
   /** The folder a step runs in, with the same hold check repeated under the repo lock before it writes. */
   const siteOf = (repo: string) => ({ repo, beforeWrite: stillHolding });
@@ -148,6 +173,35 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
       ChatToolInputs.pull.parse(args);
       const { repo } = await holding();
       return { done: true, ...(await deps.git.pullFastForward(repo, deps.net(), stillHolding)) };
+    },
+    [ChatToolName.UpdateBranch]: async (args: unknown) => {
+      ChatToolInputs.update_branch.parse(args);
+      const { repo, branch } = await onOwnBranch();
+      const base = deps.baseBranchOf(projectId);
+      const from = deps.baseRefOf(projectId);
+      if (from.startsWith('refs/remotes/')) await deps.git.fetch(repo, base, deps.net());
+      const result = await deps.git.updateBranch(repo, {
+        branch,
+        from,
+        message: `Merge ${base} into ${branch}`,
+        beforeWrite: stillHolding,
+      });
+      if (result.kind === 'conflicts')
+        return {
+          done: false,
+          conflicts: result.paths,
+          note: `Nothing is committed yet. Resolve each file: edit out the conflict markers, or delete a file that should go (git status says which side deleted one). Then call commit_changes with no paths to finish the merge, or cancel_update to put ${branch} back as it was. A file you leave exactly as the merge put it, such as a picture, which holds ${branch}'s version, is refused unless you name it in keep.`,
+        };
+      deps.recordBase(chatId, result.from);
+      return result.kind === 'up_to_date'
+        ? { done: true, note: `${branch} already has the newest ${base}.` }
+        : { done: true, note: `Merged the newest ${base}: ${String(result.files)} files changed.` };
+    },
+    [ChatToolName.CancelUpdate]: async (args: unknown) => {
+      ChatToolInputs.cancel_update.parse(args);
+      const { repo, branch } = await onOwnBranch();
+      await deps.git.cancelUpdate(repo, { branch, beforeWrite: stillHolding });
+      return { done: true, note: `${branch} is as it was before the merge.` };
     },
     [ChatToolName.PushBranch]: async (args: unknown) => {
       ChatToolInputs.push_branch.parse(args);
@@ -183,10 +237,15 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
     [ChatToolName.CommitChanges]: async (args: unknown) => {
       const input = ChatToolInputs.commit_changes.parse(args);
       const { repo, sharedWith } = await holding();
-      const { sha } = await steps.commit(siteOf(repo), {
+      const { sha, merged } = await steps.commit(siteOf(repo), {
         message: input.message,
+        // An update in the session's own worktree is its to finish; a merge in the checkout is the builder's.
+        ...(deps.placeOf(chatId).place === WorkPlace.Branch
+          ? { finishesUpdate: { keep: input.keep ?? [] } }
+          : {}),
         ...(input.paths === undefined ? {} : { paths: input.paths }),
       });
+      if (merged !== undefined) deps.recordBase(chatId, merged);
       return {
         done: true,
         sha,
