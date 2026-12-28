@@ -342,13 +342,13 @@ function isGrepScope(spelled: string, access: ShapeAccess): boolean {
 }
 
 function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
-  const ctx = fileAccessContext(access);
   const paths = readPathsOf(call.toolName, call.toolInput);
   if (paths.length === 0) return deny(`${call.toolName} named no path 10db could read.`);
   const open = access.openReads !== undefined;
   const lists = call.toolName === 'Glob' || call.toolName === 'LS';
   let current = call.toolName;
   try {
+    const ctx = fileAccessContext(access);
     for (current of paths) {
       if (isOverLongPath(current)) return deny(OVER_LONG_PATH_REFUSAL);
       const { access: where } = readAccess(current, ctx, call.toolName !== 'Read');

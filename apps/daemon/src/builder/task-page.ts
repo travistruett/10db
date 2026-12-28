@@ -22,8 +22,12 @@ interface TaskPage {
 }
 
 const TITLE_WEIGHT = 3;
-/** The shortest word a longer one asked for may stand on ("sessions" finds "session"). */
+/** The shortest word another may start with and still match ("sessions" finds "session", "in" not "inbox"). */
 const STEM_MIN = 4;
+/** Words that say nothing of what is looked for: nearly every task holds them. */
+const FILLER: ReadonlySet<string> = new Set(
+  'a an and are as at be by for from in is it its of on or that the this to when with'.split(' '),
+);
 
 function wordsOf(text: string): string[] {
   return text
@@ -34,7 +38,10 @@ function wordsOf(text: string): string[] {
 
 const holds = (words: readonly string[], asked: string): boolean =>
   words.some(
-    (word) => word.startsWith(asked) || (word.length >= STEM_MIN && asked.startsWith(word)),
+    (word) =>
+      word === asked ||
+      (asked.length >= STEM_MIN && word.startsWith(asked)) ||
+      (word.length >= STEM_MIN && asked.startsWith(word)),
   );
 
 /**
@@ -42,7 +49,9 @@ const holds = (words: readonly string[], asked: string): boolean =>
  * and a word in the title for more than one in the text. Equal matches keep the order they came in.
  */
 function matching(tasks: readonly ListedTask[], q: string): readonly ListedTask[] {
-  const asked = [...new Set(wordsOf(q))];
+  const words = [...new Set(wordsOf(q))];
+  const telling = words.filter((word) => !FILLER.has(word));
+  const asked = telling.length === 0 ? words : telling;
   if (asked.length === 0) return tasks;
   const found = tasks.map((task) => {
     const title = wordsOf(task.title);
