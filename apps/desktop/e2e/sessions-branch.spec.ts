@@ -5,12 +5,14 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { E2E_DIR } from './paths';
+import { E2E_DIR, WORKER_INDEX, workerDir } from './paths';
 import { sessionRow } from './session-rows';
-import { auth } from './shape-project';
+import { claudeIsInstalled } from './claude-is-installed';
+import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 import { openProject, startSession } from './open-session';
 
-// A session's work on its own branch, on the real daemon: the three tests each add their own project and
+// A session's work on its own branch, on the real daemon: the tests each add their own project and
 // drive a scripted session from script-book.json that changes a file, so the first change asks where to work.
 // Each test stands alone; none reads what another left.
 
@@ -190,4 +192,62 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   await expect.poll(() => existsSync(worktree)).toBe(true);
   expect(existsSync(join(worktree, 'scratch.txt'))).toBe(false);
   await expect(page.getByText(/ · on edit-then-archive/)).toBeVisible();
+});
+
+test('a pull request that conflicts: Resolve Conflicts has the session merge main in, only its own lines count as changed, and the pull request merges', async ({
+  page,
+  request,
+}) => {
+  const name = 'sessions-conflict';
+  const projectId = await createProject(
+    request,
+    name,
+    undefined,
+    NOTES,
+    'pull_request',
+    true,
+    'git@github.com:acme/widgets.git',
+  );
+  const repo = join(E2E_DIR, `${name}-repo`);
+  const bare = `${repo}-origin.git`;
+  writeFileSync(join(workerDir(WORKER_INDEX), 'fake-gh.json'), JSON.stringify({ bare }));
+  await claudeIsInstalled(page);
+  await selectProject(page, projectId);
+  await page.goto('/board');
+  await expect(page.getByRole('button', { name: new RegExp(`^Project: ${name}`) })).toBeVisible();
+
+  await startSession(page, 'Edit then conflict');
+  await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
+  await expect(page.getByText('Wrote the session notes.', { exact: true })).toBeVisible();
+  const worktree = await worktreeOf(request, name);
+  // As above, the test writes what the unsandboxed agent may not.
+  writeFileSync(join(worktree, 'notes.md'), '# Notes\n\nFrom the session.\n');
+  git(worktree, 'commit', '-qam', 'Session notes');
+
+  // Main moves on: the same line, and a file the session never touches.
+  writeFileSync(join(repo, 'notes.md'), '# Notes\n\nFrom main.\n');
+  writeFileSync(join(repo, 'main-only.md'), 'line\n'.repeat(50));
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'Main notes');
+  git(repo, 'push', '-q', bare, 'main');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Pull Request' }).click();
+  await page.getByRole('button', { name: 'Resolve Conflicts' }).click();
+  await expect(page.getByText('Both sides changed notes.md.', { exact: true })).toBeVisible();
+
+  // The merge waits in the worktree: main's own fifty lines are not the session's changes.
+  await expect(page.getByRole('button', { name: 'Merging main' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Changes: 1 file/ })).toBeVisible();
+  expect(readFileSync(join(worktree, 'notes.md'), 'utf8')).toContain('<<<<<<<');
+  writeFileSync(join(worktree, 'notes.md'), '# Notes\n\nFrom main.\nFrom the session.\n');
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('Keep both lines');
+  await composer.press('Enter');
+  await expect(page.getByText('Merged main and pushed.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Changes: 1 file, 1 added/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Merge', exact: true }).click();
+  await expect(page.getByText(/merged into main/)).toBeVisible();
+  expect(git(bare, 'show', 'main:notes.md')).toBe('# Notes\n\nFrom main.\nFrom the session.');
 });

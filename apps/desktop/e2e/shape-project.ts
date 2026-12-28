@@ -17,6 +17,7 @@ export function createRepository(
   repo: string,
   files: Readonly<Record<string, string>>,
   published = false,
+  originUrl?: string,
 ): void {
   // A retry runs this again, and only the worker's own folder is cleared between attempts.
   rmSync(repo, { recursive: true, force: true });
@@ -55,6 +56,8 @@ export function createRepository(
   }
   git('remote', 'add', 'origin', origin);
   git('push', '-u', 'origin', 'main');
+  // Set before 10db first sees the project: it records origin's URL then, and refuses another one later.
+  if (originUrl !== undefined) git('remote', 'set-url', 'origin', originUrl);
 }
 
 /** An area as `POST /projects` takes it. */
@@ -74,9 +77,10 @@ export async function createProject(
   files: Readonly<Record<string, string>> = {},
   delivery: 'local' | 'pull_request' = 'local',
   published = false,
+  originUrl?: string,
 ): Promise<string> {
   const repo = join(E2E_DIR, `${name}-repo`);
-  createRepository(repo, files, published);
+  createRepository(repo, files, published, originUrl);
   const created = await request.post(`${daemonUrl}/projects`, {
     headers: auth,
     data: {

@@ -49,6 +49,8 @@ export type ChatWorkChoice = z.infer<typeof ChatWorkChoice>;
 /** The next git step the title row offers. */
 export const ChatGitStep = {
   Commit: 'commit',
+  /** The pull request conflicts with its base: the session is asked to merge the base and resolve it. */
+  UpdateBranch: 'update_branch',
   OpenPullRequest: 'open_pull_request',
   Merge: 'merge',
   MergeLocal: 'merge_local',
