@@ -10,7 +10,7 @@ import { laneSandboxSpec } from '../src/sessions/claude-test-support';
 
 // Full access switched during a turn is stored at once and takes effect with the next turn, on a real store,
 // the explore engine and the fake adapter. And what a session opened with it lets the browser do when 10db's
-// judge can't answer.
+// judge can't answer. The project's Allow localhost, which a session's sandbox is made with, follows the same way.
 
 let w: ChatWorld;
 afterEach(async () => {
