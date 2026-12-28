@@ -99,7 +99,7 @@ function Body({
     ) : null;
   if (refusal === null && body === null && failure === null) return null;
   return (
-    <Stack gap={4} pl={28} pb={4}>
+    <Stack gap={4} pl={28} pr={4} pb={4}>
       {refusal}
       {body}
       {failure}
@@ -208,7 +208,7 @@ function CallRow({
       ) : (
         <>
           {peek && call.kind === 'edit' && (
-            <Box pl={28} pb={4}>
+            <Box pl={28} pr={4} pb={4}>
               <EditPeek call={call} />
             </Box>
           )}
@@ -299,7 +299,7 @@ export function EditGroupRow({
         </Nested>
       )}
       {!open && last?.kind === 'edit' && (
-        <Box pl={28} pb={4}>
+        <Box pl={28} pr={4} pb={4}>
           <EditPeek call={last} />
         </Box>
       )}

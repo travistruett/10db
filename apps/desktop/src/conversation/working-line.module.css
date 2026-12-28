@@ -46,3 +46,10 @@
     animation: none;
   }
 }
+
+/* A phone has no such key, and the room it takes there would cut the turn's clock. */
+@media (hover: none) {
+  .stopKey {
+    display: none;
+  }
+}
