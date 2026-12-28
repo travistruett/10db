@@ -80,6 +80,8 @@ const BY_PATH: Record<string, string> = {
   'catalogue/snapshot.ts': BUNDLE,
   'chat/checkout-branch.ts': GIT_DIR,
   'conversation/delivery-rules.ts': DATA_DIR,
+  'conversation/fit-picture.ts':
+    'reads only what sips just wrote in the temp folder made for that picture, never a checkout file',
   'conversation/full-output.ts': DATA_DIR,
   'conversation/inline-budget.ts': DATA_DIR,
   'conversation/pictures.ts': DATA_DIR,

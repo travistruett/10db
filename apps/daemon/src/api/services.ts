@@ -1117,6 +1117,8 @@ export interface ApiServices extends PlanRecordServices {
   conversationItems(id: ConversationId, afterSeq: number | null): ConversationItemsPage;
   /** What it streams now, for a client that joins or reconnects. */
   conversationLive(id: ConversationId): ConversationLiveDto;
+  /** A message's pasted pictures, each shrunk to go to an agent as an image. */
+  fitPictures(pictures: BuilderMessage['pictures']): Promise<BuilderMessage['pictures']>;
   /**
    * A builder message, stored queued and taken by the conversation's owner, with the paths its `@`
    * mentions name, its pictures and, for a chat, the dropped files it carries; a task's goes to its page's
