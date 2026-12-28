@@ -114,7 +114,7 @@ const SuggestedCriteria = refuseProcessOnly(
 export const ChatToolInputs = {
   [ChatToolName.ListProjects]: BuilderToolInputs.list_projects,
   [ChatToolName.ListKinds]: BuilderToolInputs.list_kinds,
-  [ChatToolName.ListTasks]: z.object({}),
+  [ChatToolName.ListTasks]: BuilderToolInputs.list_tasks.omit({ projectId: true }),
   [ChatToolName.ListGoals]: z.object({}),
   [ChatToolName.GetGoal]: BuilderToolInputs.get_goal,
   [ChatToolName.CreateTask]: BuilderToolInputs.create_task.omit({ projectId: true }),
