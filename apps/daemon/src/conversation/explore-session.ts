@@ -5,6 +5,7 @@ import {
   ConversationStatusKind,
   EventType,
   type BackgroundTaskDto,
+  type ContextMakeup,
   type ConversationStatus,
   type ConversationId,
   type ConversationItemId,
@@ -44,6 +45,8 @@ export interface SessionSink {
   consumed(uuids: readonly string[]): void;
   /** The running turn's first output: it has taken what it began with. */
   answering(): void;
+  /** What the window held at the agent's last reading, for the view. */
+  contextRead(makeup: ContextMakeup): void;
   rateLimited(resetsAt: Date | null): void;
   turnComplete(event: TurnComplete): void;
   ended(event: Ended): void;
@@ -183,6 +186,11 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         });
         return;
       case 'context':
+        // Before the write, which is what tells the screen to read the view.
+        sink.contextRead({
+          parts: event.parts ?? null,
+          toolsUpFront: event.toolsUpFront === true,
+        });
         state.write((ctx) => {
           updateSessionUsage(ctx, sessionId, { contextPct: event.percentage });
           patchConversation(ctx, conversationId, { contextPct: event.percentage });

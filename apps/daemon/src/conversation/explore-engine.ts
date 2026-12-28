@@ -928,6 +928,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         model: conv.model,
         effort: conv.effort,
         contextPct: conv.contextPct,
+        contextMakeup: rt.makeup,
         queued: unpushed(rt).length,
         costUsd: capabilities.costUsd ? (conversationCostUsd(state.db, id) ?? 0) : null,
         sendNow: openTurnMarker(state.db, id) !== null,

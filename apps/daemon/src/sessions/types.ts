@@ -1,6 +1,7 @@
 import type { JudgeKind, Provider } from '@10db/contracts';
 import type {
   AccountId,
+  ContextParts,
   ConversationId,
   AccountRefusal,
   DeniedBy,
@@ -457,6 +458,10 @@ export type SessionEvent =
       readonly percentage: number;
       readonly totalTokens: number;
       readonly maxTokens: number;
+      /** What the window holds; absent from an agent that doesn't say. */
+      readonly parts?: ContextParts;
+      /** The session loaded every connected tool at its start, not as each is needed. */
+      readonly toolsUpFront?: true;
     }
   | {
       readonly type: 'turn_complete';

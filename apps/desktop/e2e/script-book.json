@@ -302,6 +302,10 @@
         "text": "## What I found\n\n- Login skips its retry after the Mac sleeps\n- The token has expired by then\n\n```ts\nconst retry = once;\n```\n\nSee [the retry notes](https://example.com/retry)."
       },
       {
+        "do": "context",
+        "percentage": 12
+      },
+      {
         "do": "turn_complete"
       },
       {
