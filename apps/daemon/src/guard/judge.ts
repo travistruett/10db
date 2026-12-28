@@ -120,6 +120,12 @@ export interface GuardInput {
    * unattended lane's verdicts become skips.
    */
   readonly attended?: boolean;
+  /**
+   * Whether the project lists this host, for a command that names its own (`allowed_domains`). Present
+   * only where the builder answers a card for another host while the command waits; absent, any such
+   * list is refused.
+   */
+  readonly hostListed?: (host: string) => boolean;
   /** The project's Docker switch is on: an unattended lane's docker call is not refused here. */
   readonly dockerOn?: boolean;
   /**
