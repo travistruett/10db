@@ -54,13 +54,19 @@ export function gitSteps(deps: GitStepsDeps) {
     /** Commits `paths`, or every change when none are named; a secret file is refused. */
     async commit(
       site: StepSite,
-      input: { readonly message: string; readonly paths?: readonly string[] },
+      input: {
+        readonly message: string;
+        readonly paths?: readonly string[];
+        /** Whether a merge under way is what the call commits. */
+        readonly concludesMerge?: boolean;
+      },
     ): Promise<{ readonly sha: string }> {
       const paths = input.paths?.map((p) => insideFolder(site.repo, p));
       return deps.git.commitInFolder(site.repo, {
         message: input.message,
         secretFiles: await deps.secretFilesOf(site.repo),
         beforeWrite: site.beforeWrite,
+        ...(input.concludesMerge === true ? { concludesMerge: true } : {}),
         ...(paths === undefined ? {} : { paths }),
       });
     },

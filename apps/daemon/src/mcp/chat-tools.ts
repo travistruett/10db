@@ -44,8 +44,12 @@ const GIT_DESCRIPTIONS: Readonly<Record<string, string>> = {
   switch_branch:
     "Switch Your folder to an existing local branch, carrying changes git can carry and refusing ones it would overwrite. 10db's own branches (10db/…) are refused.",
   pull: "Fetch the current branch's upstream on origin and fast-forward to it. A diverged branch, a detached HEAD or changes in the way are reported and nothing moves.",
+  update_branch:
+    "Fetch the project's base branch and merge it into this session's own branch, as when its pull request conflicts. A merge with no conflict is committed. With conflicts, both sides are left in the files it names: resolve each, then call commit_changes with no paths, or cancel_update to go back. Only for a session on a new branch of its own, never on the base branch or 10db's branches (10db/…).",
+  cancel_update:
+    'Call off a merge update_branch left with conflicts: the branch and its files go back to how they were before it, and what was done to resolve it is lost.',
   commit_changes:
-    "Commit changes in Your folder with the builder's identity. With paths, only those files are committed (other staged files stay staged); with none, everything that changed is. Git hooks do not run here, and the message is taken as text. Commit only when the builder asks.",
+    "Commit changes in Your folder with the builder's identity. With paths, only those files are committed (other staged files stay staged); with none, everything that changed is. Git hooks do not run here, and the message is taken as text. While a merge from update_branch waits, it commits that merge whole: name no paths. Commit only when the builder asks.",
   push_branch:
     "Push the current branch to origin under its own name. Never forced; a branch that moved on the remote is reported, not overwritten. 10db's branches (10db/…) are refused. A judge sees each call; push only when the builder asks.",
   open_pull_request:

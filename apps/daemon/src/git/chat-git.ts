@@ -2,7 +2,15 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import { ConflictError, InvalidError } from '@10db/contracts';
+import {
+  createBranchUpdate,
+  mergingIn,
+  type BranchUpdate,
+  type BranchUpdateInput,
+} from './branch-update';
+import type { BranchMerge, MergeIntoBranchInput } from './git';
 import type { NetworkCall, NetworkRun } from './network';
+import { refuseFilters } from './filter-refusal';
 import { GitError } from './run';
 import { secretRefusal, secretsAmong } from './secret-paths';
 import { isGitComponent } from './worktree-files';
@@ -14,7 +22,7 @@ import { isGitComponent } from './worktree-files';
  */
 
 /** Where a call works: the checkout's real path and the variables that point git at its git dir. */
-interface ChatSite {
+export interface ChatSite {
   readonly real: string;
 }
 
@@ -25,6 +33,8 @@ type Runner<C> = (
     readonly input?: string;
     readonly env?: Readonly<Record<string, string>>;
     readonly config?: readonly string[];
+    /** Exit codes that answer rather than fail. */
+    readonly answerExitCodes?: readonly number[];
   },
 ) => Promise<string>;
 
@@ -57,6 +67,20 @@ export interface ChatGitContext<C extends ChatSite> {
   /** The last trusted value of a config key. */
   configValue(c: C, key: string): Promise<string | null>;
   isAncestor(c: C, ancestor: string, tip: string): Promise<boolean>;
+  /** The tree a merge of the two commits comes to, and the paths it conflicts in. */
+  mergeTree(
+    c: C,
+    ours: string,
+    theirs: string,
+  ): Promise<{ readonly tree: string; readonly conflicted: readonly string[] }>;
+  /** What git does not track where going from commit `tip` to `tree` puts a file. */
+  untrackedInTheWay(c: C, tip: string, tree: string): Promise<string[]>;
+  /** The file's text as it is on disk; null when it is gone, behind a link, not a regular file or too big. */
+  textOnDisk(c: C, path: string): string | null;
+  /** Whether the blob a revision names holds conflict markers; false when there is none. */
+  holdsMarkers(c: C, object: string): Promise<boolean>;
+  /** Takes the repo lock itself. */
+  mergeIntoBranch(input: MergeIntoBranchInput): Promise<BranchMerge>;
   fetch(repo: string, branch: string, net: NetworkCall): Promise<NetworkRun>;
   moveCheckedOutBranch(input: {
     /** Runs under the repo lock before anything is written; a throw stops the move. */
@@ -105,8 +129,19 @@ export interface ChatGit {
       /** The session's secret files, absolute; with every `.env*` file but a template, a commit holding one is refused. */
       readonly secretFiles?: readonly string[];
       readonly beforeWrite?: BeforeWrite;
+      /** Whether a merge under way is what the call commits, whole; without it a merge refuses the call. */
+      readonly concludesMerge?: boolean;
     },
   ): Promise<{ readonly sha: string }>;
+  /** Brings a commit into the checked-out branch; one that conflicts waits in the files for `commitInFolder`. */
+  updateBranch(repo: string, input: BranchUpdateInput): Promise<BranchUpdate>;
+  /** Takes back an update that waits with conflicts: the branch and its files are as it found them. */
+  cancelUpdate(
+    repo: string,
+    input: { readonly branch: string; readonly beforeWrite?: BeforeWrite },
+  ): Promise<void>;
+  /** The commit a merge under way in the folder is bringing in; null when none is. */
+  mergeUnderWay(repo: string): Promise<string | null>;
   /**
    * Moves the commits a base branch is ahead by onto a new branch, in one hold of the repo lock: the branch `name`
    * is made at HEAD and HEAD switched to it, and only then is `base` put back at `to` by a compare-and-set on
@@ -164,17 +199,6 @@ async function said<T>(run: () => Promise<T>, what: string): Promise<T> {
   }
 }
 
-function refuseFilters(found: readonly { path: string; filter: string }[]): void {
-  if (found.length === 0) return;
-  const named = found
-    .slice(0, 5)
-    .map((f) => `${f.path} (${f.filter})`)
-    .join(', ');
-  throw new InvalidError(
-    `${named} asks for a filter (Git LFS, for one), which 10db does not run in Your folder. Do this in your own terminal.`,
-  );
-}
-
 /** A path inside the checkout, as git names it: relative, no `..`, never git state. */
 function inFolder(path: string): string {
   const clean = normalize(path).split(sep).join('/');
@@ -214,7 +238,15 @@ export function createChatGit<C extends ChatSite>(ctx: ChatGitContext<C>): ChatG
     return branch;
   }
 
+  const update = createBranchUpdate(ctx, noOperation);
+
   return {
+    updateBranch: (repo, input) => update.updateBranch(repo, input),
+    cancelUpdate: (repo, input) => update.cancelUpdate(repo, input),
+    async mergeUnderWay(repo) {
+      return mergingIn(ctx.gitDir(await ctx.pinned(repo)));
+    },
+
     makeBranchHere(repo, name, beforeWrite) {
       return ctx.lock(repo, async () => {
         const c = await ctx.pinned(repo);
@@ -280,6 +312,19 @@ export function createChatGit<C extends ChatSite>(ctx: ChatGitContext<C>): ChatG
       const named = input.paths?.map(inFolder);
       return await ctx.lock(repo, async () => {
         const c = await ctx.pinned(repo);
+        const merging = input.concludesMerge === true ? mergingIn(ctx.gitDir(c)) : null;
+        if (merging !== null) {
+          if (named !== undefined)
+            throw new InvalidError(
+              'A merge is under way, and it is committed whole: name no paths, or call it off with cancel_update.',
+            );
+          return update.concludeMerge(c, merging, {
+            repo,
+            message,
+            secretFiles: input.secretFiles ?? [],
+            beforeWrite: input.beforeWrite,
+          });
+        }
         noOperation(c);
         const changed = await ctx.changes(c, named);
         if (changed.length === 0 && named === undefined)

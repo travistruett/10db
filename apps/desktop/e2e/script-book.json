@@ -874,6 +874,30 @@
       }
     ]
   ],
+  "Chat: Edit then conflict": [
+    [
+      { "do": "consume" },
+      { "do": "edit", "path": "notes.md", "text": "# Notes\n\nFrom the session.\n" },
+      { "do": "turn_complete" }
+    ],
+    [
+      { "do": "consume" },
+      { "do": "edit", "path": "notes.md", "text": "# Notes\n\nFrom the session.\n" },
+      { "do": "say", "text": "Wrote the session notes." },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "Merge main into this branch, resolve the conflicts" },
+      { "do": "consume" },
+      { "do": "mcp", "tool": "update_branch", "args": {} },
+      { "do": "say", "text": "Both sides changed notes.md." },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "Keep both lines" },
+      { "do": "consume" },
+      { "do": "mcp", "tool": "commit_changes", "args": { "message": "Merge main" } },
+      { "do": "mcp", "tool": "push_branch", "args": {} },
+      { "do": "say", "text": "Merged main and pushed." },
+      { "do": "turn_complete" }
+    ]
+  ],
   "Chat: Edit here": [
     [
       {

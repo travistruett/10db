@@ -14,6 +14,10 @@ export interface NextStepFacts {
   readonly baseBranch: string;
   /** The session's branch is the base branch itself (a Here session that has not branched). */
   readonly onBase: boolean;
+  /** The session is in its own worktree on the branch its move made, so it can merge the base in. */
+  readonly onOwnBranch: boolean;
+  /** A merge of the base waits in the session's worktree for its conflicts to be resolved. */
+  readonly merging: boolean;
   readonly dirtyFiles: number;
   /** Commits the session's branch has that its base lacks. */
   readonly ahead: number;
@@ -40,18 +44,25 @@ export interface NextStep {
 
 export const MOVING_WORDS = 'Wait for the move to finish.';
 
+export const conflictWords = (baseBranch: string): string =>
+  `This pull request conflicts with ${baseBranch}.`;
+
+export const checkoutElsewhereWords = (on: string | null, baseBranch: string): string =>
+  `Your checkout is on ${on ?? 'no branch'}; it must be on ${baseBranch} to take the merge.`;
+
 const none = (refusal: string | null = null): NextStep => ({ next: null, refusal });
 
 function mergeRefusal(
   pr: NonNullable<NextStepFacts['pullRequest']>,
   baseBranch: string,
 ): string | null {
+  // First, since GitHub runs no checks for a pull request that conflicts.
+  if (pr.mergeable === false) return conflictWords(baseBranch);
   const { checks } = pr;
   if (checks.failing > 0)
     return `Checks failing · ${String(checks.failing)} of ${String(checks.total)}`;
   if (checks.passed < checks.total)
     return `Checks running · ${String(checks.passed)}/${String(checks.total)}`;
-  if (pr.mergeable === false) return `This pull request conflicts with \`${baseBranch}\`.`;
   if (pr.mergeable === null) return 'GitHub is still working out whether it can merge.';
   return null;
 }
@@ -60,8 +71,7 @@ function localMergeRefusal(facts: NextStepFacts): string | null {
   const { checkout, baseBranch } = facts;
   if (checkout.dirtyFiles > 0)
     return 'Your checkout has uncommitted changes, so it can’t take a merge.';
-  if (checkout.branch !== baseBranch)
-    return `Your checkout is on ${checkout.branch === null ? 'no branch' : `\`${checkout.branch}\``}; it must be on \`${baseBranch}\` to take the merge.`;
+  if (checkout.branch !== baseBranch) return checkoutElsewhereWords(checkout.branch, baseBranch);
   return null;
 }
 
@@ -74,11 +84,13 @@ export function nextGitStep(facts: NextStepFacts): NextStep {
     // The holder's words come first: nothing runs until it lets go, whatever else is true.
     refusal: facts.holder ?? own,
   });
+  if (facts.merging) return step(ChatGitStep.Commit, `Merging ${facts.baseBranch}`);
   if (facts.dirtyFiles > 0) return step(ChatGitStep.Commit);
   const pr = facts.pullRequest;
   if (pr?.merged === true) return none();
   // Commits the pull request lacks are pushed first, or Merge would land the pull request without them.
   if (pr !== null && facts.unpushed > 0) return step(ChatGitStep.OpenPullRequest);
+  if (pr?.mergeable === false && facts.onOwnBranch) return step(ChatGitStep.UpdateBranch);
   if (pr !== null) return step(ChatGitStep.Merge, mergeRefusal(pr, facts.baseBranch));
   if (facts.ahead === 0) return none();
   if (facts.local) {
