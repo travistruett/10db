@@ -846,6 +846,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
                 ...(attached.length === 0 ? {} : { attached }),
                 ...(purpose === undefined ? {} : { purpose }),
                 ...(shown === undefined ? {} : { shown }),
+                ...(input.ours === true ? { ours: true as const } : {}),
                 ...(input.ours === true && by === Answerer.Agent ? { askedBy: by } : {}),
               },
             });

@@ -39,11 +39,12 @@ export function inlineImageIds(
  */
 export type PathReason = 'too-big' | 'too-many' | 'message-full' | 'conversation-full';
 
-/** What the `[file]` line says of an image that goes as a path. */
+/** Why an image is not shown, as the `[file]` line and a message's notice say it. */
 export const pathReasonText = (reason: PathReason, limits: PictureLimits): string => {
   switch (reason) {
     case 'too-big':
-      return 'too large to show inline';
+      // An account that takes no picture at all says that, not that this one is large.
+      return limits.imageMaxBytes === 0 ? limits.limitText : 'too large to show inline';
     case 'too-many':
       return `left out: this conversation holds the ${String(limits.maxPictures)} pictures and PDF pages one request to this model takes`;
     case 'message-full':

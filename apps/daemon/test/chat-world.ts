@@ -87,6 +87,10 @@ export function chatWorld(
     readonly prepare?: ChatHooksDeps['prepare'];
     /** 10db's judge, which then judges every session's calls; a world with none leaves them to auto mode. */
     readonly judge?: (world: { readonly state: StateStore; readonly clock: ManualClock }) => Judge;
+    /** The branch checked out in a folder; a world with none has no folder on a branch. */
+    readonly branchIn?: ChatHooksDeps['currentBranch'];
+    /** The judge answers what the builder asked for while Claude's auto mode judges the session's calls. */
+    readonly judgeKind?: JudgeKind;
     /** A daemon restart: a new engine, hold and service over the earlier world's store and folders. */
     readonly over?: ChatWorld;
     /** The project's checkout the session works in: a real repository, where a test reads what landed. */
@@ -209,6 +213,7 @@ export function chatWorld(
       state,
       folderHold,
       checkoutState: () => Promise.resolve('unchanged'),
+      currentBranch: (folder) => (opts.branchIn ?? (() => Promise.resolve(null)))(folder),
       firstStartAfterMove,
       log: silentLogger,
       dataDir: dir.path,
@@ -217,7 +222,8 @@ export function chatWorld(
       launch: (_projectId, model, effort) => launch(model, effort),
       ...(opts.prepare === undefined ? {} : { prepare: opts.prepare }),
       limitsFor: pictureLimitsFor,
-      judgeOf: () => (opts.judge === undefined ? JudgeKind.Native : JudgeKind.Tendb),
+      judgeOf: () =>
+        opts.judgeKind ?? (opts.judge === undefined ? JudgeKind.Native : JudgeKind.Tendb),
       ...(opts.judge === undefined ? {} : { judge: opts.judge({ state, clock }) }),
       webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,

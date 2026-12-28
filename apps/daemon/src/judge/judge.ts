@@ -117,6 +117,11 @@ export interface JudgeRequest {
   readonly options: readonly [string, ...string[]];
   /** What each option means, by option. The call's logged question carries them as text. */
   readonly criteria?: Readonly<Record<string, string>>;
+  /**
+   * In a one-shot session, has the model say why before it answers: a small model asked for the bare answer to a
+   * question about a whole conversation gets it wrong. The other transports' models think first or need no words.
+   */
+  readonly saysWhy?: boolean;
   /** Who waits on the call; attended when absent. */
   readonly budget?: JudgeBudget;
   readonly workstreamId?: WorkstreamId;
@@ -905,7 +910,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       },
       (transport) => askModel({ ...transport, ...choiceOf(req) }),
       {
-        prompt: sessionChoicePrompt(choiceOf(req)),
+        prompt: sessionChoicePrompt({ ...choiceOf(req), saysWhy: req.saysWhy === true }),
         parse: (text, model) => parseSessionChoice(req, text, model),
       },
       // Provisional: the decision that acts on the answer replaces it with `acted` or `below_floor`.

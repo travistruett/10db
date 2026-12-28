@@ -55,6 +55,7 @@ import {
   type ConversationItemRow,
   type ChatRow,
   type ConversationRow,
+  type WriteContext,
 } from '@10db/db';
 import {
   BUSY,
@@ -62,8 +63,10 @@ import {
   heldInlineBytes,
   outgoingMessage,
   pathImageReasons,
+  pathReasonText,
   type DeliverableMessage,
   type ExploreOwnerHooks,
+  type PathReason,
   type PictureLimits,
 } from '../conversation';
 import { storedModelNames } from '../catalogue';
@@ -115,6 +118,7 @@ import {
   startingJudge,
   type PrecedentEvents,
 } from '../trust';
+import { createAskedPush, isAskedTool } from './asked-push';
 import { digestText, type AttachedFileLines } from './brief';
 import {
   FULL_ACCESS_BROWSER_ASK,
@@ -295,6 +299,8 @@ export interface ChatHooksDeps {
    * outside the sandbox asks again once it moves.
    */
   readonly checkoutState: (checkout: string) => Promise<string>;
+  /** The branch checked out in a folder; null when none is. */
+  readonly currentBranch: (folder: string) => Promise<string | null>;
   /**
    * The sessions whose next start tells them they moved to a branch before their last change. The move adds a
    * chat; the start takes it, so it is said once and a restart drops it.
@@ -358,16 +364,37 @@ export interface ChatHooksDeps {
 }
 
 /**
- * A message's words for the session: under its id, with each picture not sent as a block named by path. An agent's
- * mark opens a line of its own.
+ * A message's words for the session: under its id, saying which of its pictures did not come with it. A
+ * session can't read where 10db keeps them, so no path is given. An agent's mark opens a line of its own.
  */
 function messageText(message: DeliverableMessage, blocks: ReadonlySet<string>): string {
-  const paths = message.files
+  const missing = message.files
     .filter((f) => !blocks.has(f.id))
-    .map((f) => `[picture] ${f.storedPath}`);
+    .map((f) => `[picture not given to you: ${f.name}]`);
   const id = `[m:${message.id}]`;
   const said = isFromAgent(message.body) ? [id, message.body] : [`${id} ${message.body}`];
-  return [...said, ...paths].join('\n');
+  return [...said, ...missing].join('\n');
+}
+
+/** A message's picture the agent wasn't given. */
+interface MissedPicture {
+  readonly name: string;
+  /** Null when its kept file couldn't be read. */
+  readonly reason: PathReason | null;
+}
+
+/** The thread's line for the pictures of a message the agent has not seen, each with why. */
+function missedPicturesNotice(missed: readonly MissedPicture[], limits: PictureLimits): string {
+  const named = missed.map(
+    ({ name, reason }) =>
+      `${name} (${reason === null ? 'its file couldn’t be read' : pathReasonText(reason, limits)})`,
+  );
+  const full = missed.some((p) => p.reason === 'too-many' || p.reason === 'conversation-full');
+  const them = missed.length === 1 ? 'it' : 'them';
+  return (
+    `The agent hasn’t seen ${named.join(', ')}.` +
+    (full ? ` To show ${them}, send ${them} in a new session.` : '')
+  );
 }
 
 /** The presses whose note carries an ask for the session: Plan's reviews and the Figma presses. */
@@ -712,8 +739,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     launchStale(conv, launch) {
       // The session that replaces it starts the next turn through `turnStarting`, which records Here, takes the
       // hold and notes the stored access, as for any turn that begins from outside a turn.
-      return (launch.fullAccess ?? false) !== chatOf(conv).fullAccess
-        ? 'the chat’s access changed'
+      const chat = chatOf(conv);
+      if ((launch.fullAccess ?? false) !== chat.fullAccess) return 'the chat’s access changed';
+      // Its sandbox and its prompt were made with the switch as it was: the builder who just turned it on for this
+      // chat would be told again that it is off.
+      const { sandboxLoopback } = getProject(state.db, chat.projectId);
+      return launch.localhost !== undefined && launch.localhost !== sandboxLoopback
+        ? 'the project’s Allow localhost changed'
         : null;
     },
 
@@ -1046,6 +1078,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             };
       if (jobs !== undefined) sessionJobs.set(conv.id, jobs);
       let marked = false;
+      const askedPush = createAskedPush(
+        { state, judge: deps.judge, currentBranch: deps.currentBranch, log },
+        chat.id,
+      );
+      // The calls the session itself made to a tool that reaches GitHub: a subagent's is never taken as asked for.
+      const ownPushes = new Set<string>();
       let released: Promise<void> | null = null;
       const release = (): Promise<void> => {
         released ??= (async () => {
@@ -1215,8 +1253,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             judge,
             systemPrompt:
               plan === undefined
-                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, about))
-                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, about))}\n\n${
+                ? withFetchNote(
+                    chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about),
+                  )
+                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about))}\n\n${
                     shapeId === null
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
@@ -1270,12 +1310,25 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           yourMcpServers: ready?.yourMcpServers ?? {},
           claudeConnectors,
           claudeConnectorsOff: ready?.claudeConnectorsOff ?? [],
-          canUseTool: (req) =>
-            ready === null
-              ? Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb })
-              : ready.canUseTool(req),
+          canUseTool: async (req) => {
+            if (ready === null)
+              return { behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb };
+            if (
+              req.toolUseId !== null &&
+              ownPushes.delete(req.toolUseId) &&
+              (await askedPush.allows(req))
+            )
+              return { behavior: 'allow' };
+            return ready.canUseTool(req);
+          },
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {
+            if (
+              req.agentId === undefined &&
+              req.toolUseId !== undefined &&
+              isAskedTool(req.toolName)
+            )
+              ownPushes.add(req.toolUseId);
             if (full !== null || fullOwn) {
               const verdict = judgeFullAccessCall(chatCallOf(req), root, folder);
               return readsNow()?.preToolUse(req, verdict) ?? verdict;
@@ -1401,6 +1454,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         },
         limits,
         writes: writable,
+        ...((ready?.sandbox ?? null) === null ? {} : { localhost: project.sandboxLoopback }),
         fullAccess,
         expiresAt: ready?.credentialsExpireAt ?? null,
         accountId: launch.account.accountId,
@@ -1492,17 +1546,48 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
 
     outgoing(conv, item, session) {
       const shapeId = planOf(conv);
+      const message = deliverable(state, item);
       const carried = session.fresh ? { bytes: 0, pictures: 0 } : carriedBy(conv, session.limits);
-      const spent = carried.bytes + session.bytesAhead;
+      // The message's own pictures go again, so what the session holds is counted without them.
+      const again = session.fresh ? [] : message.files.filter((file) => file.inlineSent);
+      const spent =
+        Math.max(0, carried.bytes - heldInlineBytes(again, session.limits)) + session.bytesAhead;
       // The starters ahead in the same message have used their share of what one message carries.
       const limits = {
         ...session.limits,
         messageMaxBytes: session.limits.messageMaxBytes - session.bytesAhead,
       };
       // How many pictures that is, with those of the starters ahead of this one in the same message.
-      const held = session.picturesAhead + carried.pictures;
-      const message = deliverable(state, item);
-      const out = outgoingMessage(message, spent, limits, false, messageText, randomUUID, held);
+      const held = session.picturesAhead + Math.max(0, carried.pictures - again.length);
+      // Codex reads each picture from its stored file, as in a task's thread, so no budget leaves one out.
+      const asFiles = HARNESS_TRAITS[providerKnown(conv)].picturesAsFiles;
+      const out = outgoingMessage(message, spent, limits, asFiles, messageText, randomUUID, held);
+      // What the budget counts from here on: a picture sent as its file is not held against it.
+      const blocks = asFiles ? [] : out.blocks;
+      const reasons = pathImageReasons(message.files, message.files, spent, limits, held);
+      const given = new Set<string>(out.blocks);
+      const missed = message.files
+        .filter((file) => !given.has(file.id))
+        .map((file) => ({
+          name: file.name,
+          reason: asFiles ? null : (reasons.get(file.id) ?? null),
+        }));
+      const tellMissed = (ctx: WriteContext): void => {
+        if (missed.length === 0) return;
+        const text = missedPicturesNotice(missed, session.limits);
+        // A message sent again says it once.
+        const told = listItems(ctx.tx, conv.id, {}).some((later) => {
+          if (later.seq <= item.seq || later.kind !== ConversationItemKind.Notice) return false;
+          const body = parseItemBody(later.kind, later.body);
+          return 'text' in body && body.text === text;
+        });
+        if (told) return;
+        insertItem(ctx, conv.id, {
+          author: ConversationItemAuthor.System,
+          kind: ConversationItemKind.Notice,
+          body: { text },
+        });
+      };
       const attached =
         item.kind === ConversationItemKind.Message
           ? (parseItemBody(item.kind, item.body).attached ?? [])
@@ -1510,9 +1595,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const withFiles = (named?: ReadonlySet<ConversationFileId>): string =>
         [out.text, ...fileLinesOf(conv, named)(attached)].join('\n');
       if (shapeId === null || deps.plan === undefined)
-        return { text: withFiles(), images: out.images, blocks: out.blocks, sent: () => undefined };
+        return { text: withFiles(), images: out.images, blocks, sent: tellMissed };
       // The plan's lines go ahead of the message, and its pictures join the message's under the one budget.
-      const sentAsBlocks = new Set<string>(out.blocks);
+      const sentAsBlocks = new Set<string>(blocks);
       const carrying = listFiles(state.db, conv.id)
         .filter((file) => sentAsBlocks.has(file.id))
         .reduce((sum, file) => sum + file.size, 0);
@@ -1522,12 +1607,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         limits: session.limits,
         provider: providerKnown(conv),
         carrying: session.bytesAhead + carrying,
-        carryingPictures: session.picturesAhead + out.images.length,
+        carryingPictures: session.picturesAhead + blocks.length,
       });
-      // The message's own pictures that the model's count left out: the builder is told with the send.
-      const unsent = message.files.filter((file) => !file.inlineSent);
-      const reasons = pathImageReasons(unsent, unsent, spent, limits, held);
-      const overCount = unsent.filter((file) => reasons.get(file.id) === 'too-many');
       // A session that started before its plan is owed the planning rules: they go first, and are owed no
       // longer once the send has happened, so a send that throws leaves them for the next message.
       const owing = owedRules.get(conv.id);
@@ -1540,11 +1621,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       return {
         text: lines.length === 0 ? text : `${lines.join('\n\n')}\n\n${text}`,
         images: [...out.images, ...intake.images],
-        blocks: [...out.blocks, ...intake.blocks],
+        blocks: [...blocks, ...intake.blocks],
         sent: (ctx) => {
           intake.sent(ctx);
-          if (overCount.length > 0)
-            deps.plan?.noticeOverCount(ctx, shapeId, overCount, session.limits);
+          tellMissed(ctx);
           owing?.take();
         },
       };

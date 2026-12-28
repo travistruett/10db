@@ -2,7 +2,15 @@ import { Center, Stack, Text } from '@mantine/core';
 import { Dropzone, type DropzoneProps } from '@mantine/dropzone';
 import { useWindowEvent } from '@mantine/hooks';
 import { IconPaperclip } from '@tabler/icons-react';
-import { useRef, type ClipboardEvent, type CSSProperties, type ReactNode, type Ref } from 'react';
+import {
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { useFrameSlots } from '../shell/frame-slots';
 import classes from './attach-target.module.css';
 import { pastedFiles } from './pasted-files';
 
@@ -13,6 +21,15 @@ import { pastedFiles } from './pasted-files';
 /** Marks an element inside a target as a place of its own to drop on; its value comes back with the files. */
 export const ATTACH_KEY_ATTRIBUTE = 'data-attach-key';
 const OVER_ATTRIBUTE = 'data-attach-over';
+
+/** What a target that is more than its own box says while files are dragged, and how far it reaches. */
+export interface AttachArea {
+  readonly title: string;
+  /** What becomes of the files, in a few words. */
+  readonly detail: string;
+  /** The whole window, for a modal, which the content column lies under. */
+  readonly overWindow?: boolean;
+}
 
 export interface AttachTargetProps {
   /**
@@ -29,12 +46,12 @@ export interface AttachTargetProps {
   /** The hidden file input's accessible name. */
   readonly inputLabel: string;
   /**
-   * The whole window is the target while files are over it, under these words; the children are drawn as they
-   * are. Without it the children are the target, and say so with an `AttachOverlay` of their own.
+   * The content column is the target from the moment files are over the window, under these words; the children
+   * are drawn as they are. Without it the children are the target, and say so with an `AttachOverlay` of their own.
    */
-  readonly window?: string;
+  readonly area?: AttachArea;
   /**
-   * With `window`: a paste into a text field outside this selector is the field's own, not a file for the target;
+   * With `area`: a paste into a text field outside this selector is the field's own, not a file for the target;
    * and a drop while a modal is open is ignored.
    */
   readonly pasteOnlyIn?: string;
@@ -70,12 +87,24 @@ export function AttachTarget({
   accept,
   disabled = false,
   inputLabel,
-  window: windowWords,
+  area,
   pasteOnlyIn,
   boxless = false,
   style,
   children,
 }: AttachTargetProps) {
+  const { drawerHost } = useFrameSlots();
+  const card = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState(0);
+  // Dropzone counts the drag's enters and leaves, and a drop fires no leave: one that lands outside the area
+  // would leave it standing over the content. A new key starts the count again. A drop inside keeps its key,
+  // since its files are still being read.
+  useWindowEvent('drop', (event) => {
+    if (area === undefined) return;
+    const own = card.current?.closest(`.${classes['area'] ?? ''}`);
+    if (event.target instanceof Node && own?.contains(event.target) === true) return;
+    setDrag((count) => count + 1);
+  });
   const over = useRef<Element | null>(null);
   const mark = (next: Element | null): void => {
     if (over.current === next) return;
@@ -105,10 +134,9 @@ export function AttachTarget({
     onFiles(files, null);
     return true;
   };
-  // The whole window takes a paste too, wherever the cursor is.
+  // An area takes a paste wherever the cursor is.
   useWindowEvent('paste', (event) => {
-    if (windowWords !== undefined && paste(event.clipboardData, event.target))
-      event.preventDefault();
+    if (area !== undefined && paste(event.clipboardData, event.target)) event.preventDefault();
   });
 
   const shared = {
@@ -129,20 +157,42 @@ export function AttachTarget({
     ...(openRef === undefined ? {} : { openRef }),
   } satisfies Partial<DropzoneProps>;
 
-  if (windowWords !== undefined)
+  if (area !== undefined) {
+    // Outside a frame (a view rendered alone) there is no content column to cover, so the window is.
+    const host = area.overWindow === true ? null : drawerHost;
     return (
       <>
-        <Dropzone.FullScreen active={!disabled} {...shared}>
-          <Center className={classes['window']}>
-            <Stack align="center" gap="xs">
-              <IconPaperclip size={32} stroke={1.5} />
-              <Text size="lg">{windowWords}</Text>
-            </Stack>
+        <Dropzone.FullScreen
+          active={!disabled}
+          key={drag}
+          className={
+            host === null
+              ? `${classes['area'] ?? ''} ${classes['overWindow'] ?? ''}`
+              : classes['area']
+          }
+          {...(host === null ? {} : { portalProps: { target: host } })}
+          {...shared}
+        >
+          <Center h="100%">
+            <div ref={card} className={classes['card']}>
+              <span className={classes['tile']}>
+                <IconPaperclip size={20} stroke={1.5} aria-hidden />
+              </span>
+              <Stack gap={0} style={{ minWidth: 0 }}>
+                <Text size="sm" fw={600} c="bright">
+                  {area.title}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {area.detail}
+                </Text>
+              </Stack>
+            </div>
           </Center>
         </Dropzone.FullScreen>
         {children}
       </>
     );
+  }
   return (
     <Dropzone
       unstyled

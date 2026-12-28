@@ -1,13 +1,6 @@
-import type { AgentCapabilitiesDto, BackgroundTaskDto } from '@10db/contracts';
+import type { BackgroundTaskDto } from '@10db/contracts';
 import { Box, Collapse, Group, Stack, Text, UnstyledButton } from '@mantine/core';
-import {
-  IconChevronDown,
-  IconChevronRight,
-  IconEye,
-  IconRobot,
-  IconTerminal2,
-} from '@tabler/icons-react';
-import { useState } from 'react';
+import { IconChevronRight, IconEye, IconRobot, IconTerminal2 } from '@tabler/icons-react';
 
 /** The tallest the open list grows before it scrolls inside itself. */
 const LIST_MAX_HEIGHT = 'min(120px, 16vh)';
@@ -40,57 +33,51 @@ function kindLabel(task: BackgroundTaskDto): string {
   return task.agent === null ? KIND_WORDS[task.kind] : `${KIND_WORDS[task.kind]} · ${task.agent}`;
 }
 
-export interface BackgroundTasksProps {
-  readonly capabilities: Pick<AgentCapabilitiesDto, 'backgroundTasks'>;
-  readonly tasks: readonly BackgroundTaskDto[];
-  /** A card waits on the builder: the list starts folded, so the question keeps the room. */
-  readonly cardWaiting?: boolean;
+/** "1 in the background", which opens the list of what still runs. */
+export function BackgroundToggle({
+  count,
+  open,
+  onToggle,
+}: {
+  readonly count: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <UnstyledButton aria-expanded={open} onClick={onToggle} style={{ flex: 'none' }}>
+      <Group gap={4} wrap="nowrap">
+        <Text size="xs" c="dimmed">
+          {`${String(count)} in the background`}
+        </Text>
+        <IconChevronRight
+          size={12}
+          stroke={1.5}
+          color="var(--mantine-color-dimmed)"
+          aria-hidden
+          style={{ transform: open ? 'rotate(90deg)' : undefined }}
+        />
+      </Group>
+    </UnstyledButton>
+  );
 }
 
-/**
- * The commands and subagents a chat's session started that still run, above the composer. It folds
- * to its heading and scrolls inside a height cap. An agent that reports none draws nothing.
- */
+/** The commands and subagents a chat's session started that still run, under the working line while it is open. */
 export function BackgroundTasks({
-  capabilities,
   tasks,
-  cardWaiting = false,
-}: BackgroundTasksProps) {
-  const [picked, setPicked] = useState<boolean | null>(null);
-  const folded = picked ?? cardWaiting;
-  if (!capabilities.backgroundTasks) return null;
-  if (tasks.length === 0) return null;
+  open,
+}: {
+  readonly tasks: readonly BackgroundTaskDto[];
+  readonly open: boolean;
+}) {
   return (
-    <Box
-      px="md"
-      py={6}
-      style={{ flex: 'none', borderTop: '1px solid var(--mantine-color-default-border)' }}
-    >
-      <UnstyledButton
-        aria-expanded={!folded}
-        w="100%"
-        onClick={() => {
-          setPicked(!folded);
-        }}
-      >
-        <Group gap={6} wrap="nowrap">
-          {folded ? (
-            <IconChevronRight size={14} aria-hidden />
-          ) : (
-            <IconChevronDown size={14} aria-hidden />
-          )}
-          <Text size="xs" c="dimmed">
-            Running in the background · {tasks.length}
-          </Text>
-        </Group>
-      </UnstyledButton>
-      <Collapse expanded={!folded}>
+    <Box px="md" style={{ flex: 'none' }}>
+      <Collapse expanded={open && tasks.length > 0}>
         <Stack
           gap={2}
-          mt={4}
           component="ul"
           m={0}
           p={0}
+          pb="xs"
           style={{ listStyle: 'none', maxHeight: LIST_MAX_HEIGHT, overflowY: 'auto' }}
         >
           {tasks.map((task) => (

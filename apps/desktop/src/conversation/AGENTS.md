@@ -6,10 +6,10 @@
   and ended calls between replies is one row, "Worked · n Steps" or "Thought" (`work-row.tsx`), with
   "· n failed" when calls in it failed: a failed call folds, its own row says "failed" and opens to why (`failure`,
   or a command's output). Rows inside start closed. While a turn runs (`ConversationList`'s `working`), the run
-  after the turn's last reply is `live`: open, headed "Working · n Steps", with a running command's last lines
-  of output under its row and every running call's time counting up (`useNow`); streaming reasoning shows as
-  "Thinking · 7s" over its last few dim lines. When the turn settles or a reply follows, the run closes unless
-  the builder opened or closed it by hand (row state wins). A stored reasoning's "Thought for 12s" is the gap
+  after the turn's last reply is `live`: still one closed row, "8 steps so far", with only its `newest` step under it,
+  until a running call, which stays out of the fold, takes that place. A row stays open or closed as the builder left
+  it. A command says the agent's own description when it gave one (Claude does, Codex has none and shows the command),
+  and opens to the command and its output. Streaming reasoning shows as "Thinking · 7s" over its last few dim lines. A stored reasoning's "Thought for 12s" is the gap
   from the item before it (`itemEntries`). 10db's own MCP calls (`10db.*`, such as `find_knowledge`) fold
   like any call; none has a row of its own. A running call, a denied call and a notice stay out of the fold, so what
   the agent does now and what needs the builder are always in view. A row with nothing to open has no chevron. The run's id

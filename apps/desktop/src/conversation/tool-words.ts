@@ -100,8 +100,11 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       const spokenTime = spokenDuration(call.durationMs);
       return {
         icon: ToolIcon.Terminal,
-        verb: now ? 'Running' : 'Ran',
-        target: call.command,
+        // The agent's own words for it beat a line of shell; the command is what the row opens to. A denied
+        // command is always shown itself: the builder may allow it from this row, and the words are the agent's.
+        ...(call.description === null || call.status === 'denied'
+          ? { verb: now ? 'Running' : 'Ran', target: call.command }
+          : { verb: call.description, target: null }),
         meta: [exit, time].filter((p) => p !== null).join(' · ') || null,
         spoken: [exit, spokenTime].filter((p) => p !== null).join(', ') || null,
         join: ' ',

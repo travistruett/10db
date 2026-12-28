@@ -28,12 +28,14 @@ export interface WorkingLineProps {
   /** Who is retrying, in the retry line ("Claude Code is retrying"). */
   readonly agentLabel?: string;
   readonly streaming: Streaming;
-  /** What the running tool does, as "reading a.ts". */
+  /** What the running tool does, as "reading a.ts", for a screen whose list does not draw the running call. */
   readonly tool?: string;
   /** When the turn began, when the screen knows it: the clock counts from there, not from the line. */
   readonly startedAt?: string;
   /** The screen's own words and controls after the line (a page's files so far and Show Log). */
   readonly extra?: ReactNode;
+  /** What runs in the background, at the line's end; it stays when no turn runs. */
+  readonly background?: ReactNode;
   /** What the line says while the session starts; a screen that has nothing to wake (a docked discussion) says its own. */
   readonly starting?: string;
   /** The key that stops the turn on this screen, named at the line's end while the turn runs. */
@@ -213,6 +215,7 @@ export function WorkingLine({
   startedAt,
   agentLabel = 'The agent',
   extra,
+  background = null,
   starting = 'Waking up the session…',
   stopKey,
 }: WorkingLineProps) {
@@ -221,7 +224,12 @@ export function WorkingLine({
     startedAt ?? conversation.turnStartedAt ?? undefined,
   );
   const line = lineOf(conversation, streaming, tool, elapsedMs, starting, agentLabel);
-  if (line === null) return null;
+  if (line === null)
+    return background === null ? null : (
+      <Group px="md" pt={4} pb="xs" style={{ flex: 'none' }}>
+        {background}
+      </Group>
+    );
   return (
     <Group gap="xs" px="md" pt={4} pb="xs" wrap="nowrap" style={{ flex: 'none' }}>
       {line.mark === 'dot' ? (
@@ -246,6 +254,7 @@ export function WorkingLine({
         <LineWords words={line.words} />
       </Text>
       {extra}
+      {background}
       {stopKey !== undefined && line.stoppable ? (
         <Text size="xs" c="dimmed" ml="auto" style={{ flex: 'none', opacity: 0.7 }}>
           {stopKey} to stop

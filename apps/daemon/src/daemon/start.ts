@@ -3203,6 +3203,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       folderHold,
       checkoutState: (checkout) => checkoutState(git, checkout),
+      currentBranch: (folder) => git.currentBranch(folder),
       firstStartAfterMove,
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,

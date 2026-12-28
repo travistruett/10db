@@ -83,43 +83,6 @@ function LoadFull({
   );
 }
 
-/** The lines of a running command's output the row shows beneath it. */
-const LIVE_TAIL_LINES = 6;
-
-/** The last lines of a running command's output, dim and mono under its row, less the terminal's codes. */
-export function LiveTail({ call }: { readonly call: Call<'command'> }) {
-  // A progress bar redraws its line with `\r`: only what follows the last one is on screen.
-  const lines = withoutTerminalCodes(call.outputTail)
-    .trimEnd()
-    .split(/\r?\n/)
-    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
-    .slice(-LIVE_TAIL_LINES);
-  if (lines.join('') === '') return null;
-  return (
-    <Box
-      component="pre"
-      m={0}
-      pl={28}
-      pb={4}
-      ff="monospace"
-      fz="xs"
-      c="dimmed"
-      // One long unbroken line wraps, so the block is also capped in height, showing its end.
-      mah={LIVE_TAIL_LINES * 18 + 4}
-      style={{
-        whiteSpace: 'pre-wrap',
-        overflowWrap: 'anywhere',
-        overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-end',
-      }}
-    >
-      {lines.join('\n')}
-    </Box>
-  );
-}
-
 export function CommandBody({
   call,
   loadFull,
@@ -131,9 +94,12 @@ export function CommandBody({
   const cut = call.outputBytes > new TextEncoder().encode(call.outputTail).length;
   // A denied or silent command has no output: no empty box.
   const text = full ?? call.outputTail;
-  if (text === '' && !cut) return null;
+  const said = call.description !== null && call.status !== 'denied';
+  if (text === '' && !cut && !said) return null;
   return (
     <Stack gap={4}>
+      {/* A row headed by the agent's description holds the command itself here. */}
+      {said ? <Output testId="command-line">{call.command}</Output> : null}
       {text === '' ? null : <Output testId="command-output">{text}</Output>}
       {cut && full === null && (
         <Group gap={6}>

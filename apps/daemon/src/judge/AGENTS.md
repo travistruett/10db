@@ -22,6 +22,11 @@
 - `capability_gap` is asked by `mcp/capability-judge.ts` when a phrase of `mcp/capability-gaps.ts` finds a request
   no lane can do in a lane's own text (fenced, at most 1200 characters): does it ask for that gap? Yes at the floor
   confirms; a denial lets the call through; `no_judge` (off, no route, error) leaves the phrase table to decide.
+- `asked_push` is asked by `chat/asked-push.ts` (attended) when a session on its own branch pushes it or opens its
+  pull request: did the builder ask for a pull request, only a push, or neither? It is shown the builder's first
+  message and newest 15, each with what the agent had asked before it and nothing the agent claims. The code says which
+  call an answer at the floor lets go on; anything else is the card. It sets `saysWhy`: asked in a one-shot session for
+  the bare answer, Haiku once read "don't push yet" as a yes; with a sentence of why first it read 48 of 48 right.
 - `ship_together` is asked by `delivery/ship-together.ts` (unattended budget) when Auto-start has two Ready tasks the
   rules let share a pull request: one yes/no question about that pair. Only a yes at the floor groups them; a builder's
   Split records the call as `overridden`
