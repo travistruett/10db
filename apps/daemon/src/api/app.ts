@@ -322,6 +322,7 @@ import type { UpgradeWebSocket } from 'hono/ws';
 import { z } from 'zod';
 import type { ApiServices } from './services';
 import type { BuilderMessage, SelfUpdateServices, TaskRemovalServices } from './services';
+import { fitPictures } from '../conversation';
 import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '../devices';
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
@@ -564,15 +565,15 @@ async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput
   return ReleaseDependentsInput.parse(await optionalJson(req));
 }
 
-/** The pictures of a message's form, read whole. */
-function pastedPictures(
-  parts: readonly File[],
-): Promise<{ readonly name: string; readonly bytes: Uint8Array }[]> {
-  return Promise.all(
-    parts.map(async (file) => ({
-      name: file.name,
-      bytes: new Uint8Array(await file.arrayBuffer()),
-    })),
+/** The pictures of a message's form, read whole, each shrunk to go to an agent as an image. */
+async function pastedPictures(parts: readonly File[]): ReturnType<typeof fitPictures> {
+  return fitPictures(
+    await Promise.all(
+      parts.map(async (file) => ({
+        name: file.name,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      })),
+    ),
   );
 }
 
