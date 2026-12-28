@@ -274,7 +274,7 @@ describe('a Codex session', () => {
       holds: () => holds,
       current: () => true,
       writable: true,
-      heldBy: () => 'the task ‘Bump vite’',
+      heldBy: () => null,
       root: '/repo',
       checkout: '/repo',
       firstChange: () => undefined,

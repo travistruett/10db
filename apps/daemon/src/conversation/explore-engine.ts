@@ -1,4 +1,5 @@
 import {
+  type BackgroundTaskDto,
   Answerer,
   ConflictError,
   EventType,
@@ -130,8 +131,8 @@ export interface ExploreEngine {
   /** Lets parked starters run; whether a turn began, which it doesn't when nothing waits or the update hold is on. */
   releaseStarts(id: ConversationId): boolean;
   view(id: ConversationId): ConversationDto;
-  /** How many background tasks the open session reports running; 0 with no session. */
-  backgroundTaskCount(id: ConversationId): number;
+  /** The background tasks the open session reports running; none with no session. */
+  backgroundTasks(id: ConversationId): readonly BackgroundTaskDto[];
   /** What the open session was launched with; null with no session. */
   openLaunch(id: ConversationId): ExploreLaunch | null;
   /** The Full access the owner gave the conversation's starting turn; null where it gave none. */
@@ -299,6 +300,23 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     });
   };
 
+  const keptOpen = (rt: Runtime): boolean => {
+    const tasks = rt.session?.open.backgroundTasks() ?? [];
+    if (tasks.length === 0) return false;
+    const conv = conversation(rt.id);
+    const idleForMs = rt.idleSince === null ? 0 : clock.now().getTime() - rt.idleSince;
+    return hooksOf(conv).keepsOpen?.(conv, { tasks, idleForMs }) ?? false;
+  };
+
+  /** Closes the session once it has been idle long enough; one kept open for its work is looked at again. */
+  const armIdle = (rt: Runtime): void => {
+    rt.idle = clock.setTimeout(() => {
+      rt.idle = null;
+      if (keptOpen(rt)) armIdle(rt);
+      else reduce(rt, { type: 'idle_close' });
+    }, idleMs);
+  };
+
   const setState = (rt: Runtime, next: ConversationState): void => {
     if (rt.state === next) return;
     const was = rt.state;
@@ -314,10 +332,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     }
     if (next === S.IdleWarm) {
       rt.idleSince = clock.now().getTime();
-      rt.idle = clock.setTimeout(() => {
-        rt.idle = null;
-        reduce(rt, { type: 'idle_close' });
-      }, idleMs);
+      armIdle(rt);
     }
     wake(rt);
     if (next === S.IdleWarm) enforceWarmCap();
@@ -326,14 +341,15 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
 
   /**
    * At most `WARM_CAP` sessions stay open app-wide: a session going idle past it closes the one idle
-   * longest, never one in a turn, with no notice (it resumes on its next message).
+   * longest, never one in a turn or kept open for its work, with no notice (it resumes on its next message).
    */
   const enforceWarmCap = (): void => {
     // An errand session (a reporter's, a reviewer's): it never counts against a builder's chats, or closes one.
     const all = [...runtimes.values()].filter((rt) => !isErrand(rt));
-    const busy = all.filter((rt) => BUSY.has(rt.state) && rt.session !== null).length;
+    const kept = new Set(all.filter((rt) => rt.state === S.IdleWarm && keptOpen(rt)));
+    const busy = all.filter((rt) => BUSY.has(rt.state) && rt.session !== null).length + kept.size;
     const idle = all.flatMap((rt) =>
-      rt.state === S.IdleWarm && rt.idleSince !== null
+      rt.state === S.IdleWarm && rt.idleSince !== null && !kept.has(rt)
         ? [{ id: rt.id, idleSince: rt.idleSince }]
         : [],
     );
@@ -405,6 +421,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         reduceOnce(rt, { type: 'idle_close' });
       }
     }
+    if (event.type === 'started' && rt.state === S.IdleWarm) hooks.turnWoke?.(conv);
     let outcome: ExploreOutcome;
     try {
       outcome = reduceOnce(rt, event);
@@ -503,6 +520,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     reduce,
     setState,
     beginTurn,
+    keptOpen,
     enqueue,
     notice,
   };
@@ -898,7 +916,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       rt.held = false;
       return release(rt);
     },
-    backgroundTaskCount: (id) => runtimeOf(id).session?.open.backgroundTasks().length ?? 0,
+    backgroundTasks: (id) => runtimeOf(id).session?.open.backgroundTasks() ?? [],
     openLaunch: (id) => runtimeOf(id).session?.open.launch ?? null,
     turnAccess(id) {
       const conv = conversation(id);

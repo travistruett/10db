@@ -222,6 +222,7 @@ export function chatWorld(
       webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
+      backgroundTasks: (conversationId) => engine.backgroundTasks(conversationId),
       composeServices: () => Promise.resolve(null),
       readCommitted: () => null,
       firstChange: (chatId, kind) => {

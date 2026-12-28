@@ -1,4 +1,5 @@
 import type {
+  BackgroundTaskDto,
   AccountId,
   ConversationState,
   ConversationFileId,
@@ -181,6 +182,19 @@ export interface ExploreOwnerHooks {
    * every such reduce begins a turn, so `onState` releases what this took.
    */
   turnStarting?(conv: ConversationRow): { readonly writes: boolean };
+  /**
+   * Told just before a warm session's own turn begins: the agent woke itself when work it had left running
+   * ended. The owner takes what the turn needs, and `onState` gives it back as for any turn.
+   */
+  turnWoke?(conv: ConversationRow): void;
+  /**
+   * Whether the idle session stays open for the work it left running; it closes as any idle one does where absent.
+   * Asked only while its agent reports such work, with how long the session has been idle.
+   */
+  keepsOpen?(
+    conv: ConversationRow,
+    work: { readonly tasks: readonly BackgroundTaskDto[]; readonly idleForMs: number },
+  ): boolean;
   /**
    * Why a session opened with `launch` no longer fits the conversation (a choice made during its turn, such as
    * Full access), or null while it does. Asked before a turn is pushed to a warm session; a session that no longer

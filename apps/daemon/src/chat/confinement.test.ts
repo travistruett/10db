@@ -72,7 +72,7 @@ const placeOf = (over: Partial<ChatPlace> & { place: WorkPlace | null }): ChatPl
   holds: () => false,
   current: () => true,
   writable: false,
-  heldBy: () => 'nobody',
+  heldBy: () => null,
   firstChange: () => undefined,
   ...over,
   // The checkout is made once the suite starts.
@@ -99,7 +99,6 @@ describe('a session that was opened able to write', () => {
   const ended: ChatPlace = placeOf({
     place: 'here',
     writable: true,
-    heldBy: () => 'the task ‘Bump vite’',
   });
 
   it.each([
