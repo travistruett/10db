@@ -1,4 +1,5 @@
 import {
+  BackgroundTaskKind,
   BuilderOwns,
   Answerer,
   CHAT_DEFAULT_TITLE,
@@ -358,6 +359,22 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       // A stopping daemon leaves the move for its restart: the row stays moving and the starts stay held.
       if (made === null) return;
+      // The restart below stops what the old session runs, so its subagents finish and report first.
+      const agents = engine
+        .view(chat.conversationId)
+        .backgroundTasks.filter((task) => task.kind === BackgroundTaskKind.Agent);
+      if (agents.length > 0)
+        state.write((ctx) => {
+          const who = agents.length === 1 ? 'a subagent' : `${String(agents.length)} subagents`;
+          const what = agents.map((agent) => agent.description).join('; ');
+          insertItem(ctx, chat.conversationId, {
+            author: ConversationItemAuthor.System,
+            kind: ConversationItemKind.Notice,
+            body: { text: `Waiting for ${who} to finish before moving: ${what}.` },
+          });
+        });
+      // A stopping daemon again: the restart finishes the move.
+      if (!(await engine.awaitAgents(chat.conversationId))) return;
       try {
         await engine.relocate(chat.conversationId);
       } catch (error) {

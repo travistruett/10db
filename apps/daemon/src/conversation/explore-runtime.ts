@@ -248,4 +248,6 @@ export interface EngineCore {
   /** Runs `work` on the conversation's chain, after every effect before it. */
   enqueue(rt: Runtime, work: () => Promise<void> | void): void;
   notice(rt: Runtime, text: string): void;
+  /** Resolves whoever waits for the conversation to move. */
+  wake(rt: Runtime): void;
 }

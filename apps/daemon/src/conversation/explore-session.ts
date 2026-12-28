@@ -1,4 +1,5 @@
 import {
+  BackgroundTaskKind,
   COMPACTED_NOTICE,
   ConversationItemAuthor,
   ConversationItemKind,
@@ -49,6 +50,8 @@ export interface SessionSink {
   contextRead(makeup: ContextMakeup): void;
   rateLimited(resetsAt: Date | null): void;
   turnComplete(event: TurnComplete): void;
+  /** A report of the background tasks, or a turn's end: what `subagentsPending` answers may have changed. */
+  subagentsChanged(): void;
   ended(event: Ended): void;
 }
 
@@ -59,6 +62,8 @@ export interface OpenSession {
   readonly buffers: LiveBuffers;
   /** The background commands and subagents the session reports as running. */
   readonly backgroundTasks: () => readonly BackgroundTaskDto[];
+  /** A subagent runs, or one has finished and no turn has ended since, so its report may be under way. */
+  readonly subagentsPending: () => boolean;
   /** Retrying or compacting now; null when neither. */
   readonly status: () => ConversationStatus | null;
   /** Reads no more events but `ended`. */
@@ -105,6 +110,9 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   /** The running turn has produced output, so `answering` was heard for it. */
   let answered = false;
   let backgroundTasks: readonly BackgroundTaskDto[] = [];
+  /** A subagent left the running list and no turn has ended since. */
+  let reportDue = false;
+  const isAgent = (task: BackgroundTaskDto): boolean => task.kind === BackgroundTaskKind.Agent;
   let status: ConversationStatus | null = null;
 
   /** Not stored: the view reads it from the open session, and this tells the screen to read the view. */
@@ -124,12 +132,15 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   const onEvent = (event: SessionEvent): void => {
     if (detached && event.type !== 'ended') return;
     if (event.type === 'background_tasks') {
-      backgroundTasks = event.tasks.map((t) => ({
+      const next = event.tasks.map((t) => ({
         id: t.id,
         description: t.description,
         kind: taskKind(t.kind),
         agent: t.agent ?? null,
       }));
+      if (backgroundTasks.filter(isAgent).some((was) => !next.some((t) => t.id === was.id)))
+        reportDue = true;
+      backgroundTasks = next;
       // Not stored: the view reads it from the open session, and this tells the screen to read the view.
       state.write((ctx) => {
         ctx.emit({
@@ -139,10 +150,15 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
           data: { backgroundTasks: true },
         });
       });
+      sink.subagentsChanged();
       return;
     }
+    if (event.type === 'turn_complete') reportDue = false;
     if (skipping > 0 && event.type !== 'ended') {
-      if (event.type === 'turn_complete') skipping -= 1;
+      if (event.type === 'turn_complete') {
+        skipping -= 1;
+        sink.subagentsChanged();
+      }
       return;
     }
     if (status !== null && event.type !== 'status') setStatus(null);
@@ -221,6 +237,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
           },
         });
         sink.turnComplete(event);
+        sink.subagentsChanged();
         return;
       case 'rate_limit':
         if (event.status === 'rejected') sink.rateLimited(event.resetsAt);
@@ -286,6 +303,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     launch: deps.launch,
     buffers: items.buffers,
     backgroundTasks: () => backgroundTasks,
+    subagentsPending: () => reportDue || backgroundTasks.some(isAgent),
     status: () => status,
     detach() {
       detached = true;

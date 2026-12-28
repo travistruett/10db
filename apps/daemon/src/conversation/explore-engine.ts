@@ -1,5 +1,6 @@
 import {
   Answerer,
+  BackgroundTaskKind,
   ConflictError,
   EventType,
   ConversationOwnerKind,
@@ -69,6 +70,8 @@ import { warmToClose } from './warm-cap';
 
 export const IDLE_MS = 10 * 60_000;
 export const STOP_GRACE_MS = 10_000;
+/** How long a restart waits for a session's subagents before it goes on and stops them. */
+const AGENTS_WAIT_MS = 10 * 60_000;
 export const WARM_CAP = 4;
 /** A live session this close to its credentials' expiry is closed before a push, so the next start has fresh ones. */
 const CREDENTIALS_MARGIN_MS = 5 * 60_000;
@@ -152,6 +155,12 @@ export interface ExploreEngine {
   parked(id: ConversationId): boolean;
   /** Resolves once the conversation runs no turn and has no effect left to apply. */
   settled(id: ConversationId): Promise<void>;
+  /**
+   * Waits, after the turn under way, until the open session's subagents have finished and the turn on their
+   * reports has ended, for ten minutes at most, so a restart that follows stops none. False when the engine
+   * closed meanwhile.
+   */
+  awaitAgents(id: ConversationId): Promise<boolean>;
   /**
    * Its owner archives it (sessions spec §6.7): a start is cancelled, a turn stopped within the stop
    * grace (its partial text kept), a card withdrawn, and a warm session closed with its row ended, so
@@ -299,6 +308,16 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     });
   };
 
+  const armIdle = (rt: Runtime): void => {
+    rt.idle = clock.setTimeout(() => {
+      rt.idle = null;
+      // A session whose subagents still run is not idle: closing it would stop them.
+      const running = rt.session?.open.backgroundTasks() ?? [];
+      if (running.some((task) => task.kind === BackgroundTaskKind.Agent)) armIdle(rt);
+      else reduce(rt, { type: 'idle_close' });
+    }, idleMs);
+  };
+
   const setState = (rt: Runtime, next: ConversationState): void => {
     if (rt.state === next) return;
     const was = rt.state;
@@ -314,10 +333,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     }
     if (next === S.IdleWarm) {
       rt.idleSince = clock.now().getTime();
-      rt.idle = clock.setTimeout(() => {
-        rt.idle = null;
-        reduce(rt, { type: 'idle_close' });
-      }, idleMs);
+      armIdle(rt);
     }
     wake(rt);
     if (next === S.IdleWarm) enforceWarmCap();
@@ -505,6 +521,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     beginTurn,
     enqueue,
     notice,
+    wake,
   };
   const turns = createTurns(core);
   const stops = createStops(core, turns);
@@ -801,6 +818,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       turns.storePartialNow(rt);
       stopping.push(stops.stopSession(rt, session, 'stopped'));
     }
+    for (const rt of runtimes.values()) wake(rt);
     await Promise.all(stopping);
   };
 
@@ -953,6 +971,30 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       [...runtimes.values()].filter((rt) => BUSY.has(rt.state) && !isErrand(rt)).map((rt) => rt.id),
     parked: (id) => runtimeOf(id).parked,
     settled,
+    async awaitAgents(id) {
+      await settled(id);
+      const rt = runtimeOf(id);
+      const session = rt.session;
+      // The warm cap passes over it while it waits.
+      rt.idleSince = null;
+      const until = clock.now().getTime() + AGENTS_WAIT_MS;
+      const limit = clock.setTimeout(() => {
+        wake(rt);
+      }, AGENTS_WAIT_MS);
+      while (
+        !closed &&
+        clock.now().getTime() < until &&
+        rt.session === session &&
+        session !== null
+      ) {
+        if (!session.open.subagentsPending()) break;
+        await new Promise<void>((resolve) => {
+          rt.waiters.push(resolve);
+        });
+      }
+      limit.cancel();
+      return !closed;
+    },
     async retire(id) {
       const rt = runtimeOf(id);
       rt.retired = true;

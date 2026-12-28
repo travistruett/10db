@@ -327,6 +327,9 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         contextRead: (makeup) => {
           rt.makeup = makeup;
         },
+        subagentsChanged: () => {
+          core.wake(rt);
+        },
         rateLimited: (resetsAt) => {
           rt.rateReset = resetsAt;
         },
