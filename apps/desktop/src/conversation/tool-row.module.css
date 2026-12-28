@@ -25,6 +25,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Words with no target: they keep to their own width, and the spacer pushes the meta to the end. */
+.sentence {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.spacer {
+  flex: 1;
+}
+
 .meta {
   flex: 0 1 auto;
   min-width: 0;
@@ -40,6 +50,18 @@
   /* A meta that would leave the target less than this goes under it. */
   .words .target {
     min-width: 45%;
+  }
+
+  /* A sentence is read whole here, so it takes the row and wraps in place of the spacer. */
+  .words:not([data-wrap]) .sentence {
+    flex: 1 1 60%;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .words:not([data-wrap]) .spacer {
+    display: none;
   }
 
   .words .meta {

@@ -256,7 +256,13 @@ export function WorkingLine({
       {extra}
       {background}
       {stopKey !== undefined && line.stoppable ? (
-        <Text size="xs" c="dimmed" ml="auto" style={{ flex: 'none', opacity: 0.7 }}>
+        <Text
+          size="xs"
+          c="dimmed"
+          ml="auto"
+          className={classes['stopKey']}
+          style={{ flex: 'none', opacity: 0.7 }}
+        >
           {stopKey} to stop
         </Text>
       ) : null}

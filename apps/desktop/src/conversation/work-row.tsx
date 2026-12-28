@@ -58,7 +58,13 @@ export function WorkRow({ id, steps, failed, defaultOpen, live, newest, children
           />
         </Group>
       </UnstyledButton>
-      {open ? <Box pl={8}>{children}</Box> : newest === null ? null : <Box px={4}>{newest}</Box>}
+      {open ? (
+        <Box pl={8} pr={4}>
+          {children}
+        </Box>
+      ) : newest === null ? null : (
+        <Box px={4}>{newest}</Box>
+      )}
     </Box>
   );
 }

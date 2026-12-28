@@ -28,6 +28,7 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices } from '../api';
+import { pageOfTasks } from './task-page';
 
 /** What the builder's tools need from the daemon: the pieces of the API they drive. */
 export type BuilderServices = Pick<
@@ -157,24 +158,13 @@ export function createBuilderTools(
       };
     },
     // Finished tasks keep their full text; after a few days of filing they would flood the client.
-    [BuilderToolName.ListTasks]: (args) =>
-      services
-        .listTasks(BuilderToolInputs.list_tasks.parse(args).projectId)
-        .filter((task) => task.status === TaskStatus.Open)
-        .map((task) => ({
-          id: task.id,
-          title: task.title,
-          why: task.why,
-          description: task.description,
-          acceptanceCriteria: task.acceptanceCriteria,
-          areas: task.areas,
-          rigor: task.rigor,
-          effectiveRigor: task.effectiveRigor,
-          kinds: task.kinds.map((kind) => kind.key),
-          dependsOn: task.dependsOn,
-          boardStatus: task.boardStatus,
-          boardColumnId: task.boardColumnId,
-        })),
+    [BuilderToolName.ListTasks]: (args) => {
+      const { projectId, ...query } = BuilderToolInputs.list_tasks.parse(args);
+      return pageOfTasks(
+        services.listTasks(projectId).filter((task) => task.status === TaskStatus.Open),
+        query,
+      );
+    },
     [BuilderToolName.CreateTask]: async (args, by) => {
       const { projectId, kinds: named, ...loose } = BuilderToolInputs.create_task.parse(args);
       const trimmed = {

@@ -7,7 +7,9 @@ import {
   type ChatDto,
   type InboxItemDto,
 } from '@10db/contracts';
-import { listInbox, listItems, setChatWork } from '@10db/db';
+import { getConversation, listInbox, listItems, setChatWork } from '@10db/db';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ToolDecision } from '../src/sessions';
 import { brokerPrepare } from './broker-prepare';
@@ -127,5 +129,33 @@ describe('a chat’s remembered command outside the sandbox', () => {
       ['again after the join', false, 'allow'],
       ['next turn', true, 'deny'],
     ]);
+  });
+});
+
+describe('a chat’s own saved tool results', () => {
+  it('reads what was saved for its running session, and nothing saved for another', async () => {
+    w = chatWorld();
+    const chat = openHere();
+    const seen: string[] = [];
+    w.adapter.shapeBehaviour = async (turn) => {
+      const own = await waitFor(
+        () => getConversation(w.state.db, chat.conversationId).providerSessionId ?? undefined,
+      );
+      const read = (id: string): string =>
+        turn.spec.preToolUse({
+          toolName: 'Read',
+          input: {
+            file_path: join(
+              turn.spec.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
+              `projects/-repo/${id}/tool-results/a.txt`,
+            ),
+          },
+        }).decision;
+      seen.push(read(own), read('another-session'));
+      return { text: 'Done.' };
+    };
+    say(chat, 'read it back');
+    await w.engine.settled(chat.conversationId);
+    expect(seen).toEqual(['allow', 'deny']);
   });
 });

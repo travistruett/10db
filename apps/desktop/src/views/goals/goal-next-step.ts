@@ -61,11 +61,15 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
       };
     case GoalStatus.Running: {
       const now = digest.workingNow[0];
+      // A started task may be between steps, or held by a usage limit for hours: its own row says which.
       const line =
         now === undefined
-          ? 'Its next step is about to start.'
+          ? 'No step is running right now. Each task says what it waits for.'
           : `Working on “${now.taskTitle}”, step ${String(now.stepNumber)} of ${String(now.stepCount)}.`;
-      const short = `${counted(digest.workingNow.length, 'task')} running`;
+      const short =
+        now === undefined
+          ? 'No step running'
+          : `${counted(digest.workingNow.length, 'task')} running`;
       return ready > 0
         ? {
             line: `${line} ${counted(ready, 'more task')} could start.`,

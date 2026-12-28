@@ -156,6 +156,7 @@ export function GoalPage({
               <NextStepAction
                 action={step.action}
                 ready={ready}
+                more={rows.some((r) => r.bucket === 'not_started')}
                 goalId={goal.id}
                 onStart={onStart}
               />
@@ -195,11 +196,14 @@ export function GoalPage({
 function NextStepAction({
   action,
   ready,
+  more,
   goalId,
   onStart,
 }: {
   readonly action: NextAction | null;
   readonly ready: number;
+  /** Whether tasks that are not ready yet are left to follow. */
+  readonly more: boolean;
   readonly goalId: GoalSummaryDto['goal']['id'];
   readonly onStart: () => void;
 }) {
@@ -220,9 +224,11 @@ function NextStepAction({
           >
             {`Start ${String(ready)} Ready Task${ready === 1 ? '' : 's'}`}
           </Button>
-          <Text size="xs" c="dimmed">
-            The rest start as what they wait on merges.
-          </Text>
+          {more ? (
+            <Text size="xs" c="dimmed">
+              The rest start as what they wait on merges.
+            </Text>
+          ) : null}
         </Group>
       );
     case NextAction.Merge:
@@ -297,7 +303,7 @@ function DoneWhen({ summary }: { readonly summary: GoalSummaryDto }) {
     >
       {criteria.length === 0 ? (
         <Text size="sm" c="dimmed">
-          Every task has merged.
+          No criteria: the goal is done when every task has merged.
         </Text>
       ) : (
         <Stack gap={10}>
