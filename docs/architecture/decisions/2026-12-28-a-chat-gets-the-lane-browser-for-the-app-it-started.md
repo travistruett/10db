@@ -39,6 +39,7 @@ The pictures are conversation files, not task screens: a chat has no task.
 - A Full access chat on a model without auto mode asks the builder before it opens or acts on a page, as it
   does for any tool.
 - 10db's judge reads `browser_act`'s ref and action, not the page they act on.
-- A chat's commands stop when its turn ends, so the app is started and pictured in one turn.
+- A contained chat's commands stop when its turn ends, so the app is started and pictured in one turn. A Full
+  access chat's server keeps running and holds the folder until it exits, so the chat is told to stop it.
 - A Claude chat on a model without auto mode refuses background commands, as before, so it may not be able to
   keep a server running while it pictures it. A Codex chat keeps a running command without `&`.

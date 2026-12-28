@@ -98,7 +98,7 @@ export const BROWSER_TOOL_DESCRIPTIONS: Record<BrowserToolName, string> = descri
 
 const CHAT_DESCRIPTIONS = describeTools(
   'chat',
-  "It reaches only this Mac's localhost, 127.0.0.1 or [::1]: a server this chat's own commands started (or a Docker Compose stack started from its checkout or temp dir), and with Full access any server there. Anything else is refused, and a refusal is final and says why. A server your command leaves running stops when your turn ends, so start the app and use the browser in the same turn.",
+  "It reaches only this Mac's localhost, 127.0.0.1 or [::1]: a server this chat's own commands started (or a Docker Compose stack started from its checkout or temp dir), and with Full access any server there. Anything else is refused, and a refusal is final and says why. Start the app and use the browser in the same turn: a server your command leaves running stops when your turn ends, except with Full access, where it runs until you stop it.",
   'It shows to the builder in this chat',
 );
 

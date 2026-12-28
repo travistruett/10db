@@ -65,7 +65,10 @@ export const isJudgedBrowserTool = (toolName: string): boolean =>
   toolName.startsWith(OWN_PREFIX) &&
   FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(toolName.slice(OWN_PREFIX.length));
 
-/** What the builder is asked when a Full access chat reaches for one of them and 10db's judge can't answer. */
+/**
+ * Why a Full access chat's call to one of them is asked about when 10db's judge can't answer. It is the verdict's
+ * reason only: the builder sees the ordinary permission card for the tool, which does not carry it.
+ */
 export const FULL_ACCESS_BROWSER_ASK =
   "This chat's browser can reach any server on this Mac, and 10db's judge can't read the call right now, so the builder decides.";
 
