@@ -117,7 +117,7 @@ export function createBranchUpdate<C extends ChatSite>(
     const paths = new Set(entries.map((entry) => entry.slice(entry.indexOf('\t') + 1)));
     const conflicts: UpdateNote['conflicts'] = [];
     for (const path of paths) {
-      const { left } = await leftOnDisk(join(c.real, path), from);
+      const { left } = await leftOnDisk(c.real, path, from);
       if (left !== null) conflicts.push({ path, left });
     }
     return conflicts;
@@ -264,7 +264,7 @@ export function createBranchUpdate<C extends ChatSite>(
       const open: string[] = [];
       const untouched: string[] = [];
       for (const { path, left } of update.conflicts) {
-        const now = await leftOnDisk(join(c.real, path), from);
+        const now = await leftOnDisk(c.real, path, from);
         if (now.marked || (await showsBothSides(c, path, from))) open.push(path);
         else if (now.left === left && !input.keep.includes(path)) untouched.push(path);
       }
