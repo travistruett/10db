@@ -163,3 +163,49 @@ it.each<Row>([
     expect(req.state).toContain('take it to a pull request');
   }
 });
+
+it('shows the judge a no the builder gave on the push’s own card', async () => {
+  const asked: JudgeRequest[] = [];
+  let ready = false;
+  w = chatWorld({
+    prepare: brokerPrepare(() => w),
+    judgeKind: JudgeKind.Native,
+    branchIn: () => Promise.resolve('wider-sidebar'),
+    judge: () => ({
+      off: false,
+      ready: () => Promise.resolve(ready),
+      assess: () => Promise.reject(new Error('no call here is read for its limits')),
+      choose: (req): Promise<JudgeAnswer> => {
+        asked.push(req);
+        return Promise.reject(new Error('what it is shown is all this checks'));
+      },
+    }),
+  });
+  const chat = w.open();
+  w.state.write((ctx) =>
+    setChatWork(ctx, ChatId.parse(chat.id), null, {
+      place: 'branch',
+      branch: 'wider-sidebar',
+      worktreePath: w.dataDir,
+    }),
+  );
+  w.adapter.shapeBehaviour = async (turn) => {
+    for (const toolUseId of ['tool-1', 'tool-2']) {
+      const call = { toolName: PUSH, input: {}, toolUseId };
+      turn.guard(call);
+      const decision = turn.spec.canUseTool({ ...call, escalated: false, signal: turn.signal });
+      const card = await waitFor(() => listInbox(w.state.db, { states: ['OPEN'] })[0]);
+      w.inbox.answer(card.id, { choice: PermissionChoice.Deny, note: 'hold it until Friday' });
+      await decision;
+      ready = true;
+    }
+    return { text: 'Done.' };
+  };
+  w.chat.send(
+    chat.conversationId,
+    { text: 'Widen the sidebar and open a pull request.', mentions: [], pictures: [] },
+    Answerer.Builder,
+  );
+  await w.engine.settled(chat.conversationId);
+  expect(asked.map(({ state }) => state.includes('hold it until Friday'))).toEqual([true]);
+});

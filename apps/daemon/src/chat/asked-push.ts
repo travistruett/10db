@@ -52,6 +52,12 @@ const ALLOWED_BY: ReadonlyMap<string, readonly string[]> = new Map<string, reado
   ['mcp__10db__open_pull_request', [Asked.PullRequest]],
 ]);
 
+/** What the card of each asked, in plain words. */
+const MAY_I: Readonly<Record<string, string>> = {
+  mcp__10db__push_branch: 'May I push the branch now?',
+  mcp__10db__open_pull_request: 'May I open the pull request now?',
+};
+
 /** Whether a tool is one the builder may have asked for already: the push and the pull request, never the merge. */
 export const isAskedTool = (toolName: string): boolean => ALLOWED_BY.has(toolName);
 
@@ -72,7 +78,10 @@ const endOf = (text: string, max: number): string =>
 
 /** The questions in the end of a reply: what a short answer answers. What the agent claims is never shown. */
 const askedIn = (reply: string): string =>
-  (endOf(reply, REPLY).match(/[^.!?\n]*\?/g) ?? []).map((question) => question.trim()).join(' ');
+  endOf(reply, REPLY)
+    .split(/\n+|(?<=[.!?])\s+(?=\p{Lu})/u)
+    .filter((sentence) => sentence.trimEnd().endsWith('?'))
+    .join(' ');
 
 const bothEnds = (text: string): string =>
   text.length <= SAID ? text : `${cutWhole(text, SAID / 2)}\n${endOf(text, SAID / 2)}`;
@@ -94,6 +103,7 @@ function builderSaid(db: DbReader, conversationId: ChatRow['conversationId']): S
         item.author === ConversationItemAuthor.Builder &&
         body.purpose === undefined &&
         body.ours === undefined &&
+        body.askedBy === undefined &&
         !isFromAgent(body.text) &&
         body.text.trim() !== '';
       return builders ? [{ seq: item.seq, asked: null, text: body.text }] : [];
@@ -107,7 +117,7 @@ function builderSaid(db: DbReader, conversationId: ChatRow['conversationId']): S
       const { choice, note } = card.answer;
       const words = (said: string): string => [said, note ?? ''].join('\n').trim();
       if (card.kind === InboxKind.Question)
-        return [{ seq: item.seq, asked: askedIn(card.body), text: words(choice) }];
+        return [{ seq: item.seq, asked: askedIn(card.body) || card.body, text: words(choice) }];
       // A no on the card of a push or a pull request takes the ask back; a yes there is about that one call.
       const tool = card.detail?.['toolName'];
       const denied =
@@ -115,9 +125,7 @@ function builderSaid(db: DbReader, conversationId: ChatRow['conversationId']): S
         choice === PermissionChoice.Deny &&
         typeof tool === 'string' &&
         isAskedTool(tool);
-      return denied
-        ? [{ seq: item.seq, asked: `May I call ${tool} now?`, text: words('No.') }]
-        : [];
+      return denied ? [{ seq: item.seq, asked: MAY_I[tool] ?? tool, text: words('No.') }] : [];
     }),
   ].sort((a, b) => a.seq - b.seq);
   const replies = of(ConversationItemKind.AgentMessage);
