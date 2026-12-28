@@ -100,6 +100,14 @@ export function createBranchUpdate<C extends ChatSite>(
     return c;
   }
 
+  /** Takes a merge of ours back: the branch's files and index as its last commit has them. */
+  async function putBack(c: C): Promise<void> {
+    await ctx.git(c, ['reset', '--hard', '--quiet', 'HEAD'], {
+      config: ['-c', 'submodule.recurse=false'],
+    });
+    rmSync(join(ctx.gitDir(c), UPDATE_FILE), { force: true });
+  }
+
   /**
    * The paths git left unmerged, by the names it gave them on disk, and what lies at each. One with nothing there
    * (where a file renamed two ways came from) leaves nothing to settle.
@@ -171,10 +179,16 @@ export function createBranchUpdate<C extends ChatSite>(
       const gitDir = ctx.gitDir(c);
       if (mergingIn(gitDir) !== from)
         throw new InvalidError('Git did not start the merge, so the branch is as it was.');
-      const conflicts = await conflictsLeft(c, from);
-      const note: UpdateNote = { from, mergeHead: mergeHeadFile(gitDir), conflicts };
-      writeFileSync(join(gitDir, UPDATE_FILE), JSON.stringify(note));
-      return { kind: 'conflicts', from, paths: conflicts.map(({ path }) => path) };
+      try {
+        const conflicts = await conflictsLeft(c, from);
+        const note: UpdateNote = { from, mergeHead: mergeHeadFile(gitDir), conflicts };
+        writeFileSync(join(gitDir, UPDATE_FILE), JSON.stringify(note));
+        return { kind: 'conflicts', from, paths: conflicts.map(({ path }) => path) };
+      } catch (error) {
+        // With no note no tool could finish this merge or call it off; it began with nothing uncommitted.
+        await putBack(c);
+        throw error;
+      }
     });
   }
 
@@ -220,10 +234,7 @@ export function createBranchUpdate<C extends ChatSite>(
             'The merge under way was not started by update_branch, so only the builder can call it off, with git merge --abort in a terminal.',
           );
         await input.beforeWrite?.();
-        await ctx.git(c, ['reset', '--hard', '--quiet', 'HEAD'], {
-          config: ['-c', 'submodule.recurse=false'],
-        });
-        rmSync(join(gitDir, UPDATE_FILE), { force: true });
+        await putBack(c);
       });
     },
 
