@@ -60,10 +60,19 @@ export function nestedNote(
 }
 
 /** The builder's answer: the place and the branch it works on. */
-export interface CarriedOn {
-  readonly place: 'here' | 'branch';
-  readonly branch: string | null;
-}
+export type CarriedOn =
+  | {
+      readonly place: 'here';
+      readonly branch: string | null;
+      /** How far the checkout is behind its base on origin, in words; empty when it is not. */
+      readonly lag: string;
+    }
+  | {
+      readonly place: 'branch';
+      readonly branch: string | null;
+      /** Where the branch starts, in words that follow "from". */
+      readonly from: string;
+    };
 
 /** What the session's refused calls were: an edit, a command outside the sandbox, or both. */
 export interface Refused {
@@ -99,9 +108,10 @@ export function carryOnText(refused: Refused, chosen: CarriedOn): string {
         : 'run the command you were running again now, outside the sandbox as before',
     );
   const redo = `${steps.join(', and ')}.`;
-  const where = onBranch
-    ? `The builder chose a new branch, ${chosen.branch ?? 'of its own'}, and you now work there.`
-    : `The builder chose to work here, in their checkout${chosen.branch === null ? '' : `, on ${chosen.branch}`}.`;
+  const where =
+    chosen.place === 'branch'
+      ? `The builder chose a new branch, ${chosen.branch ?? 'of its own'}, and you now work there. It starts from ${chosen.from}. A file may differ from the one you read.`
+      : `The builder chose to work here, in their checkout${chosen.branch === null ? '' : `, on ${chosen.branch}`}.${chosen.lag === '' ? '' : ` It is ${chosen.lag}: say so before your first edit, and offer to pull.`}`;
   return [
     '10db paused your turn to ask the builder where this work happens. The builder did not interrupt you.',
     `The call that was refused with "${WAITING_FOR_CHOICE}" was refused only for that.`,
