@@ -1146,10 +1146,12 @@ guard judges each edit on its real path, so a symlink, a case-variant name or a 
 `.mcp.json`) is refused or asked. A chat's git writes go through the daemon's tools, which run with hooks, filters and
 submodule recursion off, under the repo lock, with no force option and no `10db/…` branch. Pushing and opening a pull
 request are judged, and merging is limit 4. The sandbox holds no credential helper, `gh` token or agent socket, so a
-push from the shell has nothing to sign in with. A background agent or job from a turn is stopped when the turn gives
-the folder back. Not covered: the builder's own MCP servers run outside the sandbox, so a write through one is judged,
+push from the shell has nothing to sign in with. A subagent or command a turn left
+running goes on in the same sandbox, under the same guard, and keeps the folder until it ends; what the agent doesn't
+report is stopped before the folder goes back. Not covered: the builder's own MCP servers run outside the sandbox, so a write through one is judged,
 not held (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md` §7.3). The decision is
-`decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`.
+`decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`, amended by
+`decisions/2026-12-28-what-a-turn-leaves-running-goes-on-after-it.md`.
 
 ### 4.17 Do It: a chat's work handed to a task
 

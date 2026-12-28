@@ -101,22 +101,17 @@ export function chatSystemPrompt(
   ].join('\n\n');
 }
 
-/** How a chat sees its own UI. `serverEnds` is what becomes of the server it started, which its access decides. */
-const browserLine = (serverEnds: string): string =>
-  `To see the app as the builder would, start it on localhost from the folder you work in, then open it with 10db's browser_open and picture it with browser_screenshot, which shows in this chat. Leave the server command running (in the background where your shell takes that) and picture it in the same turn${serverEnds} When no picture can be taken, tell the builder why in one sentence.`;
+/** How a chat sees its own UI; the server it starts goes on after the turn, as any command it leaves running does. */
+const browserLine = (more: string): string =>
+  `To see the app as the builder would, start it on localhost from the folder you work in, then open it with 10db's browser_open and picture it with browser_screenshot, which shows in this chat. Leave the server command running (in the background where your shell takes that) and picture it in the same turn. Then stop the server, unless the builder wants it left up: it goes on running after the turn.${more} When no picture can be taken, tell the builder why in one sentence.`;
 
-const SANDBOXED_BROWSER_LINE = browserLine(
-  ', since it stops by itself when the turn ends: never stop it yourself or ask the builder to. No other browser starts in your sandbox.',
-);
+const SANDBOXED_BROWSER_LINE = browserLine(' No other browser starts in your sandbox.');
 
 /** Without it a chat tries the server, reads `EPERM` and sends the builder to a setting of its own harness. */
 const NO_LOCALHOST_LINE =
   "This project's Allow localhost is off, so no server you start can listen and no page can be opened or pictured. When the work needs one, don't try: tell the builder in one sentence to turn it on in the project's Settings › Sandbox. No setting of your own changes it.";
 
-/** A server left running after a Full access turn holds the folder until it exits. */
-const FULL_ACCESS_BROWSER_LINE = browserLine(
-  ". Stop the server before you end the turn, unless the builder wants it left up: it doesn't stop by itself, and while it runs 10db's other work waits for this folder.",
-);
+const FULL_ACCESS_BROWSER_LINE = browserLine('');
 
 /**
  * What a sandboxed chat is told about asking to run one command outside its sandbox, by harness. A new

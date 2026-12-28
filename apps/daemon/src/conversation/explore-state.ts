@@ -192,7 +192,9 @@ export function reduceExplore(
       }
       return stay;
     case 'started':
-      return state === S.Starting ? to(S.Running, E.Push) : stay;
+      if (state === S.Starting) return to(S.Running, E.Push);
+      // An idle session that begins a turn woke itself: work it left running ended, and nothing is to be sent.
+      return state === S.IdleWarm ? to(S.Running) : stay;
     case 'card_raised':
       return state === S.Running ? to(S.WaitingCard) : stay;
     case 'card_settled':

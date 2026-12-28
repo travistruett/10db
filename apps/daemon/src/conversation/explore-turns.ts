@@ -195,7 +195,8 @@ export function createTurns(core: EngineCore): ExploreTurns {
     spoke: (rt) => hasItemOfKind(state.db, rt.id, ConversationItemKind.AgentMessage),
     pastContextLimit,
     freshIfFull(rt) {
-      if (rt.state === S.IdleWarm && pastContextLimit(rt))
+      // Closing it would stop the work it left running; the turn that hears of that work's end asks again.
+      if (rt.state === S.IdleWarm && pastContextLimit(rt) && !core.keptOpen(rt))
         core.reduce(rt, { type: 'context_full' });
     },
   };

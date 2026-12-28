@@ -1,6 +1,7 @@
 # A chat the builder turns Full access on for runs as Claude Code does in a terminal
 
 - **Date:** 2026-11-24
+- **Amended by:** `decisions/2026-12-28-what-a-turn-leaves-running-goes-on-after-it.md`, how long a turn keeps the folder for what it left running
 - **Amends:** `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md` (the sandbox stays the
   security for every session but a Full access chat), `decisions/2026-10-31-lanes-run-in-auto-mode-inside-the-sandbox.md`
   (an unsandboxed session may now run in auto mode, but only a Full access chat),

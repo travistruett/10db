@@ -475,6 +475,12 @@ export type SessionEvent =
        * handle's own `interrupt`, whose caller pushes again what its receipt does not name.
        */
       readonly dropped?: readonly string[];
+      /**
+       * The agent began the turn itself, on a notice that background work ended, and took no message in it: what
+       * it was sent waits for a turn of its own. A resumed session runs such a turn ahead of its first message
+       * when its last process was closed with work still running. Claude Code only.
+       */
+      readonly own?: true;
       /** Input tokens, cache writes among them; cache reads are `cachedTokens`. */
       readonly inputTokens: number;
       readonly outputTokens: number;
