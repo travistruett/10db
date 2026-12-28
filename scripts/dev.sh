@@ -49,4 +49,6 @@ export VITE_DAEMON_URL="${VITE_DAEMON_URL:-http://127.0.0.1:$TENDB_PORT}"
 echo "10db dev: UI $TENDB_DEV_UI_ORIGIN, daemon http://127.0.0.1:$TENDB_PORT"
 override=$(node scripts/dev-ports.mjs --tauri-config "$TENDB_UI_PORT" "$(pwd -P)")
 echo "Desktop window, in another terminal: pnpm --filter @10db/desktop dev:shell${override:+ --config '$override'}"
-exec pnpm -r --parallel --if-present run dev
+# `TENDB_DEV_PACKAGES` holds pnpm's filters for a run of some of the packages; every one with a `dev` script runs without it.
+# shellcheck disable=SC2086 # One argument for each word.
+exec pnpm -r --parallel --if-present ${TENDB_DEV_PACKAGES:-} run dev

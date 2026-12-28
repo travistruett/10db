@@ -35,6 +35,8 @@ tokens; the app still uses the main listener.
   its read-only dev UI token (`GET /dev-ui/connection`; never the app's own token) in the URL's fragment (`dev-ui-handoff.ts` in `@10db/contracts`), which `resolveConnection` keeps in the tab's session storage and
   drops from the address. A copied link never carries it
   (`decisions/2026-11-11-10db-runs-the-preview-while-a-pass-is-open.md`).
+- To see a change in the running app from a sandbox, leave `pnpm dev:demo` running and open the address it prints: a
+  daemon of its own with one project, "demo", so no first run waits on a download. `pnpm dev` opens on that first run.
 - `pnpm dev` (`scripts/dev.sh`) shares one random token, kept in `.dev/ui-token`, between the daemon and Vite.
 - `pnpm dev` and `pnpm dev:factory` serve the UI from Vite, which has no CSP of its own; `vite.config.ts` sends the
   window's `img-src` (read from `src-tauri/tauri.conf.json` by `window-csp.ts`, so the two cannot drift), so an image
