@@ -1,9 +1,10 @@
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { editPathOf } from '../guard';
 import { expandHome, writeAccess } from '../sandbox';
+import { readRepoFileBytesIn } from '../sessions';
 import type { ChatCall } from './confinement';
 
 // The edits refused while the builder is asked where a session works. A new branch moves the session to a
@@ -12,6 +13,9 @@ import type { ChatCall } from './confinement';
 
 /** What is held of one question, as it is stored; an edit that would pass it is left to the agent. */
 const MAX_HELD_CHARS = 1_000_000;
+
+/** The largest file a held edit is made in; one in a larger file is left to the agent. */
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
 const Replacement = z.object({
   old_string: z.string(),
@@ -66,14 +70,17 @@ export function heldEditOf(
   return fitsBeside([], edit) ? edit : { path, change: null };
 }
 
-/** A file's text; null when there is no file, undefined when it is not one of UTF-8 text. */
-function textOf(path: string): string | null | undefined {
+/**
+ * The text of `rel` under a checkout's real path; null when there is no file, undefined when it is not one of
+ * UTF-8 text, is too large, or lies behind a link.
+ */
+function textOf(realRoot: string, rel: string): string | null | undefined {
   try {
-    if (!statSync(path).isFile()) return undefined;
-    const bytes = readFileSync(path);
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch (error) {
-    return error instanceof Error && 'code' in error && error.code === 'ENOENT' ? null : undefined;
+    const file = readRepoFileBytesIn(realRoot, rel, MAX_FILE_BYTES);
+    if (file === null) return null;
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.bytes);
+  } catch {
+    return undefined;
   }
 }
 
@@ -128,9 +135,9 @@ function makeFile(
     sandboxTemp: { roots: [], own: root },
   });
   if (verdict.access !== 'ok' || verdict.viaLink) return false;
-  const original = textOf(target);
+  const original = textOf(root, rel);
   if (original === undefined) return false;
-  const asSeen = original === textOf(join(roots.checkout, rel));
+  const asSeen = original === textOf(realpathSync(roots.checkout), rel);
   let text = original;
   for (const change of changes) {
     const next = change === null ? undefined : changed(text, change, asSeen);

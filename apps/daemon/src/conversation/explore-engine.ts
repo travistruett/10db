@@ -1,5 +1,4 @@
 import {
-  type BackgroundTaskDto,
   Answerer,
   BackgroundTaskKind,
   ConflictError,
@@ -311,16 +310,6 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         data: { turnStartedAt: true },
       });
     });
-  };
-
-  const armIdle = (rt: Runtime): void => {
-    rt.idle = clock.setTimeout(() => {
-      rt.idle = null;
-      // A session whose subagents still run is not idle: closing it would stop them.
-      const running = rt.session?.open.backgroundTasks() ?? [];
-      if (running.some((task) => task.kind === BackgroundTaskKind.Agent)) armIdle(rt);
-      else reduce(rt, { type: 'idle_close' });
-    }, idleMs);
   };
 
   const keptOpen = (rt: Runtime): boolean => {

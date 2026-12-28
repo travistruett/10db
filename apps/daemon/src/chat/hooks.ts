@@ -10,7 +10,6 @@ import {
   FolderAsker,
   JudgeDecision,
   JudgeKind,
-  BackgroundTaskKind,
   CHAT_DEFAULT_TITLE,
   ConversationId,
   FolderHolderKind,
