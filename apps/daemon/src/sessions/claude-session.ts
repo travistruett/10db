@@ -1408,7 +1408,7 @@ function startSession(
   const readContext = (): void => {
     q.getContextUsage({ detail: 'summary' }).then(
       (usage) => {
-        emit(contextEvent(usage));
+        emit(contextEvent(usage, CLAUDE_MCP_SERVER));
       },
       (error: unknown) => {
         log.debug({ err: String(error) }, 'context usage unavailable');

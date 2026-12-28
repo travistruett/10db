@@ -3,6 +3,7 @@ import {
   ConversationState,
   type AccountId,
   type AgentCapabilitiesDto,
+  type ContextMakeup,
   type ConversationId,
   type ConversationItemId,
   type InboxItemId,
@@ -178,6 +179,8 @@ export interface Runtime {
    * it wasn't ready. Null before a session starts, when the view shows the account's.
    */
   judge: JudgeKind | null;
+  /** What the window held at the last reading, which the view shows; null before one since 10db started. */
+  makeup: ContextMakeup | null;
   /** Told when the state or the chain moves, for `settled`. */
   waiters: (() => void)[];
 }
@@ -215,6 +218,7 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     parkWait: false,
     retired: false,
     judge: null,
+    makeup: null,
     waiters: [],
   };
 }

@@ -321,6 +321,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   /** Turns that have completed, so a `turn/start` reply is not taken for a turn that already ended. */
   let turnsCompleted = 0;
   const state = createTurnState();
+  /**
+   * Codex holds MCP tools back only on a model its catalog lists. An OpenRouter model of another maker is
+   * not listed, so it loads them all at the start
+   * (`docs/architecture/decisions/2026-12-07-10db-keeps-every-tool-on-a-model-codex-does-not-list.md`).
+   */
+  const toolsUpFront = (): boolean =>
+    spec.account.kind === AccountKind.OpenRouter && !model.startsWith('openai/');
   let sends: Promise<void> = Promise.resolve();
   /** Commands sent while a turn runs: each waits for the turn to end, apart from the steers behind it. */
   let heldCommands: Promise<void> = Promise.resolve();
@@ -944,7 +951,10 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         if (event.type === 'turn_complete' && ended !== null) {
           const dropped = droppedBy(ended);
           if (started) events.push(dropped.length > 0 ? { ...event, dropped } : event);
-        } else if (started) events.push(event);
+        } else if (started)
+          events.push(
+            event.type === 'context' && toolsUpFront() ? { ...event, toolsUpFront: true } : event,
+          );
       }
       // A command held for the turn to end goes now.
       if (state.turnId === null) for (const wake of idleWaiters.splice(0)) wake();

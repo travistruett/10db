@@ -299,6 +299,9 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
               markItemsDelivered(ctx, rt.id, [only]);
             });
         },
+        contextRead: (makeup) => {
+          rt.makeup = makeup;
+        },
         rateLimited: (resetsAt) => {
           rt.rateReset = resetsAt;
         },

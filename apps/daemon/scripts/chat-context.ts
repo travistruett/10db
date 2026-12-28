@@ -294,6 +294,10 @@ async function measure(
         .map((c) => `${c.id ?? c.name}(${c.kind})=${String(c.tokens)}`)
         .join(' ')}`,
     );
+    const others = usage.mcpTools.filter((t) => t.serverName !== '10db');
+    console.log(
+      `${detail}: ${String(others.length)} connector tools listed, ${String(others.filter((t) => t.isLoaded !== false).length)} of them loaded`,
+    );
   }
   finish();
   q.close();
