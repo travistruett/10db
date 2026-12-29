@@ -258,6 +258,16 @@ describe('mapSdkMessage', () => {
     expect(last(mapSdkMessage(toolResultMessage('agent_fg', 'Found it.'), state))).toMatchObject({
       call: { run: { status: 'completed', report: 'Found it.' } },
     });
+    // One moved to the background for a message returns too, before any report says it moved.
+    launch('agent_moved', 'task_moved', false);
+    state.calls.backgrounded('agent_moved', true);
+    expect(last(mapSdkMessage(toolResultMessage('agent_moved', 'launched'), state))).toMatchObject({
+      call: { run: { status: 'running', background: true, report: null } },
+    });
+    mapSdkMessage(
+      taskMessage('task_notification', { task_id: 'task_moved', status: 'completed' }),
+      state,
+    );
     mapSdkMessage(resultMessage({ input: 1, output: 1, costUsd: 0 }), state);
     state.calls.run({ taskId: 'task_bg', report: 'All 17 resolved.' });
     expect(

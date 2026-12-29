@@ -842,10 +842,21 @@ export function createClaudeToolCalls(deps: {
       ...(next.status === SubagentRunStatus.Running ? [] : cutOff(id)),
     ];
   };
-  /** A subagent call's result with its run: one the call waited for ends with it, and reports by it. */
-  const withRun = (call: ToolCallView, isError: boolean, output: string): ToolCallView => {
+  /**
+   * A subagent call's result with its run: one the call waited for ends with it, and reports by it.
+   * `unfinished` is a result that came because the call was moved to the background: a run still going
+   * goes on there, whether or not a report has said so yet.
+   */
+  const withRun = (
+    call: ToolCallView,
+    isError: boolean,
+    output: string,
+    unfinished: boolean,
+  ): ToolCallView => {
     if (call.kind !== 'subagent') return call;
     let held = subagents.get(call.id)?.run ?? null;
+    if (unfinished && held?.status === SubagentRunStatus.Running)
+      held = { ...held, background: true };
     if (held !== null && !held.background) {
       // The error an interrupt leaves on a call the turn waited for is no failure of the subagent.
       const errored = interrupted.has(held.taskId)
@@ -1005,6 +1016,7 @@ export function createClaudeToolCalls(deps: {
       const endedAt = deps.now();
       if (denial === null) remember(finals, toolUseId, { call, result, endedAt }, DENIALS_KEPT);
       const output = resultText(result.content);
+      const unfinished = inBackground && !result.isError;
       const full = {
         ...((call.kind === 'command' || call.kind === 'mcp') && output.length > OUTPUT_TAIL_CHARS
           ? { output }
@@ -1014,21 +1026,12 @@ export function createClaudeToolCalls(deps: {
       return [
         {
           type: 'tool_call',
-<<<<<<< b6b5d1b9f952d73f3f79d1372161df662a66b374
           call: withRun(
-            claudeToolResult(call, { ...result, denial }, endedAt),
+            claudeToolResult(call, { ...result, denial, unfinished }, endedAt),
             result.isError,
             output,
+            unfinished,
           ),
-||||||| 7517c6657
-          call: claudeToolResult(call, { ...result, denial }, endedAt),
-=======
-          call: claudeToolResult(
-            call,
-            { ...result, denial, unfinished: inBackground && !result.isError },
-            endedAt,
-          ),
->>>>>>> f1aadd706c0e5281057bbf9f8a01e91bb1de783d
           ...(Object.keys(full).length === 0 ? {} : { full }),
         },
       ];
