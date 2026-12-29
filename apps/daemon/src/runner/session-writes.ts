@@ -32,6 +32,7 @@ const NON_WRITING_TENDB_TOOLS: ReadonlySet<string> = new Set([
   McpToolName.GetPlanSection,
   McpToolName.GetPlanEntry,
   McpToolName.FindPlanEntries,
+  McpToolName.NoteFriction,
 ]);
 
 /**

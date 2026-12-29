@@ -47,7 +47,9 @@ import type { SecondOpinions } from '../second-opinion';
 import { createTopicDraftTools, untrustedFindingBlock, untrustedReportBlock } from '../radar';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
+import { noteFriction } from '../friction';
 import { ParkedError, type InboxService } from '../inbox';
+import type { Logger } from '../log';
 import type { ChatToolHandlers, ChatToolsFor } from '../mcp';
 import { z } from 'zod';
 import type { ChatLiveSessions } from './live-sessions';
@@ -89,6 +91,7 @@ export interface ChatToolsDeps {
   readonly secondOpinions: Pick<SecondOpinions, 'fillDraft'>;
   /** What the tools that change git in Your folder act through. */
   readonly gitTools: ChatGitToolsDeps;
+  readonly logger: Pick<Logger, 'warn'>;
 }
 
 /** What a tool says when the builder kept their work. */
@@ -514,6 +517,12 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       [ChatToolName.UpdateTopicDraft]: (args) =>
         Promise.resolve(createTopicDraftTools(state, chatId)[ChatToolName.UpdateTopicDraft](args)),
       ...chatGitTools(deps.gitTools, session),
+      [ChatToolName.NoteFriction]: (args) => {
+        const { note } = ChatToolInputs[ChatToolName.NoteFriction].parse(args);
+        return Promise.resolve({
+          message: noteFriction({ state, logger: deps.logger }, projectId, note),
+        });
+      },
       [ChatToolName.SetTitle]: (args) => {
         const title = cutTitle(ChatToolInputs.set_title.parse(args).title);
         const previousTitle = chatView(state.db, chatId).title;

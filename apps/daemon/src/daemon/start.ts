@@ -5791,6 +5791,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         builder: createBuilderTools(services),
         services,
         getTask: (id) => services.getTask(id),
+        logger: logger.child({ component: 'chat-tools' }),
         gitTools: {
           git,
           folderHold,

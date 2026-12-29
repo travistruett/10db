@@ -25,6 +25,7 @@ import {
   McpToolName,
   McpToolOutputs,
   MergeBaseResult,
+  NOTE_FRICTION_DESCRIPTION,
   NotFoundError,
   PageAnswer,
   PrincipleDraft,
@@ -156,6 +157,7 @@ import {
   type MigrationsBase,
 } from '../delivery';
 import type { StateStore } from '../events';
+import { noteFriction } from '../friction';
 import type { Git } from '../git';
 import { judgeToolUse, projectScopedHazards, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
@@ -572,6 +574,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Write the six-part handoff when 10db asks you to hand off (a 10db message about your context or account, or a tool's answer that says to write the handoff): name the work left under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step, to checkpoint or to report progress: ending your turn finishes the step, and 10db may refuse a handoff it did not ask for and record nothing. When the step can't go on, call wait_on_prerequisite or report_blocked instead.",
   keep_context:
     "Only after 10db's firm handoff nudge: say once why the context you hold is worth more than a fresh session's, and go on. At the band's stop you hand off regardless.",
+  note_friction: NOTE_FRICTION_DESCRIPTION,
   report_blocked:
     "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped, or without the answer to a one-way-door question you raised with ask_human. The run ends holding only its branch when your turn ends, naming your reason, and the builder can run the skipped calls or answer the question. Use it only when carrying on without the call or the answer can't do the step's job. A call 10db's judge skipped only because it wasn't sure, naming no limit, never holds the run: it is refused, and you finish without the call.",
   resize_task:
@@ -2613,6 +2616,15 @@ export function createToolHandlers(
       if (answered.instruction === PLAN_RECORDED) deps.checkpoint?.(sessionId, CheckpointKind.Plan);
       return answered;
     },
+
+    note_friction: (input) =>
+      Promise.resolve({
+        message: noteFriction(
+          { state: deps.state, logger: deps.log },
+          getWorkstream(db, workstreamId).projectId,
+          input.note,
+        ),
+      }),
 
     keep_context: (input) => {
       const done = prior(input.opId, McpToolName.KeepContext);
