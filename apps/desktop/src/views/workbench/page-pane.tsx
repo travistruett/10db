@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toolDoing, WorkingLine } from '../../conversation';
 import { CONVERSATION_WIDTH, ConversationLayout } from '../../conversation/conversation-layout';
 import type { Draft, DraftChange } from '../../conversation/drafts';
+import { focusAtEnd } from '../../conversation/focus-at-end';
 import { streamingOf } from '../../conversation/live-items';
 import { useConversationItemsState, useConversationLive } from '../../daemon/conversation-queries';
 import { useMarkOpened, useTurns } from '../../daemon/pass-queries';
@@ -154,8 +155,9 @@ export function PagePane(props: PagePaneProps) {
     shownBefore.current = page.taskId;
     // A page the Preview asked for takes the cursor on its picks, never in its input.
     if (focusIsPreviews()) return;
-    if (asked || (moved && !document.activeElement?.closest(`[${QUEUE_ATTRIBUTE}]`)))
-      input.current?.focus();
+    if (moved && !document.activeElement?.closest(`[${QUEUE_ATTRIBUTE}]`))
+      focusAtEnd(input.current);
+    else if (asked) input.current?.focus();
   }, [page.taskId, composerFocus]);
   return (
     <>

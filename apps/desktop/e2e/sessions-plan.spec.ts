@@ -816,9 +816,16 @@ test.describe.serial('New Plan', () => {
     await expect(leaveOut('brief.md')).toHaveCount(0);
     await attach('later.md');
     await expect(leaveOut('later.md')).toBeVisible();
+    const words = page.getByRole('textbox', { name: 'Message' });
+    await words.fill('Later');
     await thisSession.click();
     await expect(leaveOut('brief.md')).toBeVisible();
     await newTab();
+    // Typing carries on from the end of the words left there.
+    await expect(words).toBeFocused();
+    await page.keyboard.type(' too');
+    await expect(words).toHaveValue('Later too');
+    await words.fill('');
     await leaveOut('later.md').click();
     await expect(leaveOut('later.md')).toHaveCount(0);
     await thisSession.click();

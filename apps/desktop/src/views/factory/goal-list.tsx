@@ -4,15 +4,23 @@ import {
   type GoalSummaryDto,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { Box } from '@mantine/core';
-import { useState } from 'react';
+import type { MantineColor } from '@mantine/core';
 import { useNow } from '../../shell/relative';
+import { StatusDot } from '../../shell/status-dot';
+import classes from './factory-overview.module.css';
+import { Fold } from './fold';
 import { GoalRow } from './goal-row';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
 import { goalDetails, goalStatusWord, groupGoals, verdictLine } from './goal-status';
 import { shortAgo } from './short-ago';
 import { goalBar } from './factory-summary';
 import { StackedBar } from './stacked-bar';
+
+/** The statuses whose words take their color, since they ask for the builder; the rest are dimmed. */
+const STATUS_WORD_COLOR: Partial<Readonly<Record<GoalStatus, MantineColor>>> = {
+  [GoalStatus.Failed]: 'red',
+  [GoalStatus.WaitingOnYou]: 'yellow',
+};
 
 /** "3 new since 3h ago", when the goal has items in its window: the row's hover card says it whole. */
 function newsOf(summary: GoalSummaryDto, now: number): string | undefined {
@@ -24,8 +32,8 @@ function newsOf(summary: GoalSummaryDto, now: number): string | undefined {
 }
 
 /**
- * The project's goals as one list: open goals in status order, then the done ones behind one collapsed
- * line. Each goal's row opens its page. Work in no goal is listed under the goals, in its project's row.
+ * The project's goals as one list: open goals in status order, then the done ones behind one
+ * fold. Each goal's row opens its page. Work in no goal is listed under the goals, in its project's row.
  */
 export function GoalList({
   project,
@@ -35,7 +43,6 @@ export function GoalList({
   readonly list: GoalListDto;
 }) {
   const now = useNow();
-  const [doneShown, setDoneShown] = useState(false);
   const { open: goals, done } = groupGoals(list.goals);
 
   function goalRow(summary: GoalSummaryDto) {
@@ -48,7 +55,7 @@ export function GoalList({
         goalId={id}
         title={summary.goal.title}
         status={goalStatusWord(summary.digest)}
-        waitsOnYou={summary.digest.status === GoalStatus.WaitingOnYou}
+        statusColor={STATUS_WORD_COLOR[summary.digest.status] ?? 'dimmed'}
         // A goal that has not started has nothing merged to count.
         {...(summary.digest.status === GoalStatus.NotStarted
           ? {}
@@ -65,26 +72,18 @@ export function GoalList({
   }
 
   return (
-    <Box
-      role="group"
-      aria-label={`${project.name} goals`}
-      style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
-    >
+    <div role="group" aria-label={`${project.name} goals`} className={classes['tray']}>
       {goals.map(goalRow)}
       {done.length > 0 ? (
-        <GoalRow
-          title="Done"
-          status={done.length === 1 ? '1 goal' : `${String(done.length)} goals`}
-          expanded={doneShown}
-          onToggle={() => {
-            setDoneShown(!doneShown);
-          }}
+        <Fold
+          mark={<StatusDot color="green" />}
+          label={done.length === 1 ? '1 goal done' : `${String(done.length)} goals done`}
         >
-          <Box role="group" aria-label="Done goals">
+          <div role="group" aria-label="Done goals" className={classes['foldRows']}>
             {done.map(goalRow)}
-          </Box>
-        </GoalRow>
+          </div>
+        </Fold>
       ) : null}
-    </Box>
+    </div>
   );
 }

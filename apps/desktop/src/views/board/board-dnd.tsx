@@ -38,7 +38,6 @@ function SortableCard({
   menu,
   link,
   summary,
-  row,
   children,
 }: {
   readonly task: TaskDto;
@@ -47,8 +46,6 @@ function SortableCard({
   readonly menu: ReactNode;
   readonly link: ReactNode;
   readonly summary: string;
-  /** The card is one plain row, so its menu sits level with it. */
-  readonly row: boolean;
   readonly children: ReactNode;
 }) {
   // dnd-kit's sortable handle is a bag of refs and listeners the compiler cannot analyze.
@@ -107,7 +104,7 @@ function SortableCard({
         {children}
       </div>
       {/* Level with the middle of the title's first line. */}
-      <Box pos="absolute" top={row ? 5 : 11} right={row ? 4 : 7} className={styles['menu']}>
+      <Box pos="absolute" top={11} right={7} className={styles['menu']}>
         {menu}
       </Box>
       <Box pos="absolute" bottom={8} left={12} right={12}>
@@ -149,15 +146,13 @@ export interface BoardDndProps {
     listRef: (element: HTMLElement | null) => void,
     targeted: boolean,
   ) => ReactNode;
-  readonly renderCard: (task: TaskDto, row: boolean) => ReactNode;
+  readonly renderCard: (task: TaskDto) => ReactNode;
   /** The card's actions menu, laid over its corner. */
   readonly renderMenu: (task: TaskDto) => ReactNode;
   /** A link laid over the card's bottom edge; null when it has none. */
   readonly renderLink: (task: TaskDto) => ReactNode;
   /** What the card shows besides its title, for a screen reader. */
   readonly summary: (task: TaskDto) => string;
-  /** The column's cards are plain rows. */
-  readonly rows: (column: LayoutColumn) => boolean;
   /** The runs of a column's cards that serve one goal: each is labelled, and what follows it stands apart. */
   readonly runs: (cards: readonly TaskDto[]) => GoalRuns;
   /** A card was clicked, or Enter pressed on it: open its details. */
@@ -175,7 +170,6 @@ export function BoardDnd({
   renderMenu,
   renderLink,
   summary,
-  rows,
   runs,
   onOpen,
 }: BoardDndProps) {
@@ -256,7 +250,6 @@ export function BoardDnd({
       {layout.map((column) => {
         const cards = shown(column);
         const refusal = dragRefusal(column.key);
-        const row = rows(column);
         const { labels, after } = runs(cards);
         return (
           <DroppableColumn key={columnKeyId(column.key)} column={column}>
@@ -289,12 +282,11 @@ export function BoardDnd({
                         menu={renderMenu(task)}
                         link={renderLink(task)}
                         summary={summary(task)}
-                        row={row}
                         onOpen={() => {
                           open(task);
                         }}
                       >
-                        {renderCard(task, row)}
+                        {renderCard(task)}
                       </SortableCard>
                     </Fragment>
                   ))}
@@ -309,7 +301,7 @@ export function BoardDnd({
       {/* Portaled to the body, so neither a column nor its scroll area clips the card in flight. */}
       {createPortal(
         <DragOverlay {...(styles['dragged'] === undefined ? {} : { className: styles['dragged'] })}>
-          {dragging ? renderCard(dragging, false) : null}
+          {dragging ? renderCard(dragging) : null}
         </DragOverlay>,
         document.body,
       )}

@@ -617,12 +617,12 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   // The criterion only the builder can try (a device) is a step on the project's QA checklist, added when the
   // change landed. The builder ticks it when they like; it stays ticked, under Done, after a reload.
   const factoryProject = await openProject(page);
-  await factoryProject.getByRole('button', { name: 'QA checklist (1 open)' }).click();
+  await factoryProject.getByRole('button', { name: /^QA checklist.*1 open/ }).click();
   const deviceStep = factoryProject.getByRole('checkbox', { name: DEVICE_STEP });
   await expect(deviceStep).not.toBeChecked();
   // The ticked step moves under the collapsed Done fold at once, so `check()` has no element left to read.
   await deviceStep.click();
-  await expect(factoryProject.getByRole('button', { name: 'QA checklist (0 open)' })).toBeVisible();
+  await expect(factoryProject.getByRole('button', { name: /^QA checklist.*0 open/ })).toBeVisible();
 });
 
 test('saves the Linear, Integrations and Watchpoints settings, and the QA step stays ticked', async ({
@@ -633,7 +633,7 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   await selectProject(page, projectId);
   await page.goto('/board');
   const reloadedProject = await openProject(page);
-  await reloadedProject.getByRole('button', { name: 'QA checklist (0 open)' }).click();
+  await reloadedProject.getByRole('button', { name: /^QA checklist.*0 open/ }).click();
   await reloadedProject.getByRole('button', { name: 'Done (1)' }).click();
   await expect(reloadedProject.getByRole('checkbox', { name: DEVICE_STEP })).toBeChecked();
 

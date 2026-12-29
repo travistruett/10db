@@ -45,8 +45,6 @@ export interface TaskCardProps {
   readonly autoStart?: boolean | undefined;
   /** The task's drawer is open. */
   readonly selected?: boolean | undefined;
-  /** A parked task is one plain row: nothing happens to it until the builder moves it. */
-  readonly row?: boolean | undefined;
 }
 
 /** What a task is called where there is room for a glance: its short title, else the title. */
@@ -197,29 +195,26 @@ export function TaskCard({
   evalMarkers = [],
   autoStart = false,
   selected = false,
-  row = false,
 }: TaskCardProps) {
   const name = cardName(task);
-  const line = row
-    ? null
-    : cardLine({
-        task,
-        run: workstream,
-        batch,
-        batches,
-        startNote,
-        place,
-        autoStart,
-        names,
-        evals: evalMarkers,
-      });
+  const line = cardLine({
+    task,
+    run: workstream,
+    batch,
+    batches,
+    startNote,
+    place,
+    autoStart,
+    names,
+    evals: evalMarkers,
+  });
   const asks = line?.kind === CardLineKind.Asks;
   const title = (
     // The whole title is a hover away wherever the card shows a shorter one.
     <Tooltip
       label={task.title}
       // The open drawer has the whole title, and a tip would cover the card's own line.
-      disabled={selected || (name === task.title && !row)}
+      disabled={selected || name === task.title}
       withArrow
       multiline
       maw={360}
@@ -227,26 +222,11 @@ export function TaskCard({
       position="bottom-start"
     >
       {/* Regular weight, so the column names lead; only a card that asks something is heavier than its neighbours. */}
-      <Text
-        size="sm"
-        fw={asks ? 500 : 400}
-        {...(row ? { truncate: true, pr: 24 } : { lineClamp: 2 })}
-      >
+      <Text size="sm" fw={asks ? 500 : 400} lineClamp={2}>
         {name}
       </Text>
     </Tooltip>
   );
-  if (row)
-    return (
-      <div
-        className={classes['row']}
-        data-testid="task-card"
-        data-keeps-drawer
-        {...(selected ? { 'data-selected': true } : {})}
-      >
-        {title}
-      </div>
-    );
   const whole = startNote
     ? startNote.line
     : (taskState(workstream, batch, gateCommand, place, batches, task)?.line ??

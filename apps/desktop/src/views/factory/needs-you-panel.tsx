@@ -143,7 +143,7 @@ export function WaitingOnOthersPanel({
                       maw="100%"
                       display="block"
                     >
-                      <Text size="sm" fw={500} c="bright" truncate>
+                      <Text size="sm" fw={500} c="bright" lineClamp={2}>
                         {card?.title ?? 'A question about this task'}
                       </Text>
                     </UnstyledButton>
@@ -151,7 +151,7 @@ export function WaitingOnOthersPanel({
                       {run.taskTitle}
                     </Text>
                   </Table.Td>
-                  <Table.Td w={160}>
+                  <Table.Td w={160} visibleFrom="sm">
                     <Group gap={6} wrap="nowrap">
                       <ProjectTile
                         name={nameOf(run.projectId)}
