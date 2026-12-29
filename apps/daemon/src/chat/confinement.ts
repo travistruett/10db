@@ -60,6 +60,11 @@ export const FULL_ACCESS_JUDGED_BROWSER_TOOLS: ReadonlySet<string> = new Set([
   BrowserToolName.Act,
 ]);
 
+/** Whether a call, by its full tool name, is one of them. */
+export const isJudgedBrowserTool = (toolName: string): boolean =>
+  toolName.startsWith(OWN_PREFIX) &&
+  FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(toolName.slice(OWN_PREFIX.length));
+
 /**
  * The chat tools that throw work away, send it or speak for the builder, which the session's judge reads. They
  * are not asked about on a card: the hook allows them bare, so auto mode's classifier still sees each one when it
@@ -72,11 +77,6 @@ export const JUDGE_READ_CHAT_TOOLS: ReadonlySet<string> = new Set([
   ChatToolName.AbandonBatch,
   ChatToolName.AnswerCard,
 ]);
-
-/** Whether a call, by its full tool name, is one of them. */
-export const isJudgedBrowserTool = (toolName: string): boolean =>
-  toolName.startsWith(OWN_PREFIX) &&
-  FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(toolName.slice(OWN_PREFIX.length));
 
 /**
  * Why a Full access chat's call to one of them is asked about when 10db's judge can't answer. It is the verdict's
