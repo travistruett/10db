@@ -546,7 +546,12 @@ import {
   releaseAnsweredHolds,
   withdrawStaleClaimWaits,
 } from '../mcp';
-import { createMarkDone, createSameWorkGate, sweepMergedWork } from '../merged-work';
+import {
+  createMarkByHand,
+  createMarkDone,
+  createSameWorkGate,
+  sweepMergedWork,
+} from '../merged-work';
 import {
   answerMoveToCopy,
   answerPassCard,
@@ -4266,6 +4271,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shipper.checkBatch(id);
     },
   });
+  const handMarksAbort = new AbortController();
   // Before 10db starts a task by itself: has a merged pull request already done it?
   const sameWork = createSameWorkGate({
     ctx: delivery,
@@ -5015,6 +5021,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       retryPassCopy(delivery, passCopies, passId, answer);
     },
     joinPass: (passId, input, by) => joinPass(delivery, passId, input, by, passOpenDeps),
+    markTaskDone: createMarkByHand({ ctx: delivery, markDone, signal: handMarksAbort.signal }),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     discardKeptWorkWith: (taskId, inWrite) => discardKeptWorkWith(passWork, taskId, inWrite),
     passPullRequests,
@@ -6052,6 +6059,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeFollowUps();
       startFollowUps = () => undefined;
       await lanePull?.stop();
+      handMarksAbort.abort();
       await sameWork.stop();
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();

@@ -475,6 +475,13 @@ export interface TaskRemovalServices {
    */
   closeTask(taskId: TaskId, input?: ReleaseDependentsInput, answerer?: Answerer): ClosedTaskDto;
   /**
+   * Marks an open task Done by the merged pull request that did it, and stops its run. Throws
+   * InvalidError for an address that is no pull request of the project's repository, ConflictError for
+   * one that hasn't merged where the task lands or a task that isn't open, and UpstreamError when
+   * GitHub can't be read.
+   */
+  markTaskDone(taskId: TaskId, prUrl: string): Promise<TaskDto>;
+  /**
    * Opens a finished task again after its pull request closed without merging, so it is planned
    * work once more. Throws ConflictError for any other task.
    */

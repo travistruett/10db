@@ -638,6 +638,8 @@ export function createServices(deps: {
   readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
   readonly joinPass: (passId: PassId, input: PassJoinRequest, by: Answerer) => Promise<PassJoined>;
+  /** Marks a task done by the merged pull request the builder or an agent names, once GitHub says it merged. */
+  readonly markTaskDone: TaskRemovalServices['markTaskDone'];
   /** Discards a task's saved Workbench work in its project's delivery queue. */
   readonly discardKeptWork: (taskId: TaskId) => Promise<void>;
   /** As `discardKeptWork`, with a write run in the same transaction: a refusal keeps the work. */
@@ -2221,6 +2223,7 @@ export function createServices(deps: {
       tellSettledUnseen(waiting, { what: 'closed the task', by: answerer });
       return closed;
     },
+    markTaskDone: (id, prUrl) => deps.markTaskDone(id, prUrl),
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
     async patchTask(id, patch, by) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);

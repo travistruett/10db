@@ -1806,6 +1806,10 @@ export const ReleaseDependentsInput = z.object({
 });
 export type ReleaseDependentsInput = z.infer<typeof ReleaseDependentsInput>;
 
+/** `POST /tasks/:id/done`: the merged pull request that did the task outside its own runs. */
+export const TaskDoneInput = z.strictObject({ prUrl: z.url({ protocol: /^https$/ }) });
+export type TaskDoneInput = z.infer<typeof TaskDoneInput>;
+
 /** A task whose wait on a closed or removed task ended. */
 export const ReleasedTaskDto = z.object({ id: TaskId, title: z.string() });
 export type ReleasedTaskDto = z.infer<typeof ReleasedTaskDto>;

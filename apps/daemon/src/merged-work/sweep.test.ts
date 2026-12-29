@@ -3,6 +3,8 @@ import { getTask, setTaskStatus } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { createTempRepo } from '../../test/fixtures';
+import { PrState } from '../github';
+import { createMarkByHand } from './mark-by-hand';
 import { createMarkDone } from './mark-done';
 import { mergedPullsOf } from './merged-pulls';
 import { sweepMergedWork } from './sweep';
@@ -18,6 +20,46 @@ function sweepOf(h: DeliveryHarness): () => Promise<void> {
   });
   return () => sweepMergedWork({ ctx: h.ctx, markDone }, new AbortController().signal);
 }
+
+describe('a mark by hand', () => {
+  it('takes a pull request only once GitHub says it merged into the base', async () => {
+    const h = createDeliveryHarness();
+    const task = h.addTask('Short task list');
+    const open = (base: string) =>
+      h.gh.prCreate({
+        repo: h.gh.repo,
+        base,
+        head: `fix-${base}`,
+        title: 'fix',
+        // Any file will do: the body plays no part in a mark by hand.
+        bodyFile: import.meta.filename,
+      });
+    const url = await open('main');
+    const stacked = await open('another-branch');
+    const mark = createMarkByHand({
+      ctx: h.ctx,
+      markDone: createMarkDone({
+        state: h.state,
+        inbox: h.inbox,
+        cancelRun: () => Promise.reject(new Error('no run is going')),
+        checkBatch: () => undefined,
+      }),
+      signal: new AbortController().signal,
+    });
+
+    await expect(mark(task.id, url)).rejects.toThrow("hasn't merged");
+    h.gh.setState(stacked, PrState.Merged);
+    await expect(mark(task.id, stacked)).rejects.toThrow('merged into another-branch');
+    await expect(mark(task.id, 'https://github.com/else/where/pull/1')).rejects.toThrow(
+      "isn't a pull request of",
+    );
+    expect(getTask(h.store.db, task.id).status).toBe(TaskStatus.Open);
+
+    h.gh.setState(url, PrState.Merged);
+    await mark(task.id, `${url}/files`);
+    expect(getTask(h.store.db, task.id)).toMatchObject({ status: TaskStatus.Done, doneByPr: url });
+  });
+});
 
 describe('the sweep of merged pull requests', () => {
   it('marks done the open tasks a merged body declares, once, and no other', async () => {
