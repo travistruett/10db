@@ -111,4 +111,28 @@ describe("a row for one of 10db's own tools", () => {
       '{"title":"x"}',
     );
   });
+
+  const title = `Move every screen of the settings ${'and what each one opens '.repeat(4)}`.trim();
+  it.each([
+    // A value of more than one line is said by its first, and is whole once the row is open.
+    [
+      'commit_changes',
+      { message: 'fix: it\n\nWhy it broke.', paths: ['a.ts'] },
+      'Commit changes: fix: it',
+      'message: fix: it\n\nWhy it broke.\npaths: ["a.ts"]',
+    ],
+    [
+      'ask_human',
+      { question: 'Which one?\n- a\n- b', topic: 'Pick' },
+      'Ask human: Which one?',
+      'question: Which one?\n- a\n- b\ntopic: Pick',
+    ],
+    // One line is whole in the sentence, however long: opening the row wraps it and does not repeat it.
+    ['open_pull_request', { title, body: 'Why.' }, `Open a pull request: ${title}`, 'body: Why.'],
+    ['open_pull_request', { title: 'Move' }, 'Open a pull request: Move', null],
+  ])('says or opens to all that %s sends: %j', (tool, input, said, rest) => {
+    const call = mcpCall(tool, cut(input));
+    expect(toolRowWords(call).verb).toBe(said);
+    expect(argumentsOf(call)).toBe(rest);
+  });
 });

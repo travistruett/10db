@@ -76,12 +76,21 @@ interface Said {
   readonly field?: string;
 }
 
+/**
+ * A sentence that says one field's value, or null when the call has none. A value of several lines is said by its
+ * first, so the opened row keeps the field; a single line is whole here, as an opened row wraps its sentence.
+ */
+function saying(fields: Fields, field: string, sentence: (value: string) => string): Said | null {
+  const value = fields[field];
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const [first = '', ...more] = value.trim().split(/\r?\n/);
+  const said = sentence(visibleLine(first));
+  return more.length === 0 ? { sentence: said, field } : { sentence: said };
+}
+
 /** A sentence that ends in one field's value, or stands alone when the call has none. */
 function ending(sentence: string, fields: Fields, field: string): Said {
-  const value = fields[field];
-  return typeof value === 'string' && value.trim() !== ''
-    ? { sentence: `${sentence}: ${visibleLine(value.trim())}`, field }
-    : { sentence };
+  return saying(fields, field, (value) => `${sentence}: ${value}`) ?? { sentence };
 }
 
 const SAY: Readonly<Partial<Record<string, (fields: Fields, call: McpCall) => Said>>> = {
@@ -98,10 +107,10 @@ const SAY: Readonly<Partial<Record<string, (fields: Fields, call: McpCall) => Sa
   [ChatToolName.ShipBatch]: () => ({ sentence: 'Ship the batch of a task' }),
   [ChatToolName.AbandonBatch]: () => ({ sentence: 'Abandon the batch of a task' }),
   [ChatToolName.AnswerCard]: (fields) => ending('Answer a card', fields, 'choice'),
-  [BrowserToolName.Open]: ({ url }) =>
-    typeof url === 'string'
-      ? { sentence: `Open ${visibleLine(url)} in its browser`, field: 'url' }
-      : { sentence: 'Open a page in its browser' },
+  [BrowserToolName.Open]: (fields) =>
+    saying(fields, 'url', (url) => `Open ${url} in its browser`) ?? {
+      sentence: 'Open a page in its browser',
+    },
   [BrowserToolName.Act]: ({ action }) => {
     const known = z.enum(BrowserAction).safeParse(action).data;
     return known === undefined
