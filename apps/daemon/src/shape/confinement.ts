@@ -91,13 +91,15 @@ export interface ShapeAccess {
   /** A plan's folder, readable as `filesDir` is; absent for a session with no plan. */
   readonly planFilesDir?: string;
   /**
-   * The session, for the one place in Claude Code's config it reads: a result too large to show is saved under
-   * the session's own id there, and the agent is pointed at the file. Absent, that stays closed too. The id is
-   * read at each call, since a session has none until it starts.
+   * The session, for the files Claude Code keeps for it and points the agent at: a result too large to show,
+   * saved under the session's own id in the config folder, and a background command's output, under the
+   * session's own temp dir (`tempDir`, which a session with no sandbox lacks). Absent, both stay closed. The
+   * id is read at each call, since a session has none until it starts.
    */
   readonly ownSession?: {
     readonly configDir: string;
     readonly providerSessionId: string | null;
+    readonly tempDir?: string;
   };
   /**
    * Every root 10db keeps sandboxes' temp dirs and files in: no Shape session reads there, even
@@ -293,7 +295,10 @@ function fileAccessContext(access: ShapeAccess): FileAccessContext {
     readList: [access.filesDir],
     configDir: access.ownSession?.configDir ?? join(NOWHERE, 'no-claude-config'),
     providerSessionId: access.ownSession?.providerSessionId ?? null,
-    sandboxTemp: { roots: access.sandboxRoots, own: join(NOWHERE, 'no-own-temp-dir') },
+    sandboxTemp: {
+      roots: access.sandboxRoots,
+      own: access.ownSession?.tempDir ?? join(NOWHERE, 'no-own-temp-dir'),
+    },
     ...(setupReads.length === 0 ? {} : { setupReads }),
   };
 }
@@ -360,7 +365,7 @@ function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
       if (isOverLongPath(current)) return deny(OVER_LONG_PATH_REFUSAL);
       const { access: where } = readAccess(current, ctx, call.toolName !== 'Read');
       // `allowed` is the read list, which holds only the conversation's files directory here, and the
-      // session's own saved tool results.
+      // session's own saved tool results and background commands' output.
       if (where === 'inside' || where === 'allowed') {
         if (
           open &&

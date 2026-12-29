@@ -8,6 +8,7 @@ import {
   type InboxItemDto,
 } from '@10db/contracts';
 import { getConversation, listInbox, listItems, setChatWork } from '@10db/db';
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -132,30 +133,43 @@ describe('a chat’s remembered command outside the sandbox', () => {
   });
 });
 
-describe('a chat’s own saved tool results', () => {
+describe('a chat’s own saved tool results and background output', () => {
   it('reads what was saved for its running session, and nothing saved for another', async () => {
-    w = chatWorld();
+    const tempDirOf = (name: string): string => join(w.dataDir, name);
+    w = chatWorld({
+      prepare: async (input) => {
+        // Made before the session, as a sandbox's temp dir is: the judge resolves its real path.
+        mkdirSync(tempDirOf('own-temp'));
+        return { ...(await brokerPrepare(() => w)(input)), tempDir: tempDirOf('own-temp') };
+      },
+    });
     const chat = openHere();
     const seen: string[] = [];
     w.adapter.shapeBehaviour = async (turn) => {
       const own = await waitFor(
         () => getConversation(w.state.db, chat.conversationId).providerSessionId ?? undefined,
       );
-      const read = (id: string): string =>
-        turn.spec.preToolUse({
-          toolName: 'Read',
-          input: {
-            file_path: join(
-              turn.spec.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
-              `projects/-repo/${id}/tool-results/a.txt`,
-            ),
-          },
-        }).decision;
-      seen.push(read(own), read('another-session'));
+      const read = (file: string): string =>
+        turn.spec.preToolUse({ toolName: 'Read', input: { file_path: file } }).decision;
+      const saved = (id: string): string =>
+        join(
+          turn.spec.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
+          `projects/-repo/${id}/tool-results/a.txt`,
+        );
+      const output = (temp: string, id: string): string =>
+        join(
+          tempDirOf(temp),
+          `claude-${String(process.getuid?.())}`,
+          turn.spec.cwd.replace(/[^a-zA-Z0-9]/g, '-'),
+          id,
+          'tasks/b1.output',
+        );
+      seen.push(read(saved(own)), read(saved('another-session')));
+      seen.push(read(output('own-temp', own)), read(output('other-temp', 'another-session')));
       return { text: 'Done.' };
     };
     say(chat, 'read it back');
     await w.engine.settled(chat.conversationId);
-    expect(seen).toEqual(['allow', 'deny']);
+    expect(seen).toEqual(['allow', 'deny', 'allow', 'deny']);
   });
 });

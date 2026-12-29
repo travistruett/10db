@@ -561,8 +561,10 @@ export function createShapePreparer(
               },
             }).text
           : instructions;
+      const tempDir = realPathOrNull(sandboxed.tmpDir) ?? sandboxed.tmpDir;
       return {
         sandbox: sandboxed.spec,
+        tempDir,
         openReads: sandboxed.openReads,
         ...(sandboxed.openReads === null
           ? {}
@@ -628,7 +630,7 @@ export function createShapePreparer(
         ),
         browser: {
           copy: realPathOrNull(sandboxed.spec.checkout) ?? sandboxed.spec.checkout,
-          tempDir: realPathOrNull(sandboxed.tmpDir) ?? sandboxed.tmpDir,
+          tempDir,
           fileAccess: sandboxed.fileAccess,
           members: () => sandboxed.processMembers(),
         },

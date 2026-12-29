@@ -1180,6 +1180,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           get providerSessionId() {
             return getConversation(state.db, conv.id).providerSessionId;
           },
+          ...(ready?.tempDir === undefined ? {} : { tempDir: ready.tempDir }),
         },
         agentModels: launch.agentModels,
         judge,

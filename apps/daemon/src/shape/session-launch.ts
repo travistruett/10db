@@ -150,6 +150,11 @@ export interface ShapePrepared {
   canUseTool(req: ToolRequest): Promise<ToolDecision>;
   /** How the session asks the builder to read a folder outside its checkout; present with the sandbox. */
   readonly readRequest?: ReadRequest;
+  /**
+   * The session's own temp dir, where Claude Code writes its background commands' output; present with the
+   * sandbox.
+   */
+  readonly tempDir?: string;
   /** What the sandbox lends a browser that reaches the session's own servers; present with the sandbox. */
   readonly browser?: Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess' | 'members'>;
   /** Watches what runs under the session's Claude Code process, so its commands end with it. */
