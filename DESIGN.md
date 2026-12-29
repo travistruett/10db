@@ -106,8 +106,8 @@ favors legibility and calm over decoration.
   failure of a kind 10db doesn't take on.
 - **Task drawer:** a side panel over the Board, which stays visible and usable beside it (`SurfaceDrawer`'s
   width). Its head never scrolls and nothing is ever inserted above or into it: the column the card sits in with
-  the state's icon and color, the links out (pull request, CI job, Linear), one ⋯ menu, the whole title, and three
-  tabs. **Brief**, the default, reads in the order the builder needs it:
+  the state's icon and color, the links out (the session it came from, pull request, CI job, Linear), one ⋯ menu,
+  the whole title, and four tabs. **Brief**, the default, reads in the order the builder needs it:
   1. where the task stands in the card's own words, one plain sentence on what that means for them, and at most
      one filled button; or, when the task asks something, the question itself with its answers, answered here;
   2. **Try it yourself**, for a task whose app can run: a block on the panel tone, the one part of the Brief that is
@@ -115,17 +115,21 @@ favors legibility and calm over decoration.
      printed, then the address with Open App and Stop, or why it didn't start and the end of its output, there until
      the next try. Open in Editor sits beside it while the task's own copy stands. Its button is the filled one only
      when nothing above it is;
-  3. **Acceptance criteria**, one line each, checked once a review accepted it. A task with none says why they matter
+  3. **Acceptance criteria**, a list to tick off, a hairline between them: an open ring each, a green check once a
+     review accepted it. Each reads by its claim, the detail after it dimmed. A task with none says why they matter
      in one sentence and offers **Suggest Some**, which asks in Chat, and **Write Them**. A suggested list is lines
      with a checkbox, each line editable where it stands, over **Add N Criteria** and Dismiss; it stands here and
      under the answer in Chat until one of them is pressed;
-  4. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
+  4. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report…):
      its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn, and one
      whose value says it all has no chevron: a branch is its name and a button that copies it.
 
   **Chat** is what the builder asked about the task and the answers, with a button for each action an answer offers.
   The box to ask in is the drawer's foot on every tab: one line at rest, and while it is used it grows upward with two
   or three suggested questions, the model and Send, so nothing above it moves. Asking opens Chat.
+
+  **Files** is what the builder handed the task, counted on its tab; with none it is an empty state that says a drop or
+  a paste works anywhere. A file dropped over another tab lands there, and the drawer turns to it.
 
   **Activity** is what happened, newest first, one line per event, a repeat folded into a count. Notices are
   lines here, never banners. Every other action, Edit Task among them, is in the ⋯ menu; an action the daemon
