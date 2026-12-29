@@ -281,8 +281,19 @@ describe('mapSdkMessage', () => {
     });
     // The session ending takes what still runs with it, and nothing that had ended.
     launch('agent_left', 'task_left', true);
+    // A stopped subagent's command sends no result: it ends with the run.
+    mapSdkMessage(
+      assistantMessage(
+        [toolUseBlock('Bash', { command: 'sleep 600' }, 'hung')],
+        undefined,
+        'msg_1',
+        'agent_left',
+      ),
+      state,
+    );
     expect(state.calls.stopRuns()).toMatchObject([
       { call: { id: 'agent_left', run: { status: 'stopped' } } },
+      { later: true, call: { id: 'hung', status: 'failed' } },
     ]);
   });
 

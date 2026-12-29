@@ -778,6 +778,34 @@ export function createClaudeToolCalls(deps: {
   const subagents = new Map<string, SubagentView>();
   /** The call of each run seen to start, by task id. */
   const runs = new Map<string, string>();
+  /** Whether the call was made under the agent call `id`, at any depth. */
+  const under = (call: ToolCallView, id: string): boolean => {
+    for (let up = call.parentId; up !== null; up = subagents.get(up)?.parentId ?? null)
+      if (up === id) return true;
+    return false;
+  };
+  /**
+   * A run that ended sends no result for a call it was still making, so each ends with it. A command it
+   * started in the background may outlive it and is left to report.
+   */
+  const cutOff = (id: string): SessionEvent[] =>
+    [...running].flatMap(([callId, call]) => {
+      if (background.has(callId) || !under(call, id)) return [];
+      running.delete(callId);
+      patches.delete(callId);
+      texts.discard(callId);
+      return [
+        {
+          type: 'tool_call' as const,
+          call: {
+            ...call,
+            status: ToolCallStatus.Failed,
+            durationMs: Math.max(0, deps.now().getTime() - Date.parse(call.startedAt)),
+          },
+          later: true as const,
+        },
+      ];
+    });
   const run = (news: ClaudeRunReport): SessionEvent[] => {
     const id =
       news.toolUseId !== undefined && subagents.has(news.toolUseId)
@@ -790,7 +818,10 @@ export function createClaudeToolCalls(deps: {
     const view: SubagentView = { ...call, run: next };
     subagents.set(id, view);
     remember(runs, next.taskId, id, DENIALS_KEPT);
-    return [{ type: 'tool_call', call: view, later: true }];
+    return [
+      { type: 'tool_call', call: view, later: true },
+      ...(next.status === SubagentRunStatus.Running ? [] : cutOff(id)),
+    ];
   };
   /** A subagent call's result with its run: one the call waited for ends with it, and reports by it. */
   const withRun = (call: ToolCallView, isError: boolean, output: string): ToolCallView => {
