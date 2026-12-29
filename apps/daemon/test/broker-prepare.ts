@@ -36,6 +36,7 @@ export const brokerPrepare =
           fileAccess: FILE_ACCESS,
           hazards: [],
           commandsAsk: true,
+          hostsWait: true,
           ...(input.unsandboxedAsk === undefined
             ? {}
             : { unsandboxed: { agent: input.harness, ...input.unsandboxedAsk } }),

@@ -14,6 +14,8 @@ export const WhenLeft = {
   HoldsNothing: 'holds_nothing',
   /** Nothing waits, and the card is withdrawn when its conversation's session ends. */
   ClosesWithSession: 'closes_with_session',
+  /** A running command waits to connect, and the card is withdrawn once it stops waiting. */
+  ClosesWithConnection: 'closes_with_connection',
 } as const;
 export type WhenLeft = (typeof WhenLeft)[keyof typeof WhenLeft];
 
@@ -30,7 +32,15 @@ export type PermissionSubject =
   /** A command outside the sandbox. */
   | { readonly kind: 'outside' }
   | { readonly kind: 'tool'; readonly name: string }
-  | { readonly kind: 'host'; readonly host: string }
+  /**
+   * A host the project doesn't list. `held` is what waits on the card: a command that has not run, or one that
+   * runs and waits to connect. Absent, the connection was refused at once.
+   */
+  | {
+      readonly kind: 'host';
+      readonly host: string;
+      readonly held?: 'command' | 'connection';
+    }
   /** A pass's commit, push or merge, named by its first words, such as `git push`. */
   | { readonly kind: 'git'; readonly call: string };
 
@@ -104,7 +114,9 @@ function happenedLine(subject: PermissionSubject): string {
     case 'tool':
       return `The agent wants to use ${named(toolWords(subject.name))}, and none of your rules covers it.`;
     case 'host':
-      return `A command tried to reach ${named(subject.host)}, which isn't on this project's list.`;
+      return subject.held === 'command'
+        ? `The agent wants to run a command that needs ${named(subject.host)}, which isn't on this project's list.`
+        : `A command tried to reach ${named(subject.host)}, which isn't on this project's list.`;
     case 'git':
       return `The agent wants to run ${named(subject.call)} as you.`;
   }
@@ -147,7 +159,18 @@ const IF_LEFT: Readonly<Record<WhenLeft, string>> = {
   [WhenLeft.HoldsNothing]: 'The host stays closed, and the session works without it.',
   [WhenLeft.ClosesWithSession]:
     'The host stays closed, and the session works without it. The card closes by itself when the session ends.',
+  [WhenLeft.ClosesWithConnection]:
+    'The host stays closed, and the card closes by itself when the command stops waiting.',
 };
+
+/** What 10db did with the call before it asked. */
+function didLine(subject: PermissionSubject): string {
+  if (subject.kind !== 'host' || subject.held === 'command')
+    return 'Held the call: it has not run.';
+  return subject.held === 'connection'
+    ? 'Held the connection: the command waits for it.'
+    : 'Refused the connection; the session carries on.';
+}
 
 /**
  * What a permission card opens with, in 10db's words. `judged` says a judge handed the call to a person. It says
@@ -162,11 +185,7 @@ export function permissionBrief(input: {
   return {
     happened: happenedLine(subject),
     yours: yoursLine(subject, judged),
-    did: [
-      subject.kind === 'host'
-        ? 'Refused the connection; the session carries on.'
-        : 'Held the call: it has not run.',
-    ],
+    did: [didLine(subject)],
     ifLeft: IF_LEFT[whenLeft],
   };
 }

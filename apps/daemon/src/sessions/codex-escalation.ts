@@ -16,7 +16,7 @@ export interface EscalationAnswer {
 const NOT_A_COMMAND =
   'Only a command you run asks to run outside the sandbox; 10db declined this request.';
 const NO_NETWORK =
-  'Network access outside the sandbox is not available in this chat. Work without it, or say what it needs.';
+  'This chat can’t ask for a host the project does not list. Name the host and ask the builder to add it under Allowed Hosts in the project’s Settings › Sandbox, which a new session reaches, or work without it.';
 const NO_COMMAND = 'The request named no command, so 10db declined it.';
 
 /** Only the builder's yes on the card lets a command out: a guard's allow becomes an ask. */

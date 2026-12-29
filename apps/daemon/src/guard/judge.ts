@@ -120,6 +120,12 @@ export interface GuardInput {
    * unattended lane's verdicts become skips.
    */
   readonly attended?: boolean;
+  /**
+   * Whether the project lists this host, for a command that names its own (`allowed_domains`). Present
+   * only where the builder answers a card for another host while the command waits; absent, any such
+   * list is refused.
+   */
+  readonly hostListed?: (host: string) => boolean;
   /** The project's Docker switch is on: an unattended lane's docker call is not refused here. */
   readonly dockerOn?: boolean;
   /**
@@ -524,7 +530,7 @@ export function commandOf(segment: ShellSegment): {
   /** A redirection among the prefix words, or one the guard does not read, may hide the command. */
   readonly hiddenByRedirection: boolean;
 } {
-  const leading = leadingWords(segment.words);
+  const leading = leadingWords(segment);
   return {
     words: stripCommandPrefixes(leading.command, {
       lookThroughRunners: true,
@@ -534,6 +540,53 @@ export function commandOf(segment: ShellSegment): {
     hiddenByEnv: hidesEnvCommand(leading.command),
     hiddenByRedirection: leading.hiddenByRedirection || redirectionHidesCommand(leading.command),
   };
+}
+
+const ANGLE = /[<>]/;
+
+/**
+ * `commandOf` for a line of here-document data, where a quoted `<` or `>` is text and hides nothing:
+ * `print("<b>")` in a script holds no redirection. The words keep their text.
+ */
+function dataCommandOf(segment: ShellSegment): ReturnType<typeof commandOf> {
+  const masked = segment.words.map((word, i) =>
+    segment.angledWords[i] === true ? word : word.replaceAll(/[<>]/g, '_'),
+  );
+  const found = commandOf({ ...segment, words: masked });
+  const at = masked.length - found.words.length;
+  const words = found.words.map((word, i) => {
+    const written = segment.words[at + i] ?? word;
+    return ANGLE.test(written) ? written : word;
+  });
+  return { ...found, words };
+}
+
+/**
+ * The commands an unquoted `<` or `>` may hide in a segment, as shell text. Each word that holds one
+ * is dropped, or cut to the text before it, which the shell passes (`git>x push` runs `git push`);
+ * either way the word after a bare operator is read as its target and as an argument. Quoted words
+ * stay, so `env >x sh -c 'git push >y'` still shows its script. A pipe into the segment and a `(`
+ * after it stay, since the rules for a shell and for `rm -r` read them.
+ */
+function hiddenCommands(segment: ShellSegment, piped: boolean): string[] {
+  const { words, angledWords, beforeAngles } = segment;
+  const isTarget = (i: number): boolean =>
+    angledWords[i - 1] === true && /[<>][-&|!]?$/.test(words[i - 1] ?? '');
+  const reading = (cutsWords: boolean, dropsTargets: boolean): string => {
+    const kept = words.flatMap((word, i) => {
+      if (angledWords[i] === true) return cutsWords ? (beforeAngles[i] ?? []) : [];
+      return dropsTargets && isTarget(i) ? [] : [word];
+    });
+    return `${piped ? ': | ' : ''}${kept.map(shellQuote).join(' ')}${segment.separator === '(' ? ' (' : ''}`;
+  };
+  return [
+    ...new Set([
+      reading(false, false),
+      reading(false, true),
+      reading(true, false),
+      reading(true, true),
+    ]),
+  ];
 }
 
 /** Whether the segments hold a `cd`, `pushd` or `popd`, in an `eval` or a nested script too. */
@@ -553,7 +606,8 @@ function changesDirectory(segments: readonly ShellSegment[]): boolean {
 /**
  * Commands that read a here-document as data, not as shell. A here-document body is always judged
  * as shell; only when its reader is one of these, and the segment's output is not forwarded to
- * another command, is the brace-group rule relaxed, so `console.log({a: 1})` or a JSON file passes.
+ * another command, is the brace-group rule relaxed, so `console.log({a: 1})` or a JSON file passes,
+ * and a `<` or `>` that would hide a command is judged by what it could hide, so `if n<3:` passes.
  * `psql` and `sqlite3` are not here: their meta-commands (`\!`, `.shell`) run shell.
  */
 const DATA_READERS: ReadonlySet<string> = new Set([
@@ -570,7 +624,6 @@ const DATA_READERS: ReadonlySet<string> = new Set([
 
 /** Reserved words that close a loop or a conditional; piped, the body's output reaches the pipe. */
 const BODY_CLOSERS: ReadonlySet<string> = new Set(['done', 'fi', 'esac']);
-const ANGLE = /[<>]/;
 
 /**
  * Whether the command, its substitutions and here-documents included, sets output up to reach
@@ -594,8 +647,11 @@ function forwardsOutput(segments: readonly ShellSegment[]): boolean {
 }
 
 interface NestedScript {
-  /** The script is a here-document body read as data, so a brace in it is not group syntax. */
-  readonly bracesAsData?: boolean;
+  /**
+   * The script is a here-document body read as data, so a brace in it is not group syntax and a `<`
+   * or `>` may be a comparison or an arrow.
+   */
+  readonly bodyAsData?: boolean;
   /**
    * The script's output reaches another command (a substitution body, a script a forwarding
    * segment runs, or anything `forwardsOutput` finds), so a here-document a data reader takes in it
@@ -623,14 +679,15 @@ function judgeShell(
   depth = 0,
   nested: NestedScript = {},
 ): GuardVerdict {
-  const bracesAsData = nested.bracesAsData === true;
+  const bodyAsData = nested.bodyAsData === true;
   const parse = parseShell(command);
   const background = nested.background === true || startsJob(parse.segments);
   const applies = (rule: JudgedRule): boolean =>
     (background && (rule === JudgedRule.UnreadShell || rule === JudgedRule.PipeIntoShell)) ||
     judgedRuleApplies(rule, ctx);
   const forwarded = nested.forwarded === true || forwardsOutput(parse.segments);
-  const segments = parse.segments.map((segment) => ({ segment, ...commandOf(segment) }));
+  const read = bodyAsData ? dataCommandOf : commandOf;
+  const segments = parse.segments.map((segment) => ({ segment, ...read(segment) }));
   const ordered = parse.certain && !segments.some((s) => s.outOfOrder);
   // Whether the shell may have changed directory by now, which `rm -r` needs to know. When the
   // order is not certain (a loop, a function), a `cd` anywhere may come before any segment.
@@ -641,8 +698,27 @@ function judgeShell(
     const head = words[0] ?? '';
     const piped = previousSeparator === '|';
     previousSeparator = segment.separator;
-    const unread = !segment.wordsCertain || (!bracesAsData && !segment.bracesCertain);
-    if (unread || hiddenByRedirection || hiddenByEnv) {
+    const unread = !segment.wordsCertain || (!bodyAsData && !segment.bracesCertain);
+    // In data a `<` or `>` is mostly no redirection, so what it would hide is judged instead of
+    // refusing the line, which then goes through every check below as well.
+    const judgesHidden =
+      hiddenByRedirection &&
+      bodyAsData &&
+      !unread &&
+      !hiddenByEnv &&
+      !afterCd &&
+      depth < 3 &&
+      applies(JudgedRule.UnreadShell);
+    if (judgesHidden) {
+      for (const script of hiddenCommands(segment, piped)) {
+        const verdict = judgeShell(input, ctx, script, depth + 1, {
+          bodyAsData,
+          forwarded: forwarded || segment.outputForwarded,
+          background,
+        });
+        if (verdict.decision === 'deny') return verdict;
+      }
+    } else if (unread || hiddenByRedirection || hiddenByEnv) {
       if (applies(JudgedRule.UnreadShell)) {
         if (unread) return deny(UNREAD_WORDS);
         if (hiddenByRedirection) return deny(HIDDEN_BY_REDIRECTION);
@@ -662,7 +738,7 @@ function judgeShell(
     }
     // A script this segment runs (`sh -c`, `find -exec`, `eval`) writes where the segment writes.
     const inner: NestedScript = {
-      bracesAsData,
+      bodyAsData,
       forwarded: forwarded || segment.outputForwarded,
       background,
     };
@@ -674,7 +750,7 @@ function judgeShell(
     const bodyIsData = DATA_READERS.has(head) && !segment.outputForwarded && !forwarded;
     for (const body of segment.hereDocuments) {
       const verdict = judgeShell(input, ctx, body, depth, {
-        bracesAsData: bracesAsData || bodyIsData,
+        bodyAsData: bodyAsData || bodyIsData,
         forwarded,
         background,
       });
@@ -706,7 +782,7 @@ function judgeShell(
       const verdict = wrappedVerdict(line, input.gitWriteRefusal);
       if (verdict) return deny(verdict);
     }
-    const refused = fedRefusal(leadingWords(segment.words).command);
+    const refused = fedRefusal(leadingWords(segment).command);
     if (refused) return deny(refused);
     if (head === 'rm') {
       const verdict = rmVerdict(input, ctx, words, afterCd, segment);

@@ -188,6 +188,24 @@ describe('judgePreToolUse', () => {
     }
   });
 
+  it('asks about a host list the project does not cover, where a card can answer it', () => {
+    const hosts = new Set(['example.net', '[2001:db8::1]']);
+    const hostListed = (host: string): boolean => hosts.has(host);
+    const curl = (allowed_domains: unknown[], command = 'curl https://example.net/') =>
+      judge('Bash', { command, allowed_domains }, AREA, { hostListed });
+    // A listed host decides nothing, so the classifier still reads the command.
+    expect.soft(curl(['example.net'])).toEqual({ decision: 'allow' });
+    expect.soft(curl(['Example.net:443', '[2001:DB8::1]:443'])).toEqual({ decision: 'allow' });
+    expect.soft(curl(['example.net', 'example.org']).decision).toBe('ask');
+    expect.soft(curl(['example.net', 7]).decision).toBe('ask');
+    expect.soft(curl(['example.org'], 'git push origin main').decision).toBe('deny');
+    // Elsewhere the refusal promises no card, since none would come.
+    const refused = judge('Bash', { command: 'curl x', allowed_domains: ['example.net'] });
+    const words = refused.decision === 'deny' ? refused.reason : '';
+    expect(words).toContain("allowed_domains can't open a host here");
+    expect(words).not.toContain('card');
+  });
+
   // Where Claude Code's auto mode judges the web, the call goes to its classifier, not a card.
   it('leaves the web to a native judge with the Web switch on, but not an MCP tool', () => {
     const rows: [string, string, unknown, 'allow' | 'ask'][] = [

@@ -181,7 +181,9 @@ without it):
   inside the sandbox like Bash's (probed), so the guard judges it as a Bash command, and an endless loop in one
   asks, since it always runs beside the lane. Any tool the hook does not name as one the classifier may decide
   (EnterWorktree, CronCreate, ScheduleWakeup, RemoteTrigger, a tool a later Claude Code adds) goes to the broker. The hook refuses a command
-  that brings its own host list (`allowed_domains`). A hook `ask` reaches `canUseTool` in auto mode, as does a
+  that brings its own host list (`allowed_domains`), except in a sandboxed chat, where a host the project does not
+  list is asked about and the command waits on the card
+  (`decisions/2026-12-28-a-chats-command-waits-on-a-card-for-a-host-the-project-does-not-list.md`). A hook `ask` reaches `canUseTool` in auto mode, as does a
   content-scoped `permissions.ask` rule (spike rows g and h). A Bash command that reaches a host the project does
   not list is refused by the sandbox proxy with no card (the builder accepted that; the briefing tells the lane to
   ask). The inline `autoMode` rules are the session's `TrustPolicy` (`trust/policy.ts`) rendered by
@@ -238,7 +240,7 @@ without it):
   `test/judged-shell.seatbelt.test.ts`), and a hidden `git push` or `gh pr merge` has no credentials (the Keychain
   and gh's config are protected reads) and is refused by its text anyway. `sudo`, `allowed_domains`, `rm -r` of a
   plain `.git` path or a path outside the repository, an over-long path, hazards and their unread forms, claims,
-  pass pages and every file-access rule apply under every judge.
+  pass pages and every file-access rule apply under every judge. In a chat `allowed_domains` is asked about instead.
 - **What comes along (Settings › Trust,** `session-setup/`, `sandbox/setup-dir.ts`). Each lane and pass reads
   the trust switches and plans its setup when its session starts; a switch flipped meanwhile applies from the next
   session.
@@ -542,7 +544,8 @@ Under the lane sandbox (**built**), the design column holds for a lane's Bash:
   retries after the answer. Allow once reaches only a session that is still running. Allow for the project stores
   a rule that the next session's profile lists. A host the profile can't list, a name with an underscore or an
   IPv6 address, is stored too, and the broker allows each request for it without a card. The card stays open
-  after the session ends. The host arrives bare, with no port and no trailing dot (measured live). Loopback is off unless the project turns on "Let lane
+  after the session ends. A chat's connection waits on its card instead, which goes when the connection or the
+  session stops waiting. The host arrives bare, with no port and no trailing dot (measured live). Loopback is off unless the project turns on "Let lane
   commands use localhost" (Settings › General, D15), read when each session starts.
   The builder can also allow a host ahead of a card (Settings › Network hosts, `GET/POST/DELETE
   /projects/:id/network-hosts`). It stores the same project-wide `SandboxNetworkAccess` rule an Allow for the project
@@ -1346,7 +1349,9 @@ guard task tests each one.
   brace bodies with an unmodelled `..`, and here-doc brace groups on any line that also uses process
   substitution, `exec` redirection or `coproc` are refused. A brace-heavy data here-doc may be refused too, and
   inside a `$(…)` it always is (`curl -d "$(cat <<'EOF' …)"`): a substitution's output may reach a shell the
-  guard does not see, such as `watch` or a here-document a shell reads. The
+  guard does not see, such as `watch` or a here-document a shell reads. A `<` or `>` in a data here-doc is judged
+  by the command it could hide, not refused, and git commands that only read run
+  (`decisions/2026-12-28-the-guard-lets-data-scripts-and-git-reads-run.md`). The
   Glob allowlist refuses non-ASCII names (`src/café/*`) and `! # ( $ '` after a pattern's literal prefix.
   `rm -r` takes only plain paths or one wildcard in the last segment, so `**/node_modules`, `dist/**` and any
   `rm -r` with a redirection (`rm -rf build 2>/dev/null`) are refused, and the lane must name its paths.

@@ -492,18 +492,14 @@ function exploreQueryOptions(
               input: hookInput.tool_input,
               agentId: hookInput.agent_id,
               agentType: hookInput.agent_type,
+              toolUseId: hookInput.tool_use_id,
               cwd: hookInput.cwd,
               // Each call carries the mode Claude Code reports with it; none is not auto mode.
               reportedMode:
                 hookInput.permission_mode === 'auto' ? ReportedMode.Auto : ReportedMode.Other,
             };
             return toShapeHookOutput(
-              await judgedVerdict(spec, spec.preToolUse(req), {
-                ...req,
-                toolUseId: hookInput.tool_use_id,
-                signal,
-                hunk: null,
-              }),
+              await judgedVerdict(spec, spec.preToolUse(req), { ...req, signal, hunk: null }),
             );
           },
         }),

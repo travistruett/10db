@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PermissionChoice } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { loadEnv } from '../src/env';
@@ -108,6 +109,47 @@ describe.skipIf(!live)('a chat that writes in Your folder, live, Claude plan', (
       await daemon.api(z.looseObject({}), `/conversations/${chat.conversationId}/stop`, {
         method: 'POST',
       });
+    } finally {
+      await daemon.stop();
+    }
+  }, 420_000);
+
+  it('asks about a host the project does not list, and the command reaches it once allowed', async () => {
+    const daemon = await startLiveDaemon('lc6', { claudePath: localClaude() });
+    try {
+      const project = await addProject(daemon, null);
+      const chat = await openChat(daemon, project.id, null);
+      const answered = until(
+        'a card for the host',
+        240_000,
+        async () => (await openCards(daemon)).find((c) => c.kind === 'permission') ?? null,
+      ).then(async (card) => {
+        note(`LC6 card: ${JSON.stringify([card.title, card.body.slice(0, 400)])}`);
+        await daemon.api(z.looseObject({}), `/inbox/${card.id}/answer`, {
+          method: 'POST',
+          body: { choice: PermissionChoice.AllowOnce },
+        });
+        return card;
+      });
+      const [card, items] = await Promise.all([
+        answered,
+        sendAndWait(
+          daemon,
+          chat.conversationId,
+          'Run this command and report what it prints: curl -sS -m 20 -o /dev/null -w "HTTP_CODE=%{http_code}" https://example.org/',
+          'wait',
+        ),
+      ]);
+      const tails = items.flatMap((i) =>
+        i.kind === 'tool_call' && i.call.kind === 'command'
+          ? [`${i.call.status} ${i.call.refusal ?? ''} ${i.call.outputTail}`]
+          : [],
+      );
+      note(`LC6 commands: ${JSON.stringify(tails)}`);
+      expect(card.title).toContain('example.org');
+      expect(card.body).toContain('curl');
+      // Claude Code opens the sandbox to the command's own list only if it honours it after the card's yes.
+      expect(tails.some((tail) => tail.includes('HTTP_CODE=200'))).toBe(true);
     } finally {
       await daemon.stop();
     }

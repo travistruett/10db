@@ -728,6 +728,13 @@ describe('judgeShapeCall in the read-only sandbox', () => {
     },
   );
 
+  it('asks about a host the project does not list only inside the sandbox', () => {
+    const chat: ShapeAccess = { ...sandboxed, unsandboxed: 'ask', hostListed: () => false };
+    const hosts = { allowed_domains: ['x.io'] };
+    expect(judgeShapeCall(bash('ls', {}, hosts), chat).decision).toBe('ask');
+    expect(judgeShapeCall(bash('ls', {}, { ...outside, ...hosts }), chat).decision).toBe('deny');
+  });
+
   it('launches an agent in the foreground whatever the call asks, so none runs past its turn', () => {
     const verdict = judgeShapeCall(
       call('Agent', {
