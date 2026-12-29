@@ -58,22 +58,15 @@ test('an entry is fixed words and a program name, never what the call carried', 
   ]);
 });
 
-test("the builder's own no, and an ordinary failure, are not friction", () => {
-  expect(observedFriction(command('git push', { deniedBy: DeniedBy.Builder }))).toBeNull();
-  expect(
-    observedFriction(
-      command('pnpm test', {
-        status: ToolCallStatus.Failed,
-        deniedBy: null,
-        outputTail: '1 test failed',
-      }),
-    ),
-  ).toBeNull();
-});
-
-test('a call held while a chat waits for its place, or moves to it, is not friction', () => {
-  for (const refusal of [WAITING_FOR_CHOICE, CHAT_MOVING])
-    expect(observedFriction(command('pnpm test', { refusal }))).toBeNull();
+test("the builder's no, an ordinary failure and a chat's held call are not friction", () => {
+  const ordinary = { status: ToolCallStatus.Failed, deniedBy: null, outputTail: '1 test failed' };
+  for (const call of [
+    command('git push', { deniedBy: DeniedBy.Builder }),
+    command('pnpm test', ordinary),
+    command('pnpm test', { refusal: WAITING_FOR_CHOICE }),
+    command('pnpm test', { refusal: CHAT_MOVING }),
+  ])
+    expect(observedFriction(call)).toBeNull();
 });
 
 test('a note that holds a secret, or more than one line, is refused without repeating it', () => {
