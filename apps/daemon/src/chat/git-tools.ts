@@ -5,6 +5,7 @@ import {
   FolderAsker,
   FolderHolderKind,
   InvalidError,
+  RequiredChecksState,
   WorkPlace,
   type ChatId,
   type ConversationId,
@@ -12,11 +13,12 @@ import {
 } from '@10db/contracts';
 import { holderWords, type FolderHold } from '../folder-hold';
 import type { Git, NetworkCall } from '../git';
-import type { Gh } from '../github';
+import type { Gh, RequiredChecks } from '../github';
 import type { ChatSessionIds } from '../mcp';
 import type { ChatLiveSessions } from './live-sessions';
 import { chatBranchName, isTenDbBranch, refuseOwnBranch } from './git-names';
 import { gitSteps } from './git-steps';
+import { readPullRequestChecks, type PullRequestChecks } from './pull-request-checks';
 
 // Sessions spec §7.3: a chat changes git in Your folder through these tools, which run only while its turn
 // holds the folder, and never on 10db's branches.
@@ -37,7 +39,7 @@ export interface ChatGitToolsDeps {
     | 'remoteTrackingCommit'
     | 'pinnedPushUrl'
   >;
-  readonly gh: Pick<Gh, 'prCreate' | 'prMerge' | 'prBranches' | 'prStatus'>;
+  readonly gh: Pick<Gh, 'prCreate' | 'prMerge' | 'prBranches' | 'prStatus' | 'prChecks'>;
   /** A folder of the chat's own, where a pull request's body is written for the call. */
   readonly filesDir: (conversationId: ConversationId) => string;
   readonly folderHold: FolderHold;
@@ -72,6 +74,29 @@ export interface ChatGitToolsDeps {
 /** What a chat's git tool answers when the turn does not hold Your folder. */
 export const gitNeedsFolder = (holder: string): string =>
   `This turn does not have your checkout (${holder}), so it can change no git state. Reading (git status, diff, log) still works.`;
+
+/** What the agent is told of a pull request's checks: each list by name, and what the lists alone don't say. */
+function checksAnswer({ url, state, checks, conflicts, blocked }: PullRequestChecks) {
+  const names = (list: RequiredChecks['failing']) => list.map((check) => check.name);
+  const waiting =
+    checks.failing.length + checks.cancelled.length + checks.pending.length === 0 && blocked;
+  const note = conflicts
+    ? 'The branch conflicts with its base, so GitHub runs no CI on it. Bring the base into the branch first.'
+    : checks.state === RequiredChecksState.None
+      ? 'No check has reported on the latest commit. CI may not have started, so read again before taking it as passed.'
+      : waiting
+        ? 'GitHub still holds the merge, and not for a review: a required check may not have reported yet. Read again, and if nothing changes, say GitHub holds it.'
+        : undefined;
+  return {
+    pullRequest: url,
+    state,
+    failed: names(checks.failing),
+    cancelled: names(checks.cancelled),
+    running: names(checks.pending),
+    passed: names([...(checks.passed ?? [])]),
+    ...(note === undefined ? {} : { note }),
+  };
+}
 
 export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
   const { projectId, chatId } = session;
@@ -233,6 +258,19 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
       const branch = await deps.git.currentBranch(repo);
       if (branch !== null) deps.forgetPullRequest(chatId, branch);
       return { done: true, url };
+    },
+    [ChatToolName.GetPullRequestChecks]: async (args: unknown) => {
+      const { number } = ChatToolInputs.get_pull_request_checks.parse(args);
+      // A read, so no hold on the folder: only where the session works, for the branch and the repository.
+      const { place, worktree } = deps.placeOf(chatId);
+      if (number === undefined && place === WorkPlace.Branch && worktree === null)
+        throw new ConflictError(
+          'This session has no worktree now, so name the pull request by number.',
+        );
+      const folder =
+        place === WorkPlace.Branch && worktree !== null ? worktree : deps.repoOf(projectId);
+      const read = await readPullRequestChecks(deps, folder, number ?? null);
+      return checksAnswer(read);
     },
     [ChatToolName.CommitChanges]: async (args: unknown) => {
       const input = ChatToolInputs.commit_changes.parse(args);

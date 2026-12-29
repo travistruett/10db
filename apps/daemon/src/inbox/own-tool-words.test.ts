@@ -6,6 +6,7 @@ import { ownToolWords, type OwnToolFacts } from './own-tool-words';
 const NOTHING_KNOWN: OwnToolFacts = {
   branch: null,
   base: 'main',
+  checks: undefined,
   taskTitle: () => null,
   cardTitle: () => null,
 };

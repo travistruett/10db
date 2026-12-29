@@ -76,7 +76,9 @@ const GIT_DESCRIPTIONS: Readonly<Record<string, string>> = {
   open_pull_request:
     "Open a pull request from the current branch, which must be pushed at its current commit. base defaults to the project's base branch. A judge sees each call; open one only when the builder asks.",
   merge_pull_request:
-    "Merge this project's pull request by its number (squash). Pull requests from 10db's own branches are refused. A judge sees each call; merge only when the builder asked for that merge.",
+    "Merge this project's pull request by its number (squash). Pull requests from 10db's own branches are refused. A judge sees each call; merge only when the builder asked for that merge. Asked to merge once its checks pass, read them with get_pull_request_checks first and call this only after they all have.",
+  get_pull_request_checks:
+    "Which checks of a pull request in this project passed, failed, were cancelled or are still running, read from GitHub by 10db: your own shell has no GitHub sign-in. Leave number out for the pull request of this session's branch. It changes nothing.",
 };
 
 export const CHAT_TOOL_DESCRIPTIONS: Readonly<Record<ChatToolName, string>> = Object.fromEntries(

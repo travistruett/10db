@@ -5,11 +5,13 @@ import {
   CardCallBody,
   ChatToolInputs,
   ChatToolName,
+  RequiredChecksState,
   visibleBlock,
   visibleLine,
   type InboxItemId,
   type TaskId,
 } from '@10db/contracts';
+import type { RequiredChecks } from '../github';
 import { CARD_TITLE_LIMIT, nameIn } from './card-words';
 
 // What a permission card says of a call to one of 10db's own tools, in place of its input as JSON.
@@ -20,6 +22,11 @@ export interface OwnToolFacts {
   readonly branch: string | null;
   /** The project's base branch, which a pull request lands on when its call names none. */
   readonly base: string;
+  /**
+   * The checks of the pull request a merge names, as they stood when it was asked: null when the read failed,
+   * undefined where none was tried.
+   */
+  readonly checks: RequiredChecks | null | undefined;
   readonly taskTitle: (id: TaskId) => string | null;
   readonly cardTitle: (id: InboxItemId) => string | null;
 }
@@ -88,6 +95,37 @@ function ofTask(verb: string, taskId: TaskId, facts: OwnToolFacts): OwnToolWords
   );
 }
 
+/** How many checks of one outcome a card names; the rest are counted. */
+const CHECKS_NAMED = 5;
+
+function counted(list: RequiredChecks['failing'], outcome: string): string | null {
+  if (list.length === 0) return null;
+  const named = list.slice(0, CHECKS_NAMED).map((check) => visibleLine(check.name));
+  const more = list.length - named.length;
+  if (more > 0) named.push(`and ${String(more)} more`);
+  return `${String(list.length)} ${outcome} (${named.join(', ')})`;
+}
+
+/** Where a pull request's checks stand, in one line: what hasn't passed by name, what has by count. */
+function checksLine(checks: RequiredChecks | null): string {
+  if (checks === null) return "10db couldn't read its checks.";
+  const passed = checks.passed?.length ?? 0;
+  const rest = [
+    counted(checks.failing, 'failed'),
+    counted(checks.cancelled, 'cancelled'),
+    counted(checks.pending, 'still running'),
+  ].filter((part) => part !== null);
+  const said =
+    rest.length > 0
+      ? [...rest, ...(passed === 0 ? [] : [`${String(passed)} passed`])].join(', ')
+      : passed > 0
+        ? `all ${String(passed)} passed`
+        : checks.state === RequiredChecksState.None
+          ? 'none had reported'
+          : 'all were skipped';
+  return `Checks when this was asked: ${said}.`;
+}
+
 type Say = (input: unknown, facts: OwnToolFacts) => OwnToolWords | null;
 
 /**
@@ -122,13 +160,14 @@ const SAY: ReadonlyMap<string, Say> = new Map<string, Say>([
   ],
   [
     ChatToolName.MergePullRequest,
-    (input) => {
+    (input, { checks }) => {
       const call = ChatToolInputs.merge_pull_request.safeParse(input).data;
       if (call === undefined) return null;
       const number = `#${String(call.number)}`;
       return words(
         around('Merge pull request ', number),
         sentence(`merge pull request ${number} into its base branch`),
+        checks === undefined ? '' : paragraphs(checksLine(checks)),
       );
     },
   ],
