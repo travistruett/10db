@@ -18,7 +18,7 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useAskSomeone } from '../../daemon/people';
 import { useTasks, useWorkstreams } from '../../daemon/queries';
 import { QUESTION_CATEGORY_HINTS } from '@10db/contracts';
@@ -66,32 +66,61 @@ export function AskSomeone({
 }) {
   const [opened, setOpened] = useState(false);
   return (
-    <Popover
+    <AskSomeonePopover
+      item={item}
+      people={people}
       opened={opened}
       onChange={setOpened}
+      suggestedPersonId={suggestedPersonId}
+    >
+      <Button
+        size="sm"
+        variant={variant}
+        onClick={() => {
+          setOpened((o) => !o);
+        }}
+      >
+        {label}
+      </Button>
+    </AskSomeonePopover>
+  );
+}
+
+/** The same form standing on `children`, for a holder that opens it from somewhere else, such as a menu's item. */
+export function AskSomeonePopover({
+  item,
+  people,
+  opened,
+  onChange,
+  suggestedPersonId,
+  children,
+}: {
+  readonly item: InboxItemDto;
+  readonly people: readonly PersonDto[];
+  readonly opened: boolean;
+  readonly onChange: (opened: boolean) => void;
+  readonly suggestedPersonId?: PersonId | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Popover
+      opened={opened}
+      onChange={onChange}
       // jsdom has no layout, which would read as a detached target and hide the form.
       hideDetached={false}
       position="top-end"
       width={420}
       withArrow
+      // Focus goes into the form, so Esc closes it and Enter never reaches the Inbox keys, which send the card's answer.
+      trapFocus
     >
-      <Popover.Target>
-        <Button
-          size="sm"
-          variant={variant}
-          onClick={() => {
-            setOpened((o) => !o);
-          }}
-        >
-          {label}
-        </Button>
-      </Popover.Target>
-      <Popover.Dropdown>
+      <Popover.Target>{children}</Popover.Target>
+      <Popover.Dropdown aria-label="Ask someone">
         {/* Mounted only while open, so each opening starts from the suggestion or the current route. */}
         {opened && people.every((p) => p.isBuilder) ? (
           <NobodyToAsk
             onDone={() => {
-              setOpened(false);
+              onChange(false);
             }}
           />
         ) : null}
@@ -101,7 +130,7 @@ export function AskSomeone({
             people={people}
             suggestedPersonId={suggestedPersonId}
             onDone={() => {
-              setOpened(false);
+              onChange(false);
             }}
           />
         ) : null}

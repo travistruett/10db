@@ -12,12 +12,13 @@ import { areaScopeLabel, scopeAreas } from '../knowledge/knowledge-areas';
 
 const AREA_PREFIX = 'area:';
 
+/** What an answer is recorded as when the builder asks for it: a decision of this project. */
+export const PROJECT_DECISION: DecisionRecording = { scope: KnowledgeScope.Project, area: null };
+
 /** The daemon's own default (spec §7): product, design and engineering answers are project decisions. */
 export function defaultRecording(item: InboxItemDto): DecisionRecording | null {
   if (item.kind !== InboxKind.Question) return null;
-  return DECISION_CATEGORIES.includes(item.category)
-    ? { scope: KnowledgeScope.Project, area: null }
-    : null;
+  return DECISION_CATEGORIES.includes(item.category) ? PROJECT_DECISION : null;
 }
 
 const valueOf = (r: DecisionRecording): string =>
@@ -48,7 +49,7 @@ export function RecordDecision({
         label="Record as a Decision"
         checked={value !== null}
         onChange={(e) => {
-          onChange(e.currentTarget.checked ? { scope: KnowledgeScope.Project, area: null } : null);
+          onChange(e.currentTarget.checked ? PROJECT_DECISION : null);
         }}
       />
       {value !== null ? (
