@@ -1,6 +1,6 @@
 import { ConversationItemDto, mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { conversationRows } from './conversation-rows';
+import { collapseWork, conversationRows, rowHolding } from './conversation-rows';
 import { itemEntries } from './item-entries';
 import type { LiveItems } from './live-items';
 
@@ -51,10 +51,11 @@ describe('conversation rows', () => {
         { kind: 'tool_call', call: item.call, output: '', outputOffset: 0 },
       ]),
     );
+    const grep = stored('toolu_grep', 'Grep', 'toolu_inner');
     const saved = [
       stored('toolu_bash', 'Bash', 'toolu_agent'),
       stored('toolu_inner', 'Agent', 'toolu_agent'),
-      stored('toolu_grep', 'Grep', 'toolu_inner'),
+      grep,
       stored('toolu_back', 'SubagentHandback', 'toolu_agent'),
     ];
     const rows = conversationRows(
@@ -73,5 +74,10 @@ describe('conversation rows', () => {
           : row.kind,
       ),
     ).toEqual([{ call: 'toolu_agent', nested: ['toolu_bash', 'toolu_inner', 'toolu_grep'] }]);
+    // Find reaches a call inside: the run of work and the subagent's row both open.
+    expect(rowHolding(collapseWork(rows), grep.id)?.openIds).toEqual([
+      `work:${running.id}`,
+      'toolu_agent',
+    ]);
   });
 });

@@ -188,10 +188,12 @@ describe('mapSdkMessage', () => {
     const state = mapping(['msg_1']);
     const calls = (events: ReturnType<typeof mapSdkMessage>) =>
       events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
-    mapSdkMessage(
+    // An agent call may name no type; it is a subagent all the same, so its calls have a row to sit under.
+    const launched = mapSdkMessage(
       assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, 'agent_1')]),
       state,
     );
+    expect(calls(launched)).toMatchObject([{ kind: 'subagent', agent: 'general-purpose' }]);
     const inside = toolUseBlock('Bash', { command: 'pnpm test' }, 'bash_1');
     mapSdkMessage(assistantMessage([inside], undefined, 'msg_2', 'agent_1'), state);
     // A background agent's own call returns at once; its subagent works on.

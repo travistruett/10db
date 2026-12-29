@@ -82,7 +82,8 @@ const ReadInput = z.looseObject({
 });
 const SearchInput = z.looseObject({ pattern: Text, path: Path.optional() });
 const SubagentInput = z.looseObject({
-  subagent_type: z.string().min(1),
+  // Claude Code lets an agent call name no type, and starts this one then.
+  subagent_type: z.string().min(1).default('general-purpose'),
   prompt: Text,
   model: z.string().min(1).optional(),
 });

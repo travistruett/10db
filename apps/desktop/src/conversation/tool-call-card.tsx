@@ -1,6 +1,7 @@
 import type { ToolCallView } from '@10db/contracts';
 import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { groupKey } from './conversation-rows';
 import type { ToolEntry } from './entry';
 import {
   CommandBody,
@@ -220,9 +221,6 @@ function CallRow({
 
 /** Marks a call inside a group or under a subagent with its entry's id, so find paints that call's own text. */
 export const ENTRY_ATTRIBUTE = 'data-entry-id';
-
-/** A group's key in the row state, apart from its first call's own. */
-export const groupKey = (entries: readonly ToolEntry[]): string => `${entries[0]?.id ?? ''}\0group`;
 
 /** A folded run of reads and searches; opened, one call per line. */
 export function ToolGroupRow({ entries }: { readonly entries: readonly ToolEntry[] }) {
