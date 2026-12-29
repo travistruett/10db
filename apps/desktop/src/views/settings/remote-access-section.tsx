@@ -328,6 +328,61 @@ function PortControl({
   );
 }
 
+/** The port project previews open on, which changes on its own: 10db's address and what is paired stay as they are. */
+function PagesPortControl({ status }: { readonly status: SharingStatusDto }) {
+  const set = useSetSharing();
+  const { port: current, error } = status.pages;
+  const [port, setPort] = useState<number | null>(current);
+  const usable = port !== null && port >= PORT_MIN && port <= PORT_MAX;
+  return (
+    <Stack gap={4}>
+      <Text size="sm">{`Project previews on port ${String(current)}, tailnet only`}</Text>
+      {error === null ? null : (
+        <>
+          <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>
+            {error}
+          </Text>
+          <Text size="xs" c="dimmed">
+            10db itself is still shared.
+          </Text>
+        </>
+      )}
+      <Group gap="sm" align="flex-end">
+        <NumberInput
+          label="Preview Port"
+          size="xs"
+          w={110}
+          min={PORT_MIN}
+          max={PORT_MAX}
+          clampBehavior="none"
+          hideControls
+          allowDecimal={false}
+          value={port ?? ''}
+          onChange={(value) => {
+            setPort(typeof value === 'number' ? value : null);
+          }}
+        />
+        <Button
+          size="xs"
+          variant="default"
+          disabled={!usable || port === current}
+          loading={set.isPending}
+          onClick={() => {
+            if (port !== null) set.mutate({ enabled: true, pagesPort: port });
+          }}
+        >
+          Change Port
+        </Button>
+      </Group>
+      {set.isError ? (
+        <Text size="xs" c="red">
+          {set.error.message}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}
+
 function StopSharing() {
   const set = useSetSharing();
   return (
@@ -418,6 +473,7 @@ function ReadyView({ status }: { readonly status: SharingStatusDto }) {
                 Not Funnel: nothing outside your tailnet can reach it.
               </Text>
               <PortControl status={status} action="Change Port" disabled={false} />
+              <PagesPortControl key={status.pages.port} status={status} />
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>

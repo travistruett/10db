@@ -6,6 +6,7 @@ import {
   SCREEN_READ_HEADER,
   ScreenRenderRequest,
   SharingState,
+  SharingStepStatus,
   TicketScope,
   WINDOW_READS,
   mintId,
@@ -102,6 +103,7 @@ beforeEach(() => {
       url: PHONE,
       portHolder: null,
       steps: [],
+      pages: { port: SHARE_PORT + 1, status: SharingStepStatus.Ok, error: null },
       stayReachable: false,
     }),
     tailnetName: (ip) => {
@@ -162,6 +164,7 @@ beforeEach(() => {
           cli: () => null,
           run: () => () => Promise.reject(new Error('no tailscale')),
           listen: () => Promise.resolve({ ok: false, holder: null }),
+          listenPages: () => Promise.resolve({ ok: false, holder: null }),
           sockets,
           mainPort: () => MAIN_PORT,
         }),

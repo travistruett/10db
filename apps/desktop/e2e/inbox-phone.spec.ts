@@ -20,6 +20,7 @@ import { Tasks } from './session-fixtures';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { fakeTauriShell, type TauriCall } from './tauri-window';
+import { startLiveApp } from './live-app';
 import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
 // Core flow 3: a card is answered from a phone paired through the share listener: a stand-in for
@@ -63,6 +64,7 @@ interface LaptopWindow {
 }
 
 let sharePort: number | undefined;
+let pagesPort: number | undefined;
 let standIn: TlsStandIn | undefined;
 let browser: Browser | undefined;
 let phone: BrowserContext | undefined;
@@ -162,12 +164,13 @@ test("a phone pairs from the bar's Remote access card", async ({ page, request }
 
   // Sharing on, as the Remote Access page does: the name's certificate asked for, then Share.
   sharePort = await freeLoopbackPort();
+  pagesPort = await freeLoopbackPort();
   expect((await request.post(`${daemonUrl}/sharing/certificate`, { headers: auth })).ok()).toBe(
     true,
   );
   const shared = await request.put(`${daemonUrl}/sharing`, {
     headers: auth,
-    data: { enabled: true, port: sharePort },
+    data: { enabled: true, port: sharePort, pagesPort },
   });
   expect(shared.ok()).toBe(true);
   await expect
@@ -364,6 +367,47 @@ test('the phone chats in a project it picks, plans there and files a task', asyn
   await newTask.getByRole('button', { name: 'Create Task' }).click();
   await expect(newTask).toBeHidden();
   await expect.poll(taskTitles).toContain('Say which fonts we use');
+});
+
+test("the phone opens a project's own app, its live reload included, by a link that works once", async ({
+  request,
+}) => {
+  const phoneContext = made(phone, 'the phone');
+  const app = await startLiveApp();
+  const pagesStandIn = await startTlsStandIn({
+    fqdn,
+    sharePort: made(pagesPort, 'the pages port'),
+    login: 'e2e@example.com',
+  });
+  try {
+    const saved = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: auth,
+      data: { appUrl: app.url },
+    });
+    expect(saved.ok()).toBe(true);
+    const opened = await request.post(`${daemonUrl}/projects/${projectId}/preview/session`, {
+      headers: auth,
+      data: { route: '/a%20page' },
+    });
+    expect(opened.ok()).toBe(true);
+    // The browser reaches the stand-in's port, as it does for 10db itself.
+    const link = new URL(z.object({ url: z.string() }).parse(await opened.json()).url);
+    expect(link.host).toBe(`${fqdn}:${String(pagesPort)}`);
+    link.port = String(pagesStandIn.port);
+
+    const preview = await phoneContext.newPage();
+    await preview.goto(link.href);
+    await expect(preview.getByRole('heading', { name: 'The app at /a%20page' })).toBeVisible();
+    await expect(preview.getByText('Live reload is on')).toBeVisible();
+    await preview.goto(link.href);
+    await expect(
+      preview.getByRole('heading', { name: 'Open this page from 10db again' }),
+    ).toBeVisible();
+    await preview.close();
+  } finally {
+    await pagesStandIn.close();
+    await app.close();
+  }
 });
 
 test("the phone changes the Mac's own settings, and is told where to sign in to Cloudflare", async ({

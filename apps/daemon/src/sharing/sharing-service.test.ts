@@ -12,12 +12,35 @@ import type { CliResult, TailscaleRun } from './tailscale-cli';
 
 const FQDN = 'mac.tail1234.ts.net';
 const PORT = 4319;
+const PAGES_PORT = 4320;
 const KEY = `${FQDN}:${String(PORT)}`;
 
-const TENDB_SERVE = {
-  TCP: { [String(PORT)]: { HTTPS: true } },
-  Web: { [KEY]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${String(PORT)}` } } } },
-};
+interface Serve {
+  readonly TCP?: Readonly<Record<string, unknown>>;
+  readonly Web?: Readonly<Record<string, unknown>>;
+  readonly AllowFunnel?: Readonly<Record<string, boolean>>;
+}
+/** What `tailscale serve` reports for one port served to the same port on this Mac. */
+const served = (port: number) => ({
+  TCP: { [String(port)]: { HTTPS: true } },
+  Web: {
+    [`${FQDN}:${String(port)}`]: {
+      Handlers: { '/': { Proxy: `http://127.0.0.1:${String(port)}` } },
+    },
+  },
+});
+const without = (record: Readonly<Record<string, unknown>> | undefined, key: string) =>
+  Object.fromEntries(Object.entries(record ?? {}).filter(([name]) => name !== key));
+const portOf = (flag: string | undefined): number => Number(flag?.replace('--https=', ''));
+
+const together = (one: Serve, other: Serve): Serve => ({
+  TCP: { ...one.TCP, ...other.TCP },
+  Web: { ...one.Web, ...other.Web },
+});
+
+const TENDB_SERVE = served(PORT);
+/** Both ports, as a share leaves them. */
+const SHARED = together(TENDB_SERVE, served(PAGES_PORT));
 const ELSEWHERE_SERVE = {
   TCP: { [String(PORT)]: { HTTPS: true } },
   Web: { [KEY]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } },
@@ -39,7 +62,9 @@ let state: StateStore;
 let closeStore: () => void;
 let order: string[];
 let calls: string[];
-let serveJson: unknown;
+let serveJson: Serve;
+/** What holds the pages port; null when it is free. */
+let pagesHolder: string | null;
 let listenCalls: number;
 let failUnserve: boolean;
 let clock: ManualClock;
@@ -55,15 +80,19 @@ const run: TailscaleRun = (args) => {
   if (line === 'status --json') return Promise.resolve(ok(JSON.stringify(TAILSCALE_STATUS)));
   if (line === 'serve status --json') return Promise.resolve(ok(JSON.stringify(serveJson)));
   if (args[0] === 'serve' && args[1] === '--bg') {
-    serveJson = TENDB_SERVE;
+    serveJson = together(serveJson, served(portOf(args[2])));
     return Promise.resolve(ok());
   }
   if (args[0] === 'serve' && args[2] === 'off') {
-    order.push('unserve');
+    const port = portOf(args[1]);
+    order.push(port === PORT ? 'unserve' : 'unserve pages');
     if (failUnserve) {
       return Promise.resolve({ code: 1, stdout: '', stderr: 'boom', timedOut: false });
     }
-    serveJson = {};
+    serveJson = {
+      TCP: without(serveJson.TCP, String(port)),
+      Web: without(serveJson.Web, `${FQDN}:${String(port)}`),
+    };
     return Promise.resolve(ok());
   }
   return Promise.resolve(ok());
@@ -101,6 +130,21 @@ function make(cli: string | null = '/usr/local/bin/tailscale') {
     cli: () => cliPath,
     run: () => run,
     listen,
+    listenPages: (port) =>
+      Promise.resolve(
+        pagesHolder !== null
+          ? { ok: false, holder: pagesHolder }
+          : {
+              ok: true,
+              listener: {
+                port,
+                close: () => {
+                  order.push('close pages');
+                  return Promise.resolve();
+                },
+              },
+            },
+      ),
     sockets,
     mainPort: () => 4318,
   });
@@ -122,6 +166,7 @@ beforeEach(() => {
   serveJson = {};
   listenCalls = 0;
   failUnserve = false;
+  pagesHolder = null;
   clock = new ManualClock();
 });
 afterEach(() => {
@@ -143,7 +188,8 @@ describe('the sharing service', () => {
     expect(calls).toContain(`serve --bg --https=${String(PORT)} http://127.0.0.1:${String(PORT)}`);
 
     await service.stop();
-    expect(order).toEqual(['unserve', 'closeListener', 'close']);
+    expect(order).toEqual(['unserve pages', 'close pages', 'unserve', 'closeListener', 'close']);
+    expect(serveJson).toEqual({ TCP: {}, Web: {} });
   });
 
   it('never removes a mapping that points elsewhere', async () => {
@@ -189,14 +235,14 @@ describe('the sharing service', () => {
     await first.set({ enabled: true, port: PORT });
     failUnserve = true;
     await first.set({ enabled: false });
-    expect(serveJson).toEqual(TENDB_SERVE);
-    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT]);
+    expect(serveJson).toEqual(SHARED);
+    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PAGES_PORT, PORT]);
     await first.stop();
-    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT]);
+    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PAGES_PORT, PORT]);
     failUnserve = false;
 
     await make().start();
-    expect(serveJson).toEqual({});
+    expect(serveJson).toEqual({ TCP: {}, Web: {} });
     expect(getAppSetting(state.db, 'sharing.unserveOwed')).toBeUndefined();
   });
 
@@ -205,7 +251,7 @@ describe('the sharing service', () => {
     await service.requestCertificate();
     await service.set({ enabled: true, port: PORT });
     failUnserve = true;
-    await service.set({ enabled: true, port: PORT + 1 });
+    await service.set({ enabled: true, port: PORT + 2 });
     expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT]);
   });
 
@@ -216,7 +262,7 @@ describe('the sharing service', () => {
     serveJson = {};
     const again = await service.set({ enabled: true, port: PORT });
     expect(again.state).toBe('ready');
-    expect(serveJson).toEqual(TENDB_SERVE);
+    expect(serveJson).toEqual(SHARED);
     expect(listenCalls).toBe(1);
   });
 
@@ -257,5 +303,64 @@ describe('the sharing service', () => {
       { timeout: 20_000 },
     );
     expect(service.status().steps).toEqual([]);
+  });
+
+  it('stays reachable when the pages port is held, and takes the port once it is free', async () => {
+    const service = make();
+    await service.requestCertificate();
+    pagesHolder = 'node';
+
+    const shared = await service.set({ enabled: true, port: PORT });
+    expect(shared.state).toBe(SharingState.Ready);
+    expect(shared.pages.error).toBe(`Port ${String(PAGES_PORT)} is held by node`);
+    expect(service.pagesUrl()).toBeNull();
+    expect(serveJson).toEqual(TENDB_SERVE);
+
+    pagesHolder = null;
+    const again = await service.set({ enabled: true, port: PORT });
+    expect(again.pages.error).toBeNull();
+    expect(service.pagesUrl()).toBe(`https://${FQDN}:${String(PAGES_PORT)}`);
+    expect(serveJson).toEqual(SHARED);
+    // The share itself was never closed to do it.
+    expect(order).toEqual([]);
+  });
+
+  it('leaves a mapping it did not make on the pages port, even one shaped like its own', async () => {
+    serveJson = served(PAGES_PORT);
+    const service = make();
+    await service.requestCertificate();
+    const shared = await service.set({ enabled: true, port: PORT });
+    expect(shared.state).toBe(SharingState.Ready);
+    expect(shared.pages.error).toMatch(/already served/);
+
+    await service.set({ enabled: false });
+    expect(serveJson).toEqual(served(PAGES_PORT));
+    expect(order).not.toContain('unserve pages');
+  });
+
+  it('takes back its own pages mapping after it was killed while sharing', async () => {
+    const killed = make();
+    await killed.requestCertificate();
+    await killed.set({ enabled: true, port: PORT });
+
+    const next = make();
+    await next.start();
+    expect(next.status().pages.error).toBeNull();
+    await next.stop();
+    expect(serveJson).toEqual({ TCP: {}, Web: {} });
+  });
+
+  it('moves the pages port without closing the share', async () => {
+    const service = make();
+    await service.requestCertificate();
+    await service.set({ enabled: true, port: PORT });
+
+    const moved = await service.set({ enabled: true, pagesPort: PAGES_PORT + 1 });
+    expect(moved.pages).toMatchObject({ port: PAGES_PORT + 1, error: null });
+    expect(serveJson).toEqual(together(TENDB_SERVE, served(PAGES_PORT + 1)));
+    expect(order).toEqual(['unserve pages', 'close pages']);
+
+    await expect(service.set({ enabled: true, pagesPort: PORT })).rejects.toThrow(/shared on/);
+    await expect(service.set({ enabled: true, port: PAGES_PORT + 1 })).rejects.toThrow(/pages use/);
   });
 });

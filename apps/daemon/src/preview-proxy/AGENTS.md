@@ -5,9 +5,9 @@ proxy"). Used by the preview listener only. The guest door shares none of it, an
 `pictures/app-proxy.ts`, which is the pictures browser's forward proxy.
 
 Built: the pure rules and the HTTP and WebSocket streaming (`proxyHttp`, `proxyUpgrade`), which take the app's URL,
-the picker's script URL (web sessions only) and, for a socket, its owner and the device `SocketRegistry`. Designed,
-not yet built: the preview listener calling them (its session says web or shell and gives the app's URL; each GET
-route it adds is classified in `screens/render-access.ts` and `dev-ui-access.ts`).
+the picker's script URL (web sessions only), the page to show while nothing answers and, for a socket, its owner and
+where it is kept. `preview-listener/` calls them. Designed, not yet built: a web session, which would give the picker's
+URL.
 
 - `proxy-http.ts`: judges the raw request path (a URL parser would fold a `..` away first), streams the body both
   ways, and reads a web session's `text/html` page whole to add the picker tag, asking the app for an unencoded
@@ -27,10 +27,10 @@ route it adds is classified in `screens/render-access.ts` and `dev-ui-access.ts`
 - `inject-picker.ts`: the picker's script tag as the first child of `<head>` for a web session (a shell session's
   page is passed through untouched), with the page's nonce from its CSP header or its first nonced script.
 
-`index.ts` is a knip entry in `knip.json` while the preview listener does not yet import it; drop that entry
-once the listener does.
+## By hand
 
-## By hand (not yet done)
+Done on 2026-12-29, in Chromium behind a TLS stand-in for `serve`: two plain Vite projects load with no change to their
+config, and an edit arrives over HMR's socket. Not yet done:
 
 A real Vite app with a linked workspace package and a real Next app load through `tailscale serve` and the proxy
 with no change to either project's config, and HMR's socket holds. Record the run here when it is made.

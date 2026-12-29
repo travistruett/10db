@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-25
 - **Amends:** `decisions/2026-10-29-dev-ui-over-the-factory.md`
+- **Amended by:** `decisions/2026-12-29-a-projects-app-answers-the-tailnet-on-a-port-of-its-own.md`, a second port on the tailnet
 
 ## Decision
 

@@ -1,0 +1,31 @@
+# preview-listener
+
+What a paired phone or another Mac opens a project's app through, on its own tailnet port (`PAGES_PORT_DEFAULT`), apart
+from the share listener's. `sharing/pages-share.ts` opens and closes it.
+
+- **It is its own Hono app and is never mounted on the API's.** `api/credential.ts`, `api/app.ts`'s CORS and
+  `api/request-guards.ts` take any listener that is not Share for Main, so an API app on this port would answer as the
+  main one does. Only `GET /__10db/open` and `POST /__10db/enter` are 10db's here; every other path is the project's
+  app, its own `/health`, `/app` or `/events/stream` included.
+- **`admit.ts` is the one judge, for a page and a WebSocket alike.** Node hands an upgrade to a different event, which
+  no Hono middleware sees, so a check added to `app.ts` alone would leave sockets open.
+- **The cookie names its project** (`<projectId>.<secret>`) and outlives the session by far. The next open reads it to
+  tell whose cookies and storage the browser still holds, which after a restart of 10db nothing else could say. It
+  opens nothing by itself.
+- **`enter` never clears site data and never redirects to `open`**, so a browser that drops the cookies ends at a 401,
+  not in a loop.
+- **A session is a socket on the `SocketRegistry`** (listener Preview, the opening device's id), so `closeDevice` on a
+  revoke and `closeListener` on a stop end it with the calls that close a device's streams. A session this Mac's own
+  window opened has `deviceId: null`, which no revoke closes.
+- **`locationOf` encodes only what a header can't hold.** The route is a URL's path already: encoding the whole of it
+  turns `%20` into `%2520`, and normalising it with `new URL()` can turn a path into `//host`.
+- **Looking keeps the app up.** Each request, and each minute a socket stays open, renews the preview's own hold
+  (`keep-up.ts`), which starts the app when nothing answers. The browser gets a page that asks again meanwhile.
+
+Nothing in the UI opens a session yet; `POST /projects/:projectId/preview/session` answers the address to open.
+
+## By hand (not yet done)
+
+Whether Safari honours `Clear-Site-Data` on the open answer _and_ keeps the cookies the next answer sets. On a Mac and an
+iPhone: open one project twice in one browser, then a second, and confirm the page lands signed in with no loop. If
+Safari ignores the header, only a stale cookie or stored value of the first project's app could remain.

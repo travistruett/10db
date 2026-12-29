@@ -22,6 +22,10 @@ export interface SharingService {
   power(): Promise<PowerFactsDto>;
   /** For the share listener; null until sharing is Ready with a known name. */
   allowlists(): ListenerAllowlists | null;
+  /** For the preview listener's own guards; null while it is not listening. */
+  pagesAllowlists(): ListenerAllowlists | null;
+  /** `https://<name>:<pages port>`, where a preview session opens; null unless the pages port is shared. */
+  pagesUrl(): string | null;
   hostLogin(): string | null;
   /** At daemon start; never throws. */
   start(): Promise<void>;

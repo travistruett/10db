@@ -110,6 +110,17 @@ export function shareRefusal(port: number, mainPort: number): string | null {
   return null;
 }
 
+/** A sentence saying why the pages port is refused: Share's own rules, and the share port itself. */
+export function pagesRefusal(
+  pagesPort: number,
+  sharePort: number,
+  mainPort: number,
+): string | null {
+  if (pagesPort === sharePort)
+    return `Port ${String(pagesPort)} is the one 10db itself is shared on. Pick another for pages.`;
+  return shareRefusal(pagesPort, mainPort);
+}
+
 export function serveArgs(port: number): readonly string[] {
   return ['serve', '--bg', `--https=${String(port)}`, `http://127.0.0.1:${String(port)}`];
 }

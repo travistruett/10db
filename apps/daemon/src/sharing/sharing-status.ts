@@ -24,6 +24,12 @@ export interface SharingStatusInput {
   readonly pausedReason: string | null;
   readonly portHolder: string | null;
   readonly stayReachable: boolean;
+  /** The pages port as `pages-share.ts` has it; `problem` is why it isn't shared. */
+  readonly pages: {
+    readonly port: number;
+    readonly listening: boolean;
+    readonly problem: string | null;
+  };
 }
 
 /** The Remote Access checklist and the state it adds up to; pure. */
@@ -99,6 +105,13 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
     : prerequisitesOk
       ? SharingState.Off
       : SharingState.SettingUp;
+  const { pages } = input;
+  // Nothing about the pages port enters `steps` or `state`: it may fail while 10db itself stays reachable.
+  const pagesMapped =
+    pages.listening &&
+    input.serve !== null &&
+    fqdn !== null &&
+    isTendbMapping(input.serve, fqdn, pages.port);
   return {
     state,
     enabled,
@@ -110,6 +123,14 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
     url: state === SharingState.Ready && fqdn !== null ? `https://${fqdn}:${String(port)}` : null,
     portHolder: input.portHolder,
     steps,
+    pages: {
+      port: pages.port,
+      ...(state !== SharingState.Ready
+        ? { status: SharingStepStatus.Todo, error: null }
+        : pagesMapped && pages.problem === null
+          ? { status: SharingStepStatus.Ok, error: null }
+          : { status: SharingStepStatus.Failed, error: pages.problem ?? 'Not shared yet' }),
+    },
     stayReachable: input.stayReachable,
   };
 }

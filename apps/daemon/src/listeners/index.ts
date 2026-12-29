@@ -1,8 +1,10 @@
 /**
- * The daemon's two listeners and what each lets in, kept apart from `api/` so the devices and sharing modules can
- * name a listener without importing the API's entry point (and through it the whole daemon).
+ * The daemon's listeners and what each lets in, kept apart from `api/` so the devices and sharing modules can
+ * name a listener without importing the API's entry point (and through it the whole daemon). Main and Share are
+ * the API's; Preview is served by an app of its own (`preview-listener/`) that mounts no API route, so the
+ * API's checks never see a request from it.
  */
-export const Listener = { Main: 'main', Share: 'share' } as const;
+export const Listener = { Main: 'main', Share: 'share', Preview: 'preview' } as const;
 export type Listener = (typeof Listener)[keyof typeof Listener];
 
 /**

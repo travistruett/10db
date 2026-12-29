@@ -12,6 +12,8 @@ export interface PreviewHttpInput {
    * A shell session leaves it out and its pages pass through untouched.
    */
   readonly pickerSrc?: string | undefined;
+  /** The page a browser gets in place of a plain 502 while nothing answers at `appUrl`. */
+  readonly noAnswer?: { readonly headers: Readonly<Record<string, string>>; readonly page: string };
 }
 
 /** The raw path of a request target, before a URL parser could fold a `..` away. `null` when it is not a path. */
@@ -108,6 +110,11 @@ export function proxyHttp(
     });
   });
   upstream.once('error', () => {
+    if (input.noAnswer !== undefined && !res.headersSent) {
+      res.writeHead(502, input.noAnswer.headers);
+      res.end(input.noAnswer.page);
+      return;
+    }
     plain(res, 502, 'The app did not answer');
   });
   res.once('close', () => {

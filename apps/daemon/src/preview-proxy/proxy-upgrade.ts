@@ -9,7 +9,7 @@ export interface PreviewUpgradeInput {
   readonly appUrl: string;
   /** Who holds the socket, so a revoked device's proxied sockets close with it. */
   readonly owner: TicketOwner;
-  readonly sockets: SocketRegistry;
+  readonly sockets: Pick<SocketRegistry, 'add'>;
 }
 
 /** A WebSocket close frame (opcode 8, no mask: a server's) carrying a status code and its reason. */
