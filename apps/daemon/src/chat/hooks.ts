@@ -6,6 +6,7 @@ import {
   BackgroundTaskKind,
   type BackgroundTaskDto,
   BrowserToolName,
+  ChatToolInputs,
   ChatToolName,
   FolderAsker,
   JudgeDecision,
@@ -85,6 +86,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import type { CommittedReader, ComposeServices } from '../folders';
+import type { RequiredChecks } from '../github';
 import { realPathOrNull } from '../guard';
 import { createHookJudge, createLimitNotes } from '../inbox';
 import type { Judge } from '../judge';
@@ -100,6 +102,7 @@ import {
   type FullAccessSettings,
   type SessionHandle,
   type ShapeToolRequest,
+  type ToolRequest,
 } from '../sessions';
 import {
   owedPlanningRules,
@@ -327,6 +330,12 @@ export interface ChatHooksDeps {
   readonly checkoutState: (checkout: string) => Promise<string>;
   /** The branch checked out in a folder; null when none is. */
   readonly currentBranch: (folder: string) => Promise<string | null>;
+  /** The checks of pull request `number` of the repository a folder's origin names, for a merge's card. */
+  readonly pullRequestChecks: (
+    folder: string,
+    number: number,
+    signal: AbortSignal,
+  ) => Promise<RequiredChecks | null>;
   /**
    * The sessions whose next start tells them they moved to a branch before their last change. The move adds a
    * chat; the start takes it, so it is said once and a restart drops it.
@@ -699,6 +708,22 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       accountId: launch.account.accountId,
       launchId: launch.model,
     });
+
+  /** Where the checks of the pull request a merge names stand, read from `folder`; undefined for any other call. */
+  const mergeChecks = async (
+    { toolName, input, signal }: ToolRequest,
+    folder: string,
+  ): Promise<RequiredChecks | null | undefined> => {
+    if (toolName !== `mcp__10db__${ChatToolName.MergePullRequest}`) return undefined;
+    const call = ChatToolInputs.merge_pull_request.safeParse(input).data;
+    if (call === undefined) return undefined;
+    try {
+      return await deps.pullRequestChecks(folder, call.number, signal);
+    } catch (error) {
+      log.warn({ err: error }, "a merge's card is raised without its pull request's checks");
+      return null;
+    }
+  };
 
   return {
     freshAtContextPct: CHAT_FRESH_AT_CONTEXT_PCT,
@@ -1383,9 +1408,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               (await askedPush.allows(req))
             )
               return { behavior: 'allow' };
-            // A card for a push or a pull request names the branch it leaves from, which the call doesn't.
+            // A card for a push or a pull request names the branch it leaves from, and a merge's card says
+            // where the checks stand: the call says neither.
             const branch = leavesFromABranch(req.toolName) ? await deps.currentBranch(root) : null;
-            return ready.canUseTool(branch === null ? req : { ...req, branch });
+            const checks = await mergeChecks(req, root);
+            return ready.canUseTool({
+              ...req,
+              ...(branch === null ? {} : { branch }),
+              ...(checks === undefined ? {} : { checks }),
+            });
           },
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {

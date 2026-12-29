@@ -854,6 +854,7 @@ export function createPermissionBroker(
     const own = ownToolWords(req.toolName, req.input, {
       branch: req.branch ?? null,
       base: getProject(deps.state.db, ctx.projectId).baseBranch,
+      checks: req.checks,
       taskTitle: (id) => titleOf(() => getTask(deps.state.db, id)),
       cardTitle: (id) => titleOf(() => getInboxItem(deps.state.db, id)),
     });
