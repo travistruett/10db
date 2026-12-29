@@ -1,14 +1,27 @@
 import { ConversationState, WorkPlace, type ChatDto, type ConversationDto } from '@10db/contracts';
-import { ActionIcon, Alert, Button, HoverCard, List, Popover, Stack, Text } from '@mantine/core';
-import { IconShield, IconShieldOff } from '@tabler/icons-react';
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Group,
+  HoverCard,
+  List,
+  Popover,
+  Stack,
+  Text,
+} from '@mantine/core';
+import { IconChevronDown, IconShield, IconShieldOff } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
 import { useFrameSlots } from '../../shell/frame-slots';
+import classes from './full-access.module.css';
 import { HooksOffNote } from './hooks-off-note';
 
 /**
- * A chat's access as a header toggle: a dim shield while sandboxed, a muted-orange shield-off with Full access, both
- * subtle (no fill). One click flips it (`PATCH /chats/:chatId`, builder only); its hover card says what each side means.
+ * A chat's access: a dim shield while sandboxed, a muted-orange shield-off with Full access, both subtle (no fill).
+ * In a session it is a chip in the composer beside the model, which opens a card saying what each side means with the
+ * button that flips it (`PATCH /chats/:chatId`, builder only). `compact` is Radar's header, with no room for words: an
+ * icon one click flips, with the same card on hover.
  * Nothing shows once the work moved to a task or the chat is in the terminal. A change during a turn is accepted and
  * shown at once, marked as starting with the next message (`fullAccessPending`); the running turn keeps its access.
  * The daemon refuses a change while the work moves, so the control says so and does nothing until then.
@@ -21,9 +34,9 @@ export function ChatAccessControl({
 }: {
   readonly chat: ChatDto;
   readonly conversation: ConversationDto;
-  /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`AccessRefusal`). */
+  /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`HeaderRefusal` in a header). */
   readonly onFailed: (message: string | null) => void;
-  /** The size of a header's close button (Radar's) rather than the title row's icons. */
+  /** Radar's header: an icon the size of its close button, rather than the composer's chip. */
   readonly compact?: boolean;
 }) {
   const { listFirst } = useFrameSlots();
@@ -42,7 +55,10 @@ export function ChatAccessControl({
   const on = chat.fullAccess;
   const waiting = chat.work?.place === WorkPlace.Moving ? 'Wait for the move to finish.' : null;
   const agent = conversation.capabilities.label;
-  const icon = compact ? 14 : 16;
+  const word = on ? 'Full Access' : 'Sandboxed';
+  const icon = 14;
+  // A finger has no hover to read the card by, so a phone's Radar header opens it on a tap as the chip does.
+  const opensCard = !compact || listFirst;
   const flip = (): void => {
     if (waiting !== null) return;
     onFailed(null);
@@ -63,7 +79,7 @@ export function ChatAccessControl({
   const explained = (
     <Stack gap={6}>
       <Text size="sm" fw={500}>
-        {on ? 'Full Access' : 'Sandboxed'}
+        {word}
       </Text>
       <Text size="xs">
         {on
@@ -81,7 +97,7 @@ export function ChatAccessControl({
       {on ? null : <HooksOffNote projectId={chat.projectId} />}
       <Text size="xs" c="dimmed">
         {on
-          ? `It still asks before a force push, a production deploy or deleting files it didn’t make.${listFirst ? '' : ' Click to sandbox it again.'}`
+          ? `It still asks before a force push, a production deploy or deleting files it didn’t make.${opensCard ? '' : ' Click to sandbox it again.'}`
           : 'Board tasks are never affected. It starts with your next message.'}
       </Text>
       {chat.fullAccessPending ? (
@@ -97,22 +113,44 @@ export function ChatAccessControl({
       )}
     </Stack>
   );
-  // A finger has no hover to read the card by, so there the shield opens it and a button in it makes the change.
-  if (listFirst)
+  if (opensCard) {
+    const target = {
+      variant: 'subtle',
+      color: on ? 'orange.4' : 'gray',
+      onClick: () => {
+        setCarded((was) => !was);
+      },
+    } as const;
     return (
-      <Popover width={300} position="bottom-end" withArrow opened={carded} onChange={setCarded}>
+      <Popover
+        width={300}
+        position={compact ? 'bottom-end' : 'top-start'}
+        withArrow
+        opened={carded}
+        onChange={setCarded}
+        // Esc then closes the card, which holds the focus, rather than reach the composer.
+        trapFocus
+        returnFocus
+      >
         <Popover.Target>
-          <ActionIcon
-            variant="subtle"
-            color={on ? 'orange.4' : 'gray'}
-            aria-label="Full access"
-            aria-expanded={carded}
-            onClick={() => {
-              setCarded((was) => !was);
-            }}
-          >
-            {shield}
-          </ActionIcon>
+          {compact ? (
+            <ActionIcon {...target} aria-label="Full access">
+              {shield}
+            </ActionIcon>
+          ) : (
+            <Button
+              {...target}
+              size="compact-sm"
+              aria-label={`Access: ${word}`}
+              style={{ flex: 'none' }}
+            >
+              <Group gap={6} wrap="nowrap">
+                {shield}
+                <span className={classes['word']}>{word}</span>
+                <IconChevronDown size={12} stroke={1.5} className={classes['word']} />
+              </Group>
+            </Button>
+          )}
         </Popover.Target>
         <Popover.Dropdown>
           {explained}
@@ -131,6 +169,7 @@ export function ChatAccessControl({
         </Popover.Dropdown>
       </Popover>
     );
+  }
   return (
     <HoverCard
       key={card}
@@ -146,7 +185,7 @@ export function ChatAccessControl({
         <ActionIcon
           variant="subtle"
           color={on ? 'orange.4' : 'gray'}
-          {...(compact ? { size: 'sm' } : {})}
+          size="sm"
           aria-label="Full access"
           aria-pressed={on}
           // Not `disabled`: the card must still open to say why.
@@ -165,8 +204,8 @@ export function ChatAccessControl({
   );
 }
 
-/** The daemon's refusal of an access change, a dismissible red alert under the header that asked. */
-export function AccessRefusal({
+/** What the daemon refused from a header (access in Radar's, a rename in a session's), a dismissible red alert in it. */
+export function HeaderRefusal({
   message,
   onClose,
 }: {

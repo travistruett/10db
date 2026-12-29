@@ -19,7 +19,7 @@ import { refuseOwnBranch } from './git-names';
 import { checkoutElsewhereWords, conflictWords } from './next-git-step';
 import type { ChatWorkService } from './work-service';
 
-// The git steps the title row runs (sessions spec §4.6): a daemon route each, with no warm session and no turn.
+// The git steps the strip runs (sessions spec §4.6): a daemon route each, with no warm session and no turn.
 // Each one acts on the session's own root: a branch session's worktree takes no hold, a Here session's checkout is
 // reserved for the step (or refused at once when something has it), and a second click on a step already running
 // is that step's answer.

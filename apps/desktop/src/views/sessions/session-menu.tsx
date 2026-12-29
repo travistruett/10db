@@ -1,4 +1,4 @@
-import { Menu } from '@mantine/core';
+import { Menu, Text } from '@mantine/core';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { planToggleLabel } from './plan/plan-words';
 
@@ -34,7 +34,14 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
         <Menu.Item onClick={actions.onNest}>New Nested Session</Menu.Item>
       )}
       {actions.onTogglePlan === undefined ? null : (
-        <Menu.Item onClick={actions.onTogglePlan}>
+        <Menu.Item
+          onClick={actions.onTogglePlan}
+          rightSection={
+            <Text size="xs" c="dimmed">
+              ⇧Tab
+            </Text>
+          }
+        >
           {planToggleLabel(actions.planOpen === true)}
         </Menu.Item>
       )}

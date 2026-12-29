@@ -106,7 +106,7 @@ export interface SessionRowProps {
 }
 
 /**
- * One 32 px row of the panel: its title and one state mark (where the session works is its title row's line). Hovered, × takes the mark's
+ * One 32 px row of the panel: its title and one state mark (where the session works is its strip's line). Hovered, × takes the mark's
  * place; the mark alone tells a state, by its shape as well as its colour.
  */
 export function SessionRow({

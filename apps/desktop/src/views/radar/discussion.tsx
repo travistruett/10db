@@ -36,7 +36,7 @@ import {
 import { ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
 import { chatToolResult } from '../sessions/chat-entries';
-import { AccessRefusal, ChatAccessControl } from '../sessions/full-access';
+import { ChatAccessControl, HeaderRefusal } from '../sessions/full-access';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
@@ -175,7 +175,7 @@ export function DiscussionThread({
           </Group>
         </Group>
       </Box>
-      <AccessRefusal
+      <HeaderRefusal
         message={accessError}
         onClose={() => {
           setAccessError(null);
