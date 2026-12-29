@@ -962,7 +962,8 @@ export type AfterCommit = () => void;
 export interface Runner {
   launch(id: WorkstreamId, fence: number): void;
   stop(id: WorkstreamId, reason: StopReason): Promise<void>;
-  cancel(id: WorkstreamId): Promise<void>;
+  /** Ends the run Cancelled, recording `reason`; without one it says the builder did. */
+  cancel(id: WorkstreamId, reason?: string): Promise<void>;
   stopAccount(accountId: AccountId, reason: StopReason): Promise<void>;
   stopAll(reason: StopReason): Promise<void>;
   /**
@@ -2040,9 +2041,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     return getWorkstreamRow(db, id);
   }
 
+  /** Why a run being cancelled is, when it is not the builder's doing; read by the write that ends it. */
+  const cancelReasons = new Map<WorkstreamId, string>();
+
   function cancelNow(id: WorkstreamId, fence: number | null): void {
+    const reason = cancelReasons.get(id) ?? 'cancelled by the builder';
     opts.state.write((ctx) => {
-      cancelWorkstreamIn(ctx, id, fence, 'cancelled by the builder');
+      cancelWorkstreamIn(ctx, id, fence, reason);
     });
     opts.inbox.cancelForWorkstream(id);
   }
@@ -9970,9 +9975,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       await ctl.handle?.stop();
       await ctl.done;
     },
-    async cancel(id) {
-      if (active.has(id)) await runner.stop(id, 'cancelled');
-      else cancelNow(id, null);
+    async cancel(id, reason) {
+      if (reason !== undefined) cancelReasons.set(id, reason);
+      try {
+        if (active.has(id)) await runner.stop(id, 'cancelled');
+        else cancelNow(id, null);
+      } finally {
+        if (reason !== undefined) cancelReasons.delete(id);
+      }
     },
     async stopAccount(accountId, reason) {
       const matching = [...active.entries()].filter(([, c]) => c.accountId === accountId);

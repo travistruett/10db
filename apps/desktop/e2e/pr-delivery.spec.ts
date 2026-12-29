@@ -20,6 +20,7 @@ const Id = z.looseObject({ id: z.string() });
 
 const TITLE = 'Ship the widget notes';
 const FIX_TITLE = `Fix CI: build on ${TITLE}`;
+const COVERED_TITLE = 'Say who to ask about widgets';
 const ORIGIN_URL = 'git@github.com:acme/widgets.git';
 const PR_URL = 'https://github.com/acme/widgets/pull/1';
 // Each step waits on a lane or on the daemon's pull-request watch, which the daemon's events push to the page.
@@ -136,4 +137,22 @@ test('a task gets its acceptance criteria from its chat, is asked about, started
   await expect(done.getByRole('listitem', { name: TITLE, exact: true })).toBeVisible({
     timeout: STEP_MS,
   });
+
+  // Another task turns out to be in that pull request too: naming it marks the task done, and the drawer says so.
+  const covered = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: { title: COVERED_TITLE, acceptanceCriteria: [], areas: ['repo'] },
+  });
+  expect(covered.ok()).toBe(true);
+  await page
+    .getByTestId('task-card')
+    .filter({ has: page.getByText(COVERED_TITLE, { exact: true }) })
+    .click();
+  await drawer.getByRole('button', { name: 'Task menu' }).click();
+  await page.getByRole('menuitem', { name: 'Mark Done' }).click();
+  const marking = page.getByRole('dialog', { name: 'Mark Done' });
+  await marking.getByRole('textbox', { name: 'Pull Request URL' }).fill(PR_URL);
+  await marking.getByRole('button', { name: 'Mark Done' }).click();
+  await expect(now).toContainText('PR #1 did it');
+  await expect(now.locator(`a[href="${PR_URL}"]`)).toBeVisible();
 });

@@ -78,6 +78,7 @@ import { canRunNext } from './run-next';
 import { cardName, cardSummary, TaskCard } from './task-card';
 import {
   canCloseRun,
+  canReopen,
   canRetryRun,
   pullRequestClosed,
   pullRequestState,
@@ -522,7 +523,7 @@ function BoardColumns({
                         closeLine: closeFinishes ? finishNote(task) : closeNote(batch),
                       }
                     : {})}
-                  {...(task.status === TaskStatus.Done && pullRequestClosed(batch)
+                  {...(canReopen(task, batch)
                     ? {
                         onReopenTask: () => {
                           retry.reset();

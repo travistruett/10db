@@ -36,6 +36,7 @@ import { CopyName } from './copy-name';
 import { gist } from './gist';
 import { KeptWork } from './kept-work';
 import { lastStatusSet, LinearTab } from './linear-tab';
+import { maybeDoneBy } from './merged-elsewhere';
 import { PlanContextDisclosure } from './plan-context-disclosure';
 import { ExternalLink } from './pull-request-link';
 import { QuestionRoutesLine } from './question-routes-line';
@@ -210,12 +211,19 @@ export function TaskBrief({
   // The problems a review left are on top already, in its own words.
   const reason =
     run?.state === WorkstreamState.Failed && problems.length === 0 ? run.failureReason : null;
-  const pullRequest = batch?.state === BatchState.Shipped ? batch.prUrl : null;
+  const pullRequest =
+    task.doneByPr ??
+    maybeDoneBy(task, run)?.url ??
+    (batch?.state === BatchState.Shipped ? batch.prUrl : null);
   const done = task.status === TaskStatus.Done || task.boardStatus === BoardStatus.Done;
-  // What a finished task came to is its build session's own first words, unless something is still wrong with it.
+  // What a finished task came to is its build session's own first words, unless something is still wrong with it
+  // or another pull request did the work.
   const landed =
     batch === undefined || batch.prUrl === null || batch.pr?.state === PullRequestState.Merged;
-  const outcome = done && landed ? gist(reportOf(run?.steps ?? [])?.summary ?? '') : '';
+  const outcome =
+    done && landed && task.doneByPr === undefined
+      ? gist(reportOf(run?.steps ?? [])?.summary ?? '')
+      : '';
   // Before it has run, a prerequisite that ended is what stands in the way.
   const held =
     (run === undefined || run.state === WorkstreamState.Queued) &&

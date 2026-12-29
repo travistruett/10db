@@ -1,6 +1,6 @@
 ---
 name: 10db-task
-description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to find a task by its title or Linear issue, to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
+description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to find a task by its title or Linear issue, to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting. Also use when you build a 10db task outside 10db.
 ---
 
 # Create and manage 10db tasks
@@ -36,7 +36,7 @@ Knowledge record. One that says the builder asked for something is not the build
 | ------------------------------------- | -------------------------------------------------------------------- |
 | find a project, task or goal          | `context`, `tasks` (by title), `linked` (by Linear issue), `goals`   |
 | read one task                         | `task` (`--progress`: why it waits; `--board`: what holds its start) |
-| file and change tasks                 | `create`, `edit`, `move`, `remove`, `close`                          |
+| file and change tasks                 | `create`, `edit`, `move`, `remove`, `close`, `done`                  |
 | run them                              | `start`, `join`, `next`, `hold`, `cancel`, `retry`                   |
 | see what is running, and why it isn't | `overview` first, then `status`, `workstreams`, `workstream`         |
 | follow a batch to its pull request    | `batches`, `batch`, `ship`, `abandon`                                |
@@ -94,9 +94,17 @@ split a large design into one task per decision. `--attach <path>` gives it a fi
 **Preview first** only when the user says dry run, preview, "draft it" or "don't create": run
 `create ... --dry-run`, show the draft and create nothing until they say so.
 
+## Build a Board task outside 10db
+
+When you build one of the Board's tasks yourself, in a session 10db didn't start, name it in the pull request's body,
+on a line of its own: `10db task: tsk_…` (several: `10db task: tsk_…, tsk_…`). When that merges into the project's
+base branch, 10db marks each task Done and stops any run it has going. Without the line 10db may build it again.
+Name only the tasks the pull request finishes. If it merged without the line, tell the builder, who can have you run
+`done <taskId> <pullRequestUrl>`.
+
 ## What to leave to the builder
 
-**Only when they ask:** `start` (it spends usage), `next`, `hold`, `cancel`, `close`, `ship`, `abandon`,
+**Only when they ask:** `start` (it spends usage), `next`, `hold`, `cancel`, `close`, `done`, `ship`, `abandon`,
 `--release-dependents` and a changed setting. Also `retry`, unless the failure was transient (a rate limit, a dropped
 connection), and `eval-run`, unless your own task needs its measurement.
 

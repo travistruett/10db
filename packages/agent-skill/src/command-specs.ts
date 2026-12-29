@@ -317,6 +317,12 @@ export const SPECS = table({
     accepts: RELEASABLE,
     options: [RELEASE],
   },
+  done: {
+    args: '<taskId> <pullRequestUrl>',
+    effect: Effect.Action,
+    summary: 'mark an open task done by the merged pull request that did it',
+    accepts: TWO,
+  },
   cancel: {
     args: '<workstreamId>',
     effect: Effect.Action,

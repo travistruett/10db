@@ -108,7 +108,7 @@ async function pulling(
     notices: createAutoStartNotices({ state: engine.state }),
     joiningProblem: () => null,
     copyUnfit: (_project, task) => (task.title === knobs.unfit ? 'set a gate command first' : null),
-    linearGate,
+    gate: linearGate,
     start: (task) => {
       tried.push(task.title);
       if (knobs.refuse && task.title === 'Refused') throw new Error('the checkout has changes');

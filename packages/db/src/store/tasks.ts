@@ -121,6 +121,8 @@ export interface BoardStatusInput {
   readonly inPass?: boolean;
   /** The latest run failed and its batch shipped without its work: its pull request says nothing of it. */
   readonly leftOut?: boolean;
+  /** The task was done by a pull request of its own, outside its runs: their batch says nothing of it. */
+  readonly doneElsewhere?: boolean;
 }
 
 /**
@@ -138,7 +140,9 @@ export function deriveBoardStatus({
   pullRequest = null,
   inPass = false,
   leftOut = false,
+  doneElsewhere = false,
 }: BoardStatusInput): BoardStatus {
+  if (taskStatus === TaskStatus.Done && doneElsewhere) return BoardStatus.Done;
   const column =
     batchState === BatchState.Shipped && pullRequest?.url
       ? pullRequestColumn(pullRequest.state)
@@ -1093,7 +1097,8 @@ function writeTask(
 export function setTaskStatus(ctx: WriteContext, id: TaskId, status: TaskStatus): void {
   const result = ctx.tx
     .update(schema.tasks)
-    .set({ status, updatedAt: ctx.now })
+    // Work to do again is no longer done by the pull request that had done it.
+    .set({ status, updatedAt: ctx.now, ...(status === TaskStatus.Open ? { doneByPr: null } : {}) })
     .where(eq(schema.tasks.id, id))
     .run();
   if (result.changes === 0) throw new NotFoundError('task', id);
@@ -1304,6 +1309,8 @@ interface DoneRunFacts {
   readonly prState: PullRequestState | null;
   /** The batch's local copy journal row, when the batch is a separate copy. */
   readonly copy: BatchId | null;
+  /** The task's own `done_by_pr`. */
+  readonly doneByPr: string | null;
 }
 
 /**
@@ -1320,6 +1327,8 @@ function doneWorkLeftOf(
 ): DoneWorkLeft {
   if (run?.batchId == null || run.batchId === dependentBatchId || run.batchState === null)
     return { kind: 'landed' };
+  // Done by a pull request that merged: the work is on the base, whatever the task's own batch holds.
+  if (run.doneByPr !== null) return { kind: 'landed' };
   if (run.copy !== null)
     return run.batchState === BatchState.Shipped
       ? { kind: 'landed' }
@@ -1352,6 +1361,7 @@ function doneWorkLeft(
       prUrl: schema.batches.prUrl,
       prState: schema.batches.prState,
       copy: schema.localCopies.batchId,
+      doneByPr: schema.tasks.doneByPr,
     })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
@@ -1615,6 +1625,7 @@ const latestRunColumns = {
   batchWorktree: schema.batches.worktreePath,
   batchPassId: schema.batches.passId,
   delivery: schema.projects.delivery,
+  doneByPr: schema.tasks.doneByPr,
 };
 
 /** The reason each held run was last held with, read from its state changes in one query. */
@@ -1696,6 +1707,7 @@ function toTaskDto(
       : null,
     inPass,
     leftOut: latest !== undefined && leftOutOfPullRequest(latest),
+    doneElsewhere: row.doneByPr !== null,
   });
   // Every Blocked task has a run: it is that run, or its batch, that blocks it.
   const blocked =
@@ -1756,6 +1768,10 @@ function toTaskDto(
     workspaceMode: row.workspaceMode,
     placementReason: row.placementReason,
     status: row.status,
+    ...(row.doneByPr === null ? {} : { doneByPr: row.doneByPr }),
+    ...(row.maybeDoneBy === null || row.status !== TaskStatus.Open
+      ? {}
+      : { maybeDoneBy: row.maybeDoneBy }),
     boardOrder: row.boardOrder,
     boardColumnId: row.boardColumnId,
     dependsOn: [...dependsOn],
@@ -2105,6 +2121,7 @@ function taskWindowPlace(
       pullRequest: latest
         ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
         : null,
+      doneElsewhere: latest !== undefined && latest.doneByPr !== null,
     }) === BoardStatus.Done;
   return {
     id: row.id,
@@ -2436,20 +2453,21 @@ function leftByPass(db: DbReader, task: Pick<TaskDto, 'id' | 'status' | 'passId'
 }
 
 /**
- * Opens a finished task again after its pull request closed without merging, so it is planned work
- * once more: Ready, or Backlog while a dependency is unfinished, and the builder starts it afresh.
- * Its earlier run and batch stay as history. A task whose pull request is anything but closed is
- * refused.
+ * Opens a finished task again after its pull request closed without merging, or after a pull request
+ * 10db did not open was wrongly said to have done it, so it is planned work once more: Ready, or
+ * Backlog while a dependency is unfinished, and the builder starts it afresh. Its earlier run and
+ * batch stay as history. Any other task is refused.
  */
 export function reopenTask(ctx: WriteContext, id: TaskId): TaskDto {
   const task = getTask(ctx.tx, id);
-  if (task.status !== TaskStatus.Done || !pullRequestClosed(ctx.tx, id))
+  const reopenable = task.doneByPr !== undefined || pullRequestClosed(ctx.tx, id);
+  if (task.status !== TaskStatus.Done || !reopenable)
     throw new ConflictError(
-      `Task ${task.title} can be reopened only once its pull request closed without merging`,
+      `Task ${task.title} can be reopened only once its pull request closed without merging, or when another pull request marked it done`,
     );
   ctx.tx
     .update(schema.tasks)
-    .set({ status: TaskStatus.Open, updatedAt: ctx.now })
+    .set({ status: TaskStatus.Open, doneByPr: null, updatedAt: ctx.now })
     .where(eq(schema.tasks.id, id))
     .run();
   ctx.emit({

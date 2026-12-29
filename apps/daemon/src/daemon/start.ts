@@ -184,6 +184,7 @@ import {
   createLinearReporter,
   createLinearReadService,
   createLinearStartGate,
+  StartGateAnswer,
   loopLinkHolderOf,
   queueIssueCheck,
   reporterConversations,
@@ -545,6 +546,12 @@ import {
   releaseAnsweredHolds,
   withdrawStaleClaimWaits,
 } from '../mcp';
+import {
+  createMarkByHand,
+  createMarkDone,
+  createSameWorkGate,
+  sweepMergedWork,
+} from '../merged-work';
 import {
   answerMoveToCopy,
   answerPassCard,
@@ -4254,6 +4261,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     abandon: (id, reason) => shipper.abandon(id, reason),
   });
   const landingProtections = createLandingProtections(delivery, githubBudget);
+  // A task whose work merged in a pull request 10db did not open: the watch's sweep and a mark by
+  // hand both come through here.
+  const markDone = createMarkDone({
+    state,
+    inbox,
+    cancelRun: (id, reason) => createdRunner.cancel(id, reason),
+    checkBatch: (id) => {
+      shipper.checkBatch(id);
+    },
+  });
+  const handMarksAbort = new AbortController();
+  // Before 10db starts a task by itself: has a merged pull request already done it?
+  const sameWork = createSameWorkGate({
+    ctx: delivery,
+    markDone,
+    judge,
+    clock,
+    wake: () => {
+      createdScheduler.requestTick();
+    },
+  });
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
@@ -4281,6 +4309,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // process's working directory.
     afterRound: async (signal) => {
       await removeMergedBranches(delivery, signal);
+      await sweepMergedWork({ ctx: delivery, markDone }, signal);
       // A sweep that fails is tried at the next round, and never holds the look below.
       await sweepFinishedWork(signal).catch((error: unknown) => {
         logger.warn({ err: error }, 'finished work not swept');
@@ -4992,6 +5021,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       retryPassCopy(delivery, passCopies, passId, answer);
     },
     joinPass: (passId, input, by) => joinPass(delivery, passId, input, by, passOpenDeps),
+    markTaskDone: createMarkByHand({ ctx: delivery, markDone, signal: handMarksAbort.signal }),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     discardKeptWorkWith: (taskId, inWrite) => discardKeptWorkWith(passWork, taskId, inWrite),
     passPullRequests,
@@ -5074,16 +5104,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     what: string,
     opts: { readonly selfStarted?: boolean } = {},
   ): void => {
-    try {
-      startByDelivery(getTask(db, taskId), opts);
-    } catch (error) {
-      // The task stays on the board, where the builder can start it.
-      logger.warn(
-        { taskId, err: error instanceof Error ? error.message : String(error) },
-        `could not start the ${what}`,
-      );
-    }
+    const attempt = (step: () => void): void => {
+      try {
+        step();
+      } catch (error) {
+        // The task stays on the board, where the builder can start it.
+        logger.warn(
+          { taskId, err: error instanceof Error ? error.message : String(error) },
+          `could not start the ${what}`,
+        );
+      }
+    };
+    attempt(() => {
+      sameWork.whenClear(getTask(db, taskId), () => {
+        attempt(() => {
+          startByDelivery(getTask(db, taskId), opts);
+        });
+      });
+    });
   };
+  const linearStartGate = createLinearStartGate({
+    state,
+    clock,
+    logger: logger.child({ component: 'linear-start' }),
+    check: (taskId) => linearReporter.startCheck(taskId),
+  });
   lanePull = createLanePull({
     state,
     clock,
@@ -5101,12 +5146,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     notices: createAutoStartNotices({ state }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
     copyUnfit: (project, task) => starter.copyUnfit(project, task),
-    linearGate: createLinearStartGate({
-      state,
-      clock,
-      logger: logger.child({ component: 'linear-start' }),
-      check: (taskId) => linearReporter.startCheck(taskId),
-    }),
+    // Merged work is asked first: a task already done needs no read of its issue.
+    gate: {
+      answer: (task) => {
+        const merged = sameWork.answer(task);
+        return merged === StartGateAnswer.Clear ? linearStartGate.answer(task) : merged;
+      },
+    },
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       startByDelivery(task, { selfStarted: true, pulled: true });
@@ -6014,6 +6060,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeFollowUps();
       startFollowUps = () => undefined;
       await lanePull?.stop();
+      handMarksAbort.abort();
+      await sameWork.stop();
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();
       stallSweep.stop();

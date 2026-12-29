@@ -88,6 +88,14 @@ export interface PullRequest {
   readonly baseRef: string | null;
 }
 
+export interface MergedPullRequest {
+  readonly url: string;
+  readonly title: string;
+  /** Empty when it has none. */
+  readonly body: string;
+  readonly mergedAt: string;
+}
+
 /** What a pull request's checks add up to: the title row's "3/9". */
 export interface CheckCounts {
   readonly passed: number;
@@ -235,6 +243,15 @@ export interface Gh {
     input: { readonly repo: string; readonly ref: string },
     call: GhCall,
   ): Promise<string | null>;
+  /**
+   * The pull requests merged into `base` among the 50 closed ones updated last, newest update first.
+   * A conditional read: an unchanged list costs nothing of the rate limit. Throws a GhError when the
+   * call fails.
+   */
+  mergedPullRequests(
+    input: { readonly repo: string; readonly base: string },
+    call: GhCall,
+  ): Promise<readonly MergedPullRequest[]>;
   /**
    * The pull request's state and checks, or null when GitHub has none there for this account: none
    * at that number, or its repository is gone or closed to the account.
@@ -590,6 +607,17 @@ const PrView = z.object({
   isDraft: z.boolean().nullish().transform(nullIfAbsent),
   baseRefName: z.string().nullish().transform(nullIfAbsent),
 });
+/** `GET /repos/{repo}/pulls?state=closed`: a closed pull request that never merged has no `merged_at`. */
+const ClosedPulls = z.array(
+  z.object({
+    html_url: z.url(),
+    title: z.string(),
+    body: z.string().nullable(),
+    merged_at: z.string().nullable(),
+  }),
+);
+/** A page of them: each carries both repositories whole, so more would near the output limit. */
+const CLOSED_PULLS_READ = 50;
 /** The repository's REST answer; `gh repo view --json` has no auto-merge field in every gh. */
 const RepoSettings = z.object({ allow_auto_merge: z.boolean() });
 
@@ -1293,6 +1321,15 @@ export function createGh(
       if (out.exitCode !== 0) throw failure(args, out);
       const view = parseOutput(PrView, args, out.stdout);
       return { url: view.url, state: view.state, isDraft: view.isDraft, baseRef: view.baseRefName };
+    },
+    async mergedPullRequests({ repo, base }, call) {
+      const path = `repos/${repo}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=${String(CLOSED_PULLS_READ)}`;
+      const closed = parseOutput(ClosedPulls, ['api', path], await unchangedOrNew(path, call));
+      return closed.flatMap((pr) =>
+        pr.merged_at === null
+          ? []
+          : [{ url: pr.html_url, title: pr.title, body: pr.body ?? '', mergedAt: pr.merged_at }],
+      );
     },
     async prBody({ repo, ref }, call) {
       const args = ['pr', 'view', ref, '-R', repo, '--json', 'body'];

@@ -97,9 +97,9 @@
   synchronous, so the pull asks off it, leaves that project alone while the question is pending, and the answer wakes a
   tick. The answer applies only while the same task is still next and the partner still passes `partnerFor`; a yes that
   is dropped is recorded `stopped` (`unused`). `stop()` ends the questions before the database closes. The partner
-  passes the Linear check too, and the pull starts nothing in the project while the partner's issue is read.
-- **The pull asks Linear last.** `nextTask` consults `LanePullDeps.linearGate` (`linear/start-gate.ts`) after every
-  other skip, so a task passed over for another reason costs no model run. `held` (its issue says plan first,
-  or open issues block it) skips the task without adding it to `tried`, so it is pulled once its issue changes;
-  `checking` ends the project's pick for this pass, so Board order holds while the issue is read. Only a task
-  whose own `external` is Linear is checked; the builder's Start never asks.
+  passes the gate too, and the pull starts nothing in the project while the partner is checked.
+- **The pull asks its gate last.** `nextTask` consults `LanePullDeps.gate` after every other skip, so a task
+  passed over for another reason costs no GitHub read or model run. The daemon's gate asks
+  `merged-work/same-work.ts` first and `linear/start-gate.ts` second. `held` skips the task without adding it to
+  `tried`, so it is pulled once what holds it changes; `checking` ends the project's pick for this pass, so Board
+  order holds while the check runs. The builder's Start never asks.

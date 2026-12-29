@@ -100,6 +100,15 @@ export const TASKS_NOTES = {
     '',
     'On a failure card, answer Drop Dependency or Cancel Waiting Tasks only when the builder asks, as for `--release-dependents`.',
   ],
+  done: [
+    "For an open task whose work already merged in a pull request 10db didn't open. Only when the builder asks: it ends the task, stops a run it has going, and lets the tasks waiting on it start.",
+    '',
+    '  done tsk_… https://github.com/owner/repo/pull/123',
+    '',
+    "10db asks GitHub first. It refuses a pull request of another repository, one that hasn't merged, and one that merged into a branch other than the project's base branch or the task's own. Read the pull request against the task's acceptance criteria before you name it: 10db doesn't check that it did the work.",
+    '',
+    'A pull request whose body has the line `10db task: tsk_…` needs none of this: 10db marks the task done when it merges.',
+  ],
   task: [
     'With the ID alone it prints one object: `id`, `projectId`, `status`, `boardStatus`, `parked`, `title`, `why`, `description`, `acceptanceCriteria` (in order), `areas`, `dependsOn` and `external` (the Linear issue, or null). An ID that is malformed or names no task fails; it never lists anything instead.',
     '',
