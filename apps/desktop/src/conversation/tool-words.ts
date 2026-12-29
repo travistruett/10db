@@ -75,12 +75,12 @@ function otherParts(title: string, preview: string): { name: string; target: str
   return { name: title.slice(0, at), target: title.slice(at + 3) };
 }
 
-/** The verb, target and meta a call's kind gives, before its status adds to them. */
 /** An MCP call's arguments as a row shows them; null for a call that sends nothing. */
 export function argumentsOf(call: Extract<ToolCallView, { kind: 'mcp' }>): string | null {
   return ['', '{}', 'null'].includes(call.argumentsPreview) ? null : call.argumentsPreview;
 }
 
+/** The verb, target and meta a call's kind gives, before its status adds to them. */
 interface KindWords {
   readonly icon: ToolIcon;
   readonly verb: string;
