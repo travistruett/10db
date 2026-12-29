@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { editPathOf } from '../guard';
 import { expandHome, writeAccess } from '../sandbox';
-import { readRepoFileBytesIn } from '../sessions';
+import { readRepoFileBytesIn, type PatchChange } from '../sessions';
 import type { ChatCall } from './confinement';
 
 // The edits refused while the builder is asked where a session works. A new branch moves the session to a
@@ -23,19 +23,31 @@ const Replacement = z.object({
   replace_all: z.boolean().default(false),
 });
 
+/** One run of whole lines a Codex patch replaces: the lines it expects there, and the ones it leaves. */
+const LineChunk = z.object({ old: z.array(z.string()), new: z.array(z.string()) });
+type LineChunk = z.infer<typeof LineChunk>;
+
 const HeldChange = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('write'), content: z.string() }),
   z.object({ kind: z.literal('replace'), replacements: z.array(Replacement) }),
+  z.object({ kind: z.literal('lines'), chunks: z.array(LineChunk) }),
 ]);
 type HeldChange = z.infer<typeof HeldChange>;
 
 export const HeldEdit = z.object({
   /** The file, as an absolute path. */
   path: z.string(),
-  /** Null where 10db can't make it: a patch that reaches the guard as a path, a notebook, or one too large. */
+  /** Null where 10db can't make it: a patch's delete or move, a notebook, or one too large. */
   change: HeldChange.nullable(),
 });
 export type HeldEdit = z.infer<typeof HeldEdit>;
+
+/** A patch's change to one file as it is held. */
+function heldPatch(change: PatchChange | null): HeldChange | null {
+  if (change === null || change.kind === 'write') return change;
+  const chunks = change.chunks.map((chunk) => ({ old: [...chunk.old], new: [...chunk.new] }));
+  return { kind: 'lines', chunks };
+}
 
 function changeOf(toolName: string, input: unknown): HeldChange | null {
   if (toolName === 'Write') {
@@ -58,16 +70,24 @@ export function fitsBeside(kept: readonly HeldEdit[], edit: HeldEdit): boolean {
   return JSON.stringify([...kept, edit]).length <= MAX_HELD_CHARS;
 }
 
-/** What to keep of a refused call; null when it edits no file. */
-export function heldEditOf(
-  call: Pick<ChatCall, 'toolName' | 'input' | 'cwd'>,
+/**
+ * What to keep of a refused call: its edit, or every file of the Codex patch it is one path of, since the
+ * refusal ends the patch before its other paths are asked about. None when it edits no file.
+ */
+export function heldEditsOf(
+  call: Pick<ChatCall, 'toolName' | 'input' | 'cwd' | 'patch'>,
   checkout: string,
-): HeldEdit | null {
+): HeldEdit[] {
+  const at = (named: string): string => resolve(call.cwd ?? checkout, expandHome(named, homedir()));
+  const fitted = (edit: HeldEdit): HeldEdit =>
+    fitsBeside([], edit) ? edit : { path: edit.path, change: null };
+  if (call.patch !== undefined)
+    return call.patch.map(({ path, change }) =>
+      fitted({ path: at(path), change: heldPatch(change) }),
+    );
   const named = editPathOf(call.toolName, call.input);
-  if (named === null || named === '') return null;
-  const path = resolve(call.cwd ?? checkout, expandHome(named, homedir()));
-  const edit = { path, change: changeOf(call.toolName, call.input) };
-  return fitsBeside([], edit) ? edit : { path, change: null };
+  if (named === null || named === '') return [];
+  return [fitted({ path: at(named), change: changeOf(call.toolName, call.input) })];
 }
 
 /**
@@ -84,6 +104,47 @@ function textOf(realRoot: string, rel: string): string | null | undefined {
   }
 }
 
+/** Where `old` is in `lines`, as whole lines, when it is there once. */
+function onlyAt(lines: readonly string[], old: readonly string[]): number | undefined {
+  if (old.length === 0) return undefined;
+  let found: number | undefined;
+  for (let at = 0; at + old.length <= lines.length; at += 1) {
+    if (!old.every((line, i) => lines[at + i] === line)) continue;
+    if (found !== undefined) return undefined;
+    found = at;
+  }
+  return found;
+}
+
+/**
+ * The text after a patch's chunks, each placed in the text as it was; undefined when one has no single place or
+ * two overlap. As Codex does, a chunk that ends in a blank line is tried without it (the gap before the patch's
+ * next file reads as one), and the text ends in a line break.
+ */
+function withLines(text: string, chunks: readonly LineChunk[]): string | undefined {
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  const cuts: { at: number; drop: number; put: readonly string[] }[] = [];
+  for (const chunk of chunks) {
+    const whole = onlyAt(lines, chunk.old);
+    const gap = whole === undefined && chunk.old.at(-1) === '';
+    const old = gap ? chunk.old.slice(0, -1) : chunk.old;
+    const at = gap ? onlyAt(lines, old) : whole;
+    if (at === undefined) return undefined;
+    const put = gap && chunk.new.at(-1) === '' ? chunk.new.slice(0, -1) : chunk.new;
+    cuts.push({ at, drop: old.length, put });
+  }
+  // Made from the last place to the first, so no cut moves another's place.
+  cuts.sort((a, b) => b.at - a.at);
+  let above = lines.length;
+  for (const { at, drop, put } of cuts) {
+    if (at + drop > above) return undefined;
+    lines.splice(at, drop, ...put);
+    above = at;
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 /**
  * The text after one held change; undefined when it can't be made on this text. A whole file is written only
  * over the text the agent saw (`asSeen`: the worktree's file was the checkout's).
@@ -91,6 +152,7 @@ function textOf(realRoot: string, rel: string): string | null | undefined {
 function changed(text: string | null, change: HeldChange, asSeen: boolean): string | undefined {
   if (change.kind === 'write')
     return asSeen || text === change.content ? change.content : undefined;
+  if (change.kind === 'lines') return text === null ? undefined : withLines(text, change.chunks);
   let next = text;
   for (const { old_string: from, new_string: to, replace_all: all } of change.replacements) {
     if (from === '') {

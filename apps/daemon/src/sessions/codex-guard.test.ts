@@ -496,6 +496,68 @@ describe('judgeHookCall', () => {
     ).toMatchObject({ allow: false, reason: 'protected path' });
   });
 
+  it('tells the guard every file of a patch with its text at the first path, where a refusal ends it', async () => {
+    const told: unknown[] = [];
+    const spec: Spec = {
+      ...ALLOW_ALL,
+      preToolUse: ({ patch }) => {
+        told.push(patch);
+        return { decision: 'deny', reason: 'wait' };
+      },
+    };
+    const command = [
+      '*** Begin Patch',
+      '*** Update File: src/a.ts',
+      '@@ function a() {',
+      ' one',
+      '-two',
+      '+2',
+      '',
+      '@@',
+      '-nine',
+      '*** End of File',
+      '*** Add File: b.ts',
+      '+x',
+      '+',
+      '*** Delete File: c.ts',
+      '*** Update File: d.ts',
+      '*** Move to: e.ts',
+      '@@',
+      '-x',
+      '+y',
+      '*** Update File: f.ts',
+      '@@',
+      '+only added, so with no place of its own',
+      '*** Update File: g.ts',
+      'neither a line of the file nor a mark',
+      '*** End Patch',
+    ].join('\n');
+
+    await judgeHookCall(
+      spec,
+      { tool_name: 'apply_patch', tool_input: { command }, cwd: '/w' },
+      NEVER,
+    );
+    await judgeHookCall(spec, bash('ls'), NEVER);
+
+    const lines = [
+      { old: ['one', 'two', ''], new: ['one', '2', ''] },
+      { old: ['nine'], new: [] },
+    ];
+    expect(told).toEqual([
+      [
+        { path: '/w/src/a.ts', change: { kind: 'lines', chunks: lines } },
+        { path: '/w/b.ts', change: { kind: 'write', content: 'x\n\n' } },
+        { path: '/w/c.ts', change: null },
+        { path: '/w/d.ts', change: null },
+        { path: '/w/e.ts', change: null },
+        { path: '/w/f.ts', change: null },
+        { path: '/w/g.ts', change: null },
+      ],
+      undefined,
+    ]);
+  });
+
   it.each([
     ['an unknown tool', { tool_name: 'view_image', tool_input: {} }],
     ['a patch with no path', { tool_name: 'apply_patch', tool_input: { command: 'nothing' } }],

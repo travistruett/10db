@@ -45,7 +45,7 @@ import {
 import type { Logger } from '../log';
 
 import type { ChatCall } from './confinement';
-import { applyHeldEdits, heldEditOf, heldFiles } from './held-edits';
+import { applyHeldEdits, heldEditsOf, heldFiles } from './held-edits';
 import {
   forgetAskedFor,
   holdEdit,
@@ -584,9 +584,9 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const project = getProject(state.db, chat.projectId);
       const branch = checkoutBranchNow(project.repoPath);
       // Kept so that a new branch can have the edit made without the agent asking for it again.
-      const edit = heldEditOf(call, project.repoPath);
+      const edits = heldEditsOf(call, project.repoPath);
       const hold = (ctx: WriteContext): void => {
-        if (edit !== null) holdEdit(ctx, chatId, edit);
+        for (const edit of edits) holdEdit(ctx, chatId, edit);
       };
       const place = state.write((ctx) => {
         if (setChatWork(ctx, chatId, null, { place: WorkPlace.Choosing, askedAt: at })) {

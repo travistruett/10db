@@ -15,7 +15,7 @@ import {
   runsOutsideSandbox,
   stringField,
 } from '../guard';
-import type { ShapeVerdict } from '../sessions';
+import type { PatchedFile, ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
 import { firstChangeOf } from './first-change';
@@ -213,6 +213,8 @@ export interface ChatCall {
   readonly agentId?: string | undefined;
   readonly agentType?: string | undefined;
   readonly cwd?: string | undefined;
+  /** Every file of the Codex patch this edit is one path of, which a refusal of this path refuses whole. */
+  readonly patch?: readonly PatchedFile[] | undefined;
 }
 
 /** A call to one of 10db's own tools. One that pushes, or opens or merges a pull request, asks on every judge. */
