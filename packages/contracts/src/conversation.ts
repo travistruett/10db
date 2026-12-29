@@ -170,8 +170,17 @@ export const ConversationItemBody = {
      * adds each file's path to what the agent is sent.
      */
     attached: z.array(ConversationFileId).optional(),
-    /** Set on the request that asks the agent for a task's brief, which no digest or brief repeats; `carry_on` marks the message that resumes a turn after the builder's choice. */
-    purpose: z.enum(['brief', 'carry_on']).optional(),
+    /**
+     * Set on the request that asks the agent for a task's brief, which no digest or brief repeats; `carry_on` marks
+     * the message that resumes a turn after the builder's choice; `handoff` marks the request for the note a session
+     * leaves the fresh one that follows it, which no digest repeats either.
+     */
+    purpose: z.enum(['brief', 'carry_on', 'handoff']).optional(),
+    /**
+     * Set once a `handoff` request is over: true when the reply to it is the note, false when none was written.
+     * Absent while the request is open.
+     */
+    noted: z.boolean().optional(),
     /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
     shown: z.string().optional(),
     askedBy: AskedBy,

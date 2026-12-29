@@ -11,7 +11,9 @@ import {
 import {
   endSession,
   findItemByPushUuid,
+  getItem,
   insertItem,
+  patchConversation,
   insertSession,
   markFilesInline,
   markItemPushedUnder,
@@ -24,6 +26,7 @@ import { markModelUnusable } from '../catalogue';
 import { SessionEndReason, StartStep, startTimer, type StartTimer } from '../sessions';
 import { ofOneTurn, refuseAgentsWithFullAccess, askedByAgent } from './agent-starters';
 import { clientUuid } from './delivery-rules';
+import { closeRequest, isHandoffRequest, NO_HANDOFF_NOTICE } from './explore-handoff';
 import { CopiedAs } from './explore-hooks';
 import { openSession } from './explore-session';
 import {
@@ -114,6 +117,9 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     const first = items[0];
     if (first === undefined) {
       core.setState(rt, S.IdleCold);
+      // No reduce moved the state, so the owner is told here, to give back what the turn took.
+      const idle = core.conversation(rt.id);
+      core.hooksOf(idle).onState?.(idle, rt.state);
       return;
     }
     // Timed from the oldest message the start carries, the one waited on longest.
@@ -157,6 +163,23 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     const resume = from.kind === 'resume' || from.kind === 'copy' ? from.id : null;
     const copy = from.kind === 'copy';
     const fresh = resume === null;
+    // A request for a note is never sent to a session that did not have the conversation: it has nothing to note.
+    // What else waits starts that session without it.
+    if (fresh && isHandoffRequest(first)) {
+      state.write((ctx) => {
+        patchConversation(ctx, rt.id, { providerSessionId: null });
+        closeRequest(ctx, rt.id, first.id, false);
+        insertItem(ctx, rt.id, {
+          author: ConversationItemAuthor.System,
+          kind: ConversationItemKind.Notice,
+          body: { text: NO_HANDOFF_NOTICE },
+        });
+      });
+      rt.note = null;
+      core.announceFresh(rt);
+      await openFor(rt, new Set(core.unpushed(rt).map((item) => item.id)), made);
+      return;
+    }
     // A fresh session is told what came before it, if anything did; the digest is kept with the
     // session's row, so a start that fails or is cancelled stores none.
     const said = from.kind === 'digest' ? hooks.digest(conv) : '';
@@ -334,6 +357,13 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
               markItemsDelivered(ctx, rt.id, [only]);
             });
         },
+        backgroundTasks: () => {
+          // A press waits for the background work; an idle session that reports it over is asked now.
+          if (rt.session !== self || rt.freshAsked === null || rt.state !== S.IdleWarm) return;
+          core.enqueue(rt, () => {
+            turns.freshIfFull(rt);
+          });
+        },
         contextRead: (makeup) => {
           rt.makeup = makeup;
         },
@@ -372,6 +402,20 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
           rt.grace?.cancel();
           rt.grace = null;
           rt.lastSession = self;
+          const how = endedHow(event.reason);
+          // A limit keeps an untaken request for when the account returns; one already taken is over, and the
+          // context limit asks again.
+          const { note } = rt;
+          if (how === 'paused' && note !== null) {
+            if (getItem(state.db, note).deliveredAt === null)
+              rt.starters = rt.starters.filter((id) => id !== note);
+            else {
+              state.write((ctx) => {
+                closeRequest(ctx, rt.id, note, false);
+              });
+              rt.note = null;
+            }
+          }
           // A turn that ran took what it began with; the rest of what the session held goes back to
           // the queue before it stops counting as live.
           if (self.started && rt.inTurn) turns.settleTurn(rt);
@@ -386,7 +430,6 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
               launch.model,
               event.refusalBasis ?? ModelMarkBasis.Error,
             );
-          const how = endedHow(event.reason);
           // An end in error says why; a limit has its own notice, and an exit says nothing.
           if (how === 'error')
             core.notice(rt, event.message ?? `The session ended (${event.reason}).`);

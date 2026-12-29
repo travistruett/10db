@@ -7,6 +7,7 @@ import {
 import { deleteItem, lastItems, type ConversationItemRow } from '@10db/db';
 import type { InterruptReceipt } from '../sessions';
 import { askedByAgent } from './agent-starters';
+import { isHandoffRequest } from './explore-handoff';
 import type { EngineCore, Runtime, Session } from './explore-runtime';
 import type { ExploreTurns } from './explore-turns';
 
@@ -106,6 +107,7 @@ export function createStops(core: EngineCore, turns: ExploreTurns): ExploreStops
             (item) =>
               item.author === ConversationItemAuthor.Builder &&
               item.kind === ConversationItemKind.Message &&
+              !isHandoffRequest(item) &&
               askedByAgent(item) === byAgent,
           ) ?? null;
       rt.redo = original?.id ?? null;
