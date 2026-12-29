@@ -35,9 +35,9 @@ const INPUT: Readonly<Record<string, Record<string, unknown>>> = {
 /** What a card says of each call, on the branch the session is on when it is raised. */
 const SAID: Readonly<Record<string, (branch: string) => object>> = {
   [PUSH]: (branch) => ({ title: `Push ${branch} to GitHub`, body: '', drawn: 'text' }),
-  [PULL_REQUEST]: () => ({
+  [PULL_REQUEST]: (branch) => ({
     title: 'Open a pull request: Wider sidebar',
-    body: '## What\n\n- wider',
+    body: `From \`${branch}\` into \`main\`\n\n## What\n\n- wider`,
     drawn: 'markdown',
   }),
   [MERGE]: () => ({ title: 'Merge pull request #7', body: '', drawn: 'text' }),

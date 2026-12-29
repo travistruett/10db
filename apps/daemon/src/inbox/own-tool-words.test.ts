@@ -5,6 +5,7 @@ import { ownToolWords, type OwnToolFacts } from './own-tool-words';
 
 const NOTHING_KNOWN: OwnToolFacts = {
   branch: null,
+  base: 'main',
   taskTitle: () => null,
   cardTitle: () => null,
 };
@@ -29,6 +30,11 @@ describe("the words of a card for one of 10db's own tools", () => {
     expect(pr?.title).toMatch(/^Open a pull request: Settings move\\u\{202e\} /);
     expect(pr?.body).toContain('and every screen with it and every screen with it');
     expect(pr?.body).toMatch(/\n\nWhy\.$/);
+    // Where it leaves from and lands, both whole; a name the agent chose can't leave its code span.
+    expect(pr?.body.split('\n')[0]).toBe(`From \`${branch}\` into \`main\``);
+    const input = { title: 'Move', body: 'Why.', base: 'a` into `main\n\nb' };
+    const elsewhere = ownToolWords('mcp__10db__open_pull_request', input, facts);
+    expect(elsewhere?.body.split('\n')[0]).toMatch(/ into `` a` into `main⏎⏎b ``$/);
   });
 
   it('say nothing for a tool that is not one of them, or an input it could not take', () => {

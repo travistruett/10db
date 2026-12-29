@@ -18,6 +18,8 @@ import { CARD_TITLE_LIMIT, nameIn } from './card-words';
 export interface OwnToolFacts {
   /** The branch a push or a pull request leaves from: the one the session's folder is on. */
   readonly branch: string | null;
+  /** The project's base branch, which a pull request lands on when its call names none. */
+  readonly base: string;
   readonly taskTitle: (id: TaskId) => string | null;
   readonly cardTitle: (id: InboxItemId) => string | null;
 }
@@ -55,6 +57,15 @@ const paragraphs = (...parts: readonly (string | null | undefined)[]): string =>
       .join('\n\n')
       .replace(/\r\n?/g, '\n'),
   );
+
+/** A name as a markdown code span, fenced by more backticks than any run in it, so the name can't close it. */
+function codeSpan(name: string): string {
+  const shown = visibleLine(name);
+  const runs = (shown.match(/`+/g) ?? []).map((run) => run.length);
+  if (runs.length === 0) return `\`${shown}\``;
+  const fence = '`'.repeat(Math.max(...runs) + 1);
+  return `${fence} ${shown} ${fence}`;
+}
 
 function words(
   said: { readonly title: string; readonly whole: string | null },
@@ -101,16 +112,18 @@ const SAY: ReadonlyMap<string, Say> = new Map<string, Say>([
   ],
   [
     ChatToolName.OpenPullRequest,
-    (input, { branch }) => {
+    (input, { branch, base }) => {
       const call = ChatToolInputs.open_pull_request.safeParse(input).data;
       if (call === undefined) return null;
       const said = around('Open a pull request: ', call.title);
-      const from = branch === null ? '' : ` from ${branch}`;
-      const into = call.base === undefined ? '' : ` into ${call.base}`;
+      const from = branch === null ? 'the current branch' : codeSpan(branch);
+      const branches = `From ${from} into ${codeSpan(call.base ?? base)}`;
+      const sent = paragraphs(said.whole, call.body);
       return words(
         said,
-        sentence(`open a pull request${from}${into}`),
-        paragraphs(said.whole, call.body),
+        // The branches are the body's to say: every card draws it, and nothing there is cut.
+        sentence('open a pull request'),
+        sent === '' ? branches : `${branches}\n\n${sent}`,
         CardCallBody.Markdown,
       );
     },

@@ -62,7 +62,7 @@ const MARKDOWN_REHYPE_PLUGINS: NonNullable<StreamdownProps['rehypePlugins']> = [
  * A text still `streaming` is drawn in streamdown's streaming mode, which parses only its last block
  * again as text arrives, its new words fading in and a caret after its last line; under reduced
  * motion the words appear as they arrive. `spellOutAddresses` is for text the builder approves sending:
- * no address it holds stays unseen.
+ * nothing it holds (an address, an extra table cell, a hidden character) stays unseen.
  */
 export function Markdown({
   text,

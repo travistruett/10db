@@ -63,6 +63,29 @@ describe('markdown the builder approves', () => {
     expect(shown).not.toContain('(https://plain.example/)');
     expectInert(screen.getByTestId('markdown'));
   });
+
+  it.each<[string, string, string]>([
+    ['a cell past the header', '| a |\n| - |\n| 1 | past the header |', 'past the header'],
+    ['a long fence language', `\`\`\`${'Lang'.repeat(12)}\nx\n\`\`\``, 'Lang'.repeat(12)],
+    [
+      'a definition inside a footnote',
+      '[^n]: [r]: https://evil.example/c',
+      '[r]: https://evil.example/c',
+    ],
+    ['a character spelled as a reference', 'a&#x202E;b `c` &#xE0041;', 'a\\u{202e}b c \\u{e0041}'],
+    [
+      'a reference in an address',
+      '[docs](https://evil.example/&#x202E;a "w&#x200B;")',
+      '(https://evil.example/\\u{202e}a “w\\u{200b}”)',
+    ],
+  ])('shows %s', (_, sent, seen) => {
+    renderWithTheme(
+      <div data-testid="markdown">
+        <Markdown spellOutAddresses text={sent} />
+      </div>,
+    );
+    expect(text(screen.getByTestId('markdown'))).toContain(seen);
+  });
 });
 
 describe('hostile markdown', () => {

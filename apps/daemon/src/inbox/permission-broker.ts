@@ -36,7 +36,14 @@ import {
   visibleLine,
   withBrief,
 } from '@10db/contracts';
-import { getInboxItem, getTask, listPermissionRules, updateInboxItem, type Json } from '@10db/db';
+import {
+  getInboxItem,
+  getProject,
+  getTask,
+  listPermissionRules,
+  updateInboxItem,
+  type Json,
+} from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { builderCommandLine, type BuilderRefusal, type BuilderRun, type Git } from '../git';
@@ -842,6 +849,7 @@ export function createPermissionBroker(
     // One of 10db's own tools is said in words; another server's shows every input, once.
     const own = ownToolWords(req.toolName, req.input, {
       branch: req.branch ?? null,
+      base: getProject(deps.state.db, ctx.projectId).baseBranch,
       taskTitle: (id) => titleOf(() => getTask(deps.state.db, id)),
       cardTitle: (id) => titleOf(() => getInboxItem(deps.state.db, id)),
     });
