@@ -12,19 +12,8 @@
   border-color: var(--mantine-color-yellow-filled);
 }
 
-.card[data-selected],
-.row[data-selected] {
+.card[data-selected] {
   border-color: var(--mantine-color-blue-filled);
-}
-
-.row {
-  border: 1.5px solid transparent;
-  border-radius: var(--mantine-radius-sm);
-  padding: 5px 8px;
-}
-
-.row:hover {
-  background: var(--tendb-color-card);
 }
 
 .step {

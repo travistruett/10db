@@ -1,6 +1,6 @@
 import { STEP_LABEL } from '@10db/contracts';
 import type { StepRole } from '@10db/contracts';
-import { Badge, Group, Progress, Stack, Text, Tooltip, type MantineColor } from '@mantine/core';
+import { Group, Progress, Stack, Text, Tooltip, type MantineColor } from '@mantine/core';
 import { BAR_ORDER, BarPart, type BarCounts } from './factory-summary';
 
 const BAR_LABELS: Readonly<Record<BarPart, string>> = {
@@ -137,14 +137,5 @@ export function StepProgress({
         </Tooltip>
       ))}
     </Group>
-  );
-}
-
-/** The model a run's step runs on, as a small monospace badge. */
-export function ModelBadge({ model }: { readonly model: string }) {
-  return (
-    <Badge size="xs" variant="default" ff="monospace" tt="none" fw={500} maw="100%">
-      {model}
-    </Badge>
   );
 }

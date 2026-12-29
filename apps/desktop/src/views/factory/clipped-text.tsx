@@ -9,12 +9,14 @@ export function ClippedText({
   text,
   className,
   c,
+  size = 'xs',
   wide = false,
 }: {
   readonly text: string;
   readonly className: string | undefined;
   readonly c?: MantineColor;
-  /** Marks the state of a line with no step progress or model, which spans their columns. */
+  readonly size?: 'xs' | 'sm';
+  /** Marks a state that takes the bar's column too. */
   readonly wide?: boolean;
 }) {
   const [cut, setCut] = useState(false);
@@ -32,7 +34,7 @@ export function ClippedText({
     >
       <Text
         component="span"
-        size="xs"
+        size={size}
         {...(c === undefined ? {} : { c })}
         truncate
         className={className}

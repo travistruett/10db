@@ -56,7 +56,7 @@ function CountAt({
       label={`${String(part.changes.length)} of the last ${String(recentChanges)} changes were here, and no ${what} name it`}
     >
       <Text size="xs" c="yellow">
-        none
+        None
       </Text>
     </Tooltip>
   );
@@ -189,9 +189,11 @@ export function PartsPanel({
         }}
       />
       <ScrollArea.Autosize
-        mah="calc(100dvh - 290px)"
+        className={classes['list'] ?? ''}
         type="hover"
         scrollbars="y"
+        // The bar gets a strip of its own beside the rows, only while there is something to scroll.
+        offsetScrollbars="present"
         classNames={{ content: classes['rows'] ?? '' }}
       >
         <Tree

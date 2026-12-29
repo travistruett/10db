@@ -143,8 +143,6 @@ function closedPullRequestAwaits(
 const isDone = (column: LayoutColumn) =>
   column.key.kind === 'system' && column.key.status === BoardStatus.Done;
 
-const isHuman = (column: LayoutColumn) => column.key.kind === 'human';
-
 const isReady = (column: LayoutColumn) =>
   column.key.kind === 'system' && column.key.status === BoardStatus.Ready;
 
@@ -384,7 +382,6 @@ function BoardColumns({
                 count={column.tasks.length}
                 hint={columnHint(column)}
                 rail={isRail(column, turned, searching)}
-                rows={isHuman(column)}
                 {...(isCollapsible(column.key) && !searching
                   ? {
                       onToggle: () => {
@@ -419,9 +416,8 @@ function BoardColumns({
                 ) : null}
               </BoardColumn>
             )}
-            rows={isHuman}
             runs={(cards) => goalRuns(cards, goalTitles)}
-            renderCard={(task, row) => {
+            renderCard={(task) => {
               const { workstream: ws, batch } = runOf(task);
               return (
                 <TaskCard
@@ -436,7 +432,6 @@ function BoardColumns({
                   evalMarkers={evalMarkers.data?.tasks[task.id]}
                   autoStart={project.autoStart}
                   selected={task.id === openId}
-                  row={row}
                 />
               );
             }}

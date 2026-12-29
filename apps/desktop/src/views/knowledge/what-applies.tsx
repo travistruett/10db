@@ -10,7 +10,8 @@ import {
   type ProjectViewDto,
   type TaskStage,
 } from '@10db/contracts';
-import { Anchor, Badge, Group, SegmentedControl, Select, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, SegmentedControl, Select, Stack, Text } from '@mantine/core';
+import { IconChevronDown } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { useApplies, type RecordRef } from '../../daemon/knowledge-queries';
 import { useTasks } from '../../daemon/queries';
@@ -53,18 +54,20 @@ function Records({
   if (records.length === 0) return null;
   const shown = all ? records : records.slice(0, SHOWN_FIRST);
   return (
-    <Stack gap={6} component="section" aria-label={title}>
-      <Group gap="xs" align="baseline">
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {records.length}
-        </Text>
-        <Text size="xs" c="dimmed">
+    <Stack gap="xs" component="section" aria-label={title} className={classes['group'] ?? ''}>
+      <Stack gap={2}>
+        <Group gap="xs" align="baseline">
+          <Text fw={600} size="md">
+            {title}
+          </Text>
+          <Text size="sm" c="dimmed">
+            {records.length}
+          </Text>
+        </Group>
+        <Text size="sm" c="dimmed">
           {about}
         </Text>
-      </Group>
+      </Stack>
       <Stack gap={0}>
         {shown.map((record) => {
           const open = (): void => {
@@ -103,16 +106,16 @@ function Records({
         })}
       </Stack>
       {shown.length < records.length ? (
-        <Anchor
-          component="button"
-          size="xs"
-          style={{ alignSelf: 'flex-start' }}
+        <Button
+          variant="default"
+          fullWidth
+          rightSection={<IconChevronDown size={16} stroke={1.5} />}
           onClick={() => {
             setAll(true);
           }}
         >
           {`Show All ${String(records.length)}`}
-        </Anchor>
+        </Button>
       ) : null}
     </Stack>
   );

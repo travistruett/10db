@@ -219,7 +219,8 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const questionRow = page.getByRole('option', { name: new RegExp(QUESTION) });
   await expect(questionRow).toBeVisible();
   await questionRow.click();
-  await page.getByRole('button', { name: 'Ask Someone', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Ask Someone', exact: true }).click();
   let ask = page.getByRole('dialog');
   // The project is bound to Acme, where Dana has no contact: she is listed, and the card copies for her.
   await ask.getByRole('combobox', { name: 'Person' }).click();

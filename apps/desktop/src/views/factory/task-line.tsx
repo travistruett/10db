@@ -6,7 +6,7 @@ import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from '../board/auto-started';
 import { heldWords } from '../board/task-state';
 import { ClippedText } from './clipped-text';
 import classes from './factory-overview.module.css';
-import { ModelBadge, StepProgress, stepLabel } from './stacked-bar';
+import { StepProgress, stepLabel } from './stacked-bar';
 import { StatusDot } from '../../shell/status-dot';
 
 const S = WorkstreamState;
@@ -62,9 +62,8 @@ export type LineTone = (typeof LineTone)[keyof typeof LineTone];
 
 /**
  * One task inside a project, on the card's shared columns: its mark, title, step segments, state (the step
- * in words while it runs), model and when. A line with no step under way has no segments or model, so its
- * state takes their columns. The line opens the task; the mark sits outside that button, so a
- * failure's hover card is its own target. Actions, where a line has them, sit after the columns.
+ * in words while it runs) and when. The line opens the task, whose drawer names the model; the mark sits outside
+ * that button, so a failure's hover card is its own target. Actions, where a line has them, sit after the columns.
  */
 export function TaskLine({
   mark,
@@ -72,16 +71,19 @@ export function TaskLine({
   run,
   detail,
   tone = LineTone.Plain,
+  wide = false,
   when,
   action,
   onOpen,
 }: {
   readonly mark: ReactNode;
   readonly title: string;
-  /** Shows the step segments, step and model when the run is under way. */
+  /** Shows the step segments and the step when the run is under way. */
   readonly run?: RunWithSteps | undefined;
   readonly detail: string;
   readonly tone?: LineTone;
+  /** The detail is a reason in words, so it takes the bar's column too. */
+  readonly wide?: boolean;
   readonly when: string;
   readonly action?: ReactNode;
   readonly onOpen: () => void;
@@ -95,12 +97,12 @@ export function TaskLine({
       : undefined;
   const step = running?.steps[running.stepIndex];
   return (
-    <div className={classes['line']}>
+    <div className={classes['row']}>
       <div className={classes['cols']}>
         <span className={classes['lineMark']}>{mark}</span>
         <UnstyledButton className={classes['lineOpen']} onClick={onOpen}>
           <span className={classes['lineTitleCell']}>
-            <ClippedText text={title} className={undefined} />
+            <ClippedText text={title} size="sm" className={undefined} />
             {run?.pulledAt ? (
               <Tooltip label={AUTO_STARTED_LINE} withArrow multiline maw={320} openDelay={300}>
                 <Badge size="xs" variant="light" color="gray" tt="none" fw={500} flex="none">
@@ -118,13 +120,8 @@ export function TaskLine({
             text={running === undefined ? detail : (stepLabel(running) ?? detail)}
             c={tone === LineTone.You ? 'yellow' : 'dimmed'}
             className={classes['lineState']}
-            wide={step === undefined}
+            wide={wide}
           />
-          {step === undefined ? null : (
-            <span className={classes['lineModel']}>
-              <ModelBadge model={step.model} />
-            </span>
-          )}
           <span className={classes['when']}>{when}</span>
         </UnstyledButton>
       </div>

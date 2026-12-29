@@ -1,4 +1,15 @@
-import { Button, Group, Kbd, Stack, Text, Textarea, Tooltip } from '@mantine/core';
+import {
+  ActionIcon,
+  Button,
+  Group,
+  Kbd,
+  Menu,
+  Stack,
+  Text,
+  Textarea,
+  Tooltip,
+} from '@mantine/core';
+import { IconDots } from '@tabler/icons-react';
 import {
   Fragment,
   useContext,
@@ -34,9 +45,15 @@ export interface BarPrimary extends BarButton {
   readonly hint?: KeyHint;
 }
 
+/** Something a card can do that is not its answer, kept in the bar's ⋯ menu. */
+export interface BarMore {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 /**
  * An answer's note, in the bar beside the primary, so it is in reach however long the card is. An optional one is
- * a button until it is opened, and an answer that needs one shows its field at once.
+ * in the ⋯ menu until it is opened, and an answer that needs one shows its field at once.
  */
 export interface BarNote {
   readonly value: string;
@@ -103,8 +120,8 @@ export function CardLinkButton({
 }
 
 /**
- * Every card's one action bar: the ways out on the left, the answers on the right with one filled primary, and
- * the answer's error over them. Where the card stands alone it ends the card; in the Inbox's content it is held
+ * Every card's one action bar: the ways out on the left, the answers on the right with one filled primary, what is
+ * neither in a ⋯ menu beside it, and the answer's error over them. Where the card stands alone it ends the card; in the Inbox's content it is held
  * at the pane's foot, so the answers stay in one place however long the card is. Send Back turns it into a
  * composer whose note grows up out of the bar. In the Inbox's content the box to ask about the card stands over the
  * answers, and what was asked ends the card's text just above the bar (`CardAskSlot`). With nothing to offer it draws
@@ -117,6 +134,8 @@ export function CardActions({
   noteRef,
   sendBack = null,
   extra = null,
+  more = [],
+  aroundMore = (menu) => menu,
   secondary = [],
   primary = null,
   error = null,
@@ -131,6 +150,10 @@ export function CardActions({
   readonly sendBack?: BarSendBack | null;
   /** A control of its own before the buttons, such as Ask Someone's popover. */
   readonly extra?: ReactNode;
+  /** What the ⋯ menu holds after Add a Note. */
+  readonly more?: readonly BarMore[];
+  /** Wraps the ⋯ button, so a popover one of its items opens can stand on it. */
+  readonly aroundMore?: (menu: ReactNode) => ReactNode;
   /** Up to two default buttons. */
   readonly secondary?: readonly BarButton[];
   readonly primary?: BarPrimary | null;
@@ -174,6 +197,7 @@ export function CardActions({
     note === null &&
     sendBack === null &&
     extra === null &&
+    more.length === 0 &&
     secondary.length === 0 &&
     primary === null &&
     error === null
@@ -198,15 +222,31 @@ export function CardActions({
   };
   const noteOpen = note !== null && (noting || note.required === true);
   const busy = (sendBack?.pending ?? false) || (primary?.loading ?? false);
+  const noteInMenu = note !== null && !noteOpen;
+  const menu =
+    !noteInMenu && more.length === 0 ? null : (
+      // Focus goes where the item sends it (the note's field, a popover), not back to the ⋯ button.
+      <Menu position="top-end" withinPortal returnFocus={false}>
+        <Menu.Target>
+          <ActionIcon variant="default" size="input-sm" aria-label="More">
+            <IconDots size={18} stroke={1.5} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {noteInMenu ? <Menu.Item onClick={openNote}>Add a Note</Menu.Item> : null}
+          {more.map((item) => (
+            <Menu.Item key={item.label} onClick={item.onClick}>
+              {item.label}
+            </Menu.Item>
+          ))}
+        </Menu.Dropdown>
+      </Menu>
+    );
 
   const answers =
     composer === null ? (
       <>
-        {note === null ? null : !noteOpen ? (
-          <Button variant="default" onClick={openNote}>
-            Add a Note
-          </Button>
-        ) : (
+        {note === null || !noteOpen ? null : (
           <div style={{ flex: '1 1 14rem', minWidth: 0 }}>
             <Textarea
               ref={noteField}
@@ -234,6 +274,7 @@ export function CardActions({
           </div>
         )}
         {extra}
+        {inTask || menu === null ? null : aroundMore(menu)}
         {sendBack === null ? null : (
           <Button
             ref={sendBackRef}
@@ -279,6 +320,7 @@ export function CardActions({
             {primary.label}
           </Button>
         )}
+        {inTask && menu !== null ? aroundMore(menu) : null}
       </>
     ) : (
       <>

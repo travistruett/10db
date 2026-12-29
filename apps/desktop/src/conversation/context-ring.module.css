@@ -1,0 +1,11 @@
+/* The numbers in a column of their own, starting at one edge, so the eye runs straight down them. */
+.shares {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--mantine-spacing-xs);
+  row-gap: 2px;
+}
+
+.pct {
+  font-variant-numeric: tabular-nums;
+}
