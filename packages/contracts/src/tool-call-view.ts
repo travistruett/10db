@@ -38,6 +38,16 @@ export type DeniedBy = ValueOf<typeof DeniedBy>;
 export const OUTPUT_TAIL_CHARS = 4_096;
 /** The most of a call's input a view shows. */
 export const PREVIEW_CHARS = 200;
+/** The most of a subagent's report a view keeps: its start, in JS characters. */
+export const REPORT_CHARS = 16_384;
+
+export const SubagentRunStatus = {
+  Running: 'running',
+  Completed: 'completed',
+  Failed: 'failed',
+  Stopped: 'stopped',
+} as const;
+export type SubagentRunStatus = ValueOf<typeof SubagentRunStatus>;
 
 const Count = z.int().nonnegative();
 
@@ -79,6 +89,20 @@ const common = {
 
 const Preview = z.string().max(PREVIEW_CHARS);
 const Tail = z.string().max(OUTPUT_TAIL_CHARS);
+
+/** A subagent's own run, which can go on after its call returned and after the turn ended. */
+export const SubagentRun = z.object({
+  /** The agent's id for the run, which a stop names. */
+  taskId: z.string().min(1),
+  status: z.enum(SubagentRunStatus),
+  /** Its call returned at once and it works on by itself. */
+  background: z.boolean(),
+  /** How long it ran, once it ended. */
+  durationMs: Count.nullable(),
+  /** What it answered with, once it ended and said. */
+  report: z.string().max(REPORT_CHARS).nullable(),
+});
+export type SubagentRun = z.infer<typeof SubagentRun>;
 
 const ToolCallVariants = z.discriminatedUnion('kind', [
   z.object({
@@ -135,6 +159,8 @@ const ToolCallVariants = z.discriminatedUnion('kind', [
     description: Preview.nullable().default(null),
     promptPreview: Preview,
     model: z.string().nullable(),
+    /** Null where the agent reports no run of its own: the call's status is all there is. */
+    run: SubagentRun.nullable().default(null),
   }),
   z.object({
     ...common,

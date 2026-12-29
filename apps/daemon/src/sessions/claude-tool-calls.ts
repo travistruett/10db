@@ -3,9 +3,12 @@ import {
   EditChange,
   OUTPUT_TAIL_CHARS,
   PREVIEW_CHARS,
+  REPORT_CHARS,
+  SubagentRunStatus,
   ToolCallStatus,
   cutWhole,
   type LimitName,
+  type SubagentRun,
   type ToolCallHunk,
   type ToolCallView,
 } from '@10db/contracts';
@@ -50,6 +53,59 @@ export interface ClaudeToolResult {
   readonly denial: ClaudeDenial | null;
   /** A string, or content blocks of which only text blocks are read. */
   readonly content: unknown;
+}
+
+/** What Claude Code says of a subagent's run: which one, and what it now says about it. */
+export interface ClaudeRunReport {
+  readonly taskId: string;
+  /** The call that started the run; a report may name the run alone. */
+  readonly toolUseId?: string | undefined;
+  /** The run began, or a resumed one began again. */
+  readonly started?: boolean;
+  readonly status?: SubagentRunStatus | undefined;
+  readonly background?: boolean | undefined;
+  readonly durationMs?: number | undefined;
+  /** The subagent's own last message. */
+  readonly report?: string | undefined;
+  /** A line about how it ended, for a background run with no report of its own. */
+  readonly summary?: string | undefined;
+}
+
+type SubagentView = Extract<ToolCallView, { kind: 'subagent' }>;
+
+const reportOf = (text: string): string | null =>
+  text.trim() === '' ? null : cutWhole(text, REPORT_CHARS);
+
+/** The run as a report leaves it; null for news of a run that was never seen to start. */
+function nextRun(call: SubagentView, news: ClaudeRunReport, now: Date): SubagentRun | null {
+  if (news.started === true)
+    return {
+      taskId: news.taskId,
+      status: SubagentRunStatus.Running,
+      background: news.background ?? false,
+      durationMs: null,
+      report: null,
+    };
+  const was = call.run;
+  if (was?.taskId !== news.taskId) return null;
+  const status = news.status ?? was.status;
+  const background = news.background ?? was.background;
+  const ends = was.status === SubagentRunStatus.Running && status !== SubagentRunStatus.Running;
+  return {
+    taskId: was.taskId,
+    status,
+    background,
+    durationMs:
+      news.durationMs === undefined
+        ? ends
+          ? Math.max(0, now.getTime() - Date.parse(call.startedAt))
+          : was.durationMs
+        : Math.round(news.durationMs),
+    report:
+      news.report === undefined
+        ? (was.report ?? (background ? reportOf(news.summary ?? '') : null))
+        : reportOf(news.report),
+  };
 }
 
 const UNREAD: BeforeText = { kind: 'unread' };
@@ -362,6 +418,7 @@ function untitled(
         description: asked === '' ? null : asked,
         promptPreview: input.data.prompt.slice(0, PREVIEW_CHARS),
         model: input.data.model ?? null,
+        run: null,
       };
     }
     case 'AskUserQuestion': {
@@ -603,6 +660,13 @@ export interface ClaudeToolCalls {
    * failed, except a background subagent's, which still runs.
    */
   turnEnded(): SessionEvent[];
+  /**
+   * A subagent's run started, changed or ended: its call again with the run on it, marked `later`
+   * since the call may have returned and its turn ended long ago. Nothing for a run of no call.
+   */
+  run(news: ClaudeRunReport): SessionEvent[];
+  /** The session is ending, and takes every run still going with it. */
+  stopRuns(): SessionEvent[];
   /** The session ended: nothing is kept. */
   clear(): void;
 }
@@ -710,6 +774,41 @@ export function createClaudeToolCalls(deps: {
     }
   >();
   const plans = new Set<string>();
+  /** Each subagent call as it last was, by call id: its run outlasts its result and its turn. */
+  const subagents = new Map<string, SubagentView>();
+  /** The call of each run seen to start, by task id. */
+  const runs = new Map<string, string>();
+  const run = (news: ClaudeRunReport): SessionEvent[] => {
+    const id =
+      news.toolUseId !== undefined && subagents.has(news.toolUseId)
+        ? news.toolUseId
+        : runs.get(news.taskId);
+    const call = id === undefined ? undefined : subagents.get(id);
+    if (id === undefined || call === undefined) return [];
+    const next = nextRun(call, news, deps.now());
+    if (next === null || JSON.stringify(next) === JSON.stringify(call.run)) return [];
+    const view: SubagentView = { ...call, run: next };
+    subagents.set(id, view);
+    remember(runs, next.taskId, id, DENIALS_KEPT);
+    return [{ type: 'tool_call', call: view, later: true }];
+  };
+  /** A subagent call's result with its run: one the call waited for ends with it, and reports by it. */
+  const withRun = (call: ToolCallView, isError: boolean, output: string): ToolCallView => {
+    if (call.kind !== 'subagent') return call;
+    let held = subagents.get(call.id)?.run ?? null;
+    if (held !== null && !held.background) {
+      const failed = isError ? SubagentRunStatus.Failed : SubagentRunStatus.Completed;
+      held = {
+        ...held,
+        status: held.status === SubagentRunStatus.Running ? failed : held.status,
+        durationMs: held.durationMs ?? call.durationMs,
+        report: held.report ?? (isError ? null : reportOf(output)),
+      };
+    }
+    const view: SubagentView = { ...call, run: held };
+    if (subagents.has(call.id)) subagents.set(call.id, view);
+    return view;
+  };
   /**
    * Calls shown while their input still streams: when each began, when it was last sent and the
    * title it was sent with. A call leaves this at its `use`, or at the turn's end.
@@ -745,6 +844,7 @@ export function createClaudeToolCalls(deps: {
       },
     });
     remember(running, use.id, call, DENIALS_KEPT);
+    if (call.kind === 'subagent') remember(subagents, use.id, call, DENIALS_KEPT);
     if (BackgroundInput.safeParse(use.input).success) background.add(use.id);
     if (
       AGENT_CALLS.has(use.name) &&
@@ -850,7 +950,11 @@ export function createClaudeToolCalls(deps: {
       return [
         {
           type: 'tool_call',
-          call: claudeToolResult(call, { ...result, denial }, endedAt),
+          call: withRun(
+            claudeToolResult(call, { ...result, denial }, endedAt),
+            result.isError,
+            output,
+          ),
           ...(Object.keys(full).length === 0 ? {} : { full }),
         },
       ];
@@ -891,7 +995,23 @@ export function createClaudeToolCalls(deps: {
       }
       return abandoned;
     },
+    run,
+    stopRuns() {
+      return [...subagents.values()].flatMap((call) => {
+        if (call.run?.status !== SubagentRunStatus.Running) return [];
+        // A call that waits for the run ends with it: no result will come.
+        if (call.status === ToolCallStatus.Running)
+          subagents.set(call.id, {
+            ...call,
+            status: ToolCallStatus.Failed,
+            durationMs: Math.max(0, deps.now().getTime() - Date.parse(call.startedAt)),
+          });
+        return run({ taskId: call.run.taskId, status: SubagentRunStatus.Stopped });
+      });
+    },
     clear() {
+      subagents.clear();
+      runs.clear();
       provisional.clear();
       running.clear();
       patches.clear();

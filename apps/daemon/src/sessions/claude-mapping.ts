@@ -9,7 +9,7 @@ import type {
   SlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { UUID } from 'node:crypto';
-import { MAX_STEP_SUMMARY, ModelMarkBasis } from '@10db/contracts';
+import { MAX_STEP_SUMMARY, ModelMarkBasis, SubagentRunStatus } from '@10db/contracts';
 import { z } from 'zod';
 import type { GuardVerdict } from '../guard';
 import { SandboxedMcpServer, YourMcpServer } from '../sandbox';
@@ -136,6 +136,59 @@ const BackgroundTasksReport = z.looseObject({
   ),
 });
 
+// A subagent's run: its start, a change of state and its end. A status 10db has no name for says
+// nothing, so a paused or pending run stays as it was.
+const TaskFrame = z.looseObject({
+  task_id: z.string().min(1),
+  tool_use_id: z.string().optional(),
+});
+const TaskStartedReport = TaskFrame.extend({
+  is_backgrounded: z.boolean().optional().catch(undefined),
+});
+const TaskUpdatedReport = TaskFrame.extend({
+  patch: z.looseObject({
+    status: z.string().optional().catch(undefined),
+    is_backgrounded: z.boolean().optional().catch(undefined),
+  }),
+});
+const TaskEndedReport = TaskFrame.extend({
+  status: z.enum(['completed', 'failed', 'stopped']),
+  summary: z.string().optional().catch(undefined),
+  usage: z.looseObject({ duration_ms: z.number().nonnegative() }).optional().catch(undefined),
+});
+const UPDATED_STATUS: Partial<Record<string, SubagentRunStatus>> = {
+  completed: SubagentRunStatus.Completed,
+  failed: SubagentRunStatus.Failed,
+  killed: SubagentRunStatus.Stopped,
+};
+
+/** A `task_*` frame as what it says of a subagent's run; a task of no subagent call changes nothing. */
+function taskEvents(msg: SDKMessage & { type: 'system' }, calls: ClaudeToolCalls): SessionEvent[] {
+  if (msg.subtype === 'task_started') {
+    const report = TaskStartedReport.safeParse(msg);
+    if (!report.success) return [];
+    const { task_id: taskId, tool_use_id: toolUseId, is_backgrounded: background } = report.data;
+    return calls.run({ taskId, toolUseId, started: true, background });
+  }
+  if (msg.subtype === 'task_updated') {
+    const report = TaskUpdatedReport.safeParse(msg);
+    if (!report.success) return [];
+    const { task_id: taskId, patch } = report.data;
+    return calls.run({
+      taskId,
+      status: UPDATED_STATUS[patch.status ?? ''],
+      background: patch.is_backgrounded,
+    });
+  }
+  if (msg.subtype === 'task_notification') {
+    const report = TaskEndedReport.safeParse(msg);
+    if (!report.success) return [];
+    const { task_id: taskId, tool_use_id: toolUseId, status, summary, usage } = report.data;
+    return calls.run({ taskId, toolUseId, status, summary, durationMs: usage?.duration_ms });
+  }
+  return [];
+}
+
 /** What one session's mapping keeps between messages: its stream and its tool calls. */
 export interface ClaudeMapContext {
   readonly pid: number | null;
@@ -235,7 +288,7 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
         },
       ];
     }
-    return [];
+    return taskEvents(msg, ctx.calls);
   }
   if (msg.type === 'assistant') {
     const events: SessionEvent[] = [];

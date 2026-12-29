@@ -93,6 +93,9 @@ export function createPinnedAdapter(
         handle.send(text, images, uuid, options);
       },
       interrupt: () => handle.interrupt(),
+      ...(handle.stopTask === undefined
+        ? {}
+        : { stopTask: (taskId: string) => handle.stopTask?.(taskId) ?? Promise.resolve() }),
       stop: () => handle.stop(),
       setModel: (model) => handle.setModel(model),
     };

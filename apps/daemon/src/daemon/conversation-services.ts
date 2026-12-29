@@ -58,6 +58,7 @@ export type ConversationApiServices = Pick<
   | 'sendConversationNow'
   | 'startFreshConversation'
   | 'stopConversation'
+  | 'stopSubagent'
   | 'redoConversation'
   | 'conversationFull'
   | 'conversationFiles'
@@ -251,6 +252,11 @@ export function createConversationServices(deps: {
     async stopConversation(id) {
       if (ownerOf(explore(id)).kind === 'chat') await deps.chat.stop(id);
       else await engine.stop(id);
+      return engine.view(id);
+    },
+    async stopSubagent(id, taskId) {
+      explore(id);
+      await engine.stopSubagent(id, taskId);
       return engine.view(id);
     },
     async redoConversation(id, message, by) {

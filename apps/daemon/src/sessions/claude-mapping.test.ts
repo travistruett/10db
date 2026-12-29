@@ -29,6 +29,7 @@ import {
   rateLimitEvent,
   resultMessage,
   streamEvent,
+  taskMessage,
   textBlock,
   textDelta,
   toolResultMessage,
@@ -221,6 +222,67 @@ describe('mapSdkMessage', () => {
 
     expect(calls(mapSdkMessage(toolResultMessage('bash_1', 'ok'), state))).toMatchObject([
       { id: 'bash_1', status: 'done' },
+    ]);
+  });
+
+  it('keeps a subagent’s run on its call, past its launch’s result and the turn, until it ends', () => {
+    const state = mapping(['msg_1']);
+    const last = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e] : [])).at(-1);
+    const launch = (id: string, task: string, background: boolean) => {
+      mapSdkMessage(
+        assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, id)]),
+        state,
+      );
+      return last(
+        mapSdkMessage(
+          taskMessage('task_started', {
+            task_id: task,
+            tool_use_id: id,
+            is_backgrounded: background,
+          }),
+          state,
+        ),
+      );
+    };
+    expect(launch('agent_bg', 'task_bg', true)).toMatchObject({
+      later: true,
+      call: { run: { taskId: 'task_bg', status: 'running', background: true } },
+    });
+    // Its launch returns at once, which is no report; the run goes on.
+    expect(last(mapSdkMessage(toolResultMessage('agent_bg', 'launched'), state))).toMatchObject({
+      call: { status: 'done', run: { status: 'running', report: null } },
+    });
+    // A subagent the turn waits for reports with its call's result.
+    launch('agent_fg', 'task_fg', false);
+    expect(last(mapSdkMessage(toolResultMessage('agent_fg', 'Found it.'), state))).toMatchObject({
+      call: { run: { status: 'completed', report: 'Found it.' } },
+    });
+    mapSdkMessage(resultMessage({ input: 1, output: 1, costUsd: 0 }), state);
+    state.calls.run({ taskId: 'task_bg', report: 'All 17 resolved.' });
+    expect(
+      last(
+        mapSdkMessage(
+          taskMessage('task_notification', {
+            task_id: 'task_bg',
+            status: 'completed',
+            summary: 'd finished',
+            usage: { duration_ms: 65_000 },
+          }),
+          state,
+        ),
+      ),
+    ).toMatchObject({
+      later: true,
+      call: {
+        id: 'agent_bg',
+        run: { status: 'completed', durationMs: 65_000, report: 'All 17 resolved.' },
+      },
+    });
+    // The session ending takes what still runs with it, and nothing that had ended.
+    launch('agent_left', 'task_left', true);
+    expect(state.calls.stopRuns()).toMatchObject([
+      { call: { id: 'agent_left', run: { status: 'stopped' } } },
     ]);
   });
 

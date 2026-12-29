@@ -147,6 +147,11 @@ export interface ExploreEngine {
    * turn's subagents, so the thread and the owner are told which ones ended, as each leaves the session's list.
    */
   stopOwn(id: ConversationId): Promise<void>;
+  /**
+   * Stops one of the open session's subagents, in a turn or after it, leaving the turn and the rest running. Throws
+   * `ConflictError` with no session, or one whose agent can't stop a single subagent.
+   */
+  stopSubagent(id: ConversationId, taskId: string): Promise<void>;
   /** Stop, then the edited message as the next turn; `byAgent` when an agent wrote it. */
   redo(
     id: ConversationId,
@@ -1013,6 +1018,15 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     queued,
     stop: (id) => stop(id, false),
     stopOwn: (id) => stop(id, true),
+    async stopSubagent(id, taskId) {
+      const session = runtimeOf(id).session;
+      if (session === null) throw new ConflictError('That subagent is no longer running');
+      const { handle } = session.open;
+      if (handle.stopTask === undefined)
+        throw new ConflictError("This agent can't stop one subagent. Stop the turn instead.");
+      session.open.stopping(taskId);
+      await handle.stopTask(taskId);
+    },
     redo: (id, byAgent, post) => stops.redo(id, byAgent, post, queued),
     sendNow(id) {
       const rt = runtimeOf(id);

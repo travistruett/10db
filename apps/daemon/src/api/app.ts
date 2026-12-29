@@ -1628,6 +1628,14 @@ export function createApp(deps: ApiDeps) {
         await deps.services.stopConversation(ConversationId.parse(c.req.param('conversationId'))),
       ),
     )
+    .post('/conversations/:conversationId/subagents/:taskId/stop', async (c) =>
+      c.json(
+        await deps.services.stopSubagent(
+          ConversationId.parse(c.req.param('conversationId')),
+          c.req.param('taskId'),
+        ),
+      ),
+    )
     .post('/conversations/:conversationId/redo', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
       return c.json(

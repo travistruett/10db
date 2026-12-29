@@ -323,6 +323,31 @@ export function settingsRecheckHooks(
   };
 }
 
+/**
+ * What a subagent last said as it stopped, which is its report. A background one's call returned long
+ * before, so this is the only place its own words come to the session.
+ */
+export function subagentReportHooks(
+  report: (agentId: string, text: string) => void,
+): NonNullable<Options['hooks']> {
+  return {
+    SubagentStop: [
+      {
+        hooks: [
+          (hookInput) => {
+            if (
+              hookInput.hook_event_name === 'SubagentStop' &&
+              hookInput.last_assistant_message !== undefined
+            )
+              report(hookInput.agent_id, hookInput.last_assistant_message);
+            return Promise.resolve({});
+          },
+        ],
+      },
+    ],
+  };
+}
+
 /** Plan's measurement of what each call returned or failed to, for the reads it counts. */
 export function measurementHooks(
   spec: Pick<AgentSessionCore, 'postToolUse' | 'toolFailed'>,

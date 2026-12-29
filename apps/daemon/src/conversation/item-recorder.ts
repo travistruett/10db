@@ -181,7 +181,8 @@ export function createItemRecorder(deps: ItemRecorderDeps): ItemRecorder {
           return;
         }
         case 'tool_call':
-          nextItem(event.call.id);
+          // News of an earlier call begins no new item: reasoning in flight goes on.
+          if (event.later !== true) nextItem(event.call.id);
           buffers.call(event.call, event.appended, event.provisional === true);
           if (event.call.status !== ToolCallStatus.Running) finishedCall(event.call, event.full);
           return;

@@ -6,6 +6,7 @@ import type {
   SDKBackgroundTasksChangedMessage,
   SDKCommandsChangedMessage,
   SDKCompactBoundaryMessage,
+  SDKMessage,
   SDKPartialAssistantMessage,
   SDKRateLimitEvent,
   SDKRateLimitInfo,
@@ -180,6 +181,23 @@ export function compactBoundary(trigger: 'manual' | 'auto'): SDKCompactBoundaryM
     uuid: randomUUID(),
     session_id: PROVIDER_SESSION,
   };
+}
+
+/**
+ * A `task_*` system frame about one subagent's run, as Claude Code sends it; only the fields 10db
+ * reads are given, so it is cast here, at the fixture's boundary.
+ */
+export function taskMessage(
+  subtype: 'task_started' | 'task_updated' | 'task_notification',
+  fields: Readonly<Record<string, unknown>>,
+): SDKMessage {
+  return {
+    type: 'system',
+    subtype,
+    uuid: randomUUID(),
+    session_id: PROVIDER_SESSION,
+    ...fields,
+  } as unknown as SDKMessage;
 }
 
 type StreamEventBody = SDKPartialAssistantMessage['event'];

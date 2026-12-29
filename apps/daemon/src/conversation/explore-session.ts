@@ -85,6 +85,11 @@ export interface OpenSession {
    * the report that drops one is read as its end and not as its finishing. Forgotten when the next turn begins.
    */
   interrupting(): void;
+  /**
+   * The builder is stopping one subagent: the report that drops it is read as its end, so nothing waits for a
+   * report from it.
+   */
+  stopping(taskId: string): void;
   /** Stores what streamed, marked partial, and empties the buffers. */
   storePartial(): ConversationItemId[];
   /** A turn begins: its plan is a new item. */
@@ -127,6 +132,8 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   let reportDue = false;
   /** The subagents the last interrupt found running, until each leaves the list or the next turn begins. */
   let cut: readonly BackgroundTaskDto[] = [];
+  /** The subagents the builder stopped, until each leaves the list. */
+  const stopped = new Set<string>();
   const isAgent = (task: BackgroundTaskDto): boolean => task.kind === BackgroundTaskKind.Agent;
   let status: ConversationStatus | null = null;
 
@@ -145,6 +152,12 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   };
 
   const onEvent = (event: SessionEvent): void => {
+    // A subagent's run outlasts its turn, a dropped turn's too, and a session the engine has let go
+    // says what became of the runs it took with it. It is no output of a turn.
+    if (event.type === 'tool_call' && event.later === true) {
+      items.record(event);
+      return;
+    }
     if (detached && event.type !== 'ended') return;
     if (event.type === 'background_tasks') {
       const next = event.tasks.map((t) => ({
@@ -160,9 +173,12 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       if (
         backgroundTasks
           .filter(isAgent)
-          .some((was) => gone(was) && !ended.some((task) => task.id === was.id))
+          .some(
+            (was) => gone(was) && !stopped.has(was.id) && !ended.some((task) => task.id === was.id),
+          )
       )
         reportDue = true;
+      for (const task of backgroundTasks) if (gone(task)) stopped.delete(task.id);
       backgroundTasks = next;
       // Not stored: the view reads it from the open session, and this tells the screen to read the view.
       state.write((ctx) => {
@@ -340,6 +356,9 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     },
     interrupting() {
       cut = backgroundTasks.filter(isAgent);
+    },
+    stopping(taskId) {
+      stopped.add(taskId);
     },
     storePartial: () => items.storePartial(),
     newTurn() {

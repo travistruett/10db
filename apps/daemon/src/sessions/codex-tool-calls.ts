@@ -337,6 +337,8 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
           description: null,
           promptPreview: (data.prompt ?? '').slice(0, PREVIEW_CHARS),
           model: data.model ?? null,
+          // The call ends once the agent is spawned; Codex reports no run to follow after it.
+          run: null,
         },
       ];
     return [
