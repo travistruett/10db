@@ -870,7 +870,7 @@ describe("a pass's saved work and start-up over HTTP", () => {
       (item) => item.detail?.['passId'] === pass.id,
     );
     expect(cards.map((c) => c.title)).toEqual([
-      "The pass's copy is on another branch. Switch it back?",
+      'The Workbench copy is on another branch. Switch it back?',
     ]);
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
     expect(listPassTurnsOf(pass.id)).toEqual(turns);

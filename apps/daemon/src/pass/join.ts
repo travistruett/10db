@@ -68,7 +68,7 @@ function refuseJoin(
   const count = held.length + tasks.length + newPages.length;
   if (count > pass.pageCap)
     throw new ConflictError(
-      `"${pass.name}" holds ${String(pass.pageCap)} pages and has ${String(held.length)};${String(tasks.length + newPages.length)} more were named`,
+      `"${pass.name}" holds ${String(pass.pageCap)} pages and has ${String(held.length)}; ${String(tasks.length + newPages.length)} more were named`,
     );
   for (const task of tasks) refusePassTask(db, project, task);
   const pages = passPagesProblem(project.areas, [...held, ...tasks, ...newPages]);

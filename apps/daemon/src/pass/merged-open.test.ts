@@ -194,7 +194,7 @@ describe('a pull request that merges while its pass is open', { timeout: 180_000
     const followOnPassId = getTask(db, w.people.id).passId;
     if (!followOnPassId) throw new Error('no follow-on pass');
     const b = getPass(db, followOnPassId);
-    expect(followOnNotice()?.body).toContain(`carried over to pass "${b.name}"`);
+    expect(followOnNotice()?.body).toContain(`carried over to "${b.name}"`);
     expect(b.state).toBe(PassState.Open);
     expect(b.startSha).toBe(tip);
     expect(getPassProgress(db, b.id).stackedOn).toBe(a.id);

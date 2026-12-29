@@ -95,7 +95,7 @@ export async function followOnPush(
       setPassNotice(ctx, passId, {
         id: FOLLOW_ON_NOTICE,
         kind: PassNoticeKind.PrNotOpened,
-        text: `The pull request merged while pages were still open,and the pages signed off after its last push did not reach a follow-on pull request: ${errorText(error)}. Open one on GitHub from ${branch}.`,
+        text: `The pull request merged while pages were still open, and the pages signed off after its last push did not reach a follow-on pull request: ${errorText(error)}. Open one on GitHub from ${branch}.`,
         sendable: false,
         cardId: null,
         at: ctx.now,
