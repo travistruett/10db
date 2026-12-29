@@ -246,6 +246,11 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   // Stop and Redo while a turn works sends the draft whole: its words, its @ file and its picture.
   await sendLine(page, 'Write the release note');
   await expect(page.getByText('Drafting the release note.', { exact: true })).toBeVisible();
+  // A message sent while a command runs says it waits, and for what.
+  await sendLine(page, 'Keep it short.');
+  await expect(
+    page.getByText('Waiting for Claude Code to read it. Running now: git log --oneline'),
+  ).toBeVisible();
   await composer.click();
   await composer.pressSequentially('Match this picture @log');
   await page.getByRole('option', { name: /login\.ts/ }).click();

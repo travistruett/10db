@@ -7,6 +7,7 @@ import {
   isFromTenDb,
   OUTPUT_TAIL_CHARS,
   PermissionChoice,
+  ToolCallStatus,
   type ConversationItemDto,
   type InboxItemDto,
   type TaskId,
@@ -35,6 +36,8 @@ export interface ItemEntryOptions {
   readonly receipts: boolean;
   /** A turn is under way. */
   readonly working: boolean;
+  /** What the session is running, which a message not yet read waits behind; `itemEntries` sets it. */
+  readonly waitingOn?: string;
   /** The session is in the builder's terminal: a message not yet sent waits for Hand Back. */
   readonly inTerminal?: boolean;
   /** The Inbox cards the conversation has asked, open or answered: an answered one leaves a history line. */
@@ -114,10 +117,11 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
   const unsent = item.deliveredAt === null;
   const held = opts.inTerminal === true && unsent;
   const waiting = opts.working && opts.receipts && unsent;
+  const behind = opts.waitingOn === undefined ? '' : `. Running now: ${opts.waitingOn}`;
   const line = held
     ? 'Held until you hand back'
     : waiting
-      ? `Waiting for ${opts.label} to read it`
+      ? `Waiting for ${opts.label} to read it${behind}`
       : null;
   const files = item.attached ?? [];
   const extra =
@@ -308,6 +312,22 @@ export function thoughtMs(
   return Number.isFinite(ms) && ms >= 0 && ms <= LONGEST_THOUGHT_MS ? ms : null;
 }
 
+/**
+ * The session's own running commands, subagents and tool server calls, in the waiting line's words;
+ * undefined with none. A read or an edit ends too soon to be what a message waits for.
+ */
+function runningNow(calls: readonly ToolCallView[]): string | undefined {
+  const named = calls
+    .filter((call) => call.status === ToolCallStatus.Running && call.parentId === null)
+    .flatMap((call) => {
+      if (call.kind === 'subagent') return [`the ${call.agent} agent`];
+      return call.kind === 'command' || call.kind === 'mcp' ? [call.title] : [];
+    });
+  const [first, ...more] = named;
+  if (first === undefined) return undefined;
+  return more.length === 0 ? first : `${first} and ${String(more.length)} more`;
+}
+
 /** The entries a conversation draws as: its stored items in `seq` order, then what streams. */
 export function itemEntries(
   items: readonly ConversationItemDto[],
@@ -316,6 +336,13 @@ export function itemEntries(
 ): readonly ConversationEntry[] {
   const stored = new Set<string>(items.map((item) => item.id));
   const lengths = turnLengths(items, opts.working);
+  const waitingOn = runningNow([
+    ...items.flatMap((item) => (item.kind === 'tool_call' ? [item.call] : [])),
+    ...[...live].flatMap(([id, held]) =>
+      held.kind === 'tool_call' && held.call !== null && !stored.has(id) ? [held.call] : [],
+    ),
+  ]);
+  const shown = waitingOn === undefined ? opts : { ...opts, waitingOn };
   const closing = (item: ConversationItemDto): ConversationEntry[] => {
     const length = lengths.get(item.id);
     return length === undefined
@@ -325,7 +352,7 @@ export function itemEntries(
   return [
     ...items.flatMap((item, i) => {
       const own = opts.own?.(item);
-      const entry = own === undefined ? itemEntry(item, opts) : own;
+      const entry = own === undefined ? itemEntry(item, shown) : own;
       if (entry === null) return closing(item);
       return [
         entry.kind === 'reasoning' && item.kind === 'reasoning'
