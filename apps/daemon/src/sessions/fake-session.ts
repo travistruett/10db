@@ -874,7 +874,7 @@ export function runFakeExploreSession(
     },
     interrupt() {
       current?.abort();
-      // Claude Code's interrupt kills what runs in the background, since 10db draws no stop for each task.
+      // Claude Code's interrupt kills what runs in the background for a client that claims no stop for each task.
       if (inBackground.length > 0) emit({ type: 'background_tasks', tasks: [] });
       return Promise.resolve(null);
     },
