@@ -12,3 +12,10 @@
 .row[data-open] {
   background: var(--mantine-color-default-hover);
 }
+
+/* A line across the whole pane, past its padding, tells one group from the next. */
+.group + .group {
+  margin-inline: calc(var(--mantine-spacing-md) * -1);
+  padding: var(--mantine-spacing-lg) var(--mantine-spacing-md) 0;
+  border-block-start: 1px solid var(--mantine-color-default-border);
+}
