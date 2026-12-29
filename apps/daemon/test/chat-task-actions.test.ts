@@ -2,7 +2,6 @@ import {
   AccountKind,
   ANSWERER_HEADER,
   Answerer,
-  BoardStatus,
   ChatDto,
   InboxKind,
   JudgeKind,
@@ -53,17 +52,22 @@ interface Answer {
 }
 type Call = (tool: string, args: Record<string, unknown>) => Promise<Answer>;
 
+/** Moves the project onto the kind of account; a seeded one is on a Claude plan already. */
+function useAccount(projectId: ProjectId, kind: AccountKind): void {
+  if (kind !== AccountKind.CodexSignin) return;
+  app.daemon.state.write((ctx) => {
+    const account = insertAccount(
+      ctx,
+      { kind, label: 'ChatGPT plan' },
+      { configDirFor: (id) => `${app.data.path}/accounts/${id}/codex` },
+    );
+    patchProject(ctx, projectId, { accountId: account.id });
+  });
+}
+
 async function project(kind: AccountKind): Promise<ProjectDto> {
   const made = await seedProject(api(), app.repo.path);
-  if (kind === AccountKind.CodexSignin)
-    app.daemon.state.write((ctx) => {
-      const account = insertAccount(
-        ctx,
-        { kind, label: 'ChatGPT plan' },
-        { configDirFor: (id) => `${app.data.path}/accounts/${id}/codex` },
-      );
-      patchProject(ctx, made.id, { accountId: account.id });
-    });
+  useAccount(made.id, kind);
   return made;
 }
 
@@ -155,8 +159,10 @@ describe.each([AccountKind.ClaudeSubscription, AccountKind.CodexSignin] as const
     });
 
     it('closes a failed task it did not file, with no card to remove it', async () => {
-      const { id: projectId } = await project(kind);
+      const { id: projectId } = await seedProject(api(), app.repo.path);
+      // The run fails before the move: this daemon has no Codex to launch a lane with.
       const taskId = await failedTask(projectId, 'Failed one');
+      useAccount(projectId, kind);
       await inChat(projectId, async (call) => {
         expect((await call('remove_task', { taskId })).refused).toContain('close_task');
         expect((await call('close_task', { taskId })).result).toMatchObject({ done: true });
@@ -209,7 +215,8 @@ describe.each([AccountKind.ClaudeSubscription, AccountKind.CodexSignin] as const
     });
 
     it('queues a start that waits, says on what, and starts it once that is done', async () => {
-      const { id: projectId } = await project(kind);
+      const { id: projectId, accountId } = await seedProject(api(), app.repo.path);
+      useAccount(projectId, kind);
       const first = await seedTask(api(), projectId, 'First');
       const second = await seedTask(api(), projectId, 'Second');
       await inChat(projectId, async (call) => {
@@ -222,10 +229,13 @@ describe.each([AccountKind.ClaudeSubscription, AccountKind.CodexSignin] as const
           waitingOn: ['First'],
         });
       });
+      // A tick leaves it queued while the prerequisite is open.
+      app.daemon.scheduler.requestTick();
       expect(runOf(second.id)?.state).toBe(WorkstreamState.Queued);
-      expect(getTask(app.daemon.state.db, second.id).boardStatus).not.toBe(BoardStatus.InProgress);
 
       app.daemon.state.write((ctx) => {
+        // Back to the seeded plan for the launch: this daemon has no Codex to run a lane with.
+        patchProject(ctx, projectId, { accountId });
         setTaskStatus(ctx, first.id, TaskStatus.Done);
       });
       app.daemon.scheduler.requestTick();

@@ -28,6 +28,7 @@ import {
 import {
   chatMadeTask,
   chatView,
+  dependencyWaits,
   getDecision,
   getGoal,
   getInboxItem,
@@ -61,10 +62,17 @@ import { taskForChat } from './task-view';
 /** What the tools on the Board, the Inbox and Knowledge answer, by name, over the daemon's services, for who the call acts as. */
 export type BuilderTools = Record<BuilderToolName, (args: unknown, by: Answerer) => unknown>;
 
-/** What a chat's tools that the builder's don't have drive: the services the window and the CLI use. */
+/** The services the window and the CLI use that a chat's tools drive themselves. */
 export type ChatServices = Pick<
   ApiServices,
-  'cancelWorkstream' | 'holdTask' | 'retryWorkstream' | 'shipBatch' | 'abandonBatch' | 'answerInbox'
+  | 'startTask'
+  | 'settleSizing'
+  | 'cancelWorkstream'
+  | 'holdTask'
+  | 'retryWorkstream'
+  | 'shipBatch'
+  | 'abandonBatch'
+  | 'answerInbox'
 > &
   Pick<TaskRemovalServices, 'closeTask'>;
 
@@ -343,10 +351,19 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         return run(BuilderToolName.RemoveTask, { taskId });
       },
       [ChatToolName.StartTask]: async (args) => {
-        const start = ChatToolInputs.start_task.parse(args);
-        ownTask(start.taskId);
-        await run(BuilderToolName.StartTask, start);
-        const result: ChatToolResult = { kind: 'start', taskId: start.taskId, started: true };
+        const { taskId, fresh } = ChatToolInputs.start_task.parse(args);
+        ownTask(taskId);
+        // Before any read, so two quick starts of one task run their checks one after the other.
+        await services.settleSizing([taskId]);
+        services.startTask(taskId, fresh === undefined ? {} : { fresh }, {
+          refusalAnswered: true,
+          byAgent: true,
+          afterDependencies: true,
+        });
+        const waits = dependencyWaits(state.db, taskId);
+        if (waits.length > 0)
+          return { done: true, queued: true, waitingOn: waits.map((wait) => wait.title) };
+        const result: ChatToolResult = { kind: 'start', taskId, started: true };
         return result;
       },
       [ChatToolName.CancelRun]: async (args) => {

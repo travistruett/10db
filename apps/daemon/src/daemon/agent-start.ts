@@ -12,9 +12,15 @@ import { getTask, getWorkstream, type DbReader } from '@10db/db';
 /**
  * Refuses a start an agent asks for unless the task is Ready, held, or failed and started over (`fresh`), and
  * nothing it waits on is open. The builder's own Start takes any open task; an agent filing tasks must not jump
- * one past its dependencies.
+ * one past its dependencies. A start that queues behind them (`queueBehind`) also takes a Backlog task,
+ * unless one of them was cancelled and so never finishes.
  */
-export function refuseAgentStart(db: DbReader, taskId: TaskId, fresh: boolean): void {
+export function refuseAgentStart(
+  db: DbReader,
+  taskId: TaskId,
+  fresh: boolean,
+  queueBehind = false,
+): void {
   const task = getTask(db, taskId);
   const run =
     task.workstreamId !== null && task.status === TaskStatus.Open
@@ -40,6 +46,17 @@ export function refuseAgentStart(db: DbReader, taskId: TaskId, fresh: boolean): 
     return;
   }
   if (task.boardStatus === BoardStatus.Ready) return;
+  if (queueBehind && !parked && task.boardStatus === BoardStatus.Backlog) {
+    const cancelled = task.dependsOn
+      .map((id) => getTask(db, id))
+      .filter((dep) => dep.status === TaskStatus.Cancelled);
+    if (cancelled.length > 0)
+      throw new DomainError(
+        'conflict',
+        `Task ${task.title} waits on ${cancelled.map((dep) => dep.title).join(', ')}, which was removed and won't finish by itself`,
+      );
+    return;
+  }
   if (!parked && task.blocked?.startAgain === true)
     throw new DomainError(
       'conflict',

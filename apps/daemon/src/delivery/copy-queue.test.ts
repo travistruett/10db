@@ -195,6 +195,29 @@ describe("a local project's copy tasks wait their turn", () => {
     ]);
   });
 
+  it('queues a start that may wait, lets the next copy go first, and cuts it once the wait is over', async () => {
+    const alpha = inCopy(h, 'Alpha');
+    const first = h.starter.startTask(alpha.id);
+    await h.jobs.idle();
+    const beta = inCopy(h, 'Beta', [alpha.id]);
+    const waiting = h.starter.startTask(beta.id, { afterDependencies: true });
+    const next = h.starter.startTask(inCopy(h, 'Gamma').id);
+    expect(getLocalCopy(h.store.db, waiting.id)?.step).toBe(CopyStep.Queued);
+
+    // Alpha's copy frees its lane while its work has still not landed.
+    end(first.id, BatchState.Shipping);
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, next.id).state).toBe(BatchState.Open);
+    expect(getLocalCopy(h.store.db, waiting.id)?.step).toBe(CopyStep.Queued);
+
+    h.settle(runOf(alpha).id, WorkstreamState.Done);
+    end(first.id, BatchState.Shipped);
+    end(next.id, BatchState.Abandoned);
+    h.starter.advanceCopyQueue();
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, waiting.id).state).toBe(BatchState.Open);
+  });
+
   it('keeps the queue through a restart, and cuts the next copy once its predecessor ended while down', async () => {
     const first = h.starter.startTask(inCopy(h, 'Alpha').id);
     await h.jobs.idle();

@@ -1210,7 +1210,8 @@ export function createServices(deps: {
     settleSizing: (taskIds) => deps.sizing.settled(taskIds, deps.sizingWaitMs),
     startTask(taskId, input, opts) {
       refuseArchived(db, getTask(db, taskId).projectId);
-      if (opts?.byAgent === true) refuseAgentStart(db, taskId, input?.fresh === true);
+      if (opts?.byAgent === true)
+        refuseAgentStart(db, taskId, input?.fresh === true, opts.afterDependencies === true);
       // A held task already has its run, and its batch and worktree if it has them: it only queues again.
       const held = latestWorkstreamOf(db, taskId);
       if (held?.state === WorkstreamState.Held) {

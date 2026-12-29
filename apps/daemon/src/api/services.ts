@@ -390,6 +390,8 @@ interface StartedBy {
   readonly refusalAnswered?: boolean;
   /** An agent asked for it, which may start only a task that is Ready, held, or failed and started over. */
   readonly byAgent?: boolean;
+  /** The start may wait for unfinished dependencies instead of being refused (`StartOptions`). */
+  readonly afterDependencies?: boolean;
 }
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */
