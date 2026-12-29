@@ -277,6 +277,7 @@ import {
   setAgentUpdateChoice,
   withAgentStatus,
   type AgentTools,
+  type LoginEnvReader,
 } from '../environment';
 import type { EventBus, LiveFrames, StateStore } from '../events';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
@@ -545,6 +546,8 @@ export function createServices(deps: {
   readonly updates: UpdatesService;
   /** Probes the tools and gh's login; the services keep its last answer. */
   readonly systemCheck: () => Promise<SystemCheckDto>;
+  /** The login shell's environment as last read; null where none is (tests). */
+  readonly loginEnv: Pick<LoginEnvReader, 'status' | 'tryAgain'> | null;
   /** The features the pinned Codex lists, or why they can't be read. */
   readonly codexFeatures: () => Promise<CodexFeaturesDto>;
   /** The pinned Claude Code and Codex, read for each request; null where none are managed. */
@@ -742,7 +745,7 @@ export function createServices(deps: {
     }
     // A recheck starts fetching again a copy that failed and asks upstream for its newest release; the
     // answer says a copy is fetching rather than waiting on its download.
-    if (recheck) await deps.agents?.retry();
+    if (recheck) await Promise.all([deps.agents?.retry(), deps.loginEnv?.tryAgain()]);
     const checked = markGhRequired(
       await lastCheck,
       listActiveProjects(db).some((p) => p.delivery === Delivery.PullRequest),
@@ -752,6 +755,8 @@ export function createServices(deps: {
       ...(deps.agents
         ? withAgentStatus(checked, deps.agents.statuses(), agentUpdateSetting(db))
         : checked),
+      // Read per request: a login shell that couldn't be read is tried again in the background.
+      ...(deps.loginEnv === null ? {} : { loginEnv: deps.loginEnv.status() }),
       // Read per request: the tool check is kept from the first request until a recheck, but a sync can fail or recover at any time.
       benchmarkSync: syncWarning(deps.benchmarks.status()),
     };

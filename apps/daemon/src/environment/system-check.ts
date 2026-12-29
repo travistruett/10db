@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { SystemCheckDto, ToolName, type AgentUpdatesDto } from '@10db/contracts';
 import { firstExecutable, installCandidates } from '../git';
 import { AgentTool, CLAUDE_CODE_VERIFIED_ON } from './agent-pins';
-import type { LoginEnv } from './login-env';
 import type { AgentStatus } from './pinned-tools';
 
 const VERSION_PROBE_TIMEOUT_MS = 5_000;
@@ -161,7 +160,7 @@ async function signedInAs(ghLogin: GhLoginProbe): Promise<string | null> {
 }
 
 export async function systemCheck(
-  login: LoginEnv,
+  env: Readonly<Record<string, string>>,
   resolved: ResolvedTools,
   ghLogin: GhLoginProbe,
 ): Promise<SystemCheckDto> {
@@ -187,14 +186,15 @@ export async function systemCheck(
       return {
         name: tool.name,
         path,
-        version: path ? await probeVersion(path, login.vars) : null,
+        version: path ? await probeVersion(path, env) : null,
         required: tool.required,
         signedIn: tool.name === ToolName.Gh && path ? await signedInAs(ghLogin) : null,
       };
     }),
   );
   return SystemCheckDto.parse({
-    loginEnv: { warning: login.warning },
+    // Read per request by the services: a later read of the login shell can clear it.
+    loginEnv: { warning: null },
     claudeCode: { warning: null },
     codex: { warning: null },
     tools,

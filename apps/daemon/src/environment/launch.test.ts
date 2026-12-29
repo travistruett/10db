@@ -60,7 +60,7 @@ function account(overrides: Partial<AccountRow>): AccountRow {
 
 const launcher = () =>
   createLauncher({
-    base: BASE,
+    base: () => BASE,
     clientApp: '10db/0.1.0',
     keychain: createMemoryKeychain({ 'account:k': SECRET }),
   });
@@ -95,7 +95,7 @@ describe('an OpenRouter launch', () => {
   const over = (reads?: { count: number }) => {
     const memory = createMemoryKeychain({ 'account:o': KEY });
     return createLauncher({
-      base: { ...BASE, OPENROUTER_API_KEY: 'sk-or-from-zshrc' },
+      base: () => ({ ...BASE, OPENROUTER_API_KEY: 'sk-or-from-zshrc' }),
       clientApp: '10db/0.1.0',
       keychain: {
         ...memory,

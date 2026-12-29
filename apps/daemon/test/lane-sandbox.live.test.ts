@@ -260,7 +260,7 @@ async function runLane(opts: {
   });
   const keyed = opts.account;
   const launcher = createLauncher({
-    base: login.vars,
+    base: () => login.vars,
     clientApp: '10db/live-test',
     // A keyed account's secret lives in memory for the run; the plan login is the builder's own.
     keychain:
@@ -1724,7 +1724,7 @@ async function sharedEntryHoldsPlanLogin(): Promise<boolean> {
   const fresh = homeOutsideTemp('live-shared-entry');
   try {
     const launcher = createLauncher({
-      base: login.vars,
+      base: () => login.vars,
       clientApp: '10db/live-test',
       keychain: devKeychain,
     });
