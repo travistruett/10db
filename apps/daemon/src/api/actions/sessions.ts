@@ -207,6 +207,13 @@ export const SESSIONS_ACTIONS = {
     who: Who.Partly,
     yours: 'a message in a session that has Full access',
   },
+  'POST /conversations/:conversationId/start-fresh': {
+    name: 'sessions.start-fresh',
+    says: 'Have the session write a hand-off note and go on in a fresh one',
+    did: 'started a session fresh from a hand-off note',
+    who: Who.Partly,
+    yours: 'a message in a session that has Full access',
+  },
   'POST /conversations/:conversationId/stop': {
     name: 'sessions.stop',
     says: "Stop a conversation's running turn",

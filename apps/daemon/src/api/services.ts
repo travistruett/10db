@@ -1218,6 +1218,8 @@ export interface ApiServices extends PlanRecordServices {
   takeoverPreview(id: ConversationId): Promise<TakeoverPreviewDto>;
   /** Sends what waits under "Send now"; ConflictError, with the state's words, when nothing would run. */
   sendConversationNow(id: ConversationId, by: Answerer): ConversationDto;
+  /** Start Fresh Now; ConflictError where there is nothing to hand off. */
+  startFreshConversation(id: ConversationId, by: Answerer): ConversationDto;
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
   /** Stops the turn and sends the edited message, with its pictures and files, as the next. */

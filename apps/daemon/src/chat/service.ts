@@ -243,6 +243,8 @@ export interface ChatService {
   stop(conversationId: ConversationId): Promise<void>;
   /** Runs what waits for Your folder now, reading only. Refused with the engine's words when nothing waits. */
   sendNow(conversationId: ConversationId, by: Answerer): void;
+  /** Start Fresh Now: the session writes its hand-off note, and a fresh one follows. Refused with the engine's words. */
+  startFresh(conversationId: ConversationId, by: Answerer): void;
   /**
    * A turn that needs Your folder found it taken as it began: its starters park, and run once the folder can be
    * the chat's, as a blocked Here send's do.
@@ -700,6 +702,14 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         return;
       }
       engine.sendNow(conversationId);
+    },
+
+    startFresh(conversationId, by) {
+      const chat = requireChat(conversationId);
+      refuseArchived(state.db, chat.projectId);
+      // A move restarts the session itself, on the same agent session.
+      if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
+      engine.startFresh(conversationId, by);
     },
 
     waiting: (conversationId) => deps.folderHold.waiting(requireChat(conversationId).id),
