@@ -261,6 +261,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       restartedWhilePaused: rt.restartedWhilePaused,
       steer: capabilitiesOf(conv).steer,
       resuming: rt.resuming,
+      // No turn writes a hand-off note yet: nothing asks an owner for one.
+      handoff: false,
     };
   };
 

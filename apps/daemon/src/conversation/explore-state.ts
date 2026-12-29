@@ -15,6 +15,8 @@ export type ExploreEvent =
   | { readonly type: 'turn_complete' }
   | { readonly type: 'idle_close' }
   | { readonly type: 'context_full' }
+  /** The hand-off note was not written in time. */
+  | { readonly type: 'handoff_timeout' }
   | { readonly type: 'ended'; readonly how: 'error' | 'paused' | 'unasked' }
   | { readonly type: 'account_resumed' }
   | { readonly type: 'open_terminal' }
@@ -34,6 +36,8 @@ export interface ExploreFacts {
   readonly steer: SteerMode;
   /** The session starting resumes an earlier one. */
   readonly resuming: boolean;
+  /** The turn under way, or starting, writes the hand-off note its session leaves a fresh one. */
+  readonly handoff: boolean;
 }
 
 export const ExploreEffect = {
@@ -83,6 +87,34 @@ function stopSettled(facts: ExploreFacts): ExploreOutcome {
   return facts.queued > 0 ? to(S.Running, ...settled, E.NextTurn) : to(S.IdleWarm, ...settled);
 }
 
+/**
+ * The hand-off note's turn is over: its session is not gone on with, so the next one is fresh, and what
+ * waited runs there. `before` is what ends the turn first.
+ */
+function freshFrom(facts: ExploreFacts, ...before: ExploreEffect[]): ExploreOutcome {
+  return to(S.IdleCold, ...before, E.FreshNext, ...(facts.queued > 0 ? [E.RunQueue] : []));
+}
+
+/** The note was not written in time: a start under way is cancelled, a session that runs is stopped. */
+function noteTimedOut(state: ConversationState, facts: ExploreFacts): ExploreOutcome {
+  switch (state) {
+    case S.Starting:
+      return freshFrom(facts, E.CancelStart);
+    case S.Running:
+      return freshFrom(facts, E.StopHandle, ...EARLY_END);
+    case S.WaitingCard:
+      return freshFrom(facts, E.WithdrawCard, E.StopHandle, ...EARLY_END);
+    case S.IdleCold:
+    case S.IdleWarm:
+    case S.Stopping:
+    case S.TakenOver:
+    case S.PausedAccount:
+    case S.EndedError:
+    case S.Sealed:
+      return to(state);
+  }
+}
+
 /** An `ended` from a state the table names for it. */
 function endedFrom(
   state: ConversationState,
@@ -96,13 +128,18 @@ function endedFrom(
         ? [E.WithdrawCard, ...EARLY_END]
         : [];
   const sendNow = facts.queued > 0 ? [E.SendNow] : [];
+  // A note that can't be written never leaves the chat in error, or waiting under Send now.
+  const noted =
+    facts.handoff && (state === S.Starting || state === S.Running || state === S.WaitingCard);
   switch (how) {
     case 'error':
       if (state === S.Starting && facts.resuming) return to(S.Starting, E.StartFreshFromDigest);
+      if (noted) return freshFrom(facts, ...turnWas);
       return to(S.EndedError, ...turnWas, ...sendNow);
     case 'paused':
       return to(S.PausedAccount, ...turnWas, E.PausedNotice);
     case 'unasked':
+      if (noted) return freshFrom(facts, ...turnWas);
       return to(state === S.Starting ? S.EndedError : S.IdleCold, ...turnWas, ...sendNow);
   }
 }
@@ -156,6 +193,7 @@ function sealed(event: ExploreEvent): ExploreOutcome {
     case 'turn_complete':
     case 'idle_close':
     case 'context_full':
+    case 'handoff_timeout':
     case 'ended':
     case 'account_resumed':
     case 'hand_back':
@@ -183,7 +221,8 @@ export function reduceExplore(
           return to(S.Running, E.Push);
         case S.Running:
         case S.WaitingCard:
-          return facts.steer === 'inject' ? to(state, E.Inject) : stay;
+          // Nothing joins the note's turn: what is sent meanwhile is for the fresh session.
+          return facts.steer === 'inject' && !facts.handoff ? to(state, E.Inject) : stay;
         case S.Starting:
         case S.Stopping:
         case S.TakenOver:
@@ -224,6 +263,7 @@ export function reduceExplore(
         ? to(S.IdleCold, E.StopHandle, ...EARLY_END, ...(facts.queued > 0 ? [E.RunQueue] : []))
         : stay;
     case 'turn_complete':
+      if (state === S.Running && facts.handoff) return freshFrom(facts, E.OnTurnEnded, E.Close);
       if (state === S.Running)
         return facts.queued > 0
           ? to(S.Running, E.OnTurnEnded, E.NextTurn)
@@ -233,6 +273,8 @@ export function reduceExplore(
       return state === S.IdleWarm ? to(S.IdleCold, E.Close) : stay;
     case 'context_full':
       return state === S.IdleWarm ? to(S.IdleCold, E.Close, E.FreshNext) : stay;
+    case 'handoff_timeout':
+      return facts.handoff ? noteTimedOut(state, facts) : stay;
     case 'ended':
       return endsIn(state) ? endedFrom(state, event.how, facts) : stay;
     case 'account_resumed':
@@ -314,6 +356,7 @@ export function openTerminalRefusal(
       restartedWhilePaused: false,
       steer: SteerMode.Queue,
       resuming: false,
+      handoff: false,
     },
   );
   return 'refused' in outcome ? outcome.refused : null;
