@@ -56,6 +56,11 @@ export interface ToolRequest {
    * or with the turn: the card is withdrawn with `signal` then, in a lane too.
    */
   readonly cardGoesWithCall?: boolean;
+  /**
+   * The branch a chat's push or pull request leaves from, which the call's input doesn't say: its card
+   * names it. Absent for every other call, and where the folder is on none.
+   */
+  readonly branch?: string;
 }
 
 export type ToolDecision =

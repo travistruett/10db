@@ -29,10 +29,11 @@ import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
 import { blockRowsOf, CallBlock } from './call-block';
+import { CardCall } from './card-call';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
 import { WAITING_TASK_ANSWERS, waitingTasksOf } from './waiting-tasks';
-import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
+import { cardCallOf, CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
 import { APPROVED_TEXT } from './code-surface';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
@@ -151,6 +152,15 @@ export function CardBody({
             {item.body}
           </Text>
         )}
+      </Stack>
+    );
+  }
+  if (cardCallOf(item) !== null) {
+    if (item.body === '' && !hasReasonRows(item)) return null;
+    return (
+      <Stack gap="xs">
+        <CardCall item={item} />
+        <CardReasonRows item={item} />
       </Stack>
     );
   }
@@ -307,6 +317,8 @@ export function InboxCard({
   // A touch screen has no keys, so its cards show no key hints.
   const touch = useMediaQuery('(pointer: coarse)', false);
   const shortcuts = shortcutsWanted && !touch;
+  // A phone held upright is too short for a permission card's call and its answers at once.
+  const narrow = useMediaQuery('(max-width: 600px) and (min-height: 560px)', false);
   // A principle card is shown as it would be accepted now: its area may have gone since it was written.
   const principle = usePrincipleOf(stored, selected);
   const projects = useProjects().data;
@@ -520,6 +532,64 @@ export function InboxCard({
   const hiddenHappened =
     brief !== null && sentenceText !== null && sentence === null ? brief.happened : null;
 
+  const answers = hasOptions ? (
+    <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
+      <Stack gap="xs">
+        {item.options.map((option, index) => (
+          <Fragment key={option.label}>
+            {index === firstWaitingAnswer && waitingHeading !== null ? (
+              <Stack gap={2} mt="xs" data-testid="waiting-tasks">
+                <Text size="xs" c="dimmed" data-testid="waiting-tasks-heading">
+                  {waitingHeading.heading}
+                </Text>
+                {waitingHeading.titles.map((title) => (
+                  <Text key={title} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                    {title}
+                  </Text>
+                ))}
+                {waitingHeading.more > 0 ? (
+                  <Text size="sm" c="dimmed">{`and ${String(waitingHeading.more)} more`}</Text>
+                ) : null}
+              </Stack>
+            ) : null}
+            <Radio.Card value={option.label} p="sm">
+              <Group wrap="nowrap" align="flex-start">
+                <Radio.Indicator />
+                {shortcuts && index < 9 ? <Kbd size="xs">{index + 1}</Kbd> : null}
+                <div>
+                  <Group gap="xs">
+                    <Text size="sm" fw={500}>
+                      {optionLabel(item, option, principle?.area ?? null)}
+                    </Text>
+                    {item.recommendation === option.label ? (
+                      <Badge size="xs" variant="outline">
+                        Recommended
+                      </Badge>
+                    ) : null}
+                  </Group>
+                  {option.description === '' ? null : (
+                    <Text size="xs" c="dimmed">
+                      {option.description}
+                    </Text>
+                  )}
+                  {marks(option) === '' ? null : (
+                    <Text size="xs" c="dimmed">
+                      {marks(option)}
+                    </Text>
+                  )}
+                </div>
+              </Group>
+            </Radio.Card>
+          </Fragment>
+        ))}
+      </Stack>
+    </Radio.Group>
+  ) : null;
+  // On a phone a permission card's answers are held at the foot with Send Answer, on screen however long the
+  // call is; the card's text scrolls behind them. A wider or shorter screen keeps them in the card's own column,
+  // which the bar's `margin-top: auto` would otherwise pull apart.
+  const holdAnswers = !framed && narrow && item.kind === InboxKind.Permission;
+
   return (
     <CardSurface framed={framed} selected>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
@@ -539,7 +609,9 @@ export function InboxCard({
           <HookApprovalDetails item={item} review={hooks} />
         ) : splitReasons ? (
           <Stack gap="xs">
-            {item.body === '' ? null : (
+            {cardCallOf(item) !== null ? (
+              <CardCall item={item} />
+            ) : item.body === '' ? null : (
               <Code block style={APPROVED_TEXT}>
                 {item.body}
               </Code>
@@ -563,62 +635,7 @@ export function InboxCard({
         {guardrailDiff && !wholeAbove && !replacesBody ? (
           <GuardrailDiffBlock detail={item.detail} />
         ) : null}
-        {hasOptions ? (
-          <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
-            <Stack gap="xs">
-              {item.options.map((option, index) => (
-                <Fragment key={option.label}>
-                  {index === firstWaitingAnswer && waitingHeading !== null ? (
-                    <Stack gap={2} mt="xs" data-testid="waiting-tasks">
-                      <Text size="xs" c="dimmed" data-testid="waiting-tasks-heading">
-                        {waitingHeading.heading}
-                      </Text>
-                      {waitingHeading.titles.map((title) => (
-                        <Text key={title} size="sm" style={{ overflowWrap: 'anywhere' }}>
-                          {title}
-                        </Text>
-                      ))}
-                      {waitingHeading.more > 0 ? (
-                        <Text
-                          size="sm"
-                          c="dimmed"
-                        >{`and ${String(waitingHeading.more)} more`}</Text>
-                      ) : null}
-                    </Stack>
-                  ) : null}
-                  <Radio.Card value={option.label} p="sm">
-                    <Group wrap="nowrap" align="flex-start">
-                      <Radio.Indicator />
-                      {shortcuts && index < 9 ? <Kbd size="xs">{index + 1}</Kbd> : null}
-                      <div>
-                        <Group gap="xs">
-                          <Text size="sm" fw={500}>
-                            {optionLabel(item, option, principle?.area ?? null)}
-                          </Text>
-                          {item.recommendation === option.label ? (
-                            <Badge size="xs" variant="outline">
-                              Recommended
-                            </Badge>
-                          ) : null}
-                        </Group>
-                        {option.description === '' ? null : (
-                          <Text size="xs" c="dimmed">
-                            {option.description}
-                          </Text>
-                        )}
-                        {marks(option) === '' ? null : (
-                          <Text size="xs" c="dimmed">
-                            {marks(option)}
-                          </Text>
-                        )}
-                      </div>
-                    </Group>
-                  </Radio.Card>
-                </Fragment>
-              ))}
-            </Stack>
-          </Radio.Group>
-        ) : null}
+        {holdAnswers ? null : answers}
         {rejection !== null && findingsOpen ? <ReviewRejection review={rejection} /> : null}
         {attachTo === null ? null : (
           // A lane asked for files: they are attached here, to its task, and the first to land picks the answer.
@@ -720,6 +737,7 @@ export function InboxCard({
       </Stack>
       <CardActions
         framed={framed}
+        above={holdAnswers ? answers : null}
         start={[
           sessionWay === null || hasOptions ? null : <CardLinkButton {...sessionWay} />,
           link === null ? null : <ExternalLink url={link} label="Open on GitHub" asButton />,

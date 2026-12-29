@@ -252,6 +252,20 @@ export const CARD_WHY_DETAIL = 'card_reason_why';
 export const CARD_CONSEQUENCE_DETAIL = 'card_reason_consequence';
 
 /**
+ * The `detail` key of a permission card whose title and body say the whole call: a sentence for one of 10db's
+ * own tools, every input on its own line for another server's. Its value says how the body is drawn. A client
+ * then draws no block of `detail.summary`, which stays what rules and grants are matched on.
+ */
+export const CARD_CALL_DETAIL = 'card_call';
+export const CardCallBody = { Text: 'text', Markdown: 'markdown' } as const;
+export type CardCallBody = (typeof CardCallBody)[keyof typeof CardCallBody];
+/**
+ * The `detail` key of such a card whose title says the limit the call may cross: the title the card would have
+ * had without the limit, which names the call once the card is answered.
+ */
+export const CARD_CALL_NAME_DETAIL = 'card_call_name';
+
+/**
  * What "always allow every tool of this server" would cover, fixed when the card is raised: the server, the
  * config hash its session is running (the one the builder approved), and the tool names the server listed
  * then. A tool the server adds later, or a changed config, is not in it.

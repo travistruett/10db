@@ -8,7 +8,8 @@ import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } f
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
-import { CardReasonRows, detailLine, hasReasonRows } from '../views/inbox/card-reason';
+import { CardCall } from '../views/inbox/card-call';
+import { cardCallOf, CardReasonRows, detailLine, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
 import { isComposing, WAITING_CARD_ATTRIBUTE } from './escape';
@@ -92,7 +93,9 @@ export function AskCard({
     send(option.label, note);
   };
   if (answer.isSuccess) return null;
-  const call = detailLine(item, 'summary');
+  // A card whose title and body say the whole call has no block of it: that would say the input twice.
+  const saysCall = cardCallOf(item) !== null;
+  const call = saysCall ? null : detailLine(item, 'summary');
   // The command is in its own block, with its hidden characters shown; the body's own copy of it is left out.
   const rest = bodyWithoutCall(item.body, call);
   return (
@@ -121,9 +124,10 @@ export function AskCard({
           ) : null}
         </Group>
         {call === null ? null : <CommandBlock command={call} />}
+        {saysCall ? <CardCall item={item} /> : null}
         {hasReasonRows(item) ? (
           <CardReasonRows item={item} />
-        ) : rest === '' ? null : (
+        ) : saysCall || rest === '' ? null : (
           <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
             {rest}
           </Text>

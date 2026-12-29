@@ -1,7 +1,24 @@
-import { CARD_CONSEQUENCE_DETAIL, CARD_WHY_DETAIL, type InboxItemDto } from '@10db/contracts';
+import {
+  CARD_CALL_DETAIL,
+  CARD_CONSEQUENCE_DETAIL,
+  CARD_WHY_DETAIL,
+  CardCallBody,
+  InboxKind,
+  type InboxItemDto,
+} from '@10db/contracts';
 import { Group, Stack, Text } from '@mantine/core';
 import { IconShieldHalf } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { z } from 'zod';
+
+/**
+ * How a permission card whose title and body say the whole call draws its body; null for any other card. Such a
+ * card draws no block of `detail.summary`, which would say the input again.
+ */
+export function cardCallOf(item: InboxItemDto): CardCallBody | null {
+  if (item.kind !== InboxKind.Permission) return null;
+  return z.enum(CardCallBody).safeParse(item.detail?.[CARD_CALL_DETAIL]).data ?? null;
+}
 
 /** A card's detail value as a line of text, or null when it has none. */
 export function detailLine(item: InboxItemDto, key: string): string | null {

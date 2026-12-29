@@ -12,6 +12,13 @@
   background: var(--mantine-color-body);
 }
 
+/* Held answers never take the whole pane: a card with unusually long ones scrolls them here. */
+.above {
+  max-height: 50dvh;
+  overflow-y: auto;
+  margin-bottom: var(--mantine-spacing-xs);
+}
+
 /* A field taken into view (the note's `n`, a Tab, a growing line) stops above the bar, not under it. */
 main:has(.bar) {
   scroll-padding-bottom: 72px;

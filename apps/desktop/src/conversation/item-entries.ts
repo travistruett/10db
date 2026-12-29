@@ -1,6 +1,7 @@
 import {
   agentWordsOf,
   Answerer,
+  CARD_CALL_NAME_DETAIL,
   InboxState,
   isFromAgent,
   isFromTenDb,
@@ -13,6 +14,7 @@ import {
   counted,
 } from '@10db/contracts';
 import { createElement } from 'react';
+import { cardCallOf, detailLine } from '../views/inbox/card-reason';
 import { BrowserPicture } from './browser-picture';
 import { formatElapsed } from './elapsed';
 import { type ConversationEntry, MessageSender } from './entry';
@@ -50,14 +52,21 @@ export interface ItemEntryOptions {
   readonly own?: (item: ConversationItemDto) => ConversationEntry | null | undefined;
 }
 
-/** What a permission card asked about: the call when it has one, else its title without the question mark. */
+/**
+ * What a permission card asked about: the call when it has one, else its title without the question mark. A card
+ * that says its whole call in words is named by them, never by its input as JSON; one whose title says a limit
+ * keeps them in its detail. "Let the agent use X?" is named "using X", which reads after "You allowed".
+ */
 function askedOf(card: InboxItemDto): string {
-  const summary = card.detail?.['summary'];
-  return typeof summary === 'string' && summary !== '' ? summary : card.title.replace(/\?$/, '');
+  const summary = detailLine(card, 'summary');
+  if (cardCallOf(card) === null && summary !== null) return summary;
+  return (detailLine(card, CARD_CALL_NAME_DETAIL) ?? card.title)
+    .replace(/\?$/, '')
+    .replace(/^Let the agent use /, 'using ');
 }
 
 /** What the builder, or an agent, answered on a card: words, the call it was about, and what follows it. */
-function answeredLine(card: InboxItemDto): {
+export function answeredLine(card: InboxItemDto): {
   text: string;
   call?: string;
   tail?: string;

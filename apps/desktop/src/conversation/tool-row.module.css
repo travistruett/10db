@@ -31,6 +31,13 @@
   min-width: 0;
 }
 
+/* An opened row, or one with nothing to open, shows its sentence whole: nothing under it says the cut words. */
+.words[data-whole] .sentence {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .spacer {
   flex: 1;
 }

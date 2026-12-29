@@ -3,6 +3,7 @@ import { Anchor, Box, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { HunkDiff } from './hunk-diff';
 import { withoutTerminalCodes } from './terminal-text';
+import { argumentsOf } from './tool-words';
 
 // What an opened row holds, by the call's kind (sessions UI spec §7.3). Full output and patches
 // load from disk only when the screen passes `loadFull`.
@@ -237,9 +238,10 @@ export function ReadLine({ call }: { readonly call: ToolCallView }) {
 }
 
 export function McpBody({ call }: { readonly call: Call<'mcp'> }) {
+  const sent = argumentsOf(call);
   return (
     <Stack gap={4}>
-      {call.argumentsPreview !== '' && <Output>{call.argumentsPreview}</Output>}
+      {sent !== null && <Output>{sent}</Output>}
       {call.error !== null ? (
         <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {call.error}

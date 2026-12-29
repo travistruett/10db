@@ -11,7 +11,7 @@ import { MarkdownBoundary } from './markdown-boundary';
 import classes from './markdown.module.css';
 import { MARKDOWN_ELEMENTS } from './markdown-elements';
 import { PlainMarkdown } from './markdown-plain';
-import { rehypeAgentSafety, remarkHtmlAsText } from './rehype-agent-safety';
+import { rehypeAgentSafety, remarkHtmlAsText, remarkSpellAddresses } from './rehype-agent-safety';
 
 // The one place markdown is drawn. Raw HTML is shown as its text, the tree is sanitized, and 10db's
 // own step drops images and every link that is not `https:`; harden runs after it. A text longer
@@ -28,6 +28,8 @@ const MARKDOWN_REMARK_PLUGINS: NonNullable<StreamdownProps['remarkPlugins']> = [
   ...[defaultRemarkPlugins['gfm'], defaultRemarkPlugins['codeMeta']].filter((p) => p !== undefined),
   remarkHtmlAsText,
 ];
+
+const SPELLED_REMARK_PLUGINS = [...MARKDOWN_REMARK_PLUGINS, remarkSpellAddresses];
 
 /** How the words of a streaming text arrive: each fades in, staggered, never far behind the stream. */
 const STREAMING_ANIMATION = {
@@ -59,14 +61,17 @@ const MARKDOWN_REHYPE_PLUGINS: NonNullable<StreamdownProps['rehypePlugins']> = [
  * Draws `text` as markdown, or shows it whole as plain text when it is too long or drawing it throws.
  * A text still `streaming` is drawn in streamdown's streaming mode, which parses only its last block
  * again as text arrives, its new words fading in and a caret after its last line; under reduced
- * motion the words appear as they arrive.
+ * motion the words appear as they arrive. `spellOutAddresses` is for text the builder approves sending:
+ * nothing it holds (an address, an extra table cell, a hidden character) stays unseen.
  */
 export function Markdown({
   text,
   streaming = false,
+  spellOutAddresses = false,
 }: {
   readonly text: string;
   readonly streaming?: boolean;
+  readonly spellOutAddresses?: boolean;
 }) {
   const still = useReducedMotion();
   if (text.length > MARKDOWN_MAX_LENGTH) return <PlainMarkdown text={text} />;
@@ -81,7 +86,7 @@ export function Markdown({
         skipHtml
         controls={false}
         linkSafety={{ enabled: false }}
-        remarkPlugins={MARKDOWN_REMARK_PLUGINS}
+        remarkPlugins={spellOutAddresses ? SPELLED_REMARK_PLUGINS : MARKDOWN_REMARK_PLUGINS}
         rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
         components={MARKDOWN_ELEMENTS}
       >

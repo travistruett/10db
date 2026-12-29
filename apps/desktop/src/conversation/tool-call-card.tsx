@@ -14,7 +14,7 @@ import {
 } from './tool-bodies';
 import { useAllowed, useRowOpen } from './row-state';
 import { ToolRow } from './tool-row';
-import { editGroupWords, groupWords, toolRowWords, ToolIcon } from './tool-words';
+import { argumentsOf, editGroupWords, groupWords, toolRowWords, ToolIcon } from './tool-words';
 
 // Tool calls as one-line rows that open on demand (sessions UI spec §7.3): a row per call, a row
 // per folded run of reads or edits, and a subagent's calls nested under it.
@@ -120,7 +120,7 @@ function hasBody(call: ToolCallView, nested: readonly ToolEntry[]): boolean {
     case 'search':
       return false;
     case 'mcp':
-      return call.argumentsPreview !== '' || call.error !== null || call.resultTail !== null;
+      return argumentsOf(call) !== null || call.error !== null || call.resultTail !== null;
     case 'subagent':
       return nested.length > 0;
     case 'web':
@@ -176,6 +176,8 @@ function CallRow({
         <Box style={{ flex: 1, minWidth: 0 }}>
           <ToolRow
             {...words}
+            // An opened MCP call shows its arguments whole, so its row stops saying them.
+            {...(call.kind === 'mcp' && open !== 'closed' && openable ? { target: null } : {})}
             running={running}
             {...(running ? { since: Date.parse(call.startedAt) } : {})}
             open={open !== 'closed' && openable}
