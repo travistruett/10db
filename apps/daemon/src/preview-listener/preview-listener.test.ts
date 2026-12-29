@@ -2,7 +2,7 @@ import { createServer, request, type IncomingHttpHeaders, type Server } from 'no
 import { connect } from 'node:net';
 import { mintId, type DeviceId, type ProjectId } from '@10db/contracts';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualClock } from '../clock';
 import { createSocketRegistry } from '../devices';
 import { silentLogger } from '../log';
@@ -42,11 +42,12 @@ async function startApp(): Promise<{ readonly url: string; readonly seen: string
     });
   });
   server.on('upgrade', (req, socket) => {
+    socket.on('error', () => undefined);
+    if (req.url === '/silent') return;
     seen.push(`UPGRADE ${req.url ?? ''}`);
     socket.write(
       'HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: upgrade\r\n\r\n',
     );
-    socket.on('error', () => undefined);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   closers.push(() => {
@@ -265,6 +266,29 @@ describe('a preview session', () => {
     expect((await ask('/x', { headers: { Cookie: idle } })).status).toBe(401);
     expect((await ask('/x', { headers: { Cookie: watched } })).status).toBe(200);
     expect((await ask('/x', { headers: { Cookie: streaming } })).status).toBe(200);
+  });
+
+  it('is not kept in use by a client that left before the app answered its socket', async () => {
+    const { sessions, signIn, listener } = await setup();
+    const Cookie = await signIn();
+    const client = connect({ port: listener.port, host: '127.0.0.1' });
+    client.write(
+      `GET /silent HTTP/1.1\r\nHost: ${HOST}\r\nOrigin: ${ORIGIN}\r\nCookie: ${Cookie}\r\n` +
+        'Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+    );
+    await vi.waitFor(
+      () => {
+        expect(sessions.inUse()).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
+    client.end();
+    await vi.waitFor(
+      () => {
+        expect(sessions.inUse()).toHaveLength(0);
+      },
+      { timeout: 20_000 },
+    );
   });
 
   // `closeAllConnections` leaves out a socket an upgrade took over, so one refused client would hang Stop Sharing.

@@ -174,6 +174,11 @@ export function createSharingService(deps: {
     refreshedAt = deps.clock.now().getTime();
   }
 
+  /** A mapping of 10db's is left with nothing sharing: the monitor runs until it is gone. */
+  function owesUnserve(): boolean {
+    return settings.unserveOwed().length > 0 || (notSharing() && settings.pagesMapped() !== null);
+  }
+
   /** Retries a removal an earlier Stop could not finish, enabled or not. */
   async function settleOwed(): Promise<void> {
     // A Stop whose own record could not be written leaves the pages port mapped with nothing sharing.
@@ -222,8 +227,7 @@ export function createSharingService(deps: {
           deps.log.warn({ error: String(error) }, 'sharing: monitor tick failed');
         })
         .finally(() => {
-          if (!closed && (settings.enabled() || settings.unserveOwed().length > 0))
-            scheduleMonitor();
+          if (!closed && (settings.enabled() || owesUnserve())) scheduleMonitor();
         });
     }, MONITOR_MS);
   }
@@ -372,7 +376,7 @@ export function createSharingService(deps: {
     pausedReason = null;
     portHolder = null;
     // stopMonitor above cancelled any pending run, so schedule one again while an unserve is owed.
-    if (settings.unserveOwed().length > 0) scheduleMonitor();
+    if (owesUnserve()) scheduleMonitor();
   }
 
   async function share(port: number): Promise<void> {
@@ -556,7 +560,7 @@ export function createSharingService(deps: {
     start() {
       return enqueue(async () => {
         await settleOwed();
-        if (settings.unserveOwed().length > 0) scheduleMonitor();
+        if (owesUnserve()) scheduleMonitor();
         if (!settings.enabled()) return;
         await startSharing();
         scheduleMonitor();

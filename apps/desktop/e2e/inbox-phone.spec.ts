@@ -21,7 +21,7 @@ import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { fakeTauriShell, type TauriCall } from './tauri-window';
 import { startLiveApp } from './live-app';
-import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
+import { freeLoopbackPorts, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
 // Core flow 3: a card is answered from a phone paired through the share listener: a stand-in for
 // `tailscale serve` (tls-standin.ts) and a fake Tailscale CLI (fake-tailscale.mjs) stand between the phone's
@@ -163,8 +163,7 @@ test("a phone pairs from the bar's Remote access card", async ({ page, request }
   seedQuestion(stays);
 
   // Sharing on, as the Remote Access page does: the name's certificate asked for, then Share.
-  sharePort = await freeLoopbackPort();
-  pagesPort = await freeLoopbackPort();
+  [sharePort = 0, pagesPort = 0] = await freeLoopbackPorts(2);
   expect((await request.post(`${daemonUrl}/sharing/certificate`, { headers: auth })).ok()).toBe(
     true,
   );

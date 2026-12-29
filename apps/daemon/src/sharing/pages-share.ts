@@ -77,7 +77,7 @@ export function createPagesShare(deps: {
     const taken = status.TCP?.[String(port)] !== undefined;
     if (taken && settings.pagesMapped() !== port && !owed.includes(port)) {
       await close();
-      return `Port ${String(port)} is already served in Tailscale by something else. Pick another port for pages.`;
+      return `Port ${String(port)} is already served in Tailscale by something else. Pick another port for pages, or free it with: tailscale serve --https=${String(port)} off`;
     }
     if (open === null) {
       const opened = await deps.listen(port);

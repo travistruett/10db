@@ -124,6 +124,8 @@ export async function startPreviewListener(
   });
   const failure = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
     server.once('listening', () => {
+      server.off('error', resolve);
+      server.on('error', failed);
       resolve(null);
     });
     server.once('error', resolve);

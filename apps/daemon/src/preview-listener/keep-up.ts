@@ -20,7 +20,8 @@ export function createKeepUp(deps: {
   return ({ projectId }) => {
     const now = deps.clock.now().getTime();
     const last = asked.get(projectId);
-    if (last !== undefined && now - last.at < RENEW_EVERY_MS) return last.why;
+    // Either way: a clock set back would otherwise stop the renewing until it caught up, and the app with it.
+    if (last !== undefined && Math.abs(now - last.at) < RENEW_EVERY_MS) return last.why;
     const entry = { at: now, why: last?.why ?? null };
     asked.set(projectId, entry);
     deps.hold(projectId).then(

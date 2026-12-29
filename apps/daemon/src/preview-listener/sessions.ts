@@ -85,6 +85,11 @@ export function createPreviewSessions(deps: {
   const signature = (text: string): Buffer =>
     createHmac('sha256', deps.cookieKey).update(text).digest();
 
+  function forget(ticket: string): void {
+    tickets.get(ticket)?.release();
+    tickets.delete(ticket);
+  }
+
   function drop(sessionId: string): void {
     const entry = live.get(sessionId);
     if (entry === undefined) return;
@@ -95,19 +100,21 @@ export function createPreviewSessions(deps: {
 
   return {
     issue(input) {
-      const at = now();
-      for (const [key, entry] of tickets) {
-        if (entry.expiresAt > at) continue;
-        entry.release();
-        tickets.delete(key);
-      }
       const ticket = randomBytes(24).toString('base64url');
-      const expiresAt = at + TICKET_LIFETIME_MS;
-      const release = deps.sockets.add(ownerOf(input), {
+      const expiresAt = now() + TICKET_LIFETIME_MS;
+      const unregister = deps.sockets.add(ownerOf(input), {
         close: () => {
-          tickets.delete(ticket);
+          forget(ticket);
         },
       });
+      // The timer ends it when the clock is set back; the time it carries, when the Mac slept through the timer.
+      const timer = deps.clock.setTimeout(() => {
+        forget(ticket);
+      }, TICKET_LIFETIME_MS);
+      const release = (): void => {
+        timer.cancel();
+        unregister();
+      };
       tickets.set(ticket, { input, expiresAt, release });
       return { ticket, expiresAt: new Date(expiresAt).toISOString() };
     },
@@ -118,8 +125,7 @@ export function createPreviewSessions(deps: {
     enter(ticket) {
       const entry = tickets.get(ticket);
       if (entry === undefined) return null;
-      tickets.delete(ticket);
-      entry.release();
+      forget(ticket);
       if (entry.expiresAt <= now()) return null;
       const { projectId, deviceId, route } = entry.input;
       const named = `${projectId}.${randomBytes(32).toString('base64url')}`;

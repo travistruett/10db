@@ -156,6 +156,9 @@ export function proxyHttp(
   upstream.once('error', unanswered);
   // An answer Node gives up on, such as an upgrade nobody asked for, closes the request without an error.
   upstream.once('close', () => {
+    // The rest of an upload the app will not take is read and dropped, or its sender would wait for good.
+    req.unpipe(upstream);
+    req.resume();
     if (!answered && !res.headersSent && !res.destroyed) unanswered();
   });
   res.once('close', () => {
