@@ -66,13 +66,23 @@ describe('the sweep of merged pull requests', () => {
     const h = createDeliveryHarness();
     const declared = h.addTask('Short task list');
     const mentioned = h.addTask('Follow-up');
+    const later = h.addTask('Filed later');
     const merged = new Date(Date.parse(declared.createdAt) + 60_000).toISOString();
-    h.gh.mergedPulls.push({
-      url: PR,
-      title: 'fix: shorten the list',
-      body: `Follow-up to ${mentioned.id}.\n\n10db task: ${declared.id}`,
-      mergedAt: merged,
-    });
+    h.gh.mergedPulls.push(
+      {
+        url: PR,
+        title: 'fix: shorten the list',
+        body: `Follow-up to ${mentioned.id}.\n\n10db task: ${declared.id}`,
+        mergedAt: merged,
+      },
+      // A pull request merged before a task was filed can't have done it.
+      {
+        url: 'https://github.com/acme/widgets/pull/1933',
+        title: 'fix: an older change',
+        body: `10db task: ${later.id}`,
+        mergedAt: new Date(Date.parse(later.createdAt) - 60_000).toISOString(),
+      },
+    );
     const sweep = sweepOf(h);
 
     await sweep();
@@ -82,6 +92,7 @@ describe('the sweep of merged pull requests', () => {
       doneByPr: PR,
     });
     expect(getTask(h.store.db, mentioned.id).status).toBe(TaskStatus.Open);
+    expect(getTask(h.store.db, later.id).status).toBe(TaskStatus.Open);
     expect(h.notices().map((notice) => notice.taskId)).toEqual([declared.id]);
 
     // A task opened again stays open: the same pull request does not finish it twice.
@@ -101,20 +112,5 @@ describe('the sweep of merged pull requests', () => {
     await expect(mergedPullsOf(h.ctx, project, new AbortController().signal)).resolves.toEqual([]);
     expect(h.gitRefusals).toEqual([]);
     repo.cleanup();
-  });
-
-  it('leaves a task filed after the pull request merged', async () => {
-    const h = createDeliveryHarness();
-    const task = h.addTask('Filed later');
-    h.gh.mergedPulls.push({
-      url: PR,
-      title: 'fix: an older change',
-      body: `10db task: ${task.id}`,
-      mergedAt: new Date(Date.parse(task.createdAt) - 60_000).toISOString(),
-    });
-
-    await sweepOf(h)();
-
-    expect(getTask(h.store.db, task.id).status).toBe(TaskStatus.Open);
   });
 });
