@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
+  Answerer,
+  ConversationItemAuthor,
   ConversationItemKind,
   ConversationState,
   TurnMarker,
@@ -7,6 +9,7 @@ import {
 } from '@10db/contracts';
 import {
   hasItemOfKind,
+  insertItem,
   markFilesInline,
   markItemPushedUnder,
   markItemsDelivered,
@@ -45,7 +48,10 @@ export interface ExploreTurns {
   spoke(rt: Runtime): boolean;
   /** The session's context is strictly past the owner's limit. */
   pastContextLimit(rt: Runtime): boolean;
-  /** Strictly past the owner's limit at a turn's end, the next start is fresh from the digest. */
+  /**
+   * Once a turn is over and nothing waits, moves the conversation to a fresh session: where its context is strictly
+   * past the owner's limit, or Start Fresh Now was pressed. An owner with a hand-off note is first asked for one.
+   */
   freshIfFull(rt: Runtime): void;
 }
 
@@ -195,9 +201,52 @@ export function createTurns(core: EngineCore): ExploreTurns {
     spoke: (rt) => hasItemOfKind(state.db, rt.id, ConversationItemKind.AgentMessage),
     pastContextLimit,
     freshIfFull(rt) {
-      // Closing it would stop the work it left running; the turn that hears of that work's end asks again.
-      if (rt.state === S.IdleWarm && pastContextLimit(rt) && !core.keptOpen(rt))
+      const pressed = rt.freshAsked;
+      // A press also reaches a session that is closed, which is resumed to write its note.
+      const idle =
+        rt.state === S.IdleWarm ||
+        (pressed !== null && (rt.state === S.IdleCold || rt.state === S.EndedError));
+      // What waits runs first, and an open request is on its way already.
+      if (!idle || rt.retired || rt.note !== null) return;
+      if (core.unpushed(rt).length + core.handed(rt).length > 0) return;
+      const conv = core.conversation(rt.id);
+      if (conv.providerSessionId === null) {
+        if (pressed !== null) {
+          rt.freshAsked = null;
+          core.announceFresh(rt);
+        }
+        return;
+      }
+      // Closing it would stop the work it left running; the turn that hears of that work's end asks again. A
+      // press waits for all of it, whatever the owner would keep the session open for.
+      const wanted =
+        pressed !== null
+          ? (rt.session?.open.backgroundTasks().length ?? 0) === 0
+          : pastContextLimit(rt) && !core.keptOpen(rt) && !rt.noteCancelled;
+      if (!wanted) return;
+      const hooks = core.hooksOf(conv);
+      if (hooks.handoff === undefined) {
         core.reduce(rt, { type: 'context_full' });
+        return;
+      }
+      const { text, shown } = hooks.handoff(conv);
+      const request = state.write((ctx) =>
+        insertItem(ctx, rt.id, {
+          author: ConversationItemAuthor.Builder,
+          kind: ConversationItemKind.Message,
+          body: {
+            text,
+            shown,
+            purpose: 'handoff',
+            ours: true,
+            ...(pressed === Answerer.Agent ? { askedBy: pressed } : {}),
+          },
+        }),
+      );
+      rt.note = request.id;
+      rt.freshAsked = null;
+      core.queued(rt.id);
+      core.announceFresh(rt);
     },
   };
 }

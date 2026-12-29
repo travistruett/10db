@@ -1582,6 +1582,14 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/conversations/:conversationId/start-fresh', (c) =>
+      c.json(
+        deps.services.startFreshConversation(
+          ConversationId.parse(c.req.param('conversationId')),
+          askedBy(c),
+        ),
+      ),
+    )
     .post('/conversations/:conversationId/stop', async (c) =>
       c.json(
         await deps.services.stopConversation(ConversationId.parse(c.req.param('conversationId'))),

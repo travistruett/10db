@@ -35,7 +35,9 @@ export function standingOffers(
   runWorkedAt: string | null,
 ): readonly TaskOffer[] {
   for (const item of items.toReversed()) {
-    if (item.kind === 'message' && item.purpose !== 'carry_on') return NOTHING;
+    // A carry-on or a request for a hand-off note is 10db's line, so it ends no offer.
+    if (item.kind === 'message' && item.purpose !== 'carry_on' && item.purpose !== 'handoff')
+      return NOTHING;
     if (item.kind !== 'tool_call') continue;
     const result = chatToolResult(item.call);
     if (result?.kind !== 'task_offer' || result.taskId !== taskId) continue;

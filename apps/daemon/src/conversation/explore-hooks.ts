@@ -154,6 +154,11 @@ export interface ExploreOwnerHooks {
   selfStarted?(conv: ConversationRow): boolean;
   readonly freshAtContextPct: number;
   /**
+   * What asks the session for the note a fresh one starts from, and what the builder reads in the thread for it.
+   * Where absent, a session past its limit is closed with no note and the next starts from the digest.
+   */
+  handoff?(conv: ConversationRow): { readonly text: string; readonly shown: string };
+  /**
    * The picture limits the conversation's next session runs under, for the first message it is sent
    * before its launch is known; the account kind's own where absent.
    */

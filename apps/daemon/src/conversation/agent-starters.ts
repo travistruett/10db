@@ -6,6 +6,7 @@ import {
   parseItemBody,
 } from '@10db/contracts';
 import type { ConversationItemRow } from '@10db/db';
+import { isHandoffRequest } from './explore-handoff';
 
 // An agent may write in a conversation of the builder's, or press what has 10db write to it. What it asks waits and is
 // sent like any other, with two limits read from each stored item, never from a turn's joined text: a turn is one ask,
@@ -23,11 +24,17 @@ export function askedByAgent(item: ConversationItemRow): boolean {
   );
 }
 
-/** The starters at the front of the queue that one turn takes: all the builder's, or all agents'. */
+/**
+ * The starters at the front of the queue that one turn takes: all the builder's, or all agents'. A request for a
+ * hand-off note takes a turn alone, as its reply is the note and nothing else.
+ */
 export function ofOneTurn(items: readonly ConversationItemRow[]): ConversationItemRow[] {
   const agents = items.map(askedByAgent);
-  const other = agents.findIndex((by) => by !== agents[0]);
-  return other === -1 ? [...items] : items.slice(0, other);
+  const alone = items.map(isHandoffRequest);
+  const end = agents.findIndex(
+    (by, at) => at > 0 && (by !== agents[0] || alone[0] === true || alone[at] === true),
+  );
+  return end === -1 ? [...items] : items.slice(0, end);
 }
 
 /** What an agent is refused with where what it asks would start or go on with a turn that has Full access. */

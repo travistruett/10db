@@ -36,6 +36,15 @@ import {
 import { projectAgentOf } from '../environment';
 import { AGENT_MESSAGE_NOT_SENT, askedByAgent, ONLY_BUILDER_WRITES } from './agent-starters';
 import { pushedAgainAfter } from './delivery-rules';
+import {
+  closeRequest,
+  HANDOFF_DEADLINE_MS,
+  HANDOFF_NOTICE,
+  isHandoffRequest,
+  NO_HANDOFF_NOTICE,
+  openRequest,
+  repliedTo,
+} from './explore-handoff';
 import type { ExploreLaunch, ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
 import {
@@ -126,6 +135,11 @@ export interface ExploreEngine {
   ): Promise<ConversationItemRow>;
   /** Refused with the state's words when nothing would run. */
   sendNow(id: ConversationId): void;
+  /**
+   * Start Fresh Now: the session writes its hand-off note, and a fresh one follows. It waits for the turn under way,
+   * what is queued and the session's background work. Throws `ConflictError` where there is nothing to hand off.
+   */
+  startFresh(id: ConversationId, by: Answerer): void;
   modelChanged(id: ConversationId, model: string | null): Promise<void>;
   holdStarts(id: ConversationId): void;
   /** Lets parked starters run; whether a turn began, which it doesn't when nothing waits or the update hold is on. */
@@ -224,6 +238,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     let rt = runtimes.get(id);
     if (rt === undefined) {
       rt = newRuntime(id, conversation(id).state ?? S.IdleCold);
+      rt.note = openRequest(state.db, id);
       runtimes.set(id, rt);
     }
     return rt;
@@ -261,7 +276,53 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       restartedWhilePaused: rt.restartedWhilePaused,
       steer: capabilitiesOf(conv).steer,
       resuming: rt.resuming,
+      // A start under way carries the oldest starter, which an open request always is.
+      handoff: rt.note !== null && (rt.state === S.Starting || rt.starters.includes(rt.note)),
     };
+  };
+
+  const announceFresh = (rt: Runtime): void => {
+    // Not stored: the view reads it from the runtime, and this tells the screen to read the view.
+    state.write((ctx) => {
+      ctx.emit({
+        type: EventType.ConversationState,
+        entityType: 'conversation',
+        entityId: rt.id,
+        data: { freshStart: true },
+      });
+    });
+  };
+
+  const stopDeadline = (rt: Runtime): void => {
+    rt.deadline?.cancel();
+    rt.deadline = null;
+  };
+
+  /**
+   * A Stop or an archive ends the request: it is never sent again, and the session is gone on with. The limit asks
+   * again only after another turn, or the stop would be followed by the same request.
+   */
+  const cancelNote = (rt: Runtime): void => {
+    const note = rt.note;
+    if (note === null) return;
+    state.write((ctx) => {
+      closeRequest(ctx, rt.id, note, false);
+    });
+    rt.note = null;
+    rt.freshAsked = null;
+    rt.noteCancelled = true;
+    stopDeadline(rt);
+    announceFresh(rt);
+  };
+
+  /** The note's turn ran too long: its session is stopped, and the fresh one starts from the recent messages. */
+  const noteOverdue = (rt: Runtime): void => {
+    rt.deadline = null;
+    if (!factsOf(rt, { type: 'handoff_timeout' }).handoff) return;
+    if (rt.inTurn) turns.settleTurn(rt);
+    turns.handBack(rt);
+    rt.ended = 'ended';
+    reduce(rt, { type: 'handoff_timeout' });
   };
 
   /**
@@ -276,6 +337,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     state.write((ctx) => {
       for (const item of waiting) {
         markItemsDelivered(ctx, rt.id, [item.id]);
+        if (item.id === rt.note) closeRequest(ctx, rt.id, item.id, false);
         insertItem(ctx, rt.id, {
           author: ConversationItemAuthor.System,
           kind: ConversationItemKind.Notice,
@@ -283,12 +345,20 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         });
       }
     });
+    // An agent's press whose request left the queue.
+    if (waiting.some((item) => item.id === rt.note)) rt.note = null;
     if (unpushed(rt).length === 0) turns.resolveSendNow(rt);
     return true;
   };
 
   const beginTurn = (rt: Runtime): void => {
     rt.turnStartedAt = clock.now();
+    // A turn that runs is past the Stop that cancelled a request.
+    rt.noteCancelled = false;
+    if (rt.note !== null && rt.starters.includes(rt.note) && rt.deadline === null)
+      rt.deadline = clock.setTimeout(() => {
+        noteOverdue(rt);
+      }, HANDOFF_DEADLINE_MS);
     // Not stored: the view reads it from the runtime, and this tells the screen to read the view.
     state.write((ctx) => {
       ctx.emit({
@@ -321,7 +391,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     if (rt.state === next) return;
     const was = rt.state;
     rt.state = next;
-    if (!BUSY.has(next)) rt.turnStartedAt = null;
+    if (!BUSY.has(next)) {
+      rt.turnStartedAt = null;
+      stopDeadline(rt);
+    }
     state.write((ctx) => {
       patchConversation(ctx, rt.id, { state: next });
     });
@@ -355,9 +428,11 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     );
     const close = warmToClose(idle, Math.max(0, WARM_CAP - busy));
     if (close === null) return;
-    // A session past its context limit closes as a full one does, so its next start is fresh.
+    // A session past its context limit closes as a full one does, so its next start is fresh. One whose owner
+    // has a hand-off note is only closed, so no session is left behind without its note.
     const rt = runtimeOf(close);
-    reduce(rt, { type: turns.pastContextLimit(rt) ? 'context_full' : 'idle_close' });
+    const full = hooksOf(conversation(close)).handoff === undefined && turns.pastContextLimit(rt);
+    reduce(rt, { type: full ? 'context_full' : 'idle_close' });
   };
 
   const enqueue = (rt: Runtime, work: () => Promise<void> | void): void => {
@@ -381,6 +456,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const reduce = (rt: Runtime, event: ExploreEvent): ExploreOutcome => {
     const conv = conversation(rt.id);
     const hooks = hooksOf(conv);
+    if (event.type === 'archive') rt.freshAsked = null;
+    if (event.type === 'stop' || event.type === 'archive') cancelNote(rt);
     // With only agents' messages waiting, and none of them for a turn with Full access, no turn begins.
     if (
       event.type === 'builder_message' &&
@@ -429,6 +506,11 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       // The owner hears the state even when the reduce threw, so what the take held goes back.
       hooks.onState?.(conversation(rt.id), rt.state);
     }
+    // A press that waited for the turn is served once the effects before it are applied.
+    if (rt.freshAsked !== null && !BUSY.has(rt.state))
+      enqueue(rt, () => {
+        turns.freshIfFull(rt);
+      });
     return outcome;
   };
 
@@ -468,6 +550,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       waiting: new Set(unpushed(rt).map((item) => item.id)),
       end: { how: rt.ended, starters: [...rt.starters] },
       event: event.type,
+      note: facts.handoff ? rt.note : null,
     };
     setState(rt, outcome.next);
     for (const effect of outcome.effects) enqueue(rt, () => apply(rt, effect, taken));
@@ -523,6 +606,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     keptOpen,
     enqueue,
     notice,
+    queued: (id) => {
+      queued(id);
+    },
+    announceFresh,
   };
   const turns = createTurns(core);
   const stops = createStops(core, turns);
@@ -578,7 +665,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         const session = rt.session;
         if (session === null) return;
         turns.handBack(rt);
-        const reason = rt.closeReason ?? (taken.event === 'context_full' ? 'continued' : 'idle');
+        const full = taken.event === 'context_full' || taken.note !== null;
+        const reason = rt.closeReason ?? (full ? 'continued' : 'idle');
         rt.closeReason = null;
         // Read before the stop: the report belongs to the open session and goes with it.
         const stopped = session.open.backgroundTasks();
@@ -601,7 +689,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         const session = rt.session;
         if (session === null) return;
         for (const item of unpushed(rt))
-          if (askedByAgent(item) === rt.agentsTurn) turns.handTo(rt, session, [item]);
+          if (askedByAgent(item) === rt.agentsTurn && !isHandoffRequest(item))
+            turns.handTo(rt, session, [item]);
         return;
       }
       case E.CancelStart: {
@@ -661,18 +750,26 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         if (session !== null) await stops.stopSession(rt, session, 'stopped');
         return;
       }
-      case E.FreshNext:
+      case E.FreshNext: {
+        const { note } = taken;
+        const written =
+          note !== null && taken.end.how === 'complete' && repliedTo(state.db, rt.id, note);
         state.write((ctx) => {
           patchConversation(ctx, rt.id, { providerSessionId: null });
+          if (note !== null) closeRequest(ctx, rt.id, note, written);
           insertItem(ctx, rt.id, {
             author: ConversationItemAuthor.System,
             kind: ConversationItemKind.Notice,
             body: {
-              text: FRESH_SESSION_NOTICE,
+              text:
+                note === null ? FRESH_SESSION_NOTICE : written ? HANDOFF_NOTICE : NO_HANDOFF_NOTICE,
             },
           });
         });
+        if (note !== null && rt.note === note) rt.note = null;
+        announceFresh(rt);
         return;
+      }
       case E.StartFreshFromDigest:
         // The resume failed before it started: once, a fresh session from the digest. With no agent session of
         // its own yet, what failed was a copy.
@@ -708,6 +805,26 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   };
 
   // --- The engine -------------------------------------------------------------------------------------
+
+  /** What Start Fresh Now shows; nothing where there is nothing to hand off. */
+  const freshStartOf = (
+    rt: Runtime,
+    conv: ConversationRow,
+  ): Pick<ConversationDto, 'freshStart'> => {
+    if (rt.note !== null) {
+      const writing =
+        BUSY.has(rt.state) && (rt.state === S.Starting || rt.starters.includes(rt.note));
+      return { freshStart: writing ? 'writing' : 'waiting' };
+    }
+    if (rt.freshAsked !== null) return { freshStart: 'waiting' };
+    const offered =
+      !rt.retired &&
+      rt.state !== S.Sealed &&
+      rt.state !== S.TakenOver &&
+      conv.providerSessionId !== null &&
+      hooksOf(conv).handoff !== undefined;
+    return offered ? { freshStart: 'available' } : {};
+  };
 
   const queued = (id: ConversationId): void => {
     // Once the engine has closed, a starter stays queued for the next start's Send now.
@@ -808,6 +925,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     const stopping: Promise<void>[] = [];
     for (const rt of runtimes.values()) {
       for (const timer of [rt.idle, rt.grace, rt.pauseTimer]) timer?.cancel();
+      stopDeadline(rt);
       rt.idle = null;
       rt.grace = null;
       rt.pauseTimer = null;
@@ -850,6 +968,23 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       if (!runs(would)) throw new ConflictError(`Nothing can run while ${stateWords(rt.state)}`);
       reduce(rt, { type: 'builder_message' });
       turns.resolveSendNow(rt);
+    },
+    startFresh(id, by) {
+      const rt = runtimeOf(id);
+      if (rt.retired) throw new ConflictError('This session is archived');
+      if (rt.state === S.Sealed) throw new ConflictError('This session handed its work to a task');
+      if (rt.state === S.TakenOver) throw new ConflictError('This session is open in a terminal');
+      const conv = conversation(id);
+      if (hooksOf(conv).handoff === undefined)
+        throw new ConflictError('This conversation has no hand-off note');
+      if (conv.providerSessionId === null) throw new ConflictError('This session is already fresh');
+      this.refuseAgent(id, by);
+      // The note is already asked for.
+      if (rt.note !== null) return;
+      rt.freshAsked = by;
+      rt.noteCancelled = false;
+      announceFresh(rt);
+      turns.freshIfFull(rt);
     },
     async modelChanged(id, model) {
       const rt = runtimeOf(id);
@@ -958,6 +1093,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         backgroundTasks: [...(rt.session?.open.backgroundTasks() ?? [])],
         turnStartedAt: rt.turnStartedAt?.toISOString() ?? null,
         status: rt.session?.open.status() ?? null,
+        ...freshStartOf(rt, conv),
       };
     },
     live(id) {

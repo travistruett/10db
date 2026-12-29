@@ -40,6 +40,7 @@ import {
   getChat,
   getAccountRow,
   getConversation,
+  getItem,
   getProject,
   insertItem,
   listFiles,
@@ -63,6 +64,7 @@ import {
   BUSY,
   CopiedAs,
   heldInlineBytes,
+  isHandoffRequest,
   outgoingMessage,
   pathImageReasons,
   pathReasonText,
@@ -133,6 +135,7 @@ import {
   outsideSandboxRefusal,
   type ChatPlace,
 } from './confinement';
+import { freshDigest, HANDOFF_REQUEST, HANDOFF_SHOWN } from './handoff';
 import { nestedNote, workNote } from './work-note';
 import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
@@ -1584,7 +1587,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       if (shapeId !== null) deps.plan?.announce(shapeId);
     },
 
+    handoff: () => ({ text: HANDOFF_REQUEST, shown: HANDOFF_SHOWN }),
+
     outgoing(conv, item, session) {
+      // The request for a note is 10db's alone: it takes no plan lines, and the rules a session is owed wait.
+      if (item.kind === ConversationItemKind.Message && isHandoffRequest(item)) {
+        const { text } = parseItemBody(item.kind, item.body);
+        return { text, images: [], blocks: [], sent: () => undefined };
+      }
       const shapeId = planOf(conv);
       const message = deliverable(state, item);
       const carried = session.fresh ? { bytes: 0, pictures: 0 } : carriedBy(conv, session.limits);
@@ -1678,7 +1688,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         touchChat(ctx, chat.id, deps.now().toISOString());
       });
       const shapeId = planOf(conv);
-      if (shapeId !== null) deps.plan?.onTurnEnded(shapeId, end);
+      if (shapeId !== null) {
+        // A note's turn answers nothing the builder sent: a failed one is not theirs to send again.
+        if (end.starters.some((id) => isHandoffRequest(getItem(state.db, id))))
+          deps.plan?.announce(shapeId);
+        else deps.plan?.onTurnEnded(shapeId, end);
+      }
       return Promise.resolve();
     },
 
@@ -1695,7 +1710,5 @@ export function chatDigest(
   conversationId: ConversationId,
   fileLines: AttachedFileLines,
 ): string {
-  const text = digestText(listItems(state.db, conversationId, {}), fileLines);
-  if (text === '') return '';
-  return `This chat continues in a fresh session. What was said so far:\n\n${text}`;
+  return freshDigest(listItems(state.db, conversationId, {}), fileLines);
 }

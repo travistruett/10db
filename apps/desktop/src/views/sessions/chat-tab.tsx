@@ -62,6 +62,7 @@ import {
   useRedoConversation,
   useSendConversationMessage,
   useSendNow,
+  useStartFresh,
   useStopConversation,
   useToolCallFull,
 } from '../../daemon/conversation-queries';
@@ -122,7 +123,10 @@ import { draftKey, sessionDrafts, useSessionDraft } from './session-drafts';
 
 /** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
-const CONTEXT_TIP = 'Past 70%, the next turn continues in a fresh session with a summary.';
+const CONTEXT_TIP =
+  'Past 70%, the agent writes a hand-off note and the chat continues in a fresh session.';
+/** Said in the open while a fresh start has to wait, so the builder sees it without opening the ring's card. */
+const FRESH_WAITS = 'A fresh start is waiting for this turn and its background work to finish.';
 
 export interface ChatTabProps {
   readonly chat: ChatDto;
@@ -214,6 +218,7 @@ export function ChatTab({
   const stop = useStopConversation();
   const redo = useRedoConversation();
   const sendNow = useSendNow();
+  const startFresh = useStartFresh();
   const sendNested = useSendNested(chat);
   const nested = useNestedChats(chat.id);
   const openSession = useOpenSession();
@@ -657,6 +662,7 @@ export function ChatTab({
   // Folded until the builder asks: what still runs behind the turn is a count on the working line.
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const inBackground = caps.backgroundTasks ? conversation.backgroundTasks : [];
+  const { freshStart } = conversation;
 
   const phase = composerPhase({
     state: conversation.state,
@@ -694,6 +700,17 @@ export function ChatTab({
         CONTEXT_TIP,
         ...(conversation.costUsd === null ? [] : [`$${conversation.costUsd.toFixed(2)} so far`]),
       ]}
+      {...(freshStart === undefined || removed
+        ? {}
+        : {
+            freshStart: {
+              state: freshStart,
+              pending: startFresh.isPending,
+              onStart: () => {
+                startFresh.mutate(chat.conversationId);
+              },
+            },
+          })}
     />
   );
   const gitStep =
@@ -840,6 +857,11 @@ export function ChatTab({
             />
             {/* A card that waits on the builder keeps the room. */}
             <BackgroundTasks tasks={inBackground} open={backgroundOpen && open.length === 0} />
+            {freshStart === 'waiting' ? (
+              <Text size="xs" c="dimmed" px="md" role="status">
+                {FRESH_WAITS}
+              </Text>
+            ) : null}
             <PermissionRequest items={open} />
             {inTerminal ? (
               <TerminalBanner
