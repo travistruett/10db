@@ -71,6 +71,7 @@ const placeOf = (over: Partial<ChatPlace> & { place: WorkPlace | null }): ChatPl
   current: () => true,
   writable: false,
   heldBy: () => null,
+  notes: null,
   firstChange: () => undefined,
   ...over,
   // The checkout is made once the suite starts.
@@ -239,6 +240,79 @@ describe('a chat’s edits', () => {
     expect(judgeChatCall(call, access, folder).decision).toBe('allow');
     held = false;
     expect(judgeChatCall(call, access, folder).decision).toBe('deny');
+  });
+});
+
+// The one place outside its checkout a session without Full access writes: the folder its project names for notes.
+describe('a session’s edits in the project’s notes folder', () => {
+  let notes: string;
+  beforeAll(() => {
+    notes = join(dir.path, 'notes');
+    mkdirSync(notes);
+    mkdirSync(join(dir.path, 'notes-old'));
+    writeFileSync(join(notes, 'plan.md'), 'a\n');
+    symlinkSync(join(dir.path, 'outside'), join(notes, 'link'));
+  });
+  const withNotes = (over: Partial<ChatPlace> & { place: WorkPlace | null }): ChatPlace => ({
+    ...placeOf(over),
+    root: checkout,
+    checkout,
+    notes,
+  });
+  const inTurn = { place: 'here', holds: () => true, writable: true } as const;
+
+  it.each<{ name: string; over: Partial<ChatPlace> & { place: WorkPlace | null } }>([
+    { name: 'while its turn holds the checkout', over: inTurn },
+    { name: 'while it only reads', over: { place: null } },
+    { name: 'while another holds the checkout', over: { place: 'here', heldBy: () => 'a task' } },
+    { name: 'on its own branch', over: { ...inTurn, place: 'branch' } },
+  ])('makes and changes files there $name, asking nothing', ({ over }) => {
+    const questions: string[] = [];
+    const folder = withNotes({ ...over, firstChange: () => questions.push('asked') });
+    for (const call of [
+      edit('Write', join(notes, 'plans', 'new.md')),
+      edit('Edit', join(notes, 'plan.md')),
+    ])
+      // Settled, since auto mode and 10db's judge may refuse a write outside the checkout.
+      expect(judgeChatCall(call, access, folder)).toEqual({
+        decision: 'allow',
+        settled: expect.any(String) as string,
+      });
+    expect(questions).toEqual([]);
+  });
+
+  it.each([
+    ['a sibling whose name starts the same', join('..', 'notes-old', 'x.md')],
+    ['git state inside it', join('.git', 'hooks', 'post-commit')],
+    ['a file through a link out of it', join('link', 'x.md')],
+    ['a path that climbs out', join('plans', '..', '..', 'x.md')],
+    ['any other folder', join('..', 'outside', 'x.md')],
+  ])('still refuses %s', (_name, rel) => {
+    const verdict = judgeChatCall(edit('Write', `${notes}/${rel}`), access, withNotes(inTurn));
+    expect(verdict.decision).toBe('deny');
+  });
+
+  it('refuses a session that is no longer the chat’s, or whose turn is over', () => {
+    const call = edit('Write', join(notes, 'x.md'));
+    for (const over of [
+      { place: null, current: () => false },
+      { place: 'here', current: () => false },
+      { place: 'here', writable: true },
+    ] as const)
+      expect(judgeChatCall(call, access, withNotes(over))).toEqual({
+        decision: 'deny',
+        reason: CHAT_TURN_ENDED,
+      });
+  });
+
+  it('says where the session may write when it refuses another folder', () => {
+    const outside = edit('Write', join(dir.path, 'outside', 'x.md'));
+    const named = judgeChatCall(outside, access, withNotes(inTurn));
+    expect('reason' in named && named.reason).toContain(checkout);
+    expect('reason' in named && named.reason).toContain(notes);
+    const unset = judgeChatCall(outside, access, holding);
+    expect('reason' in unset && unset.reason).toContain(checkout);
+    expect('reason' in unset && unset.reason).toContain('Settings › General');
   });
 });
 

@@ -277,6 +277,7 @@ describe('a Codex session', () => {
       heldBy: () => null,
       root: '/repo',
       checkout: '/repo',
+      notes: null,
       firstChange: () => undefined,
     });
     const NOTE = 'No: write it inside the checkout.';

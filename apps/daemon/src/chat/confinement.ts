@@ -16,6 +16,7 @@ import {
   isWithinOnEveryReading,
   runsOutsideSandbox,
   stringField,
+  type FileAccessJudge,
 } from '../guard';
 import type { PatchedFile, ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
@@ -26,7 +27,8 @@ import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git
 // Sessions spec §7.1, trust line §5: what a chat's PreToolUse hook settles before the judge sees a
 // call. A chat reads the project and its pictures, runs commands in its read-only sandbox, searches the
 // web where a judge sees each call, launches Claude Code's own agents and calls its own builder tools.
-// It edits files only while its turn holds Your folder (`ChatPlace`), on the real path of each file.
+// It edits files only while its turn holds Your folder (`ChatPlace`), on the real path of each file, but for the
+// project's notes folder, which it edits at any point of its turn.
 
 const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob']);
 const WEB_TOOLS: ReadonlySet<string> = new Set(['WebSearch', 'WebFetch']);
@@ -116,6 +118,11 @@ export interface ChatPlace {
   readonly root: string;
   /** The builder's checkout. */
   readonly checkout: string;
+  /**
+   * The project's notes folder by its real path, the one place outside `root` this session's edits land; null
+   * when it has none. Fixed for the session, as its sandbox's grant is.
+   */
+  readonly notes: string | null;
   /** The first change was asked for: records the question and the refused call, and stops the turn. */
   firstChange(kind: FirstChangeKind, call: ChatCall): void;
 }
@@ -163,6 +170,44 @@ function editedPath(call: ChatCall, access: ShapeAccess): string | null {
   return resolve(call.cwd ?? access.checkout, expandHome(named, access.home));
 }
 
+/** Why an edit of `path` is refused wherever it lies: git state, a sandbox's files or Claude Code's configuration. */
+function editRefusal(path: string, judge: FileAccessJudge): string | null {
+  const verdict = judge.write(path);
+  if (verdict !== 'ok') return verdict.refuse;
+  // A chat has no card for an edit the lane's guard would ask about (a Claude Code configuration path).
+  const asked = judge.writeAsk(path);
+  return asked === null ? null : `${asked} A chat never edits it.`;
+}
+
+/** Where a session's edits may land, said when one is refused for lying elsewhere. */
+const whereItWrites = (folder: ChatPlace): string =>
+  folder.notes === null
+    ? `It writes in ${folder.root}. For notes kept elsewhere, the builder can name a notes folder in the project's Settings › General.`
+    : `It writes in ${folder.root} and in the project's notes folder, ${folder.notes}.`;
+
+/** The path an edit names inside the project's notes folder, or null for any other call. */
+function notesPathOf(call: ChatCall, access: ShapeAccess, folder: ChatPlace): string | null {
+  if (folder.notes === null || !isEditTool(call.toolName)) return null;
+  const path = editedPath(call, access);
+  // Every reading must land inside: a link or a `..` out of the folder is judged as any other path.
+  return path !== null && isWithinOnEveryReading(folder.notes, path) ? path : null;
+}
+
+/**
+ * Judges an edit in the notes folder. It changes nothing in the checkout, so it needs no place and no hold, only
+ * the chat's current session. The allow is settled: a bare one goes on to auto mode or 10db's judge, which may
+ * refuse a write outside the checkout.
+ */
+function judgeNotesEdit(path: string, access: ShapeAccess, folder: ChatPlace): ShapeVerdict {
+  if (!folder.current()) return deny(CHAT_TURN_ENDED);
+  const judge = access.commands?.fileAccess;
+  if (judge === undefined) return deny(`An edit of ${path} could not be judged.`);
+  const refusal = editRefusal(path, judge);
+  return refusal === null
+    ? { decision: 'allow', settled: "It edits a file in the project's notes folder." }
+    : deny(refusal);
+}
+
 /** Judges an edit: the root must be writable now, the file inside it, and its real path not git state or protected. */
 function judgeEdit(
   call: ChatCall,
@@ -190,13 +235,10 @@ function judgeEdit(
         return deny(
           `This session works in ${folder.root} now. The same file is at ${join(folder.root, inCheckout)}.`,
         );
-      return deny(`${path} is outside your checkout.`);
+      return deny(`${path} is outside what this session may write. ${whereItWrites(folder)}`);
     }
-    const verdict = judge.write(path);
-    if (verdict !== 'ok') return deny(verdict.refuse);
-    // A chat has no card for an edit the lane's guard would ask about (a Claude Code configuration path).
-    const asked = judge.writeAsk(path);
-    return asked === null ? ALLOW : deny(`${asked} A chat never edits it.`);
+    const refusal = editRefusal(path, judge);
+    return refusal === null ? ALLOW : deny(refusal);
   } catch {
     return deny(`${path} could not be resolved to one real path; 10db refuses it.`);
   }
@@ -256,6 +298,9 @@ export function judgeChatCall(
       return deny(CHAT_TURN_ENDED);
     // A session that can write keeps no call while its turn can't write (a background agent's or a job's).
     if (folder.writable && !folder.holds()) return deny(withoutHold(folder));
+    // Before the question of where the work happens: a note changes nothing in the project.
+    const note = notesPathOf(call, access, folder);
+    if (note !== null) return judgeNotesEdit(note, access, folder);
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {
