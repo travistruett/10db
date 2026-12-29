@@ -2,8 +2,6 @@ import { ConversationId, type ChatDto, type InboxItemDto, type TaskId } from '@1
 import { Badge, Text } from '@mantine/core';
 import { useOpenChats, useRecentChats } from '../../daemon/chat-queries';
 import { useWorkstreams } from '../../daemon/queries';
-import { useOpenSessionNotice } from '../sessions/open-session';
-import { CardLinkButton } from './card-actions';
 import classes from './card-header.module.css';
 
 /** The chat a card was raised by, when its detail names a chat's conversation. */
@@ -33,22 +31,6 @@ export function SessionSource({ chat }: { readonly chat: ChatDto }) {
         {chat.title}
       </Text>
     </span>
-  );
-}
-
-/** Open Session, a way out in the card's bar: selects the chat's tab, reopening it where it was when it is closed. */
-export function OpenSessionLink({ chat }: { readonly chat: ChatDto }) {
-  const { open, notice } = useOpenSessionNotice();
-  return (
-    <>
-      <CardLinkButton
-        label="Open Session"
-        onClick={() => {
-          open(chat.id);
-        }}
-      />
-      {notice}
-    </>
   );
 }
 

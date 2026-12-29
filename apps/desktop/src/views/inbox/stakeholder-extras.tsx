@@ -122,30 +122,36 @@ function CopyForPeople({
   );
 }
 
-/** Ask Someone in the footer of an unrouted question, with triage's suggestion beside it. */
-export function AskSomeoneFooter({
+/** Who triage suggests asking about a card, or undefined when it suggests nobody the builder still has. */
+export function suggestedPerson(
+  item: InboxItemDto,
+  people: readonly PersonDto[],
+): PersonDto | undefined {
+  const first = item.routeSuggestion?.personIds[0];
+  return first === undefined ? undefined : people.find((p) => p.id === first);
+}
+
+/** Ask Someone in the bar of a question triage suggests a person for; with no suggestion it is in the ⋯ menu. */
+export function AskSuggested({
   item,
   people,
+  suggested,
 }: {
   readonly item: InboxItemDto;
   readonly people: readonly PersonDto[];
+  readonly suggested: PersonDto;
 }) {
-  const suggestion = item.routeSuggestion;
-  const suggested =
-    suggestion === null ? undefined : people.find((p) => p.id === suggestion.personIds[0]);
+  const confidence = Math.round((item.routeSuggestion?.confidence ?? 0) * 100);
   return (
     <>
-      {suggestion !== null && suggested !== undefined ? (
-        <Text size="sm" c="dimmed">
-          {`Suggested: ${suggested.name} (${String(Math.round(suggestion.confidence * 100))}%)`}
-        </Text>
-      ) : null}
+      <Text size="sm" c="dimmed">
+        {`Suggested: ${suggested.name} (${String(confidence)}%)`}
+      </Text>
       <AskSomeone
         item={item}
         people={people}
         label="Ask Someone"
-
-        {...(suggested === undefined ? {} : { suggestedPersonId: suggested.id })}
+        suggestedPersonId={suggested.id}
       />
     </>
   );
