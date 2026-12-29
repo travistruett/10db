@@ -22,6 +22,7 @@ export {
   type GhExec,
   type GhTools,
   type JobLog,
+  type MergedPullRequest,
   type PullRequest,
   type PullRequestStatus,
   type RequiredChecks,
