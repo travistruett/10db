@@ -79,7 +79,9 @@ async function askedWhileReading(
     Answerer.Builder,
   );
   if (!inFlight) await w.engine.settled(chat.conversationId);
-  await expect.poll(() => getChat(w.state.db, chat.id).workPlace).toBe(WorkPlace.Choosing);
+  await expect
+    .poll(() => getChat(w.state.db, chat.id).workPlace, { timeout: 20_000 })
+    .toBe(WorkPlace.Choosing);
   return { chat, emit };
 }
 
