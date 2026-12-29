@@ -108,7 +108,7 @@ function endPageRun(ctx: WriteContext, taskId: TaskId, passName: string): void {
         to: WorkstreamState.Cancelled,
         fence: null,
         patch: { currentSessionId: null },
-        reason: `taken out of pass "${passName}"`,
+        reason: `removed from "${passName}"`,
       });
     releaseClaims(ctx, run);
     clearLease(ctx, run);
@@ -177,8 +177,8 @@ export function leavePassForBoard(
     ctx,
     input.taskId,
     input.kept === null
-      ? `Taken out of the pass "${pass.name}"; it had no work to keep.`
-      : `Taken out of the pass "${pass.name}": its work is kept with the task (${count(input.files)}).`,
+      ? `Removed from "${pass.name}"; it had no changes to keep.`
+      : `Removed from "${pass.name}": its changes wait on its Board task (${count(input.files)}).`,
   );
 }
 
@@ -290,11 +290,11 @@ export async function takeOutSteps(
     unfinishedTakeOut(deps, task.id) ??
     deps.state.write((ctx) => {
       const pass = passHoldingTask(ctx.tx, getTask(ctx.tx, task.id));
-      if (!pass) throw new ConflictError(`${task.title} is in no open pass`);
+      if (!pass) throw new ConflictError(`${task.title} is not open in the UI Workbench`);
       // The builder's own ask is taken only while the pass is open; an Abandon or a close takes its own.
       if (input.within === TakeOutWithin.Alone && pass.state !== PassState.Open)
         throw new ConflictError(
-          `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page is taken out only while it is open`,
+          `"${pass.name}" is ${pass.state.toLowerCase()}: a page is removed only while it is open`,
         );
       if (input.within === TakeOutWithin.Alone) refuseBeforeReady(ctx.tx, pass);
       // A committed page stays: its commit is on the pass's branch and ships in its pull request.
@@ -302,7 +302,7 @@ export async function takeOutSteps(
         input.discard === true &&
         getWorkstreamRow(ctx.tx, workstreamId).state === WorkstreamState.Done
       )
-        throw new ConflictError(`${task.title} is committed, so it stays in the pass`);
+        throw new ConflictError(`${task.title} is committed, so it stays in "${pass.name}"`);
       replaced = findTakeOut(ctx.tx, { taskId: task.id, passId: pass.id }) ?? null;
       return insertTakeOut(ctx, {
         taskId: task.id,
@@ -372,7 +372,7 @@ export async function takeOutSteps(
             insertSystemNotice(
               ctx,
               task.id,
-              `The page's files kept changing while it was being taken out, so it stays in the pass:\n${listed(changing)}`,
+              `The page's files kept changing while it was being removed, so it stays open:\n${listed(changing)}`,
             );
           });
           return {
@@ -461,7 +461,7 @@ export async function takeOutSteps(
         insertSystemNotice(
           ctx,
           task.id,
-          `Your folder was on ${on ?? 'a detached HEAD'}, not on the pass's branch, so the page's files were left as they are.`,
+          `Your folder was on ${on ?? 'a detached HEAD'}, not on the Workbench branch, so the page's files were left as they are.`,
         );
       if (changed.length > 0)
         insertSystemNotice(

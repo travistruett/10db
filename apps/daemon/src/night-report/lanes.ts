@@ -24,7 +24,7 @@ export const BLOCKED_NAMES: Record<string, string> = {
   [QueueWaitKind.Folder]: "the builder's folder, held by a chat or 10db's own git work",
   [QueueWaitKind.KeptWork]: "a task's saved work being put back first",
   [QueueWaitKind.Account]: 'the account (signing in, paused or at its limit)',
-  [QueueWaitKind.Pass]: 'a UI Workbench pass',
+  [QueueWaitKind.Pass]: 'pages open in the UI Workbench',
   [QueueWaitKind.Ceiling]: "the project's daily ceiling, which the builder sets",
   [QueueWaitKind.Update]: 'a waiting app update',
   [QueueWaitKind.Checkout]: "a task's checkout or worktree",

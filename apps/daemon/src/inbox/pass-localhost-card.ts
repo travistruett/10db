@@ -45,24 +45,25 @@ export function raisePassLocalhostCard(
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`Let ${nameIn(project.name)}'s tasks reach the app on your Mac?`),
     brief: {
-      happened: 'Pictures of a pass need the app running on localhost, and Allow Localhost is off.',
+      happened:
+        'Pictures of Workbench pages need the app running on localhost, and Allow Localhost is off.',
       yours:
         'Allow Localhost lets the project’s app and tasks reach local services on this Mac, so only you can turn it on.',
-      did: ['Held the waiting passes instead of starting them.'],
-      ifLeft: 'The waiting passes stay stopped until you decide.',
+      did: ['Held the waiting pages instead of starting them.'],
+      ifLeft: 'The waiting pages stay stopped until you decide.',
     },
     body: [
       `${project.name}'s app needs Allow Localhost to show its pages.`,
-      'Turning it on lets the app of every pass of this project, and its tasks, connect to local services on this Mac. Settings › Sandbox has the same switch.',
+      "Turning it on lets this project's UI Workbench apps, and its tasks, connect to local services on this Mac. Settings › Sandbox has the same switch.",
     ].join('\n'),
     options: [
       {
         label: PassLocalhostChoice.TurnOn,
-        description: 'Turns Allow Localhost on for this project and starts the waiting passes.',
+        description: 'Turns Allow Localhost on for this project and starts the waiting pages.',
       },
       {
         label: PassLocalhostChoice.Discard,
-        description: 'Leaves it off, and the waiting passes stay stopped until you decide.',
+        description: 'Leaves it off, and the waiting pages stay stopped until you decide.',
       },
     ],
     recommendation: PassLocalhostChoice.TurnOn,

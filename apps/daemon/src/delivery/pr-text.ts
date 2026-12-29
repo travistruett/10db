@@ -433,7 +433,7 @@ export function passPrBody(input: {
   readonly reviewCut?: boolean;
 }): string {
   const what = [
-    `UI Workbench pass "${input.pass.name}": the pages signed off so far.`,
+    `UI Workbench, "${input.pass.name}": the pages signed off so far.`,
     '',
     ...(input.pages.length > 0 ? input.pages.map((title) => `- ${title}`) : ['- (none yet)']),
   ].join('\n');
@@ -452,7 +452,7 @@ export function passPrBody(input: {
       ].join('\n'),
     },
   ]);
-  return `${body}\n\n---\n\nOpened by 10db, UI Workbench pass ${input.pass.id}\n`;
+  return `${body}\n\n---\n\nOpened by 10db from the UI Workbench (${input.pass.id})\n`;
 }
 
 function passChecked(
@@ -481,7 +481,7 @@ function passChecked(
           ];
         return check.state === 'passed'
           ? [`Gate passed ${where}: \`${check.command}\`.`]
-          : [`Gate failed ${where}: \`${check.command}\`. The pass's header in 10db says so.`];
+          : [`Gate failed ${where}: \`${check.command}\`. The Workbench header in 10db says so.`];
       }
       case 'folder':
         return [

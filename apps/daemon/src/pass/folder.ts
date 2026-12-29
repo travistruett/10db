@@ -33,7 +33,7 @@ export function switchRefusal(outcome: Exclude<SwitchBack, { kind: 'switched' }>
     case 'dirty':
       return `uncommitted changes lie where the switch writes: ${outcome.paths.join(', ')}`;
     case 'gone':
-      return "the pass's branch is gone";
+      return 'the Workbench branch is gone';
     case 'checked_out':
       return `the branch is checked out in ${outcome.path}`;
     case 'ignored':
@@ -58,31 +58,31 @@ export function raiseFolderCard(
   // The pass's copy once its batch has one; Your folder until then.
   const db = deps.state.db;
   const inCopy = passCheckout(db, pass) !== getProject(db, pass.projectId).repoPath;
-  const place = inCopy ? "The pass's copy" : "The project's folder";
+  const place = inCopy ? 'The Workbench copy' : "The project's folder";
   deps.state.write((ctx) =>
     flagCard(ctx, {
       projectId: pass.projectId,
       workstreamId: null,
       tier: CardTier.Ask,
       urgency: Urgency.High,
-      closesWhen: { by: 'withdrawn', when: 'the folder is back, or the pass is abandoned' },
+      closesWhen: { by: 'withdrawn', when: 'the folder is back, or the pages are discarded' },
       decision: decidedByBuilder(BuilderOwns.YourHands),
       title: fitTitle(
         inCopy
-          ? "The pass's copy is on another branch. Switch it back?"
+          ? 'The Workbench copy is on another branch. Switch it back?'
           : "The project's folder is on another branch. Switch it back?",
       ),
       brief: {
         happened: fitSentence(
-          `${place} isn't on the pass's branch, so no page of the pass can run a turn.`,
+          `${place} isn't on the Workbench branch, so none of its pages can run a turn.`,
         ),
         yours:
           'Switching moves the branch under your own work, so only you can say it is safe to do.',
         did: [`Found it on ${clipText(where, 40)}.`],
-        ifLeft: 'The pass waits, and no page of it runs a turn or keeps its work.',
+        ifLeft: 'The pages wait: none of them runs a turn or keeps its work.',
       },
       body:
-        `${place} is on ${where}, not on the pass's branch ${branch}, so no page of the pass ` +
+        `${place} is on ${where}, not on the Workbench branch ${branch}, so none of its pages ` +
         `runs a turn or keeps its work. Switch back to ${branch} to go on.` +
         (why === undefined ? '' : `\n\n10db could not switch it: ${why}`),
       foldKey: passFolderCardKey(pass.id),
@@ -91,7 +91,7 @@ export function raiseFolderCard(
       options: [
         {
           label: switchBackLabel(branch),
-          description: `Checks out ${branch} in ${inCopy ? "the pass's copy" : "the project's folder"} and keeps your uncommitted changes. It stops if one lies where the switch writes.`,
+          description: `Checks out ${branch} in ${inCopy ? 'the Workbench copy' : "the project's folder"} and keeps your uncommitted changes. It stops if one lies where the switch writes.`,
         },
       ],
     }),

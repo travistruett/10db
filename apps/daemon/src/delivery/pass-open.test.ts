@@ -232,7 +232,7 @@ describe('opening a pass', () => {
     harness();
     await open([page('People: UI work', ['people'])]);
     await expect(open([page('Settings: UI work', ['settings'])])).rejects.toThrow(
-      /Pass "Polish pages" is still open/,
+      /"Polish pages" is still open/,
     );
   });
 });
@@ -267,7 +267,7 @@ describe("a pass's batch", () => {
       { name: 'Ship without it', act: () => h.shipper.shipWithout(opened.batch.id, ws.id) },
       { name: 'Abandon', act: () => h.shipper.abandon(opened.batch.id) },
     ]) {
-      expect.soft(act, name).toThrow(/UI Workbench pass/);
+      expect.soft(act, name).toThrow(/belongs to the UI Workbench/);
       await h.jobs.idle();
       expect.soft(getBatch(h.store.db, opened.batch.id).state, name).toBe('OPEN');
     }
@@ -282,7 +282,9 @@ describe('a pass task', () => {
     const ws = runOf(task);
     if (!ws) throw new Error('the pass task has no workstream');
     h.settle(ws.id, 'CANCELLED');
-    expect(() => h.starter.startTask(task.id)).toThrow(/in the UI Workbench pass "Polish pages"/);
+    expect(() => h.starter.startTask(task.id)).toThrow(
+      /open in the UI Workbench, in "Polish pages"/,
+    );
     await h.jobs.idle();
     expect(runOf(task)?.id).toBe(ws.id);
   });
@@ -476,7 +478,7 @@ describe('a pass opens in its own copy', () => {
     expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
     // One card names the step that failed and why.
     const failedCards = () =>
-      h.cards().filter((card) => card.title.startsWith("A pass's copy stopped"));
+      h.cards().filter((card) => card.title.startsWith('The Workbench copy stopped'));
     expect(failedCards()).toHaveLength(1);
     expect(failedCards()[0]?.title).toContain('the Copy step');
     expect(failedCards()[0]?.body).toContain('git filters');
@@ -546,7 +548,7 @@ describe('a pass opens in its own copy', () => {
       tail: 'no lockfile',
     });
     const failedCards = () =>
-      h.cards().filter((card) => card.title.startsWith("A pass's copy stopped"));
+      h.cards().filter((card) => card.title.startsWith('The Workbench copy stopped'));
     expect(failedCards()).toHaveLength(1);
     expect(failedCards()[0]?.title).toContain('the Setup action step');
     expect(failedCards()[0]?.body).toContain('no lockfile');

@@ -124,7 +124,8 @@ function pullRequestReason(input: BlockedInput, batch: Batch): BlockedReason | n
 
 function notShippedReason(batch: Batch): BlockedReason {
   const why = batch.failure === null ? 'Not shipped' : `Not shipped: ${NOT_SHIPPED[batch.failure]}`;
-  if (batch.passId !== null) return { why, next: 'Open the UI Workbench; it ships with its pass' };
+  if (batch.passId !== null)
+    return { why, next: 'Open the UI Workbench; it ships when you finish there' };
   const retry = 'then Retry from the task, or Abandon its batch';
   switch (batch.failure) {
     case BatchFailure.WrongBranch:

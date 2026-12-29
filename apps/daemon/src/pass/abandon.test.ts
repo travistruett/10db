@@ -210,7 +210,7 @@ describe('abandonPass', () => {
     });
     expect(stopped).toEqual(expect.arrayContaining([w.runOf(w.settings), w.runOf(w.people)]));
     // The built batch Abandon refuses the pass's batch, and a new pass opens on the folder.
-    expect(() => w.h.shipper.abandon(w.opened.batch.id)).toThrow(/pass/i);
+    expect(() => w.h.shipper.abandon(w.opened.batch.id)).toThrow(/belongs to the UI Workbench/);
     const next = w.h.addTask('Settings: again', { areas: ['settings'] });
     const opened = await openPass(
       w.h.ctx,
@@ -313,7 +313,7 @@ describe('abandonPass', () => {
   it('refuses the built batch Abandon on an open pass, changing nothing, then retires a page the pass made before it had a run, and takes a Board task with none out open, its saved work deleted', async () => {
     w = await openPassWorld();
     const pass = w.opened.pass.id;
-    expect(() => w.h.shipper.abandon(w.opened.batch.id)).toThrow(/pass/i);
+    expect(() => w.h.shipper.abandon(w.opened.batch.id)).toThrow(/belongs to the UI Workbench/);
     expect(getPass(w.h.store.db, pass).state).toBe(PassState.Open);
     expect(getBatch(w.h.store.db, w.opened.batch.id).state).toBe('OPEN');
 

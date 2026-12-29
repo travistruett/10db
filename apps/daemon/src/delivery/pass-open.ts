@@ -128,7 +128,7 @@ function pageWaitNotice(area: string, shown: string, holder: TaskDto): Notice {
     key: `claim-wait:${ClaimKind.Area}:${area}`,
     tone: 'info',
     line: `Waiting for area ${shown}: task "${holder.title}" holds it`,
-    body: `This page is claimed by "${holder.title}". It joins the pass as soon as that task lets it go.`,
+    body: `This page is claimed by "${holder.title}". It opens as soon as that task lets it go.`,
   };
 }
 
@@ -168,10 +168,11 @@ function refuseOpen(
       `${project.name} has no page area; mark the areas that are pages in Settings › Areas and hazards first`,
     );
   const count = tasks.length + newPages.length;
-  if (count === 0) throw new InvalidError('A pass needs at least one task');
+  if (count === 0)
+    throw new InvalidError('Pick at least one page or task to open in the UI Workbench');
   if (count > pageCap)
     throw new InvalidError(
-      `A pass holds ${String(pageCap)} pages; ${String(count)} tasks and pages were named`,
+      `At most ${String(pageCap)} pages can be open at once; ${String(count)} tasks and pages were named`,
     );
   for (const task of tasks) refusePassTask(db, project, task);
   const pages = passPagesProblem(project.areas, [...tasks, ...newPages]);
@@ -179,7 +180,7 @@ function refuseOpen(
   const open = findOpenPass(db, project.id);
   if (open)
     throw new ConflictError(
-      `Pass "${open.name}" is still ${open.state.toLowerCase()} in ${project.name}`,
+      `"${open.name}" is still ${open.state.toLowerCase()} in the UI Workbench for ${project.name}`,
     );
 }
 
@@ -207,7 +208,9 @@ export function checkPassOpen(
   const project = getProject(db, input.projectId);
   const cap = PassPageCap.safeParse(input.pageCap ?? PASS_PAGE_CAP_DEFAULT);
   if (!cap.success)
-    throw new InvalidError(`A pass holds from 1 to ${String(PASS_PAGE_CAP_MAX)} pages`);
+    throw new InvalidError(
+      `The UI Workbench holds from 1 to ${String(PASS_PAGE_CAP_MAX)} pages at once`,
+    );
   const pageCap = cap.data;
   if (input.model != null) refuseModel(db, project, input.model);
   const tasks = input.taskIds.map((id) => getTask(db, id));
@@ -265,7 +268,7 @@ export async function openPass(
     }));
     if (start === null)
       throw new ConflictError(
-        `${project.name} has no ${project.baseBranch} branch to start a pass from`,
+        `${project.name} has no ${project.baseBranch} branch to open pages from`,
       );
     const worktreePath = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
     // The teardown pinned here is the committed one, even one merged since the last sweep.
@@ -396,10 +399,15 @@ export function refusePassTask(db: DbReader, project: ProjectDto, task: TaskDto)
   if (task.boardColumnId !== null)
     throw new ConflictError(`Task ${task.title} is parked; move it to Backlog or Ready first`);
   const holding = passHoldingTask(db, task);
-  if (holding) throw new ConflictError(`Task ${task.title} is already in pass "${holding.name}"`);
+  if (holding)
+    throw new ConflictError(
+      `Task ${task.title} is already open in the UI Workbench, in "${holding.name}"`,
+    );
   const latest = task.workstreamId ? getWorkstreamRow(db, task.workstreamId) : null;
   if (latest && ACTIVE_STATES.includes(latest.state))
-    throw new ConflictError(`Task ${task.title} is running; it can join a pass once it stops`);
+    throw new ConflictError(
+      `Task ${task.title} is running; it can open in the UI Workbench once it stops`,
+    );
 }
 
 /**

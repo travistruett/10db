@@ -95,7 +95,7 @@ describe('makeReviewCommit', () => {
     );
     expect(await review(w.people, 1)).toEqual({
       kind: 'none',
-      reason: 'the page is no longer in a pass',
+      reason: 'the page is no longer open in the UI Workbench',
     });
   });
 });

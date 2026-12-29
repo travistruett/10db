@@ -33,7 +33,7 @@ export function discardKeptWorkWith<T>(
       const pass = passHoldingTask(ctx.tx, now);
       if (pass)
         throw new ConflictError(
-          `${now.title} is in pass "${pass.name}"; its work is the pass's until it is taken out`,
+          `${now.title} is open in the UI Workbench, in "${pass.name}"; its work stays there until the page is removed`,
         );
       if (now.keptWork === true) setTaskKeptWork(ctx, taskId, null);
       return inWrite(ctx);

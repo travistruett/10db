@@ -69,11 +69,11 @@ function moveWords(
   pass: Pick<PassDto, 'name'>,
 ): { readonly body: string; readonly line: string; readonly notNow: string } {
   const move =
-    'Move takes the page out of the pass with its work kept and starts the task in a separate copy, its work put back there.';
+    'Move removes the page from the UI Workbench and starts the task in a separate copy, its changes put back there.';
   return {
-    body: `"${task.title}" broke the preview of \`${cause.route}\` on two turns running in UI Workbench pass "${pass.name}". ${move} Not Now leaves it in the pass as it is.`,
+    body: `"${task.title}" broke the preview of \`${cause.route}\` on two turns running in "${pass.name}" in the UI Workbench. ${move} Not Now leaves it open as it is.`,
     line: `The preview of \`${cause.route}\` broke on two turns running: "Move to a Separate Copy" waits in the Inbox.`,
-    notNow: 'Leaves the page in the pass as it is, and 10db does not ask again for this cause.',
+    notNow: 'Leaves the page open as it is, and 10db does not ask again for this cause.',
   };
 }
 
@@ -119,9 +119,9 @@ export function askMoveToCopy(
     title: fitTitle('Move a page to a separate copy?'),
     brief: {
       happened: fitSentence('A page broke the preview of its route on two turns running.'),
-      yours: 'Moving takes the page out of the pass, so only you can say it should leave.',
-      did: ['Kept the work the page had made.'],
-      ifLeft: 'The page stays in the pass, and its preview stays broken until it is fixed.',
+      yours: 'Moving removes the page from the UI Workbench, so only you can say it should leave.',
+      did: ['Kept the changes the page had made.'],
+      ifLeft: 'The page stays open, and its preview stays broken until it is fixed.',
     },
     body: words.body,
     foldKey: key,
@@ -131,7 +131,7 @@ export function askMoveToCopy(
       {
         label: PASS_MOVE_TO_COPY_CHOICE,
         description:
-          'Takes the page out of the pass, keeps its work, and starts the task again in a separate copy.',
+          'Removes the page from the UI Workbench, keeps its changes, and starts the task again in a separate copy.',
       },
       { label: PASS_NOT_NOW_CHOICE, description: words.notNow },
     ],

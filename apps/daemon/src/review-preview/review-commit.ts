@@ -113,7 +113,7 @@ async function reviewCommitSteps(
   const pass = passHoldingTask(db, task);
   const ws = task.workstreamId;
   if (pass?.state !== PassState.Open || ws === null)
-    return { kind: 'none', reason: 'the page is no longer in a pass' };
+    return { kind: 'none', reason: 'the page is no longer open in the UI Workbench' };
   const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   // A ref made before a restart is answered as it is: its facts are read back from its trailers.

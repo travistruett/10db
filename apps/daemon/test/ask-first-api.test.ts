@@ -409,7 +409,7 @@ describe('an action that asks first', () => {
       'POST /passes/:passId/abandon': {
         path: `/passes/${pass.id}/abandon`,
         goes: [
-          `The pass "Polish", on ${git('-C', copy, 'branch', '--show-current')}`,
+          `"Polish" in the UI Workbench, on ${git('-C', copy, 'branch', '--show-current')}`,
           'The page "Page"',
           '1 uncommitted file in its folder',
         ],

@@ -225,7 +225,7 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
       const { branch } = getBatch(db, pass.batchId);
       const changed = await known(async () => git.changedPaths(passCheckout(db, pass)));
       return [
-        `The pass "${pass.name}"${branch === null ? '' : `, on ${branch}`}`,
+        `"${pass.name}" in the UI Workbench${branch === null ? '' : `, on ${branch}`}`,
         ...pagesAbandoned(db, pass.id).map((page) => `The page "${page.title}"`),
         ...(changed === null ? [] : [`${count(changed.length, 'uncommitted file')} in its folder`]),
       ];

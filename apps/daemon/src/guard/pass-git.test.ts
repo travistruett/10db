@@ -198,12 +198,13 @@ describe('passGitCall', () => {
   it('names a refused option plainly', () => {
     expect(passGitCall('git push --force origin feat', 'main')).toEqual({
       kind: 'refuse',
-      reason: 'git push --force stays refused in a pass: it rewrites what the remote holds.',
+      reason:
+        'git push --force stays refused in the UI Workbench: it rewrites what the remote holds.',
     });
     expect(passGitCall('git commit --signoff -m x', 'main')).toEqual({
       kind: 'refuse',
       reason:
-        'git commit --signoff is not offered in a pass: a call 10db runs for the builder carries only options that read nothing outside the checkout.',
+        'git commit --signoff is not offered in the UI Workbench: a call 10db runs for the builder carries only options that read nothing outside the checkout.',
     });
   });
 });

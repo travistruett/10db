@@ -95,7 +95,7 @@ export async function followOnPush(
       setPassNotice(ctx, passId, {
         id: FOLLOW_ON_NOTICE,
         kind: PassNoticeKind.PrNotOpened,
-        text: `The pull request merged while the pass was open, and the pages signed off after its last push did not reach a follow-on pull request: ${errorText(error)}. Open one on GitHub from ${branch}.`,
+        text: `The pull request merged while pages were still open, and the pages signed off after its last push did not reach a follow-on pull request: ${errorText(error)}. Open one on GitHub from ${branch}.`,
         sendable: false,
         cardId: null,
         at: ctx.now,
@@ -132,7 +132,7 @@ export async function carryOver(deps: CloseDeps, passId: PassId): Promise<void> 
   let why: string | null = null;
   const free = carried.filter((task) => passHoldingTask(db, task) === undefined);
   if (followOnPassId === null && free.length > 0) {
-    if (deps.openFollowOn === undefined) why = 'no pass can be opened here';
+    if (deps.openFollowOn === undefined) why = 'no pages can be opened here';
     else
       try {
         followOnPassId = (
@@ -159,12 +159,14 @@ export async function carryOver(deps: CloseDeps, passId: PassId): Promise<void> 
     carried.length === 0
       ? []
       : followOnPassId === null
-        ? [`${titles} went back to the Board with their work kept: ${why ?? 'no pass opened'}.`]
+        ? [
+            `${titles} went back to the Board, where their changes wait on their tasks: ${why ?? 'nothing was opened'}.`,
+          ]
         : [
-            `${titles} carried over to pass "${getPass(db, followOnPassId).name}", with the pages signed off after the last push.`,
+            `${titles} carried over to "${getPass(db, followOnPassId).name}", with the pages signed off after the last push.`,
           ];
   const body = [
-    `The pull request of UI Workbench pass "${pass.name}" merged while the pass was open, so 10db closed it.`,
+    `The pull request of "${pass.name}" merged while its pages were open in the UI Workbench, so 10db finished it.`,
     ...carriedLine,
     ...(prUrl === null ? [] : [`The pages signed off after the last push are in ${prUrl}.`]),
     ...(unpushed.length === 0
@@ -179,7 +181,7 @@ export async function carryOver(deps: CloseDeps, passId: PassId): Promise<void> 
       taskId: null,
       key: followOnKey(passId),
       tone: unpushed.length > 0 ? 'warning' : 'info',
-      line: `UI Workbench pass "${pass.name}" closed when its pull request merged`,
+      line: `"${pass.name}" finished in the UI Workbench when its pull request merged`,
       body,
     });
   });

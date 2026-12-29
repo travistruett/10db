@@ -1268,7 +1268,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const pass = passHoldingTask(db, task);
     if (pass)
       throw new ConflictError(
-        `Task ${task.title} is in the UI Workbench pass "${pass.name}"; it runs there until the pass takes it out or ends`,
+        `Task ${task.title} is open in the UI Workbench, in "${pass.name}"; it runs there until it is removed, finished or discarded`,
       );
   }
 

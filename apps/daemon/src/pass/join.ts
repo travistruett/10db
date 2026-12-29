@@ -59,16 +59,16 @@ function refuseJoin(
 ): void {
   if (pass.state !== PassState.Open)
     throw new ConflictError(
-      `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page joins only an open pass`,
+      `"${pass.name}" is ${pass.state.toLowerCase()}: a page is added only while the pages are open`,
     );
   refuseBeforeReady(db, pass);
   if (isWholeProjectPass(db, pass.id))
-    throw new ConflictError('A pass of one holds the whole project; there is no page to add');
+    throw new ConflictError('The whole project is open already; there is no page to add');
   const held = listPassTasks(db, pass.id);
   const count = held.length + tasks.length + newPages.length;
   if (count > pass.pageCap)
     throw new ConflictError(
-      `Pass "${pass.name}" holds ${String(pass.pageCap)} pages and has ${String(held.length)}; ${String(tasks.length + newPages.length)} more were named`,
+      `"${pass.name}" holds ${String(pass.pageCap)} pages and has ${String(held.length)}; ${String(tasks.length + newPages.length)} more were named`,
     );
   for (const task of tasks) refusePassTask(db, project, task);
   const pages = passPagesProblem(project.areas, [...held, ...tasks, ...newPages]);
@@ -150,7 +150,7 @@ export async function joinPass(
         'first message of joined pages not written',
       );
       throw new ConflictError(
-        `${titles} joined pass "${pass.name}", but the first message was not sent (${error instanceof Error ? error.message : String(error)}); send it from each page`,
+        `${titles} joined "${pass.name}", but the first message was not sent (${error instanceof Error ? error.message : String(error)}); send it from each page`,
       );
     }
   }
@@ -164,7 +164,7 @@ export async function joinPass(
     const head = await ctx.git.currentBranch(passCheckout(db, pass));
     if (branch === null || head === branch) return;
     throw new ConflictError(
-      `The pass's copy is on ${head ?? 'a detached HEAD'}, not the branch of pass "${pass.name}" (${branch}), so a page can't be added until it is back on that branch`,
+      `The Workbench copy is on ${head ?? 'a detached HEAD'}, not the branch of "${pass.name}" (${branch}), so a page can't be added until it is back on that branch`,
     );
   }
 
