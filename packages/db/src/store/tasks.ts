@@ -2451,16 +2451,17 @@ function leftByPass(db: DbReader, task: Pick<TaskDto, 'id' | 'status' | 'passId'
 }
 
 /**
- * Opens a finished task again after its pull request closed without merging, so it is planned work
- * once more: Ready, or Backlog while a dependency is unfinished, and the builder starts it afresh.
- * Its earlier run and batch stay as history. A task whose pull request is anything but closed is
- * refused.
+ * Opens a finished task again after its pull request closed without merging, or after a pull request
+ * 10db did not open was wrongly said to have done it, so it is planned work once more: Ready, or
+ * Backlog while a dependency is unfinished, and the builder starts it afresh. Its earlier run and
+ * batch stay as history. Any other task is refused.
  */
 export function reopenTask(ctx: WriteContext, id: TaskId): TaskDto {
   const task = getTask(ctx.tx, id);
-  if (task.status !== TaskStatus.Done || !pullRequestClosed(ctx.tx, id))
+  const reopenable = task.doneByPr !== undefined || pullRequestClosed(ctx.tx, id);
+  if (task.status !== TaskStatus.Done || !reopenable)
     throw new ConflictError(
-      `Task ${task.title} can be reopened only once its pull request closed without merging`,
+      `Task ${task.title} can be reopened only once its pull request closed without merging, or when another pull request marked it done`,
     );
   ctx.tx
     .update(schema.tasks)

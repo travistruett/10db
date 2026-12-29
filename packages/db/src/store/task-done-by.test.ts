@@ -2,7 +2,14 @@ import { BoardStatus, ConflictError, TaskStatus, WorkstreamState as S } from '@1
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Store } from './store';
 import { markTaskDoneByPullRequest, setMaybeDoneBy } from './task-done-by';
-import { closeTask, dependenciesDone, getTask, listTaskWindowPlaces, listTasks } from './tasks';
+import {
+  closeTask,
+  dependenciesDone,
+  getTask,
+  listTaskWindowPlaces,
+  listTasks,
+  reopenTask,
+} from './tasks';
 import { createTestStore, openBatch, seedProject, seedTask } from './test-support';
 import { insertWorkstream, transitionWorkstream } from './workstreams';
 
@@ -65,5 +72,10 @@ describe('a task done by a pull request 10db did not open', () => {
     expect(mark(PR).events).toEqual([]);
     expect(() => mark('https://github.com/o/r/pull/8')).toThrow(ConflictError);
     expect(() => store.write((ctx) => closeTask(ctx, task.id))).toThrow(ConflictError);
+
+    // A wrong mark is taken back by opening the task again.
+    const reopened = store.write((ctx) => reopenTask(ctx, task.id)).value;
+    expect(reopened).toMatchObject({ status: TaskStatus.Open, boardStatus: BoardStatus.Ready });
+    expect(reopened.doneByPr).toBeUndefined();
   });
 });

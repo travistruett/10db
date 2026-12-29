@@ -29,6 +29,7 @@ import { heldOnCard, holdOption, isHeld } from './task-hold';
 import { holdsSavedWorkOnly, isSpent } from './task-spent';
 import {
   canCloseRun,
+  canReopen,
   canRetryRun,
   canStartOver,
   pullRequestClosed,
@@ -163,8 +164,9 @@ export function useTaskActions({
         start.mutate(taskId);
       }),
     });
-  if (task.status === TaskStatus.Done && closedUnmerged)
-    now.push({
+  if (canReopen(task, batch))
+    // One another pull request did waits on nobody; opening it again only takes back a wrong mark.
+    (closedUnmerged ? now : more).push({
       key: 'reopen',
       label: 'Reopen Task',
       note: 'Puts the task back in Ready to run again.',

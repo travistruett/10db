@@ -9,7 +9,8 @@ A task can be done by a pull request 10db did not open. Three things say so (`ap
 - **A line in the pull request.** `10db task: <id>`, or `Closes`, `Fixes` or `Resolves <id>`, alone on its line in
   the body. After each round of the pull request watch, a pull request with that line that merged into the project's
   base branch after the task was filed marks the task Done, names itself on it and stops its run with the reason. It
-  does so once: a task the builder reopens stays open. A page of a Workbench pass is left to the builder.
+  does so once: Reopen on the Board takes a wrong mark back, and the task stays open. A page of a Workbench pass is
+  left to the builder, and so is a task in review, whose own pull request is still open.
 - **A mark by hand.** Mark Done on the Board, or the 10db-task skill's `done`, names the pull request. GitHub must say
   it is one of the project's repository and has merged into the base branch or the task's own landing branch.
 - **The same work, unnamed.** Before Auto-start takes a task, and before 10db starts a prerequisite, or a fix it filed
