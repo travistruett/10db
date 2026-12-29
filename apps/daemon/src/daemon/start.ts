@@ -542,6 +542,7 @@ import {
   type ChatWorkService,
   createChatTools,
   createConversationFiles,
+  readPullRequestChecks,
   sessionsSettings,
 } from '../chat';
 import {
@@ -3226,6 +3227,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold,
       checkoutState: (checkout) => checkoutState(git, checkout),
       currentBranch: (folder) => git.currentBranch(folder),
+      pullRequestChecks: async (folder, number, signal) =>
+        (
+          await readPullRequestChecks(
+            { git, gh: delivery.gh, net: network },
+            folder,
+            number,
+            signal,
+          )
+        ).checks,
       firstStartAfterMove,
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,

@@ -89,6 +89,8 @@ export function chatWorld(
     readonly judge?: (world: { readonly state: StateStore; readonly clock: ManualClock }) => Judge;
     /** The branch checked out in a folder; a world with none has no folder on a branch. */
     readonly branchIn?: ChatHooksDeps['currentBranch'];
+    /** A pull request's checks as GitHub lists them; a world with none can't read them. */
+    readonly checksIn?: ChatHooksDeps['pullRequestChecks'];
     /** The judge answers what the builder asked for while Claude's auto mode judges the session's calls. */
     readonly judgeKind?: JudgeKind;
     /** A daemon restart: a new engine, hold and service over the earlier world's store and folders. */
@@ -216,6 +218,8 @@ export function chatWorld(
       folderHold,
       checkoutState: () => Promise.resolve('unchanged'),
       currentBranch: (folder) => (opts.branchIn ?? (() => Promise.resolve(null)))(folder),
+      pullRequestChecks: (folder, number, signal) =>
+        (opts.checksIn ?? (() => Promise.resolve(null)))(folder, number, signal),
       firstStartAfterMove,
       log: silentLogger,
       dataDir: dir.path,
