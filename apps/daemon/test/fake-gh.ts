@@ -36,6 +36,7 @@ export type GhMethod =
   | 'prBranches'
   | 'prStatus'
   | 'prRequiredChecks'
+  | 'prChecks'
   | 'prInMergeQueue'
   | 'jobLog'
   | 'runFailedJobs'
@@ -269,6 +270,11 @@ export class FakeGh implements Gh {
     readonly url: string;
   }): Promise<RequiredChecks> {
     return this.call('prRequiredChecks', input, () => this.required.get(input.url) ?? NO_REQUIRED);
+  }
+
+  /** The required checks are all the checks this GitHub has. */
+  prChecks(input: { readonly repo: string; readonly url: string }): Promise<RequiredChecks> {
+    return this.call('prChecks', input, () => this.required.get(input.url) ?? NO_REQUIRED);
   }
 
   prInMergeQueue(input: { readonly repo: string; readonly url: string }): Promise<boolean> {

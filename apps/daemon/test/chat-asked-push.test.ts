@@ -40,8 +40,20 @@ const SAID: Readonly<Record<string, (branch: string) => object>> = {
     body: `From \`${branch}\` into \`main\`\n\n## What\n\n- wider`,
     drawn: 'markdown',
   }),
-  [MERGE]: () => ({ title: 'Merge pull request #7', body: '', drawn: 'text' }),
+  [MERGE]: () => ({
+    title: 'Merge pull request #7',
+    body: 'Checks when this was asked: 1 failed (build), 1 still running (e2e), 2 passed.',
+    drawn: 'text',
+  }),
 };
+
+const check = (name: string) => ({
+  name,
+  link: null,
+  jobId: null,
+  runId: null,
+  description: null,
+});
 
 interface Row {
   readonly what: string;
@@ -116,6 +128,18 @@ it.each<Row>([
     prepare: brokerPrepare(() => w),
     judgeKind: row.judgeKind ?? JudgeKind.Native,
     branchIn: () => Promise.resolve((looks.length > 1 ? looks.shift() : looks[0]) ?? null),
+    checksIn: (_folder, number) =>
+      Promise.resolve(
+        number === 7
+          ? {
+              state: 'failing',
+              failing: [check('build')],
+              pending: [check('e2e')],
+              cancelled: [],
+              passed: [check('lint'), check('unit')],
+            }
+          : null,
+      ),
     judge: () => ({
       off: false,
       ready: () => Promise.resolve(row.judge !== null),

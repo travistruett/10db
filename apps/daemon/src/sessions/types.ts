@@ -14,6 +14,7 @@ import type {
   WorkstreamId,
 } from '@10db/contracts';
 import type { AccountExpectation } from '../environment';
+import type { RequiredChecks } from '../github';
 import type { WebSearchMode } from './codex-generated/ts/WebSearchMode';
 import type { GuardVerdict } from '../guard';
 import type {
@@ -61,6 +62,11 @@ export interface ToolRequest {
    * names it. Absent for every other call, and where the folder is on none.
    */
   readonly branch?: string;
+  /**
+   * The checks of the pull request a chat's merge names, as they stood when it was asked: null when 10db
+   * couldn't read them. Its card says them. Absent for every other call.
+   */
+  readonly checks?: RequiredChecks | null;
 }
 
 export type ToolDecision =
