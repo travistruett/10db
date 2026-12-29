@@ -279,11 +279,12 @@ function withoutVars(
 }
 
 export function createLauncher(opts: {
-  readonly base: Readonly<Record<string, string>>;
+  /** The login environment, asked for each time: a later read of the login shell can replace it. */
+  readonly base: () => Readonly<Record<string, string>>;
   readonly clientApp: string;
   readonly keychain: Keychain;
 }): Launcher {
-  const projectEnv = (): Record<string, string> => stripBillingSwitches(opts.base);
+  const projectEnv = (): Record<string, string> => stripBillingSwitches(opts.base());
 
   function secretOf(account: AccountRow): string {
     const checked = readAccountSecret(account, opts.keychain);
@@ -319,7 +320,7 @@ export function createLauncher(opts: {
    * keychain lookup at that entry whatever the session's own `CLAUDE_CONFIG_DIR` is.
    */
   function sharedEntryDir(): string {
-    return loginConfigDirOf(opts.base) ?? '';
+    return loginConfigDirOf(opts.base()) ?? '';
   }
 
   /** An OpenRouter account runs in its own Codex home, never the builder's `~/.codex`. */
@@ -491,15 +492,15 @@ export function createLauncher(opts: {
       return { env: build(account, harness), expect: expectation(account, harness) };
     },
     loginConfigDir() {
-      return loginConfigDirOf(opts.base);
+      return loginConfigDirOf(opts.base());
     },
     loginCodexHome() {
-      const dir = opts.base['CODEX_HOME'];
+      const dir = opts.base()['CODEX_HOME'];
       // A relative path depends on the shell's working directory, so it names no one directory.
       return dir !== undefined && isAbsolute(dir) ? dir : null;
     },
     loginConfigDirWarning() {
-      const dir = opts.base['CLAUDE_CONFIG_DIR'];
+      const dir = opts.base()['CLAUDE_CONFIG_DIR'];
       if (dir === undefined || dir === '' || isAbsolute(dir)) return null;
       return "The login shell sets CLAUDE_CONFIG_DIR to a relative path, which names no one directory, so the default account runs on Claude Code's default directory (~/.claude). Set it to an absolute path and start 10db on a fresh data directory to run it there.";
     },

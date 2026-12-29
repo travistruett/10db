@@ -1,6 +1,7 @@
 # The Inbox holds what needs the builder, and nothing from the system check sits above a view
 
 - **Date:** 2026-11-08
+- **Amended by:** `decisions/2026-12-28-10db-reads-the-login-shell-again-before-it-asks.md`, when an unreadable login shell is a card
 - **Amends:** `decisions/2026-11-08-10db-runs-pinned-copies-of-codex-and-claude-code.md` (where "Codex 0.168.0 is
   out" is shown)
 

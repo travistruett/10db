@@ -75,6 +75,8 @@ export type BenchmarkSyncWarning = z.infer<typeof BenchmarkSyncWarning>;
 export const SystemCheckDto = z.object({
   loginEnv: z.object({
     warning: z.string().nullable(),
+    /** The environment was read after the start and names another sign-in folder, which only a restart takes. */
+    needsRestart: z.boolean().optional(),
   }),
   /** A warning when Claude Code is a newer major version than the account checks were verified on (accounts spec §10). */
   claudeCode: z.object({ warning: z.string().nullable() }),

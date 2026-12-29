@@ -312,7 +312,7 @@ async function drive(spec: RowSpec, checkout: string, dataDir: string): Promise<
     query: teeingQuery(tee, spec.tweak ?? {}),
   });
   const launcher = createLauncher({
-    base: login.vars,
+    base: () => login.vars,
     clientApp: '10db/live-test',
     keychain: devKeychain,
   });

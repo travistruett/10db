@@ -572,7 +572,11 @@ export async function createTestEngine(
     stopAccount: (id) => runner?.stopAccount(id, 'paused') ?? Promise.resolve(),
     onResume: () => undefined,
   });
-  const launcher = createLauncher({ base: { PATH: '/usr/bin:/bin' }, clientApp: 'test', keychain });
+  const launcher = createLauncher({
+    base: () => ({ PATH: '/usr/bin:/bin' }),
+    clientApp: 'test',
+    keychain,
+  });
   const startFailures = createStartFailures({ db: store.db, inbox });
   const outages = createOutageBreaker({
     state,

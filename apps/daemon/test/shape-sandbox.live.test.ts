@@ -75,7 +75,7 @@ describe.skipIf(!live)('a Plan session in its read-only sandbox, live', () => {
       logger: createLogger({ level: 'info', destination: { write: () => undefined } }),
     });
     const launcher = createLauncher({
-      base: login.vars,
+      base: () => login.vars,
       clientApp: '10db/live-test',
       keychain: devKeychain,
     });

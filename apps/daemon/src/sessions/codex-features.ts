@@ -181,14 +181,14 @@ export async function readCodexFeatures(
 export function createCodexFeaturesReader(
   source: () => AdapterSource,
   scratch: string,
-  path: string | undefined,
+  path: () => string | undefined,
 ): () => Promise<CodexFeaturesDto> {
   let kept: { readonly path: string; readonly list: CodexFeaturesDto } | null = null;
   return async () => {
     const now = source();
     if (!now.ready) return { features: [], problem: now.message };
     if (kept?.path === now.path) return kept.list;
-    const list = await readCodexFeatures(now.path, scratch, path);
+    const list = await readCodexFeatures(now.path, scratch, path());
     if (list.problem === null) kept = { path: now.path, list };
     return list;
   };
