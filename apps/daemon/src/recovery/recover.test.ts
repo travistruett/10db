@@ -34,6 +34,7 @@ import {
   listInbox,
   listSessions,
   markSessionStarted,
+  markTaskDoneByPullRequest,
   patchWorkstream,
   seedProject,
   setTaskStatus,
@@ -323,6 +324,18 @@ describe.skipIf(SANDBOXED)('systemProcesses', () => {
 });
 
 describe('recoverOnStartup', () => {
+  it('ends, and never re-queues, a run whose task a merged pull request did', async () => {
+    const ws = inState(['STARTING', 'RUNNING']);
+    state.write((ctx) => {
+      markTaskDoneByPullRequest(ctx, ws.task.id, 'https://github.com/acme/widgets/pull/1934');
+    });
+
+    const report = await recover();
+
+    expect(report.cancelled).toEqual([ws.workstream.id]);
+    expect(getWorkstream(state.db, ws.workstream.id).state).toBe('CANCELLED');
+  });
+
   // Identifies the process with `ps`, which is setuid: no sandbox can run it.
   it.skipIf(SANDBOXED)(
     'kills the orphaned process of a running workstream, fencing it and re-queueing it to resume, and of a paused one, keeping it paused',

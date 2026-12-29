@@ -296,15 +296,21 @@ export async function recoverOnStartup(opts: {
       });
       clearLease(ctx, ws.id);
     });
-    // A run whose task was cancelled stays cancelled: a stop that raced the cancel (a shutdown, a pause)
-    // must not bring it back to work in a discarded copy or hold claims other lanes wait on.
-    if (getTask(db, row.taskId).status === TaskStatus.Cancelled) {
+    // A run whose task was cancelled, or done by another pull request, stays stopped: a stop that
+    // raced it (a shutdown, a pause, the daemon dying first) must not bring it back to work in a
+    // discarded copy or hold claims other lanes wait on.
+    const task = getTask(db, row.taskId);
+    if (task.status === TaskStatus.Cancelled || task.doneByPr != null) {
+      const why =
+        task.doneByPr != null
+          ? `its work already merged in ${task.doneByPr}`
+          : 'cancelled task, ended at start-up';
       opts.state.write((ctx) => {
-        cancelWorkstreamIn(ctx, ws.id, null, 'cancelled task, ended at start-up');
+        cancelWorkstreamIn(ctx, ws.id, null, why);
       });
       opts.inbox.cancelForWorkstream(ws.id);
       report.cancelled.push(ws.id);
-      opts.logger.info({ workstreamId: ws.id }, 'ended a run whose task is cancelled');
+      opts.logger.info({ workstreamId: ws.id, why }, 'ended a run whose task will not be done');
       continue;
     }
     // A run parked on the builder before runs ended holding only their branch is upgraded to that, in one

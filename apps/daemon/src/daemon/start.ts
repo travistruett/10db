@@ -544,6 +544,7 @@ import {
   releaseAnsweredHolds,
   withdrawStaleClaimWaits,
 } from '../mcp';
+import { createMarkDone, sweepMergedWork } from '../merged-work';
 import {
   answerMoveToCopy,
   answerPassCard,
@@ -4253,6 +4254,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     abandon: (id, reason) => shipper.abandon(id, reason),
   });
   const landingProtections = createLandingProtections(delivery, githubBudget);
+  // A task whose work merged in a pull request 10db did not open: the watch's sweep and a mark by
+  // hand both come through here.
+  const markDone = createMarkDone({
+    state,
+    inbox,
+    cancelRun: (id, reason) => createdRunner.cancel(id, reason),
+    checkBatch: (id) => {
+      shipper.checkBatch(id);
+    },
+  });
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
@@ -4280,6 +4291,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // process's working directory.
     afterRound: async (signal) => {
       await removeMergedBranches(delivery, signal);
+      await sweepMergedWork({ ctx: delivery, markDone }, signal);
       // A sweep that fails is tried at the next round, and never holds the look below.
       await sweepFinishedWork(signal).catch((error: unknown) => {
         logger.warn({ err: error }, 'finished work not swept');
