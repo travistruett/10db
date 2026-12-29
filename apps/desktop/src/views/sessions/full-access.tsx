@@ -34,7 +34,7 @@ export function ChatAccessControl({
 }: {
   readonly chat: ChatDto;
   readonly conversation: ConversationDto;
-  /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`AccessRefusal`). */
+  /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`HeaderRefusal` in a header). */
   readonly onFailed: (message: string | null) => void;
   /** Radar's header: an icon the size of its close button, rather than the composer's chip. */
   readonly compact?: boolean;
@@ -128,6 +128,9 @@ export function ChatAccessControl({
         withArrow
         opened={carded}
         onChange={setCarded}
+        // Esc then closes the card, which holds the focus, rather than reach the composer.
+        trapFocus
+        returnFocus
       >
         <Popover.Target>
           {compact ? (
@@ -201,8 +204,8 @@ export function ChatAccessControl({
   );
 }
 
-/** The daemon's refusal of an access change, a dismissible red alert under the header that asked. */
-export function AccessRefusal({
+/** What the daemon refused from a header (access in Radar's, a rename in a session's), a dismissible red alert in it. */
+export function HeaderRefusal({
   message,
   onClose,
 }: {

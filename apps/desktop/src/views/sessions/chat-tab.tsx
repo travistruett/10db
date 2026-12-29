@@ -682,6 +682,20 @@ export function ChatTab({
     );
   };
 
+  const access = (
+    <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefused} />
+  );
+  const contextRing = (
+    <ContextRing
+      percent={conversation.contextPct}
+      makeup={conversation.contextMakeup}
+      agent={caps.label}
+      more={[
+        CONTEXT_TIP,
+        ...(conversation.costUsd === null ? [] : [`$${conversation.costUsd.toFixed(2)} so far`]),
+      ]}
+    />
+  );
   const gitStep =
     work.data === undefined || removed ? null : (
       <GitStepButton
@@ -916,6 +930,11 @@ export function ChatTab({
             ) : asks.length > 0 ? (
               <>
                 <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
+                {/* The card takes the composer's place, and Full Access is wanted most while it asks. */}
+                <Group justify="space-between" wrap="nowrap" px="md">
+                  {access}
+                  {contextRing}
+                </Group>
                 <Box px="md">{strip}</Box>
               </>
             ) : (
@@ -941,11 +960,11 @@ export function ChatTab({
                 modelControl={
                   <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
                     {caps.modelSwitch === 'none' || offered.length === 0 ? (
-                      named === null ? null : (
-                        <Text size="xs" c="dimmed">
-                          {nameOf(named, new Map((modelRows.data ?? []).map((r) => [r.model, r])))}
-                        </Text>
-                      )
+                      <Text size="xs" c="dimmed" truncate>
+                        {named === null
+                          ? caps.label
+                          : nameOf(named, new Map((modelRows.data ?? []).map((r) => [r.model, r])))}
+                      </Text>
                     ) : (
                       <ModelMenu
                         offered={offered}
@@ -958,26 +977,10 @@ export function ChatTab({
                         onPick={changeModel}
                       />
                     )}
-                    <ChatAccessControl
-                      chat={chat}
-                      conversation={conversation}
-                      onFailed={setRefused}
-                    />
+                    {access}
                   </Group>
                 }
-                reading={
-                  <ContextRing
-                    percent={conversation.contextPct}
-                    makeup={conversation.contextMakeup}
-                    agent={caps.label}
-                    more={[
-                      CONTEXT_TIP,
-                      ...(conversation.costUsd === null
-                        ? []
-                        : [`$${conversation.costUsd.toFixed(2)} so far`]),
-                    ]}
-                  />
-                }
+                reading={contextRing}
                 {...(!offersPlan
                   ? {}
                   : {

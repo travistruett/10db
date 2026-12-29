@@ -6,7 +6,7 @@ import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { usePatchChat } from '../../daemon/chat-queries';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
-import { AccessRefusal } from './full-access';
+import { HeaderRefusal } from './full-access';
 import { OpenInTerminal } from './open-in-terminal';
 import { openOriginLabel, useOpenOrigin } from './origin';
 import { ParentLink } from './parent-link';
@@ -114,8 +114,17 @@ export function SessionTitle({
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
   const terminalOpen = offersTerminal && (askedHere || openingTerminal);
+  const closeTerminal = (): void => {
+    setAskedHere(false);
+    onTerminalAsked?.();
+  };
   const menu = (
-    <Menu position="bottom-end" withinPortal>
+    <Menu
+      position="bottom-end"
+      withinPortal
+      // The terminal question hangs from the same button, so the menu takes its place.
+      onOpen={closeTerminal}
+    >
       <Menu.Target>
         <ActionIcon variant="subtle" aria-label="More session actions">
           <IconDots size={16} stroke={1.5} />
@@ -173,7 +182,7 @@ export function SessionTitle({
       }
       actions={
         <>
-          <AccessRefusal
+          <HeaderRefusal
             message={refusal}
             onClose={() => {
               setRefusal(null);
@@ -185,10 +194,7 @@ export function SessionTitle({
               conversation={conversation}
               path={projectPath}
               opened={terminalOpen}
-              onClose={() => {
-                setAskedHere(false);
-                onTerminalAsked?.();
-              }}
+              onClose={closeTerminal}
               onUncopied={(line) => onTerminalUncopied?.(line)}
             >
               {menu}

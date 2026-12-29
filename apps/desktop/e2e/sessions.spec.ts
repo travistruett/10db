@@ -170,6 +170,8 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     card.getByRole('textbox', { name: 'Tell Claude Code what to do instead' }),
   ).toBeFocused();
   await expect(card.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // Full Access is wanted most while a card asks, so the access chip stays though the composer is gone.
+  await expect(page.getByRole('button', { name: 'Access: Sandboxed' })).toBeVisible();
   // With a card waiting, the plan and the background tasks fold to their headings, so on a short narrow
   // window the card stays on screen.
   await page.setViewportSize({ width: 480, height: 600 });

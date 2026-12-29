@@ -47,7 +47,7 @@ export function PlanChip({ open, onToggle, pending }: StripPlan) {
         ) : (
           <IconLayoutSidebarRight size={12} stroke={1.5} />
         )}
-        <span className={classes['label']}>{open || listFirst ? 'Planning' : PLAN_PANEL_NAME}</span>
+        <span>{open || listFirst ? 'Planning' : PLAN_PANEL_NAME}</span>
       </UnstyledButton>
     </Tooltip>
   );

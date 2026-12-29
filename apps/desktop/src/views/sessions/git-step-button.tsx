@@ -7,7 +7,6 @@ import { ControlSize } from '../../shell/control-size';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { CommitModal } from './commit-modal';
 import { commitFiles } from './commit-paths';
-import { checksWords } from './session-meta';
 
 export interface GitStepButtonProps {
   readonly chatId: ChatId;
@@ -18,22 +17,14 @@ export interface GitStepButtonProps {
   readonly turnRunning: boolean;
   /** Sends the session a message as the builder: a conflict is its to resolve. */
   readonly onAsk: (text: string) => Promise<void>;
-  /** A step failed; the screen shows it as a notification. */
-  readonly onError: (message: string) => void;
+  /** A step failed (why), or one starts (null) and clears what the last one said; the screen shows it. */
+  readonly onError: (message: string | null) => void;
 }
 
 /** The longest reason the button wears itself; a longer one is its tooltip, under the step's own name. */
 const REASON_CHARS = 24;
 
-const capital = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-
-/** Why the step cannot run yet, in the few words the button wears; null when the step's own name says enough. */
-function shortReason(state: ChatWorkStateDto, reason: string): string | null {
-  const checks = state.pullRequest === null ? null : checksWords(state.pullRequest.checks);
-  if (state.next === ChatGitStep.Merge && checks !== null && checks !== 'checks passing')
-    return capital(checks);
-  return reason.length <= REASON_CHARS ? reason : null;
-}
+const TURN_WAIT = 'Waits for the turn to end';
 
 /**
  * The strip's next git step (sessions spec §4.6): one button, whichever step the daemon says is next.
@@ -67,7 +58,7 @@ export function GitStepButton({
 
   const waitsForTurn = pending && turnRunning;
   const label = (() => {
-    if (waitsForTurn) return 'Waits for the turn to end';
+    if (waitsForTurn) return TURN_WAIT;
     switch (step) {
       case null:
         return '';
@@ -84,11 +75,15 @@ export function GitStepButton({
         return `Merge into ${base}`;
     }
   })();
-  const blocked = state.refusal;
-  const shown = blocked !== null && !pending ? (shortReason(state, blocked) ?? label) : label;
-  const off = blocked !== null || pending || (step === ChatGitStep.UpdateBranch && turnRunning);
+  // The conflict is the session's to resolve, so it can't be asked while it works on something else.
+  const reason =
+    state.refusal ?? (step === ChatGitStep.UpdateBranch && turnRunning ? TURN_WAIT : null);
+  const worn = state.refusal !== null && state.refusal.length <= REASON_CHARS && !pending;
+  const shown = worn ? state.refusal : label;
+  const off = reason !== null || pending;
 
   const run = (): void => {
+    onError(null);
     switch (step) {
       case null:
         return;
@@ -119,8 +114,8 @@ export function GitStepButton({
     <>
       {step === null ? null : (
         <Tooltip
-          label={blocked}
-          disabled={blocked === null || pending}
+          label={reason}
+          disabled={reason === null || pending}
           openDelay={300}
           multiline
           maw={280}
