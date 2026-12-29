@@ -7,6 +7,8 @@ import {
   collapseWork,
   conversationArticles,
   conversationRows,
+  idsOf,
+  rowHolding,
   rowId,
   type ConversationArticle,
   type ConversationRow,
@@ -16,13 +18,7 @@ import { ConversationEntryView } from './entry-view';
 import { RowStateProvider, useOpenRow } from './row-state';
 import type { FindTarget } from './find-bar';
 import { clearMatches, FIND_SKIP_ATTRIBUTE, paintMatches, textRanges } from './find-highlight';
-import {
-  EditGroupRow,
-  ENTRY_ATTRIBUTE,
-  groupKey,
-  ToolCallCard,
-  ToolGroupRow,
-} from './tool-call-card';
+import { EditGroupRow, ENTRY_ATTRIBUTE, ToolCallCard, ToolGroupRow } from './tool-call-card';
 import { WorkRow } from './work-row';
 import classes from './conversation-list.module.css';
 
@@ -78,28 +74,6 @@ interface Reveal {
   readonly openIds: readonly string[];
 }
 
-/** The innermost row drawing entry `id`, and the groups on the way to it. */
-function leafHolding(
-  rows: readonly ConversationRow[],
-  id: string,
-): { readonly row: ConversationRow; readonly groups: readonly string[] } | null {
-  for (const row of rows) {
-    if (!idsOf(row).includes(id)) continue;
-    if (row.kind === 'work') return leafHolding(row.rows, id);
-    const groups =
-      row.kind === 'tool_group' || row.kind === 'edit_group' ? [groupKey(row.entries)] : [];
-    return { row, groups };
-  }
-  return null;
-}
-
-/** The ids of the work runs, outermost first, whose rows draw entry `id`. */
-function runsHolding(rows: readonly ConversationRow[], id: string): string[] {
-  return rows.flatMap((row) =>
-    row.kind === 'work' && idsOf(row).includes(id) ? [row.id, ...runsHolding(row.rows, id)] : [],
-  );
-}
-
 function revealFor(articles: readonly ConversationArticle[], find: FindTarget): Reveal | null {
   const match = find.matches[find.current];
   if (match === undefined) return null;
@@ -108,31 +82,17 @@ function revealFor(articles: readonly ConversationArticle[], find: FindTarget): 
   );
   const article = articles[articleIndex];
   if (article === undefined) return null;
-  const leaf = leafHolding(article.rows, match.entryId);
-  if (leaf === null) return null;
+  const held = rowHolding(article.rows, match.entryId);
+  if (held === null) return null;
   return {
     nonce: find.nonce,
     query: find.query,
     articleIndex,
-    rowId: rowId(leaf.row),
+    rowId: rowId(held.row),
     entryId: match.entryId,
     occurrence: match.occurrence,
-    openIds: [...runsHolding(article.rows, match.entryId), ...leaf.groups],
+    openIds: held.openIds,
   };
-}
-
-function idsOf(row: ConversationRow): readonly string[] {
-  switch (row.kind) {
-    case 'entry':
-      return [row.entry.id];
-    case 'tool':
-      return [row.entry.id, ...row.nested.map((n) => n.id)];
-    case 'tool_group':
-    case 'edit_group':
-      return row.entries.map((e) => e.id);
-    case 'work':
-      return row.rows.flatMap(idsOf);
-  }
 }
 
 const isToolRow = (row: ConversationRow): boolean => row.kind !== 'entry';
