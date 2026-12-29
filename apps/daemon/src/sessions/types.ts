@@ -368,6 +368,8 @@ export interface ShapeToolRequest {
    * refused path refuses the whole patch, so the hook hears of the paths after it only here.
    */
   readonly patch?: readonly PatchedFile[] | undefined;
+  /** What that patch does to this edit's own file; null or absent for every other call. */
+  readonly hunk?: PatchHunk | null | undefined;
 }
 
 /** One run of a file's lines that a patch replaces: the lines it expects there, and the ones it leaves. */

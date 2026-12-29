@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { fileAccessJudge } from '../sandbox';
 import { judgeReviewerCall, judgeShapeCall, type ShapeAccess } from '../shape';
+import type { PatchHunk } from '../trust';
 import { CHAT_GIT_REFUSAL } from './git-rule';
 import {
   BRANCH_RUNS_INSIDE,
@@ -88,7 +89,11 @@ const notHolding: ChatPlace = placeOf({
   heldBy: () => 'the task ‘Bump vite’',
 });
 
-const edit = (tool: string, path: string, more: Partial<{ agentId: string }> = {}) => ({
+const edit = (
+  tool: string,
+  path: string,
+  more: Partial<{ agentId: string; hunk: PatchHunk }> = {},
+) => ({
   toolName: tool,
   input: tool === 'NotebookEdit' ? { notebook_path: path } : { file_path: path },
   ...more,
@@ -272,6 +277,8 @@ describe('a session’s edits in the project’s notes folder', () => {
     for (const call of [
       edit('Write', join(notes, 'plans', 'new.md')),
       edit('Edit', join(notes, 'plan.md')),
+      edit('Edit', join(notes, 'plans', 'new.md'), { hunk: 'add' }),
+      edit('Edit', join(notes, 'plan.md'), { hunk: 'update' }),
     ])
       // Settled, since auto mode and 10db's judge may refuse a write outside the checkout.
       expect(judgeChatCall(call, access, folder)).toEqual({
@@ -280,6 +287,23 @@ describe('a session’s edits in the project’s notes folder', () => {
       });
     expect(questions).toEqual([]);
   });
+
+  // A Codex patch comes here as one edit per file, whatever it does to the file, and git keeps no copy of a note.
+  it.each([
+    { hunk: 'delete', command: 'rm plan.md' },
+    { hunk: 'move', command: 'mv plan.md old.md' },
+  ] as const)(
+    'leaves a patch’s $hunk of a note to the judge, and with none refuses it for a command the builder allows',
+    ({ hunk, command }) => {
+      const on = (judge: JudgeKind, call: Parameters<typeof judgeChatCall>[0]) =>
+        judgeChatCall(call, { ...access, judge }, withNotes({ place: null }));
+      const patch = edit('Edit', join(notes, 'plan.md'), { hunk });
+      expect(on(JudgeKind.Tendb, patch)).toEqual({ decision: 'allow' });
+      expect(on(JudgeKind.Rules, patch).decision).toBe('deny');
+      const shell = { toolName: 'Bash', input: { command }, cwd: notes };
+      expect(on(JudgeKind.Rules, shell).decision).toBe('ask');
+    },
+  );
 
   it.each([
     ['a sibling whose name starts the same', join('..', 'notes-old', 'x.md')],

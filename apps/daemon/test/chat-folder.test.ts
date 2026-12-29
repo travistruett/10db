@@ -1,6 +1,8 @@
 import {
+  AccountKind,
   Answerer,
   ConversationItemKind,
+  mintId,
   parseItemBody,
   ChatId,
   PermissionChoice,
@@ -12,10 +14,12 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Judge } from '../src/judge';
 import type { ToolDecision } from '../src/sessions';
+import { judgeHookCall } from '../src/sessions/codex-guard';
 import { brokerPrepare } from './broker-prepare';
 import { chatWorld, type ChatWorld } from './chat-world';
-import { waitFor } from './fixtures';
+import { testDir, waitFor, writeIn } from './fixtures';
 
 // Sessions spec §7.3: a chat holds Your folder exactly while its turn runs, takes it only when nothing of
 // 10db's holds it, and says so in its thread, on a real store, the explore engine and the fake adapter.
@@ -171,5 +175,63 @@ describe('a chat’s own saved tool results and background output', () => {
     say(chat, 'read it back');
     await w.engine.settled(chat.conversationId);
     expect(seen).toEqual(['allow', 'deny', 'allow', 'deny']);
+  });
+});
+
+describe('a Codex session’s patch that takes a note away', () => {
+  it('goes to 10db’s judge, and is refused when the judge can’t answer', async () => {
+    const dir = testDir('chat-notes');
+    const checkout = join(dir, 'checkout');
+    const notes = join(dir, 'notes');
+    mkdirSync(checkout);
+    writeIn(notes, 'plan.md', 'a\n');
+    const read: unknown[] = [];
+    let down = false;
+    const judge: Judge = {
+      off: false,
+      ready: () => Promise.resolve(true),
+      choose: () => Promise.reject(new Error('nothing here is a choice')),
+      assess: ({ state, questions }) => {
+        read.push(state['call']);
+        const callId = mintId('JudgeCall');
+        return Promise.resolve(
+          down
+            ? { kind: 'fallback', reason: 'error', detail: 'down', callId }
+            : {
+                kind: 'answered',
+                // No limit is crossed.
+                probabilities: Object.fromEntries(Object.keys(questions).map((id) => [id, 0])),
+                floor: 0.9,
+                model: 'fake',
+                latencyMs: 1,
+                costUsd: null,
+                callId,
+              },
+        );
+      },
+    };
+    w = chatWorld({ checkout, notesFolder: () => notes, judge: () => judge });
+    w.launchOn(AccountKind.CodexSignin);
+    const chat = w.open();
+    const ran: boolean[] = [];
+    w.adapter.shapeBehaviour = async (turn) => {
+      const patch = async (id: string, hunk: string): Promise<void> => {
+        const hook = {
+          tool_name: 'apply_patch',
+          tool_input: { command: `*** Begin Patch\n${hunk}\n*** End Patch` },
+          tool_use_id: id,
+          cwd: checkout,
+        };
+        ran.push((await judgeHookCall(turn.spec, hook, turn.signal)).allow);
+      };
+      await patch('tool-1', `*** Delete File: ${notes}/plan.md`);
+      down = true;
+      await patch('tool-2', `*** Update File: ${notes}/plan.md\n*** Move to: ${notes}/old.md`);
+      return { text: 'Done.' };
+    };
+    say(chat, 'clear out the old plan');
+    await w.engine.settled(chat.conversationId);
+    expect(read).toMatchObject([{ patch: 'deletes the file' }, { patch: 'moves the file' }]);
+    expect(ran).toEqual([true, false]);
   });
 });

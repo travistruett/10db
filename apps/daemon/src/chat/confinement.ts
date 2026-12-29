@@ -21,6 +21,7 @@ import {
 import type { PatchedFile, ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
+import { PatchHunk } from '../trust';
 import { firstChangeOf } from './first-change';
 import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git-rule';
 
@@ -193,19 +194,32 @@ function notesPathOf(call: ChatCall, access: ShapeAccess, folder: ChatPlace): st
   return path !== null && isWithinOnEveryReading(folder.notes, path) ? path : null;
 }
 
+/** What a session reads when its patch would delete or move a note and no judge can read the call. */
+const noteTakenUnread = (path: string): string =>
+  `10db's judge can't read this patch right now, and git keeps no copy of a note, so the patch may not delete or move ${path}. Use rm or mv in a command instead, which the builder can allow.`;
+
 /**
  * Judges an edit in the notes folder. It changes nothing in the checkout, so it needs no place and no hold, only
- * the chat's current session. The allow is settled: a bare one goes on to auto mode or 10db's judge, which may
- * refuse a write outside the checkout.
+ * the chat's current session. The allow to make or change a file is settled: a bare one goes on to auto mode or
+ * 10db's judge, which may refuse a write outside the checkout. A Codex patch can also delete or move a file, and
+ * git keeps no copy of a note, so that is the judge's to read and is refused where none can.
  */
-function judgeNotesEdit(path: string, access: ShapeAccess, folder: ChatPlace): ShapeVerdict {
+function judgeNotesEdit(
+  call: ChatCall,
+  path: string,
+  access: ShapeAccess,
+  folder: ChatPlace,
+): ShapeVerdict {
   if (!folder.current()) return deny(CHAT_TURN_ENDED);
   const judge = access.commands?.fileAccess;
   if (judge === undefined) return deny(`An edit of ${path} could not be judged.`);
   const refusal = editRefusal(path, judge);
-  return refusal === null
-    ? { decision: 'allow', settled: "It edits a file in the project's notes folder." }
-    : deny(refusal);
+  if (refusal !== null) return deny(refusal);
+  if (call.hunk === PatchHunk.Delete || call.hunk === PatchHunk.Move)
+    return access.judge === JudgeKind.Native || access.judge === JudgeKind.Tendb
+      ? ALLOW
+      : deny(noteTakenUnread(path));
+  return { decision: 'allow', settled: "It edits a file in the project's notes folder." };
 }
 
 /** Judges an edit: the root must be writable now, the file inside it, and its real path not git state or protected. */
@@ -253,6 +267,8 @@ export interface ChatCall {
   readonly cwd?: string | undefined;
   /** Every file of the Codex patch this edit is one path of, which a refusal of this path refuses whole. */
   readonly patch?: readonly PatchedFile[] | undefined;
+  /** What that patch does to this edit's own file; null or absent for every other call. */
+  readonly hunk?: PatchHunk | null | undefined;
 }
 
 /** A call to one of 10db's own tools. One that pushes, or opens or merges a pull request, asks on every judge. */
@@ -300,7 +316,7 @@ export function judgeChatCall(
     if (folder.writable && !folder.holds()) return deny(withoutHold(folder));
     // Before the question of where the work happens: a note changes nothing in the project.
     const note = notesPathOf(call, access, folder);
-    if (note !== null) return judgeNotesEdit(note, access, folder);
+    if (note !== null) return judgeNotesEdit(call, note, access, folder);
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {

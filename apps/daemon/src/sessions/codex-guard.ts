@@ -229,13 +229,13 @@ export async function judgeHookCall(
       input: call.input,
       ...(hook.cwd === undefined ? {} : { cwd: hook.cwd }),
     };
-    // The session's judge sees each file of a patch, with what its hunk does to it.
+    // The guard and the session's judge see each file of a patch, with what its hunk does to it.
     const verdict = await judgedVerdict(
       spec,
       spec.preToolUse({
         ...req,
         ...(hook.tool_use_id === undefined ? {} : { toolUseId: hook.tool_use_id }),
-        ...(patch === undefined ? {} : { patch }),
+        ...(patch === undefined ? {} : { patch, hunk: call.hunk }),
       }),
       { ...req, toolUseId: hook.tool_use_id ?? null, signal, hunk: call.hunk },
     );

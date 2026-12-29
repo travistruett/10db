@@ -478,6 +478,7 @@ const chatCallOf = (req: Omit<ShapeToolRequest, 'toolUseId'>) => ({
   agentType: req.agentType,
   cwd: req.cwd,
   patch: req.patch,
+  hunk: req.hunk,
 });
 
 const FullAccessWay = {
