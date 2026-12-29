@@ -1,8 +1,9 @@
 import { ChatId, NestedKnows, ProjectId, type ChatDto } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { dropTarget, panelGroups, panelOrder, rowsInside, unfoldedRows } from './panel-order';
-import { foldedState, RowMark, type RowState } from './row-state';
+import { foldedState, RowMark, rowState, type RowState } from './row-state';
 import { draftKey } from './session-drafts';
+import { TabState } from './tab-state';
 
 const PROJECT = ProjectId.parse('prj_01a1e181-e4df-726a-9cc7-a42620c8c988');
 const id = (name: string): ChatId =>
@@ -63,6 +64,22 @@ describe('the tree of open sessions', () => {
     const at = rows.find((row) => row.kind === 'chat' && row.chat.title === place);
     const drop = dropTarget(rows, key(moved), key(over));
     expect(drop?.position ?? null).toBe(at?.kind === 'chat' ? at.chat.tabPosition : null);
+  });
+});
+
+describe('a session whose turn ended with a subagent still running', () => {
+  it('still shows work going on, and keeps an unseen reply in bold', () => {
+    const state = rowState({
+      tab: TabState.NewReply,
+      place: null,
+      pullRequest: 'open',
+      subagents: 1,
+    });
+    expect(state).toMatchObject({
+      mark: RowMark.Working,
+      bold: true,
+      spoken: 'new reply, a subagent is running',
+    });
   });
 });
 

@@ -23,6 +23,8 @@ export interface RowStateInput {
   readonly pullRequest: 'open' | 'merged' | null;
   /** How many of the session's Plan's rows wait for Accept. */
   readonly planWaiting?: number;
+  /** How many of the session's subagents still run, with or without a turn. */
+  readonly subagents?: number;
 }
 
 export interface RowState {
@@ -38,11 +40,12 @@ export interface RowState {
 /**
  * What a panel row shows: the first mark that holds. A card to answer, a
  * choice of where to work or an error comes before a spinner, since the builder is needed and the spinner
- * would hide it; then a turn or a move, an open pull request, a merged one, a Plan waiting for Accept
- * (which keeps an unseen reply's bold title) and an unseen reply.
+ * would hide it; then a turn or a move, a subagent that outlives its turn, an open pull request, a merged
+ * one, a Plan waiting for Accept and an unseen reply. An unseen reply's title stays bold under a
+ * subagent's spinner and a waiting Plan.
  */
 export function rowState(input: RowStateInput, detail: TabDetail = {}): RowState {
-  const { tab, place, pullRequest, planWaiting = 0 } = input;
+  const { tab, place, pullRequest, planWaiting = 0, subagents = 0 } = input;
   const said = tabWords(tab, detail);
   const base = { bold: false, dim: tab === TabState.InTerminal };
   if (place === WorkPlace.Choosing && tab !== TabState.Error)
@@ -53,6 +56,16 @@ export function rowState(input: RowStateInput, detail: TabDetail = {}): RowState
   if (place === WorkPlace.Moving)
     return { ...base, mark: RowMark.Working, spoken: 'moving to a new branch' };
   if (tab === TabState.Working) return { ...base, mark: RowMark.Working, spoken: said };
+  if (subagents > 0) {
+    const running =
+      subagents === 1 ? 'a subagent is running' : `${String(subagents)} subagents are running`;
+    return {
+      ...base,
+      mark: RowMark.Working,
+      bold: tab === TabState.NewReply,
+      spoken: [said, running].filter((part) => part !== '').join(', '),
+    };
+  }
   if (pullRequest === 'open')
     return { ...base, mark: RowMark.PullRequest, spoken: 'pull request open' };
   if (pullRequest === 'merged') return { ...base, mark: RowMark.Merged, spoken: 'merged' };
