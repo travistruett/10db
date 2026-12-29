@@ -24,6 +24,15 @@ export const BrowserAction = {
 } as const;
 export type BrowserAction = ValueOf<typeof BrowserAction>;
 
+/** What each action does, as a permission card and a transcript row say it. */
+export const BROWSER_ACTION_WORDS: Readonly<Record<BrowserAction, string>> = {
+  [BrowserAction.Click]: 'Click on the page in its browser',
+  [BrowserAction.Fill]: 'Type into a field in its browser',
+  [BrowserAction.Select]: 'Choose an option in its browser',
+  [BrowserAction.Check]: 'Tick a box in its browser',
+  [BrowserAction.Press]: 'Press a key in its browser',
+};
+
 /** A ref from the latest snapshot, as `[ref=e12]` prints it. */
 export const ElementRef = z.string().regex(/^[A-Za-z0-9]{1,32}$/);
 

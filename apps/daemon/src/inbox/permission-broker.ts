@@ -15,8 +15,12 @@ import {
   PermissionChoice,
   Provider,
   MCP_TOOL_GRANT_DETAIL,
+  CARD_CALL_DETAIL,
+  CARD_CALL_NAME_DETAIL,
   CARD_CONSEQUENCE_DETAIL,
   CARD_WHY_DETAIL,
+  CardCallBody,
+  NotFoundError,
   UNSANDBOXED_DETAIL,
   QuestionCategory,
   Urgency,
@@ -33,7 +37,14 @@ import {
   visibleLine,
   withBrief,
 } from '@10db/contracts';
-import { getInboxItem, listPermissionRules, updateInboxItem, type Json } from '@10db/db';
+import {
+  getInboxItem,
+  getProject,
+  getTask,
+  listPermissionRules,
+  updateInboxItem,
+  type Json,
+} from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { builderCommandLine, type BuilderRefusal, type BuilderRun, type Git } from '../git';
@@ -108,9 +119,11 @@ import {
   PLAIN_CALL_DETAIL,
 } from './limit-card';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
+import { ownToolWords } from './own-tool-words';
 import {
   permissionBrief,
   permissionTitle,
+  toolSentence,
   WhenLeft,
   type PermissionSubject,
 } from './permission-brief';
@@ -493,12 +506,22 @@ const chatCallKey = (toolName: string, summary: string, cwd: string | undefined)
 
 /**
  * What an MCP tool's card shows of the call: each input as a line of its name and value, not the JSON the
- * rule matches on. Any other call, or one with no input, shows `summary` as it is.
+ * rule matches on. A call of any tool with no input shows nothing. Null for any other call, which its summary
+ * shows.
  */
-function callLines(req: ToolRequest, summary: string): string {
-  if (!req.toolName.startsWith('mcp__')) return summary;
-  const lines = inputLines(req.input);
-  return lines.length === 0 ? summary : lines.join('\n');
+function callLines(req: ToolRequest): string | null {
+  if (req.toolName.startsWith('mcp__')) return inputLines(req.input).join('\n');
+  return Object.keys(req.input).length === 0 ? '' : null;
+}
+
+/** What a title of 10db's own reads of a row the call names; null when it is no longer here. */
+function titleOf(read: () => { readonly title: string }): string | null {
+  try {
+    return read().title;
+  } catch (cause) {
+    if (cause instanceof NotFoundError) return null;
+    throw cause;
+  }
 }
 
 function summarize(req: ToolRequest): string {
@@ -825,9 +848,32 @@ export function createPermissionBroker(
         : options.flatMap((o) =>
             o.label === PermissionChoice.Deny ? [serverOption(grant), o] : [o],
           );
+    // One of 10db's own tools is said in words; another server's shows every input, once.
+    const own = ownToolWords(req.toolName, req.input, {
+      branch: req.branch ?? null,
+      base: getProject(deps.state.db, ctx.projectId).baseBranch,
+      taskTitle: (id) => titleOf(() => getTask(deps.state.db, id)),
+      cardTitle: (id) => titleOf(() => getInboxItem(deps.state.db, id)),
+    });
+    const lines = own === null ? callLines(req) : own.body;
+    // A limit card's title says the limit, so the body opens with what the call does.
+    const notedBody =
+      lines === null
+        ? summary
+        : [own?.title ?? toolSentence(req.toolName), lines].filter(Boolean).join('\n\n');
+    const subject: PermissionSubject =
+      own === null
+        ? subjectOf(req, ask)
+        : { kind: 'own', title: own.title, happened: own.happened };
+    // The body says the whole call, unless the judge of the call wrote a body of its own.
+    const saysCall = lines !== null && ask?.body === undefined;
     const detail: Record<string, Json> = {
       toolName: req.toolName,
       summary,
+      ...(saysCall ? { [CARD_CALL_DETAIL]: own?.drawn ?? CardCallBody.Text } : {}),
+      ...(saysCall && noted !== undefined
+        ? { [CARD_CALL_NAME_DETAIL]: permissionTitle(subject) }
+        : {}),
       // What Always in this project quotes, as the hook judge names the call when it matches it.
       ...(judged && !onceOnly ? { [GRANT_CALL_DETAIL]: grantCall } : {}),
       ...(grant === null ? {} : { [MCP_TOOL_GRANT_DETAIL]: grant }),
@@ -845,7 +891,7 @@ export function createPermissionBroker(
         : {}),
     };
     const brief = permissionBrief({
-      subject: subjectOf(req, ask),
+      subject,
       judged,
       whenLeft: cardGoesWith(req) ? WhenLeft.ClosesWithCall : WhenLeft.Parks,
     });
@@ -855,8 +901,8 @@ export function createPermissionBroker(
       sessionId: ctx.sessionId,
       kind: 'permission',
       ...(readFold === null ? {} : { foldKey: readFold }),
-      title: noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted),
-      body: noted === undefined ? (ask?.body ?? callLines(req, summary)) : summary,
+      title: noted === undefined ? permissionTitle(subject) : limitCardTitle(noted),
+      body: noted === undefined ? (ask?.body ?? lines ?? summary) : notedBody,
       options: offered,
       recommendation: null,
       category: QuestionCategory.Access,

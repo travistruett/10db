@@ -1,5 +1,6 @@
 import {
   Answerer,
+  CARD_CALL_DETAIL,
   ChatId,
   mintId,
   JudgeDecision,
@@ -27,8 +28,19 @@ const PULL_REQUEST = 'mcp__10db__open_pull_request';
 const MERGE = 'mcp__10db__merge_pull_request';
 const INPUT: Readonly<Record<string, Record<string, unknown>>> = {
   [PUSH]: {},
-  [PULL_REQUEST]: { title: 'Wider sidebar', body: '' },
+  [PULL_REQUEST]: { title: 'Wider sidebar', body: '## What\r\n\r\n- wider' },
   [MERGE]: { number: 7 },
+};
+
+/** What a card says of each call, on the branch the session is on when it is raised. */
+const SAID: Readonly<Record<string, (branch: string) => object>> = {
+  [PUSH]: (branch) => ({ title: `Push ${branch} to GitHub`, body: '', drawn: 'text' }),
+  [PULL_REQUEST]: (branch) => ({
+    title: 'Open a pull request: Wider sidebar',
+    body: `From \`${branch}\` into \`main\`\n\n## What\n\n- wider`,
+    drawn: 'markdown',
+  }),
+  [MERGE]: () => ({ title: 'Merge pull request #7', body: '', drawn: 'text' }),
 };
 
 interface Row {
@@ -131,7 +143,7 @@ it.each<Row>([
     }),
   );
   const cards = (): InboxItemDto[] => listInbox(w.state.db, { states: ['OPEN'] });
-  const seen: { card: boolean; behavior: string }[] = [];
+  const seen: { card: boolean; behavior: string; said: object | null | undefined }[] = [];
   w.adapter.shapeBehaviour = async (turn) => {
     const call = { toolName: row.tool, input: INPUT[row.tool] ?? {}, toolUseId: 'tool-1' };
     expect(turn.guard({ ...call, agentId: row.agentId }).decision).toBe('ask');
@@ -143,7 +155,11 @@ it.each<Row>([
       });
     const card = await waitFor(() => cards()[0] ?? (decided ? null : undefined));
     if (card !== null) w.inbox.answer(card.id, { choice: PermissionChoice.Deny });
-    seen.push({ card: card !== null, behavior: (await decision).behavior });
+    const said =
+      card === null
+        ? null
+        : { title: card.title, body: card.body, drawn: card.detail?.[CARD_CALL_DETAIL] };
+    seen.push({ card: card !== null, behavior: (await decision).behavior, said });
     return { text: 'Done.' };
   };
   w.chat.send(
@@ -157,7 +173,8 @@ it.each<Row>([
     Answerer.Builder,
   );
   await w.engine.settled(chat.conversationId);
-  expect(seen).toEqual([{ card: row.card, behavior: row.card ? 'deny' : 'allow' }]);
+  const said = row.card ? SAID[row.tool]?.(row.on?.at(-1) ?? 'wider-sidebar') : null;
+  expect(seen).toEqual([{ card: row.card, behavior: row.card ? 'deny' : 'allow', said }]);
   for (const req of asked) {
     expect(req.decision).toBe(JudgeDecision.AskedPush);
     expect(req.state).toContain('take it to a pull request');

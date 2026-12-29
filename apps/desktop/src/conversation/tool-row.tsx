@@ -49,7 +49,7 @@ export interface ToolRowProps {
 /**
  * One 28 px row: the kind's icon (a blue dot while it runs), the verb, the target in mono, the meta
  * dimmed, and a chevron. The row is a button that opens what it holds; one with nothing to hold is plain text.
- * Where the row is narrow (the phone), a sentence wraps, and a meta that doesn't fit beside the words goes under
+ * A sentence too long for the row ends in an ellipsis only while opening the row would show the rest of it. Where the row is narrow (the phone), a sentence wraps, and a meta that doesn't fit beside the words goes under
  * them, whole.
  */
 export function ToolRow({
@@ -82,7 +82,11 @@ export function ToolRow({
           <Glyph size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
         )}
       </Box>
-      <div className={classes['words']} data-wrap={wrap || undefined}>
+      <div
+        className={classes['words']}
+        data-wrap={wrap || undefined}
+        data-whole={open || !openable || undefined}
+      >
         <Text
           size="sm"
           // Words with no target after them may be a whole sentence, so they give way to the row's end.

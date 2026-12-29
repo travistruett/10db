@@ -140,8 +140,11 @@ export function CardActions({
   primary = null,
   error = null,
   decision = null,
+  above = null,
 }: {
   readonly framed: boolean;
+  /** What of the card is held at the foot with the bar, over it. Drawn only where the card is unframed. */
+  readonly above?: ReactNode;
   /** The ways out: View Task, Open Session, Open on GitHub, Full Diff. */
   readonly start?: readonly ReactNode[];
   readonly note?: BarNote | null;
@@ -420,6 +423,7 @@ export function CardActions({
     <>
       {asking?.thread}
       <div className={classes['bar']}>
+        {above === null ? null : <div className={classes['above']}>{above}</div>}
         {asking?.ask}
         {bar}
       </div>
