@@ -143,6 +143,10 @@ export function baseHandlers(
     http.get(daemonUrl('/projects/:projectId/small-proposal-limit', base), () =>
       HttpResponse.json({ limit: 1200 }),
     ),
+    // and the folder the project keeps its notes in; none named.
+    http.get(daemonUrl('/projects/:projectId/notes-folder', base), () =>
+      HttpResponse.json({ path: null }),
+    ),
     // and whether 10db logs the project's friction; on, as for every project.
     http.get(daemonUrl('/projects/:projectId/friction-log', base), () =>
       HttpResponse.json({ on: true }),

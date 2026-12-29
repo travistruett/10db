@@ -103,6 +103,8 @@ import {
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
+  getNotesFolder,
+  setNotesFolder,
   isFrictionLogOn,
   setFrictionLogOn,
   getPass,
@@ -383,7 +385,13 @@ import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
 import type { Onboarding } from '../onboarding';
 import type { Preview, RunningPassApps } from '../preview';
 import { refreshProjectFile, withDraftFile } from '../project-file';
-import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
+import {
+  checkNotesFolder,
+  refuseArchived,
+  refuseArchiveWhileRunning,
+  type NotesFolderPlaces,
+  type ProjectIcons,
+} from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
 import type { JudgeApiServices } from './judge-services';
@@ -608,6 +616,8 @@ export function createServices(deps: {
   /** What 10db works out of a project's app: its run, started when a project is added. */
   readonly onboarding: Onboarding;
   readonly dataDir: string;
+  /** Where no project's notes folder may be, read as one is saved. */
+  readonly notesFolderPlaces: () => NotesFolderPlaces;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
   /** Each pass's app in its copy, which Restart Preview starts again, and the setup action run before it. */
@@ -2202,6 +2212,19 @@ export function createServices(deps: {
         setSmallProposalLimit(ctx, projectId, input.limit);
       });
       return { limit: input.limit };
+    },
+    getNotesFolder(projectId) {
+      getProject(db, projectId);
+      return { path: getNotesFolder(db, projectId) };
+    },
+    setNotesFolder(projectId, { path }) {
+      const why = path === null ? undefined : checkNotesFolder(path, deps.notesFolderPlaces()).why;
+      if (why !== undefined) throw new InvalidError(why);
+      deps.state.write((ctx) => {
+        getProject(ctx.tx, projectId);
+        setNotesFolder(ctx, projectId, path);
+      });
+      return { path };
     },
     getFrictionLog(projectId) {
       getProject(db, projectId);

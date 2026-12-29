@@ -637,7 +637,12 @@ import {
   startPreview,
   type Preview,
 } from '../preview';
-import { createProjectIcons, notesFolderPaths } from '../projects';
+import {
+  createProjectIcons,
+  notesFolderPaths,
+  usableNotesFolder,
+  type NotesFolderPlaces,
+} from '../projects';
 import { CLEAN_SHUTDOWN_KEY, recoverOnStartup, systemProcesses } from '../recovery';
 import { offeredModels } from '../routing';
 import {
@@ -1288,6 +1293,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     base: () => opts.loginEnv?.vars() ?? { PATH: DEFAULT_SESSION_PATH },
     clientApp: CLIENT_APP,
     keychain: opts.keychain ?? unavailableKeychain,
+  });
+  // Read at each check: a project added later closes its folder to every notes folder.
+  const notesFolderPlaces = (): NotesFolderPlaces => ({
+    home: builderHome,
+    checkouts: allCheckouts(state.db),
+    worktreeRoot,
+    dataDir: opts.dataDir,
+    sandboxRoots: allSandboxRoots,
+    configDirs: [launcher.loginConfigDir(), launcher.loginCodexHome()].filter(
+      (dir) => dir !== null,
+    ),
   });
   const agentSkill = createAgentSkill({
     state,
@@ -3241,6 +3257,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       firstStartAfterMove,
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,
+      notesFolder: (projectId) =>
+        usableNotesFolder(state.db, projectId, notesFolderPlaces(), (why) => {
+          logger.warn({ projectId, why }, 'a session starts without its project’s notes folder');
+        }),
       now: () => clock.now(),
       mcp,
       launch: conversationLaunch,
@@ -4823,6 +4843,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   const services = createServices({
     state,
+    notesFolderPlaces,
     dataTransfer,
     onboarding,
     watchpointCoverage,
