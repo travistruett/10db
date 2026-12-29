@@ -39,24 +39,30 @@ const write = (file: string, content: string): HeldEdit => held('Write', file, {
 const read = (root: string, name: string): string => readFileSync(join(root, name), 'utf8');
 
 describe('making a session’s held edits in its new worktree', () => {
-  it('makes edits and writes in order, in the worktree only, and a second run changes nothing', () => {
+  it('makes edits and writes in order, in the worktree only, as the edit tool would', () => {
     // The worktree starts from a newer base: the line the edit names is still there.
     both('a.txt', 'one\ntwo\n', 'zero\none\ntwo\n');
     both('b.txt', 'old\n');
+    // The new text holds the old one, and the file already holds the new text once: nothing here is made yet.
+    both('count.txt', 'a = count\nb = count + 1\n');
     const edits = [
       edit('a.txt', 'two\n', 'two\nthree\n'),
       write(join(checkout, 'b.txt'), 'new\n'),
       write('sub/c.txt', 'made\n'),
       edit('sub/c.txt', 'made', 'made here'),
+      held('Edit', 'count.txt', {
+        old_string: 'count',
+        new_string: 'count + 1',
+        replace_all: true,
+      }),
     ];
-    const made = { made: ['a.txt', 'b.txt', 'sub/c.txt'], left: [] };
+    const made = { made: ['a.txt', 'b.txt', 'sub/c.txt', 'count.txt'], left: [] };
 
     expect(applyHeldEdits(edits, { checkout, worktree })).toEqual(made);
-    // A restart in the middle of a move runs them again.
-    expect(applyHeldEdits(edits.slice(0, 2), { checkout, worktree }).left).toEqual([]);
     expect(read(worktree, 'a.txt')).toBe('zero\none\ntwo\nthree\n');
     expect(read(worktree, 'b.txt')).toBe('new\n');
     expect(read(worktree, 'sub/c.txt')).toBe('made here\n');
+    expect(read(worktree, 'count.txt')).toBe('a = count + 1\nb = count + 1 + 1\n');
     expect(read(checkout, 'a.txt')).toBe('one\ntwo\n');
     expect(read(checkout, 'b.txt')).toBe('old\n');
   });

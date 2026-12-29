@@ -47,11 +47,6 @@ export function recordAskedBoth(ctx: WriteContext, chatId: ChatId): void {
 
 const heldEdits = (chatId: ChatId) => listSetting(`chat-work-held-edits:${chatId}`, HeldEdit);
 
-/** The edits refused while the question was open, in the order they were asked for. */
-export function readHeldEdits(db: DbReader, chatId: ChatId): HeldEdit[] {
-  return heldEdits(chatId).read(db);
-}
-
 /** Kept once however often it is asked: made twice, a replacement would find its text gone. */
 export function holdEdit(ctx: WriteContext, chatId: ChatId, edit: HeldEdit): void {
   const { read, write } = heldEdits(chatId);
@@ -61,9 +56,26 @@ export function holdEdit(ctx: WriteContext, chatId: ChatId, edit: HeldEdit): voi
   write(ctx, [...kept, fitsBeside(kept, edit) ? edit : { path: edit.path, change: null }]);
 }
 
+const heldEditsTakenKey = (chatId: ChatId): string => `chat-work-held-edits-taken:${chatId}`;
+
+/**
+ * The held edits, for a move to make once. `before` says an earlier take was never finished: the daemon stopped
+ * while it made them, so a file may hold its change already, and making it again would change it twice.
+ */
+export function takeHeldEdits(
+  ctx: WriteContext,
+  chatId: ChatId,
+): { readonly edits: HeldEdit[]; readonly before: boolean } {
+  const edits = heldEdits(chatId).read(ctx.tx);
+  const before = getAppSetting(ctx.tx, heldEditsTakenKey(chatId)) === true;
+  if (!before && edits.length > 0) setAppSetting(ctx, heldEditsTakenKey(chatId), true);
+  return { edits, before };
+}
+
 /** A new message may change what the builder wants, so what an earlier turn asked to edit is let go. */
 export function forgetHeldEdits(ctx: WriteContext, chatId: ChatId): void {
   heldEdits(chatId).write(ctx, []);
+  deleteAppSetting(ctx, heldEditsTakenKey(chatId));
 }
 
 /** Forgotten once the question is answered or the chat is archived, so a later question starts clean. */

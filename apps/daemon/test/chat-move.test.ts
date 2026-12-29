@@ -4,6 +4,7 @@ import { Answerer, ConversationItemKind, WorkPlace, type ChatDto } from '@10db/c
 import { getChat, listItems } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ChatMoveDeps } from '../src/chat';
+import { takeHeldEdits } from '../src/chat/last-choice';
 import type { SessionEvent } from '../src/sessions';
 import { chatWorld, type ChatWorld } from './chat-world';
 import { tempDir } from './fixtures';
@@ -93,35 +94,55 @@ const startedWith = (session: number): string =>
 
 const STOPPED = 'stopped these subagents before they finished: Research the docs';
 
+/** The builder chooses a new branch, the move waits for the subagent, and the session starts again there. */
+async function movedToBranch(chat: ChatDto, emit: (event: SessionEvent) => void): Promise<void> {
+  await w.work.choose(chat.id, 'branch', Answerer.Builder);
+  await expect
+    .poll(() => notices(chat), { timeout: 20_000 })
+    .toContain('Waiting for a subagent to finish before moving: Research the docs.');
+  // The subagent finishes, and the agent's turn on its report ends.
+  emit({ type: 'background_tasks', tasks: [] });
+  emit({
+    type: 'turn_complete',
+    inputTokens: 1,
+    outputTokens: 1,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    calls: 2,
+    costUsd: 0,
+  });
+  await w.work.finishMoves();
+  await w.engine.settled(chat.conversationId);
+  expect(getChat(w.state.db, chat.id).workPlace).toBe(WorkPlace.Branch);
+}
+
 describe('a session that moves while its subagent reads', () => {
   it('waits for the report before it moves to the new branch, and makes the refused edit there', async () => {
     const { checkout, worktree } = world();
     const { chat, emit } = await askedWhileReading(checkout);
 
-    await w.work.choose(chat.id, 'branch', Answerer.Builder);
-    await expect
-      .poll(() => notices(chat), { timeout: 20_000 })
-      .toContain('Waiting for a subagent to finish before moving: Research the docs.');
-    // The subagent finishes, and the agent's turn on its report ends.
-    emit({ type: 'background_tasks', tasks: [] });
-    emit({
-      type: 'turn_complete',
-      inputTokens: 1,
-      outputTokens: 1,
-      cachedTokens: 0,
-      cacheWriteTokens: 0,
-      calls: 2,
-      costUsd: 0,
-    });
-    await w.work.finishMoves();
-    await w.engine.settled(chat.conversationId);
+    await movedToBranch(chat, emit);
 
-    expect(getChat(w.state.db, chat.id).workPlace).toBe(WorkPlace.Branch);
     expect(notices(chat)).not.toContain('which stopped');
     expect(readFileSync(join(worktree, 'notes.md'), 'utf8')).toBe('two\n');
     expect(readFileSync(join(checkout, 'notes.md'), 'utf8')).toBe('one\n');
     expect(startedWith(1)).toContain('10db made your change to notes.md');
     expect(startedWith(1)).not.toContain(STOPPED);
+  });
+
+  it('leaves the refused edit to the agent when a restart finds 10db may have made it already', async () => {
+    const { checkout, worktree } = world();
+    const { chat, emit } = await askedWhileReading(checkout);
+    // A daemon that stopped while it made the edit had taken it, so the move its restart runs finds it taken.
+    w.state.write((ctx) => takeHeldEdits(ctx, chat.id));
+
+    await movedToBranch(chat, emit);
+
+    expect(readFileSync(join(worktree, 'notes.md'), 'utf8')).toBe('one\n');
+    expect(notices(chat)).not.toContain('10db made the waiting change');
+    expect(startedWith(1)).toContain(
+      'may have made part of it. Read notes.md and make your change there only where it is missing.',
+    );
   });
 
   it('names a subagent its stop or its close ends, and tells the next session once it may start it again', async () => {

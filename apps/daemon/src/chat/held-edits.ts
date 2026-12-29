@@ -99,8 +99,6 @@ function changed(text: string | null, change: HeldChange, asSeen: boolean): stri
       continue;
     }
     if (next === null) return undefined;
-    // Made already: an insertion whose result is there.
-    if (to.includes(from) && next.includes(to)) continue;
     const at = next.indexOf(from);
     if (at === -1 || (!all && next.includes(from, at + 1))) return undefined;
     next = all
@@ -151,25 +149,39 @@ function makeFile(
   return true;
 }
 
-/**
- * Makes the held edits in the session's worktree, each file's in the order they were asked for. Answers the
- * files made and the ones left to the agent, as paths in the project (a file outside it keeps its own).
- */
-export function applyHeldEdits(
+/** Each file's held changes in the order they were asked for, by its path in the project (a file outside it keeps its own). */
+function byFile(
   edits: readonly HeldEdit[],
-  roots: { readonly checkout: string; readonly worktree: string },
-): { readonly made: string[]; readonly left: string[] } {
+  checkout: string,
+): Map<string, { inProject: boolean; changes: (HeldChange | null)[] }> {
   const files = new Map<string, { inProject: boolean; changes: (HeldChange | null)[] }>();
   for (const { path, change } of edits) {
-    const rel = inside(roots.checkout, path) ?? inside(realpathSync(roots.checkout), path);
+    const rel = inside(checkout, path) ?? inside(realpathSync(checkout), path);
     const name = rel ?? path;
     const file = files.get(name) ?? { inProject: rel !== null, changes: [] };
     file.changes.push(change);
     files.set(name, file);
   }
+  return files;
+}
+
+/** The files the held edits name, as `applyHeldEdits` answers them. */
+export function heldFiles(edits: readonly HeldEdit[], checkout: string): string[] {
+  return [...byFile(edits, checkout).keys()];
+}
+
+/**
+ * Makes the held edits in the session's worktree, each file's in the order they were asked for. Answers the
+ * files made and the ones left to the agent, as paths in the project. Made twice, a replacement changes its file
+ * twice, so a caller runs it once for a set of edits.
+ */
+export function applyHeldEdits(
+  edits: readonly HeldEdit[],
+  roots: { readonly checkout: string; readonly worktree: string },
+): { readonly made: string[]; readonly left: string[] } {
   const made: string[] = [];
   const left: string[] = [];
-  for (const [name, { inProject, changes }] of files) {
+  for (const [name, { inProject, changes }] of byFile(edits, roots.checkout)) {
     let done = false;
     try {
       done = inProject && makeFile(name, changes, roots);

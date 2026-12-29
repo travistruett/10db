@@ -45,16 +45,16 @@ import {
 import type { Logger } from '../log';
 
 import type { ChatCall } from './confinement';
-import { applyHeldEdits, heldEditOf } from './held-edits';
+import { applyHeldEdits, heldEditOf, heldFiles } from './held-edits';
 import {
   forgetAskedFor,
   holdEdit,
   readAskedBoth,
   readAskedFor,
-  readHeldEdits,
   recordAskedBoth,
   recordAskedFor,
   rememberChoice,
+  takeHeldEdits,
 } from './last-choice';
 import { carryOnText, refusedOf } from './work-note';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
@@ -396,13 +396,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const from = made.from ?? made.baseHead.slice(0, 7);
       const branch = chat.branch ?? '';
       // Made once no session is open in the old folder, and before the agent is told what is left to it.
-      const edits =
-        reopen || chat.worktreePath === null
-          ? { made: [], left: [] }
-          : applyHeldEdits(readHeldEdits(state.db, chatId), {
-              checkout: project.repoPath,
-              worktree: chat.worktreePath,
-            });
+      const edits = makeHeldEdits(chat, project, reopen);
       const done = state.write((ctx) => {
         if (
           !setChatWork(ctx, chatId, WorkPlace.Moving, {
@@ -446,6 +440,23 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       engine.releaseStarts(chat.conversationId);
       throw error;
     }
+  }
+
+  /**
+   * Makes the session's held edits in its new worktree. They are taken in a write of its own first, so a move run
+   * again after the daemon stopped in the middle makes none of them twice: every file is then the agent's to check.
+   */
+  function makeHeldEdits(
+    chat: ChatRow,
+    project: ProjectDto,
+    reopen: boolean,
+  ): { readonly made: string[]; readonly left: string[]; readonly unsure: boolean } {
+    if (reopen || chat.worktreePath === null) return { made: [], left: [], unsure: false };
+    const taken = state.write((ctx) => takeHeldEdits(ctx, chat.id));
+    if (taken.before)
+      return { made: [], left: heldFiles(taken.edits, project.repoPath), unsure: true };
+    const roots = { checkout: project.repoPath, worktree: chat.worktreePath };
+    return { ...applyHeldEdits(taken.edits, roots), unsure: false };
   }
 
   /** A move that could not make its worktree: back to the question, or for a reopen to a branch with none. */

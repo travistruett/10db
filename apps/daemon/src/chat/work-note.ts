@@ -72,6 +72,8 @@ export type CarriedOn =
       /** The files whose refused edits 10db made on the branch, and those left to the agent. */
       readonly made?: readonly string[];
       readonly left?: readonly string[];
+      /** Whether the daemon stopped while it made them, so a file left to the agent may hold its change already. */
+      readonly unsure?: boolean;
     };
 
 /** What the session's refused calls were: an edit, a command outside the sandbox, or both. */
@@ -101,9 +103,13 @@ export function carryOnText(refused: Refused, chosen: CarriedOn): string {
   const onBranch = chosen.place === 'branch';
   const made = chosen.place === 'branch' ? (chosen.made ?? []) : [];
   const left = chosen.place === 'branch' ? (chosen.left ?? []) : [];
+  const unsure = chosen.place === 'branch' && chosen.unsure === true && left.length > 0;
   const steps: string[] = [];
+  // An agent told only to make its change again would make one that is already there a second time.
+  if (unsure)
+    steps.push(`read ${left.join(', ')} and make your change there only where it is missing`);
   // With none of its edits made by 10db, the agent is asked for the change as a whole.
-  if (made.length === 0) {
+  else if (made.length === 0) {
     if (refused.edit) steps.push('make the change you were making again now');
   } else if (left.length > 0) steps.push(`make your change to ${left.join(', ')} again now`);
   if (refused.command)
@@ -113,8 +119,9 @@ export function carryOnText(refused: Refused, chosen: CarriedOn): string {
         : 'run the command you were running again now, outside the sandbox as before',
     );
   const redo = steps.length === 0 ? 'carry on with the request.' : `${steps.join(', and ')}.`;
-  const done =
-    made.length === 0
+  const done = unsure
+    ? '10db restarted while it was making your change on the new branch, and may have made part of it.'
+    : made.length === 0
       ? ''
       : `10db made your change to ${made.join(', ')} on the new branch: do not make it again, and read a file before you edit it further.`;
   const where =
