@@ -104,6 +104,7 @@ This file keeps what crosses modules.
 - `mac-open/`: opens a path or a page with `/usr/bin/open`
 - `map-at-most/`: an async map with a limit on runs at once
 - `mcp/`: 10db's MCP tools for sessions: commits, claims, report_pages (`src/mcp/AGENTS.md`)
+- `merged-work/`: tasks a pull request 10db did not open has done: marked done, or held from starting (`src/merged-work/AGENTS.md`)
 - `outbound/`: the one `fetch` for outbound calls (`src/outbound/AGENTS.md`)
 - `pass/`: a Workbench pass: turns, sign-off, close and the work kept in Your folder (`src/pass/AGENTS.md`)
 - `permissions/`: a lane's permission rules (`src/permissions/AGENTS.md`)
