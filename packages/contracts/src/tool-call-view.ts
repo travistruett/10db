@@ -131,6 +131,8 @@ const ToolCallVariants = z.discriminatedUnion('kind', [
     ...common,
     kind: z.literal(ToolCallKind.Subagent),
     agent: z.string(),
+    /** What the subagent was asked to do, in a few words; null where the agent names none. */
+    description: Preview.nullable().default(null),
     promptPreview: Preview,
     model: z.string().nullable(),
   }),

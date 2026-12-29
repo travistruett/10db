@@ -84,7 +84,9 @@ const SearchInput = z.looseObject({ pattern: Text, path: Path.optional() });
 const SubagentInput = z.looseObject({
   // Claude Code lets an agent call name no type, and starts this one then.
   subagent_type: z.string().min(1).default('general-purpose'),
-  prompt: Text,
+  description: z.string().optional().catch(undefined),
+  // Empty while the input streams: the call is a subagent from its block's start.
+  prompt: Text.default(''),
   model: z.string().min(1).optional(),
 });
 const FetchInput = z.looseObject({ url: z.string().min(1) });
@@ -352,10 +354,12 @@ function untitled(
     case 'Agent': {
       const input = SubagentInput.safeParse(use.input);
       if (!input.success) return other;
+      const asked = cutWhole((input.data.description ?? '').trim(), PREVIEW_CHARS);
       return {
         ...common,
         kind: 'subagent',
         agent: input.data.subagent_type,
+        description: asked === '' ? null : asked,
         promptPreview: input.data.prompt.slice(0, PREVIEW_CHARS),
         model: input.data.model ?? null,
       };
@@ -654,6 +658,17 @@ function provisionalInput(name: string, json: string): unknown {
     case 'WebSearch': {
       const query = done('query');
       return query === undefined ? {} : { query };
+    }
+    case 'Task':
+    case 'Agent': {
+      // Only whole values: a half-streamed type or description would name the wrong thing.
+      const description = done('description');
+      const subagent_type = done('subagent_type');
+      return {
+        ...(description === undefined ? {} : { description }),
+        ...(subagent_type === undefined ? {} : { subagent_type }),
+        prompt: fields.get('prompt')?.value ?? '',
+      };
     }
     default:
       return {};

@@ -334,6 +334,7 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
           ...base,
           kind: 'subagent',
           agent: 'subagent',
+          description: null,
           promptPreview: (data.prompt ?? '').slice(0, PREVIEW_CHARS),
           model: data.model ?? null,
         },

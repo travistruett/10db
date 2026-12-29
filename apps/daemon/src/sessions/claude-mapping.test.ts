@@ -150,6 +150,25 @@ describe('mapSdkMessage', () => {
       ]);
     });
 
+    it('names a subagent by what it was asked from the block’s start, never as an unknown tool', () => {
+      const { state, tick } = ticking();
+      mapSdkMessage(streamEvent(messageStart('msg_7')), state);
+      expect(
+        calls(mapSdkMessage(streamEvent(toolUseStart(0, 'toolu_a', 'Agent')), state)),
+      ).toMatchObject([{ id: 'toolu_a', kind: 'subagent', description: null, promptPreview: '' }]);
+      tick(150);
+      expect(
+        calls(
+          mapSdkMessage(
+            streamEvent(inputJsonDelta(0, '{"description":"Resolve 17 conflicts","prompt":"Mer')),
+            state,
+          ),
+        ),
+      ).toMatchObject([
+        { kind: 'subagent', title: 'Resolve 17 conflicts', description: 'Resolve 17 conflicts' },
+      ]);
+    });
+
     it('ends a call whose tool use never came when the turn ends, and shows a subagent’s too', () => {
       const { state } = ticking();
       mapSdkMessage(streamEvent(messageStart('msg_7')), state);

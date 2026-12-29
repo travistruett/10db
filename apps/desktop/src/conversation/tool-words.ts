@@ -195,7 +195,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       return {
         icon: ToolIcon.Hierarchy,
         verb: 'Subagent:',
-        target: call.promptPreview,
+        target: call.description ?? call.promptPreview,
         meta: parts.filter((p) => p !== null).join(' · '),
         join: ' ',
       };
