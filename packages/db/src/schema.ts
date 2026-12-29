@@ -767,6 +767,10 @@ export const tasks = sqliteTable(
     followUpOfTaskId: text('follow_up_of_task_id')
       .$type<TaskId>()
       .references((): AnySQLiteColumn => tasks.id),
+    /** The merged pull request that did the task outside its own runs; null otherwise. A reopened task drops it. */
+    doneByPr: text('done_by_pr'),
+    /** A merged pull request that appears to have done the task, while it is open; Auto-start leaves it alone. */
+    maybeDoneBy: text('maybe_done_by', { mode: 'json' }).$type<{ url: string; title: string }>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

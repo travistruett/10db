@@ -6,7 +6,8 @@
  */
 import { TaskId } from '@10db/contracts';
 
-const DECLARATION = /^\s*(?:[-*]\s+)?(?:10db task:|(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s)(.*)$/i;
+const DECLARATION =
+  /^\s*(?:[-*]\s+)?(?:10db task:|(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s)(.*)$/i;
 const SEPARATORS = /(?:[\s,`.]|\band\b)+/;
 const FENCE = /^\s*(```|~~~)/;
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
