@@ -7,6 +7,7 @@ import {
 } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream';
+import { SERVER_OPTIONS } from '../listeners';
 import { injectIntoHead, pageNonce, pickerScriptTag } from './inject-picker';
 import { PathVerdict, previewPathVerdict } from './path-rule';
 import { appTarget, proxyRequestHeaders, proxyResponseHeaders } from './rewrite-headers';
@@ -30,7 +31,11 @@ export function rawPathOf(target: string | undefined): string | null {
   return end === -1 ? target : target.slice(0, end);
 }
 
-/** A request to a loopback app URL. A dev server's own certificate is taken as it is: it never leaves this Mac. */
+/**
+ * A request to a loopback app URL. A dev server's own certificate is taken as it is: it never leaves this Mac. Each
+ * has a connection of its own: an app closes an idle one without a word, and a request sent on it as it closes is
+ * lost, which a browser would send again and a proxy can't. On loopback a connection costs next to nothing.
+ */
 export function requestApp(
   appUrl: string,
   options: Pick<RequestOptions, 'method' | 'path' | 'headers'>,
@@ -39,6 +44,8 @@ export function requestApp(
   const secure = url.protocol === 'https:';
   const address = {
     ...options,
+    agent: false,
+    maxHeaderSize: SERVER_OPTIONS.maxHeaderSize,
     // An IPv6 address comes without brackets.
     host: url.hostname.replace(/^\[|\]$/g, ''),
     port: url.port === '' ? (secure ? 443 : 80) : Number(url.port),
@@ -81,13 +88,18 @@ export function proxyHttp(
   const headers = proxyRequestHeaders(req.headers, target, false);
   // An uncompressed page is one the proxy can add the tag to.
   if (input.pickerSrc !== undefined) headers['accept-encoding'] = 'identity';
+  // Node frames a body of unknown length by itself only for POST, PUT and PATCH. On any other method it would go out
+  // bare, and the app would read it as the next request.
+  if (req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
 
   const upstream = requestApp(input.appUrl, {
     method: req.method,
     path: req.url,
     headers,
   });
-  upstream.once('response', (answer) => {
+  const pass = (answer: IncomingMessage): void => {
+    const status = answer.statusCode ?? 0;
+    if (status < 200) throw new RangeError(`the app answered with status ${String(status)}`);
     const out = proxyResponseHeaders(answer.headers, target);
     const contentType = answer.headers['content-type'];
     const encoded = answer.headers['content-encoding'];
@@ -99,7 +111,7 @@ export function proxyHttp(
       answer.statusCode !== 304 &&
       req.method !== 'HEAD';
     if (pickerSrc === undefined || !injects) {
-      res.writeHead(answer.statusCode ?? 502, out);
+      res.writeHead(status, out);
       // An answer the app drops part way ends the client's, which would otherwise wait for the rest.
       pipeline(answer, res, () => undefined);
       return;
@@ -107,6 +119,7 @@ export function proxyHttp(
     const chunks: Buffer[] = [];
     answer.on('data', (chunk: Buffer) => chunks.push(chunk));
     answer.once('end', () => {
+      if (res.destroyed) return;
       const html = Buffer.concat(chunks).toString('utf8');
       const csp = answer.headers['content-security-policy'];
       const tag = pickerScriptTag(
@@ -115,12 +128,20 @@ export function proxyHttp(
       );
       const body = Buffer.from(injectIntoHead(html, tag), 'utf8');
       delete out['content-length'];
-      res.writeHead(answer.statusCode ?? 502, { ...out, 'content-length': String(body.length) });
+      res.writeHead(status, { ...out, 'content-length': String(body.length) });
       res.end(body);
     });
     answer.once('error', () => {
       res.destroy();
     });
+  };
+  upstream.once('response', (answer) => {
+    try {
+      pass(answer);
+    } catch {
+      // Node refuses to send on what the app sent. Thrown out of an event, that would stop the daemon.
+      plain(res, 502, 'The app sent an answer that is not valid HTTP');
+    }
   });
   upstream.once('error', () => {
     if (input.noAnswer !== undefined && !res.headersSent) {

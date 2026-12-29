@@ -202,7 +202,10 @@ describe('opening a preview', () => {
     const cookie = await signIn({ projectId });
 
     const again = sessions.issue({ projectId, deviceId: null, route: '/' }).ticket;
-    const reopened = await ask(`/__10db/open?ticket=${again}`, { headers: { Cookie: cookie } });
+    // More cookies than Node takes by default: the app's own must not lock the browser out of opening it again.
+    const jar = `${cookie}; app=${'x'.repeat(100_000)}`;
+    const reopened = await ask(`/__10db/open?ticket=${again}`, { headers: { Cookie: jar } });
+    expect(reopened.status).toBe(200);
     expect(reopened.headers['clear-site-data']).toBeUndefined();
     // Opening ends the session the browser held.
     expect((await ask('/x', { headers: { Cookie: cookie } })).status).toBe(401);
@@ -337,12 +340,23 @@ describe('what the preview listener answers', () => {
     const own = { Origin: 'null', 'Sec-Fetch-Site': 'same-origin' };
     const posted = await ask('/save', { method: 'POST', headers: { Cookie, ...own }, body });
     expect(JSON.parse(posted.body)).toEqual({ body, cookie: 'theirs=1' });
+    // Node frames a body of unknown length by itself on a POST only: bare, the app reads it as another request.
+    const headers = { Cookie, 'Transfer-Encoding': 'chunked' };
+    const streamed = await ask('/save', { method: 'DELETE', headers, body: 'part' });
+    expect(JSON.parse(streamed.body)).toEqual({ body: 'part', cookie: 'theirs=1' });
   });
 
   it.each([
     ['another Host', { Host: 'evil.example' }, 421],
     ['another Origin', { Origin: 'https://evil.example' }, 403],
     ['a hidden Origin', { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' }, 403],
+    [
+      'a script tag on another port',
+      { 'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'no-cors' },
+      403,
+    ],
+    // One that installs answers the next project's `open` itself: no link works again, or it takes the ticket.
+    ['a service worker', { 'Service-Worker': 'script' }, 404],
     ['another person’s Tailscale login', { 'Tailscale-User-Login': 'someone@else.com' }, 403],
   ])('refuses %s, to a page and to a socket, with a good session', async (_what, wrong, status) => {
     const { ask, app, signIn } = await setup();
@@ -385,6 +399,7 @@ describe('dev login cookies', () => {
         cookie({ name: 'gone', expires: 1_000 }),
         cookie({ name: 'bad', value: 'a; Domain=evil' }),
         cookie({ name: 'wide', value: '日本' }),
+        cookie({ name: '', value: 'nameless' }),
         cookie({ name: PREVIEW_COOKIE }),
       ],
       origins: [],

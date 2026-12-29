@@ -176,6 +176,8 @@ export function createSharingService(deps: {
 
   /** Retries a removal an earlier Stop could not finish, enabled or not. */
   async function settleOwed(): Promise<void> {
+    // A Stop whose own record could not be written leaves the pages port mapped with nothing sharing.
+    if (notSharing()) await pages.stop();
     const owed = settings.unserveOwed();
     if (owed.length === 0) return;
     const left: number[] = [];
@@ -545,7 +547,8 @@ export function createSharingService(deps: {
       return { hosts: [host], origins: [`https://${host}`, ...TAURI_ORIGINS] };
     },
     pagesAllowlists() {
-      const origin = pages.origin();
+      // Pages answer when the share does: not while it is paused on a check, though its listener is still open.
+      const origin = compute().state === SharingState.Ready ? pages.origin() : null;
       return origin === null ? null : { hosts: [new URL(origin).host], origins: [origin] };
     },
     pagesUrl: () => (compute().pages.status === SharingStepStatus.Ok ? pages.origin() : null),

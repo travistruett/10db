@@ -64,6 +64,7 @@ export function proxyUpgrade(
     headers: proxyRequestHeaders(req.headers, appTarget(input.appUrl), true),
   });
   let joined: Duplex | undefined;
+  let answered = false;
   const release = input.sockets.add(input.owner, {
     close(code, reason) {
       // Before the handshake finishes there is no WebSocket to send a frame on.
@@ -88,6 +89,7 @@ export function proxyUpgrade(
 
   upstream.once('upgrade', (answer, appSocket, appHead) => {
     joined = appSocket;
+    answered = true;
     appSocket.on('error', () => {
       client.destroy();
     });
@@ -99,14 +101,15 @@ export function proxyUpgrade(
   });
   // The app answered the handshake with a plain response: it goes back and the socket ends.
   upstream.once('response', (answer) => {
+    answered = true;
     // Node has undone any chunking, so the body ends with the connection.
     const dropped = ['connection', 'transfer-encoding'];
     client.write(responseHead(answer, dropped) + 'connection: close\r\n\r\n');
     pipeline(answer, client, () => undefined);
   });
   upstream.once('error', () => {
-    if (joined === undefined) refuseUpgrade(client, '502 Bad Gateway');
-    else client.destroy();
+    if (answered) client.destroy();
+    else refuseUpgrade(client, '502 Bad Gateway');
   });
   upstream.end();
 }

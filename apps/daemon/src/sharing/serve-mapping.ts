@@ -62,6 +62,14 @@ export function loopbackMappingOn(serve: ServeStatus, port: number): boolean {
   );
 }
 
+/** The status once nothing is served on the port. */
+export function withoutPort(serve: ServeStatus, port: number): ServeStatus {
+  const onPort = (key: string): boolean => key === String(port) || key.endsWith(`:${String(port)}`);
+  const cut = <T>(record: Record<string, T> | null | undefined): Record<string, T> =>
+    Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => !onPort(key)));
+  return { TCP: cut(serve.TCP), Web: cut(serve.Web), AllowFunnel: cut(serve.AllowFunnel) };
+}
+
 function targetOf(handlers: Record<string, z.infer<typeof Handler>> | null | undefined): string {
   const targets = Object.values(handlers ?? {}).map(
     (handler) =>

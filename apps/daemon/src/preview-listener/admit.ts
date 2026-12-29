@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { AuthVerdict, Credential, RouteClass, authorize, previewRouteClassOf } from '../api';
 import { Listener, type ListenerAllowlists } from '../listeners';
+import { decodedPath } from '../preview-proxy';
 import type { PreviewSession, PreviewSessions } from './sessions';
 
 /** The session's cookie. `__Host-` makes the browser keep it to this host, over HTTPS, at the root, with no Domain. */
@@ -41,7 +42,7 @@ export function sessionCookie(header: string | undefined): string | undefined {
 function pathOf(target: string | undefined): string | null {
   if (target === undefined || !target.startsWith('/')) return null;
   try {
-    return decodeURI(new URL(`http://preview${target}`).pathname);
+    return decodedPath(new URL(`http://preview${target}`).pathname);
   } catch {
     return null;
   }
@@ -70,6 +71,11 @@ export function admit(
     lists.origins.includes(origin) ||
     (origin === 'null' && headers['sec-fetch-site'] === 'same-origin');
   if (!own) return refuse(403, 'forbidden origin');
+  // A plain GET sends no Origin, so a page on another port of this name could load the app's scripts with the cookie.
+  const site = headers['sec-fetch-site'];
+  if ((site === 'same-site' || site === 'cross-site') && headers['sec-fetch-mode'] !== 'navigate') {
+    return refuse(403, 'forbidden site');
+  }
   // Another person on the tailnet is refused, session or not. A tagged peer sends no login: the session decides.
   const login = headers['tailscale-user-login'];
   if (login !== undefined && String(login).toLowerCase() !== deps.hostLogin()?.toLowerCase()) {
@@ -93,6 +99,10 @@ export function admit(
       if (route !== RouteClass.PreviewApp) {
         return kind === 'page' ? { to: 'exchange' } : refuse(404, 'not_found');
       }
-      return session === null ? refuse(401, 'unauthorized') : { to: 'app', session };
+      if (session === null) return refuse(401, 'unauthorized');
+      // A service worker answers for the whole origin, which every project shares: it would answer the next `open`
+      // from its cache, so no link would work again, or hand that project's ticket to this one's script.
+      if (headers['service-worker'] !== undefined) return refuse(404, 'no_service_worker');
+      return { to: 'app', session };
   }
 }

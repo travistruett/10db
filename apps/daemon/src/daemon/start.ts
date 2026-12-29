@@ -148,7 +148,7 @@ import {
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
 import { PREVIEW_OPEN_PATH, createApp, type SelfUpdateServices } from '../api';
-import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
+import { SERVER_OPTIONS, Listener } from '../listeners';
 import { createBenchmarkSync, createOpenRouterSync, type OpenRouterSync } from '../benchmarks';
 import {
   createAccountLists,
@@ -5909,7 +5909,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     fetch: (req, env) => app.fetch(req, Object.assign(env, { listener: Listener.Main })),
     hostname: '127.0.0.1',
     port: opts.port,
-    serverOptions: IDLE_SOCKETS_STAY_OPEN,
+    serverOptions: SERVER_OPTIONS,
     // ws declares `options.noServer?: boolean`, which WebSocketServerLike rejects under
     // exactOptionalPropertyTypes; the runtime shape is what @hono/node-server expects.
     websocket: { server: wss as WebSocketServerLike },

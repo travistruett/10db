@@ -67,6 +67,9 @@ let serveJson: Serve;
 let pagesHolder: string | null;
 let listenCalls: number;
 let failUnserve: boolean;
+/** How many reads of `serve status` time out once a mapping has been removed. */
+let failReadsAfterUnserve: number;
+let failingReads: number;
 let clock: ManualClock;
 /** What the CLI lookup returns; null is a Mac with no Tailscale installed. */
 let cliPath: string | null;
@@ -78,7 +81,13 @@ const run: TailscaleRun = (args) => {
   const line = args.join(' ');
   calls.push(line);
   if (line === 'status --json') return Promise.resolve(ok(JSON.stringify(TAILSCALE_STATUS)));
-  if (line === 'serve status --json') return Promise.resolve(ok(JSON.stringify(serveJson)));
+  if (line === 'serve status --json') {
+    if (failingReads > 0) {
+      failingReads -= 1;
+      return Promise.resolve({ code: 1, stdout: '', stderr: '', timedOut: true });
+    }
+    return Promise.resolve(ok(JSON.stringify(serveJson)));
+  }
   if (args[0] === 'serve' && args[1] === '--bg') {
     serveJson = together(serveJson, served(portOf(args[2])));
     return Promise.resolve(ok());
@@ -93,6 +102,7 @@ const run: TailscaleRun = (args) => {
       TCP: without(serveJson.TCP, String(port)),
       Web: without(serveJson.Web, `${FQDN}:${String(port)}`),
     };
+    failingReads = failReadsAfterUnserve;
     return Promise.resolve(ok());
   }
   return Promise.resolve(ok());
@@ -166,6 +176,8 @@ beforeEach(() => {
   serveJson = {};
   listenCalls = 0;
   failUnserve = false;
+  failReadsAfterUnserve = 0;
+  failingReads = 0;
   pagesHolder = null;
   clock = new ManualClock();
 });
@@ -281,6 +293,8 @@ describe('the sharing service', () => {
       { timeout: 20_000 },
     );
     expect(service.status().steps).toEqual([]);
+    // Pages answer when the share does, though neither listener has closed.
+    expect(service.pagesAllowlists()).toBeNull();
   });
 
   it('publishes once when the CLI goes away while sharing is paused', async () => {
@@ -325,8 +339,15 @@ describe('the sharing service', () => {
     expect(order).toEqual([]);
   });
 
-  it('leaves a mapping it did not make on the pages port, even one shaped like its own', async () => {
-    serveJson = served(PAGES_PORT);
+  it.each([
+    ['shaped like its own', served(PAGES_PORT)],
+    // Tailscale may keep a mapping under the name this Mac had before; `serve` would write over it.
+    [
+      'under another name',
+      { ...served(PAGES_PORT), Web: { [`old.ts.net:${String(PAGES_PORT)}`]: {} } },
+    ],
+  ])('leaves a mapping it did not make on the pages port, even one %s', async (_what, theirs) => {
+    serveJson = theirs;
     const service = make();
     await service.requestCertificate();
     const shared = await service.set({ enabled: true, port: PORT });
@@ -334,7 +355,7 @@ describe('the sharing service', () => {
     expect(shared.pages.error).toMatch(/already served/);
 
     await service.set({ enabled: false });
-    expect(serveJson).toEqual(served(PAGES_PORT));
+    expect(serveJson).toEqual(theirs);
     expect(order).not.toContain('unserve pages');
   });
 
@@ -348,6 +369,25 @@ describe('the sharing service', () => {
     expect(next.status().pages.error).toBeNull();
     await next.stop();
     expect(serveJson).toEqual({ TCP: {}, Web: {} });
+  });
+
+  it('removes a pages mapping left by a Stop that could not record it', async () => {
+    serveJson = served(PAGES_PORT);
+    state.write((ctx) => {
+      setAppSetting(ctx, 'sharing.pagesMapped', PAGES_PORT);
+    });
+    await make().start();
+    expect(serveJson).toEqual({ TCP: {}, Web: {} });
+  });
+
+  it('keeps the phone in when Tailscale can’t be read as the pages port moves', async () => {
+    const service = make();
+    await service.requestCertificate();
+    await service.set({ enabled: true, port: PORT });
+    failReadsAfterUnserve = 2;
+    const moved = await service.set({ enabled: true, pagesPort: PAGES_PORT + 1 });
+    expect(moved.state).toBe(SharingState.Ready);
+    expect(service.allowlists()).not.toBeNull();
   });
 
   it('moves the pages port without closing the share', async () => {

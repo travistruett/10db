@@ -37,7 +37,9 @@ export interface SharingSettings {
   setPagesPort(port: number): void;
   /** The pages port 10db has mapped in Tailscale serve; null when it has none. */
   pagesMapped(): number | null;
-  setPagesMapped(port: number | null): void;
+  setPagesMapped(port: number): void;
+  /** The pages port is no longer mapped by 10db, or its removal is owed: one write, so neither is ever lost. */
+  endPagesMapped(port: number, end: { readonly owed: boolean }): void;
   unserveOwed(): number[];
   writeUnserveOwed(ports: readonly number[]): void;
   /** True when the builder pressed Get Certificate for `fqdn`. */
@@ -48,6 +50,7 @@ export interface SharingSettings {
 }
 
 export function createSharingSettings(state: StateStore): SharingSettings {
+  const unserveOwed = (): number[] => readAppSetting(state.db, KEY_UNSERVE_OWED, OwedSetting, []);
   return {
     enabled() {
       const parsed = EnabledSetting.safeParse(getAppSetting(state.db, KEY_ENABLED));
@@ -80,13 +83,17 @@ export function createSharingSettings(state: StateStore): SharingSettings {
     },
     setPagesMapped(port) {
       state.write((ctx) => {
-        if (port === null) deleteAppSetting(ctx, KEY_PAGES_MAPPED);
-        else setAppSetting(ctx, KEY_PAGES_MAPPED, port);
+        setAppSetting(ctx, KEY_PAGES_MAPPED, port);
       });
     },
-    unserveOwed() {
-      return readAppSetting(state.db, KEY_UNSERVE_OWED, OwedSetting, []);
+    endPagesMapped(port, { owed }) {
+      const ports = [...new Set([...unserveOwed(), port])];
+      state.write((ctx) => {
+        deleteAppSetting(ctx, KEY_PAGES_MAPPED);
+        if (owed) setAppSetting(ctx, KEY_UNSERVE_OWED, ports);
+      });
     },
+    unserveOwed,
     writeUnserveOwed(ports) {
       state.write((ctx) => {
         if (ports.length === 0) deleteAppSetting(ctx, KEY_UNSERVE_OWED);

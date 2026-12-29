@@ -39,9 +39,8 @@ export function createPagesShare(deps: {
   async function unserve(): Promise<void> {
     const port = settings.pagesMapped();
     if (port === null) return;
-    if (!(await serveControl.removeOwnMapping(port)))
-      settings.writeUnserveOwed([...new Set([...settings.unserveOwed(), port])]);
-    settings.setPagesMapped(null);
+    const removed = await serveControl.removeOwnMapping(port);
+    settings.endPagesMapped(port, { owed: !removed });
   }
 
   async function close(): Promise<void> {
@@ -68,13 +67,15 @@ export function createPagesShare(deps: {
     const found = mappingProblem(status, fqdn, port);
     if (found !== null) {
       // Someone put their own mapping there. Funnel is 10db's mapping still, once it is turned off again.
-      if (found.kind !== 'funnel') settings.setPagesMapped(null);
+      if (found.kind !== 'funnel') settings.endPagesMapped(port, { owed: false });
       await close();
       return describeProblem(found, fqdn, port);
     }
     const owed = settings.unserveOwed();
     const mapped = isTendbMapping(status, fqdn, port);
-    if (mapped && settings.pagesMapped() !== port && !owed.includes(port)) {
+    // Any entry on the port, also one still kept under a name this Mac had before: `serve` would write over it.
+    const taken = status.TCP?.[String(port)] !== undefined;
+    if (taken && settings.pagesMapped() !== port && !owed.includes(port)) {
       await close();
       return `Port ${String(port)} is already served in Tailscale by something else. Pick another port for pages.`;
     }

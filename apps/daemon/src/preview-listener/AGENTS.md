@@ -19,6 +19,17 @@ from the share listener's. `sharing/pages-share.ts` opens and closes it.
   names another project, and have its storage carried into that project's page.
 - **Closing destroys every connection** (`close-server.ts`). `closeAllConnections` leaves out a socket an upgrade took
   over, so one client holding a refused one open would keep Stop Sharing, and all that queues behind it, waiting.
+- **No service worker is let in** (`admit.ts`: a request that carries `Service-Worker` is a 404). A worker answers for the
+  whole origin before the network does. The usual app-shell one would answer the next `open` with its cached page, so no
+  link would work again on that browser, for any project; a hostile one would take the ticket. The cost: an app that
+  waits for its worker before it draws (some set up MSW that way) stays blank here.
+- **A project's page can reach the next project's** if its tab is still open when the next one opens in the same browser:
+  one origin, one cookie jar, and `Clear-Site-Data` does not stop a page that is running. Only a port per project would
+  part them (the decision says why there is none). For the same reason the first tab shows the second project's app
+  once it reloads.
+- **Not carried over from localhost:** the app is asked as its own address, so an absolute URL it builds (an OAuth
+  callback, an emailed link) names localhost, and a form another site posts to it is refused. A dev login kept in
+  `localStorage` is not set, only its cookies.
 - **`enter` never clears site data and never redirects to `open`**, so a browser that drops the cookies ends at a 401,
   not in a loop.
 - **A session is a socket on the `SocketRegistry`** (listener Preview, the opening device's id), so `closeDevice` on a

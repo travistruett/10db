@@ -19,7 +19,7 @@ export function loginCookieLines(
   if (state === null) return [];
   const lines: string[] = [];
   for (const cookie of state.cookies) {
-    if (cookie.name === reservedName || /[=\s]/.test(cookie.name)) continue;
+    if (cookie.name === reservedName || !/^[^=\s]+$/.test(cookie.name)) continue;
     if (![cookie.name, cookie.value, cookie.path].every((part) => HEADER_SAFE.test(part))) continue;
     const parts = [`${cookie.name}=${cookie.value}`, `Path=${cookie.path}`];
     if (cookie.expires > 0) {

@@ -5,7 +5,7 @@ import { getRequestListener } from '@hono/node-server';
 import type { ProjectId } from '@10db/contracts';
 import { repeating, type Clock } from '../clock';
 import type { SocketRegistry } from '../devices';
-import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
+import { SERVER_OPTIONS, Listener } from '../listeners';
 import type { Logger } from '../log';
 import { proxyHttp, proxyUpgrade, refuseUpgrade } from '../preview-proxy';
 import type { ShareListenResult } from '../sharing';
@@ -94,7 +94,7 @@ export async function startPreviewListener(
     input.log.warn({ error: String(error) }, 'preview: a request failed');
   };
   // Nothing may be thrown out of either handler: Node has no caller to hand it to, and the daemon would stop.
-  const server = createServer(IDLE_SOCKETS_STAY_OPEN, (req, res) => {
+  const server = createServer(SERVER_OPTIONS, (req, res) => {
     try {
       const admitted = admit(input, req, 'page');
       if (admitted.to === 'exchange') exchange(req, res).catch(failed);

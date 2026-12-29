@@ -24,7 +24,8 @@ describe('the preview proxy rules', () => {
       '/.env',
       '/app/.env.local',
       '/%2eenv',
-      '/bad%zz',
+      '/%2eenv.local%zz',
+      '/.envrc',
     ];
     const passed = [
       '/',
@@ -35,6 +36,9 @@ describe('the preview proxy rules', () => {
       '/_next/static/chunks/main.js',
       '/.gitignore.txt',
       '/environment.js',
+      '/.environment.js',
+      '/100%',
+      '/caf%E9',
       '/a..b/c',
     ];
     for (const path of refused) expect(previewPathVerdict(path), path).toBe(PathVerdict.Refuse);
@@ -45,6 +49,12 @@ describe('the preview proxy rules', () => {
     expect(relativeLocation('http://127.0.0.1:5173//evil.example/x?a=1', target)).toBe(
       '/evil.example/x?a=1',
     );
+    for (const alias of ['http://localhost:5173/a', '//127.0.0.1:5173/a', 'http://[::1]:5173/a']) {
+      expect(relativeLocation(alias, target), alias).toBe('/a');
+    }
+    for (const other of ['http://localhost:9999/a', 'http://app.localhost:5173/a', '/a', 'a?b']) {
+      expect(relativeLocation(other, target), other).toBe(other);
+    }
   });
 
   it('rewrites what goes to the app and what comes back', () => {
@@ -85,7 +95,12 @@ describe('the preview proxy rules', () => {
     const back = proxyResponseHeaders(
       {
         location: 'http://127.0.0.1:5173/login?next=%2F',
-        'set-cookie': ['sid=1; Domain=127.0.0.1; Path=/; HttpOnly', '__Host-tendb-x=2; Path=/'],
+        'set-cookie': [
+          'sid=1; Domain=127.0.0.1; Path=/; HttpOnly',
+          '__Host-tendb-x=2; Path=/',
+          '=__Host-tendb-x=2; Path=/',
+        ],
+        'clear-site-data': '"cookies", "storage"',
         'transfer-encoding': 'chunked',
         'content-type': 'text/html',
       },
@@ -94,6 +109,7 @@ describe('the preview proxy rules', () => {
     expect(back).toEqual({
       location: '/login?next=%2F',
       'set-cookie': ['sid=1; Path=/; HttpOnly'],
+      'clear-site-data': '"storage"',
       'content-type': 'text/html',
     });
     expect(
