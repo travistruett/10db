@@ -60,7 +60,7 @@ export const TASKS_NOTES = {
     "- areas (replaces the list, the project's names), while they are unclaimed: none of the task's runs holds a claim (not while it runs), no earlier run left saved work and no pass holds it.",
     '- landing, only before the task starts.',
     '- workspaceMode, while its run is not active.',
-    "- Dependencies can't be edited: remove the task and create it again while it hasn't started.",
+    "- dependsOn (replaces the list of task ids it waits on; [] clears it), while its run is not active. A circle, a removed task and another project's task are refused.",
     '',
     '`--attach <path>` adds a reference file, as `help create` says, and needs no patch.',
   ],

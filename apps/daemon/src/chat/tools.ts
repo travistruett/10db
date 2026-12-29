@@ -100,6 +100,7 @@ const EDITED_FIELDS = [
   'rigor',
   'kinds',
   'areas',
+  'dependsOn',
   'landing',
 ] as const;
 

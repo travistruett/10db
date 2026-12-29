@@ -1359,6 +1359,8 @@ export const TaskPatchFields = z.object({
   effortPin: z.enum(Effort).nullable(),
   /** Replaces the task's areas; only while none of its runs holds a claim, and only with the project's own. */
   areas: z.array(Name).min(1),
+  /** Replaces what the task waits on, the project's own tasks only; only while its run is not active. */
+  dependsOn: z.array(TaskId),
 });
 
 /**
