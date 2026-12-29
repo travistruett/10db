@@ -5743,6 +5743,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         live: chatLive,
         clock,
         builder: createBuilderTools(services),
+        services,
         getTask: (id) => services.getTask(id),
         gitTools: {
           git,

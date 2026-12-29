@@ -374,6 +374,28 @@
       },
       {
         "do": "turn_complete"
+      },
+      {
+        "do": "await_message",
+        "contains": "Hold the line comes after the retry"
+      },
+      {
+        "do": "consume"
+      },
+      {
+        "do": "mcp",
+        "tool": "edit_task",
+        "args": {
+          "taskId": "$task:Hold the line",
+          "dependsOn": ["$task:Retry login once on a 401"]
+        }
+      },
+      {
+        "do": "say",
+        "text": "Hold the line waits on the retry now."
+      },
+      {
+        "do": "turn_complete"
       }
     ]
   ],

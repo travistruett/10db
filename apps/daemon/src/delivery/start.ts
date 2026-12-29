@@ -122,6 +122,11 @@ export interface StartOptions extends RunOrigin {
   readonly refusalAnswered?: boolean;
   /** A held run's place to go on from in the new batch: its steps, step and next action, not a fresh plan. */
   readonly carry?: CarriedRun;
+  /**
+   * The start of one task may wait for unfinished dependencies instead of being refused: its copy
+   * waits in the queue, or its pull request's batch is held uncut, until their work is there.
+   */
+  readonly afterDependencies?: boolean;
 }
 
 export interface BatchStarter {
@@ -304,6 +309,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    * or the start is refused (`forgetOwn`): a join writes after `startTask` has returned.
    */
   const carries = new Map<TaskId, CarriedRun>();
+
+  /**
+   * The tasks whose start may wait for their dependencies. Read only while `startTask` runs: what the
+   * start writes is what keeps the wait after it.
+   */
+  const behind = new Set<TaskId>();
 
   /**
    * A planned run, or, where its task is being carried on, the run that takes the held run's place: the
@@ -544,7 +555,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const plan = refuseLocalCopy(project, task);
     const teardownCommand = project.copyTeardownCommand ?? '';
     const waiting = queuedCopiesOf(db, project.id);
-    const joined = copyToJoin(project, task, waiting);
+    const waits = behind.has(task.id);
+    const joined = waits
+      ? waitingCopyOfDependencies(task, waiting)
+      : copyToJoin(project, task, waiting);
     if (joined) {
       ctx.state.write((w) => insertRun(w, task.id, plan, joined.id, own(task.id)));
       return joined;
@@ -552,7 +566,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const queued =
       waiting.length > 0 ||
       ctx.held() ||
-      copySlots(db, project.id).holders.length >= project.maxLanes;
+      copySlots(db, project.id).holders.length >= project.maxLanes ||
+      (waits && unfinishedDependencies(db, [task], new Set([task.id])).length > 0);
     const target = sharedLanding(project, [task], 'worktree');
     const root = madeWorktreeRoot(ctx.worktreeRoot);
     const plans: Plans = new Map([[task.id, plan]]);
@@ -711,7 +726,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       // A refused copy is deleted and takes no lane, so the loop goes on to the next in line.
       while (!ctx.held()) {
         const { holders, owed } = copySlots(db, projectId);
-        const waiting = queuedCopiesOf(db, projectId);
+        // A copy that still waits for work outside it lets the ones behind it go first.
+        const waiting = queuedCopiesOf(db, projectId).filter(
+          (batch) => mergeBlockers(db, batch.id).length === 0,
+        );
         // With the limit filled only a task a copy at work waits on goes, in that copy's slot.
         const next =
           holders.length < getProject(db, projectId).maxLanes
@@ -723,9 +741,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     }
   }
 
-  /** In a start's write: a batch whose tasks wait only for a merge is held, and no cut is begun. */
+  /**
+   * In a start's write: a batch whose tasks wait only for a merge is held, and no cut is begun; so is
+   * one whose start may wait for any dependency (`behind`).
+   */
   function holdIfWaiting(w: WriteContext, batchId: BatchId): void {
-    if (startsWaiting(w.tx, batchId)) holdForMerge(w, batchId);
+    const mayWait = listWorkstreamPlaces(w.tx, { batchId }).some((run) => behind.has(run.taskId));
+    if (startsWaiting(w.tx, batchId) || (mayWait && mergeBlockers(w.tx, batchId).length > 0))
+      holdForMerge(w, batchId);
   }
 
   /** A held batch's start is taken, so the cards an earlier refusal of its tasks raised are over. */
@@ -924,7 +947,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         inCopy(task) && !linked && shipping.ships(task)
           ? goalJoin(task, (open ??= openCopyBatches(db, project.id, [ending, apart])), shipping)
           : null;
-      if (batch === null) {
+      // A start that waits takes a batch of its own rather than be refused by one without its dependency.
+      if (batch === null || (behind.has(task.id) && waitsOutside(task, batch))) {
         unjoined.push(task);
         continue;
       }
@@ -958,6 +982,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ],
       placement: (task) => joinedMode.get(task.id) ?? task.workspaceMode,
     };
+  }
+
+  /** Whether the task depends on unfinished work that the batch does not hold. */
+  function waitsOutside(task: TaskDto, batch: BatchDto): boolean {
+    const members = listWorkstreams(db, { batchId: batch.id }).map((run) => run.taskId);
+    return unfinishedDependencies(db, [task], new Set([task.id, ...members])).length > 0;
   }
 
   /**
@@ -1085,9 +1115,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     refuseUnfinished(
       project.id,
       {},
-      groups.flatMap((group) =>
-        unfinishedDependencies(db, group.tasks, new Set(group.tasks.map((t) => t.id))),
-      ),
+      groups
+        .flatMap((group) =>
+          unfinishedDependencies(db, group.tasks, new Set(group.tasks.map((t) => t.id))),
+        )
+        .filter((blocked) => !behind.has(blocked.task.id)),
     );
     const plans = groups.map(
       (group): Plans => new Map(group.tasks.map((t) => [t.id, planForStart(db, t.id)])),
@@ -1510,6 +1542,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       const project = getProject(db, task.projectId);
       if (opts?.carry !== undefined) carries.set(taskId, opts.carry);
       else lostCarry.delete(taskId);
+      if (opts?.afterDependencies === true) behind.add(taskId);
       try {
         if (isCopyTask(project, task))
           return raisingRefusal(opts, () =>
@@ -1522,6 +1555,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         // A refused start writes nothing, so the held run stays and nothing is carried.
         if (carries.delete(taskId)) lostCarry.add(taskId);
         throw error;
+      } finally {
+        behind.delete(taskId);
       }
     },
     refuseIfJoining,

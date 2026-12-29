@@ -91,6 +91,7 @@ import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
 import { queuedCopyBatchIds } from './local-copies';
+import { mergeWaitBatchIds } from './merge-waits';
 import { getProject } from './projects';
 import { batchOfRun } from './run-batch';
 import { skipFollowUpSourceTask } from './skip-follow-ups';
@@ -2334,8 +2335,9 @@ function removeUnstarted(
     );
   }
   // A pull-request start inserts its workstreams only once its batch is cut; removing a task in that
-  // window would abort the cut. A copy waiting for its turn has begun no cut.
-  const queued = new Set(queuedCopyBatchIds(ctx.tx));
+  // window would abort the cut. A copy waiting for its turn, and a batch waiting for a prerequisite to
+  // merge, have begun no cut.
+  const queued = new Set([...queuedCopyBatchIds(ctx.tx), ...mergeWaitBatchIds(ctx.tx)]);
   const cutting = ctx.tx
     .select({ id: schema.batches.id, title: schema.batches.title })
     .from(schema.batches)
@@ -2402,7 +2404,7 @@ export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption = {
       throw new ConflictError(`Task ${task.title} is finished and can't be closed`);
   } else if (latestRun(ctx.tx, id)?.state !== WorkstreamState.Failed) {
     throw new ConflictError(
-      `Task ${task.title} hasn't failed, so it can't be closed; a task that never started is removed, and a running one is cancelled in Factory`,
+      `Task ${task.title} hasn't failed, so it can't be closed; a task that never started is removed, one whose run was cancelled is removed, and a running one is cancelled first`,
     );
   } else {
     // A failed run shipped anyway is judged by its pull request, like a finished one.
@@ -2739,7 +2741,8 @@ export function patchTask(
     changes.kinds = checkTaskKinds(ctx.tx, changes.kinds, getTask(ctx.tx, id).kinds);
   if (getTask(ctx.tx, id).status === TaskStatus.Cancelled)
     throw new ConflictError('A removed task can no longer be edited');
-  const { landing, ...fields } = changes;
+  const { landing, dependsOn, ...fields } = changes;
+  if (dependsOn !== undefined) checkDependencyEdit(ctx.tx, getTask(ctx.tx, id), dependsOn);
   if (landing !== undefined) {
     // The branch is cut and the pull request opened for the task's batch, so once the task has run
     // its landing is its batch's.
@@ -2793,6 +2796,7 @@ export function patchTask(
     })
     .where(eq(schema.tasks.id, id))
     .run();
+  if (dependsOn !== undefined) setTaskDependencies(ctx, id, dependsOn);
   // A rename names the new title, so a client writes it into the task's run rows without reading them.
   ctx.emit({
     type: EventType.TaskChanged,
@@ -2801,6 +2805,52 @@ export function patchTask(
     ...(fields.title === undefined ? {} : { data: { title: fields.title } }),
   });
   return getTask(ctx.tx, id);
+}
+
+/**
+ * Refuses a new list of what `task` waits on: for a finished task or one with an active run, and for a
+ * list that names the task itself, an unknown, removed or another project's task, or one that already
+ * waits on it, however far off, which would leave both waiting for ever.
+ */
+function checkDependencyEdit(db: DbReader, task: TaskDto, dependsOn: readonly TaskId[]): void {
+  if (task.status === TaskStatus.Done)
+    throw new ConflictError(`Task ${task.title} is finished, so what it waits on is fixed`);
+  const run = latestRun(db, task.id);
+  if (run !== undefined && !isTerminal(run.state))
+    throw new ConflictError(
+      `Task ${task.title} has already started, so cancel its run first; then what it waits on can change`,
+    );
+  const waitsOn = projectDependencies(db, task.projectId);
+  for (const id of dependsOn) {
+    if (id === task.id) throw new InvalidError(`Task ${task.title} can't wait on itself`);
+    const other = db
+      .select({
+        title: schema.tasks.title,
+        projectId: schema.tasks.projectId,
+        status: schema.tasks.status,
+      })
+      .from(schema.tasks)
+      .where(eq(schema.tasks.id, id))
+      .get();
+    if (!other) throw new InvalidError(`There is no task ${id} to wait on`);
+    if (other.projectId !== task.projectId)
+      throw new InvalidError(
+        `${other.title} is in another project, and a task waits only on tasks in its own`,
+      );
+    if (other.status === TaskStatus.Cancelled)
+      throw new InvalidError(`${other.title} was removed, so nothing can wait on it`);
+    const behind = [id];
+    const seen = new Set<TaskId>();
+    for (let next = behind.pop(); next !== undefined; next = behind.pop()) {
+      if (next === task.id)
+        throw new InvalidError(
+          `${other.title} already waits on ${task.title}, so waiting on it would make a circle`,
+        );
+      if (seen.has(next)) continue;
+      seen.add(next);
+      behind.push(...(waitsOn.get(next) ?? []));
+    }
+  }
 }
 
 /**

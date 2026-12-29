@@ -273,6 +273,23 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   expect(redone?.files?.map((file) => file.name)).toEqual(['release.png']);
   expect(redone?.mentions).toEqual(['src/login.ts']);
 
+  // Told to make one task wait on another, the agent edits that task: its drawer says what it waits on, and the
+  // Board holds no second copy.
+  await sendLine(page, 'Hold the line comes after the retry.');
+  await expect(page.getByText('Changed what it waits on')).toBeVisible();
+  await page.getByRole('link', { name: 'Hold the line', exact: true }).click();
+  await expect(page.getByRole('dialog').getByTestId('waits-on')).toContainText(
+    'Retry login once on a 401',
+  );
+  await expect(page.getByRole('button', { name: /^Hold the line/ })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: /^Sessions/ })
+    .click();
+  await sessionRow(page, /Login fails after sleep/).click();
+
   // The started task opens on the Board from its row.
   await page.getByRole('link', { name: 'Started Retry login once on a 401' }).first().click();
   await expect(page).toHaveURL(/\/board/);

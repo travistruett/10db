@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BuilderToolInputs, BuilderToolName } from './builder-mcp-tools';
 import { refuseProcessOnly } from './criterion-class';
-import { TaskPatchFields } from './entities';
+import { InboxAnswer, RetryInput, TaskPatchFields } from './entities';
 import { InboxItemId, ResearchFindingId, ResearchRunId, TaskId } from './ids';
 import { TaskLanding } from './landing';
 import { DraftSecondOpinionInput } from './second-opinion';
@@ -27,6 +27,20 @@ export const ChatGitToolName = {
 export const ChatToolName = {
   ...BuilderToolName,
   SetTitle: 'set_title',
+  /** Stops a task's run. */
+  CancelRun: 'cancel_run',
+  /** Ends a task whose latest run failed. */
+  CloseTask: 'close_task',
+  /** Sets a queued task aside without losing its place. */
+  HoldTask: 'hold_task',
+  /** Runs a failed task's run again. */
+  RetryTask: 'retry_task',
+  /** Ships the batch of a task's latest run. */
+  ShipBatch: 'ship_batch',
+  /** Ends the whole batch of a task's latest run. */
+  AbandonBatch: 'abandon_batch',
+  /** Answers an Inbox card with the answer the builder gave. */
+  AnswerCard: 'answer_card',
   /** Reads one task whole: its words, its latest run, its reviews and what it asks. */
   GetTask: 'get_task',
   /** Reads one Inbox card whole: what it says, the answers it offers and what it is about. */
@@ -135,6 +149,16 @@ export const ChatToolInputs = {
   [ChatToolName.WithdrawKnowledge]: BuilderToolInputs.withdraw_knowledge,
   [ChatToolName.ListProposals]: BuilderToolInputs.list_proposals.omit({ projectId: true }),
   [ChatToolName.SetTitle]: z.object({ title: z.string().trim().min(1).max(80) }),
+  [ChatToolName.CancelRun]: z.object({ taskId: TaskId }),
+  [ChatToolName.CloseTask]: z.object({ taskId: TaskId }),
+  [ChatToolName.HoldTask]: z.object({ taskId: TaskId }),
+  [ChatToolName.RetryTask]: RetryInput.extend({ taskId: TaskId }),
+  [ChatToolName.ShipBatch]: z.object({ taskId: TaskId }),
+  [ChatToolName.AbandonBatch]: z.object({ taskId: TaskId }),
+  [ChatToolName.AnswerCard]: z.object({
+    cardId: InboxItemId,
+    ...InboxAnswer.pick({ choice: true, note: true }).shape,
+  }),
   [ChatToolName.GetTask]: z.object({ taskId: TaskId }),
   [ChatToolName.GetInboxCard]: z.object({ cardId: InboxItemId }),
   [ChatToolName.OfferTaskActions]: z.object({
