@@ -1,33 +1,53 @@
-/* The line under the composer: quiet text at the composer's edges, so it reads as the composer's footing. */
+/* The line under the composer, at the composer's edges, so it reads as the composer's footing. */
 .strip {
-  min-height: 22px;
+  min-height: 24px;
   padding: 0 4px;
   container-type: inline-size;
 }
 
-/* Where the session works always keeps a readable start, ahead of the toggles' words. */
+/* The branch always keeps a readable start, ahead of where the change has got to. */
 .place {
   flex: 1;
   min-width: min(12ch, 40%);
 }
 
-/* A narrow strip draws its toggles as icons, named by their tooltips and labels, so the place line keeps its room;
-   a toggle that is on keeps its word ("Planning"). */
-@container (max-width: 560px) {
-  .toggle:not([data-on]) .label {
+.icon {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}
+
+.stage {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Beside the plan, or in the narrowest window, the step's own words say enough: the pull request's give way. */
+@container (max-width: 360px) {
+  .place {
+    min-width: 5ch;
+  }
+
+  .stage:not([data-tone='merged']) {
     display: none;
   }
+
+  .changes {
+    margin-left: -6px;
+  }
+}
+
+.stage[data-tone='conflict'] {
+  color: var(--mantine-color-yellow-text);
+}
+
+.stage[data-tone='merged'] {
+  color: var(--mantine-color-green-text);
 }
 
 /* The phone's strip: finger-sized, its one toggle a labelled chip. */
 .strip[data-phone] {
   min-height: 36px;
   padding: 0;
-}
-
-.agent {
-  flex: none;
-  cursor: default;
 }
 
 .toggle,
@@ -55,10 +75,6 @@
   padding-inline: 10px;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-xl);
-}
-
-.toggle[data-phone] .label {
-  display: inline;
 }
 
 .toggle:hover,

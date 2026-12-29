@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { ToolCallKind, ToolCallStatus, type ToolCallView } from '@10db/contracts';
 
-// The files a session changed, for the title row's Commit to offer as its default list: the edits its calls made
+// The files a session changed, for the strip's Commit to offer as its default list: the edits its calls made
 // and that were allowed to run. A denied, failed or unfinished edit changed nothing, and a path outside the
 // session's root is somebody else's file.
 

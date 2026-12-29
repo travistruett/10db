@@ -306,17 +306,18 @@ favors legibility and calm over decoration.
   14 / 500, a drawer's title 16 / 600, body 14, meta 12. A split view's pane may have a 13 px / 600 label row with
   its own actions. Workspaces, where the content is the work, keep compact headers of their own: an open Workbench pass.
   Sessions' title row is the frame's: the session's title, which is the switcher (the title and a ⌄ as one quiet
-  button that opens the session menu and takes the row up to the controls; rename is in ⋯), then the next git
-  step (a filled xs button: Commit, Open Pull Request, Merge), the terminal button and ⋯. A thin dim strip under the composer holds
-  the rest: the project and its place in git's words on the left ("acme-web · on `main`", or only the project
-  while the session has changed nothing), then the agent (its tooltip says what it is), the context ring and the
-  change count ("+41 −6", which opens Changes). The composer lists no keys. The panel lists sessions by project, one 32 px row each: its title and one
+  button that opens the session menu and takes the row up to ⋯) and ⋯, which holds the rest: rename, Plan Tasks, Second
+  Opinion, Open in Terminal. What the builder acts on sits by the message box. In it: Attach, the mic, the model and the
+  access chip (Sandboxed, Full Access) on the left; the context ring, then Stop or Send on the right. Under it, one thin
+  dim line: the branch, the pull request while it has one, the change count ("+41 −6", which opens Changes) and the next
+  git step, the page's one small filled button (Commit, Open Pull Request, Checks 3 of 9, Merge, Resolve Conflicts).
+  A refusal shows just over the box. The composer lists no keys. The panel lists sessions by project, one 32 px row each: its title and one
   mark, with no place icon (where it works is the strip's line). A fresh tab reads New Session, with a +, in the
   create button's dashed slot and no ×; a fresh tab whose project is gone is dropped, and a removed project's
   sessions group under "Removed project". A project is a folder row as tall and wide as a session row, open or closed
   with no chevron or count, dim while folded; its sessions sit indented under its name. The fold is kept per window,
   and a folded group still shows the selected session. The switcher lists sessions, not fresh tabs, and
-  the title row's ⋯ leaves Open in Terminal to the terminal button beside it; there is no tab strip. A session reads freely, and the
+  there is no tab strip. A session reads freely, and the
   first time it goes to change files a bar above the composer asks **Here, on `<branch>`** or **On a New
   Branch**; Changes opens as a drawer from the right.
 - **Surfaces:** the frame is the bar (the top 44 px, carrying the traffic lights, the sidebar button and each

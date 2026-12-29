@@ -103,8 +103,10 @@ export interface ComposerProps {
   readonly attachLabel?: string;
   /** The screen's own buttons before Send (a page's Sign Off). */
   readonly actions?: ReactNode;
-  /** The model chip and the context ring, beside Attach. */
+  /** The model chip and the screen's own choices for the next turn (a session's access), beside Attach. */
   readonly modelControl?: ReactNode;
+  /** What the conversation has used (the context ring), before the buttons at the right. */
+  readonly reading?: ReactNode;
   /** The screen's own items waiting to go, drawn above the input (a page's picks). */
   readonly pending?: ReactNode;
   /** At rest it is the input's one line: the bar and the hint under it are left out until it is used. */
@@ -143,6 +145,7 @@ export function Composer({
   attachLabel = 'Attach',
   actions,
   modelControl,
+  reading,
   uploads,
   onShiftTab,
   notes,
@@ -391,8 +394,15 @@ export function Composer({
           </Group>
         )}
         {quiet ? null : (
-          <Group justify="space-between" wrap="nowrap" gap="xs" pt={4}>
-            <Group gap="xs" wrap="nowrap">
+          <Group
+            justify="space-between"
+            wrap="nowrap"
+            gap="xs"
+            pt={4}
+            // The controls in the bar drop their words by its width, not the window's.
+            style={{ containerType: 'inline-size' }}
+          >
+            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
               {canAttach ? (
                 <ActionIcon
                   variant="subtle"
@@ -419,6 +429,7 @@ export function Composer({
                   {failure ?? error}
                 </Text>
               )}
+              {reading}
               {phase.stop === null ? null : (
                 <ActionIcon
                   variant="default"

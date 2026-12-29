@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Where a session's work happens, what the title row and the bar read about it, and the requests behind
+// Where a session's work happens, what the strip and the bar read about it, and the requests behind
 // the git steps and Archive.
 
 type ValueOf<T> = T[keyof T];
@@ -46,7 +46,7 @@ export type ChosenPlace = z.infer<typeof ChosenPlace>;
 export const ChatWorkChoice = z.strictObject({ place: ChosenPlace });
 export type ChatWorkChoice = z.infer<typeof ChatWorkChoice>;
 
-/** The next git step the title row offers. */
+/** The next git step the strip offers. */
 export const ChatGitStep = {
   Commit: 'commit',
   /** The pull request conflicts with its base: the session is asked to merge the base and resolve it. */
@@ -59,7 +59,7 @@ export type ChatGitStep = ValueOf<typeof ChatGitStep>;
 
 const Count = z.int().nonnegative();
 
-/** `GET /chats/:chatId/work`: the facts the title row and the bar are drawn from. */
+/** `GET /chats/:chatId/work`: the facts the strip and the bar are drawn from. */
 export const ChatWorkStateDto = z.object({
   place: z.enum(WorkPlace).nullable(),
   branch: z.string().nullable(),

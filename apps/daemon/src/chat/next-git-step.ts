@@ -1,6 +1,6 @@
-import { ChatGitStep, WorkPlace } from '@10db/contracts';
+import { ChatGitStep, WorkPlace, counted } from '@10db/contracts';
 
-// The title row's next git step (sessions spec §4.6), decided from facts alone: one row per row of the spec's table,
+// The strip's next git step (sessions spec §4.6), decided from facts alone: one row per row of the spec's table,
 // plus a session that is moving and a holder of the checkout. The facts are read by `work-state.ts`.
 
 export interface NextStepFacts {
@@ -59,10 +59,10 @@ function mergeRefusal(
   // First, since GitHub runs no checks for a pull request that conflicts.
   if (pr.mergeable === false) return conflictWords(baseBranch);
   const { checks } = pr;
-  if (checks.failing > 0)
-    return `Checks failing · ${String(checks.failing)} of ${String(checks.total)}`;
+  // Short enough for the button to wear.
+  if (checks.failing > 0) return `${counted(checks.failing, 'check', 'checks')} failing`;
   if (checks.passed < checks.total)
-    return `Checks running · ${String(checks.passed)}/${String(checks.total)}`;
+    return `Checks ${String(checks.passed)} of ${String(checks.total)}`;
   if (pr.mergeable === null) return 'GitHub is still working out whether it can merge.';
   return null;
 }
