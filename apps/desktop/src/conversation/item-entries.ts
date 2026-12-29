@@ -137,9 +137,12 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
   };
 }
 
+/** The call a subagent hands its result back with: its plumbing, which draws nothing. */
+const isHandBack = (call: ToolCallView): boolean => call.harnessTool === 'SubagentHandback';
+
 /**
  * The entry a stored item draws as, or null when it draws nothing (a digest, an open card, a settled
- * marker). A kind a screen owns (`shape_event`) is its own to map: it gets null here.
+ * marker, a subagent's hand-back). A kind a screen owns (`shape_event`) is its own to map: it gets null here.
  */
 export function itemEntry(
   item: ConversationItemDto,
@@ -157,7 +160,7 @@ export function itemEntry(
     case 'reasoning':
       return { kind: 'reasoning', id, text: item.text, durationMs: null };
     case 'tool_call':
-      return { kind: 'tool', id, call: item.call };
+      return isHandBack(item.call) ? null : { kind: 'tool', id, call: item.call };
     case 'notice':
       if (item.handedTo !== undefined) {
         const { taskId, title, place } = item.handedTo;
@@ -243,7 +246,7 @@ export function liveEntries(live: LiveItems, stored: ReadonlySet<string>): Conve
       case 'reasoning':
         return [{ kind: 'reasoning', id, text: item.text, durationMs: null, streaming: true }];
       case 'tool_call':
-        return item.call === null
+        return item.call === null || isHandBack(item.call)
           ? []
           : [{ kind: 'tool', id, call: withOutput(item.call, item.output) }];
     }

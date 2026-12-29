@@ -50,9 +50,12 @@ function foldOf(entry: ToolEntry): Fold | null {
 export function conversationRows(
   entries: readonly ConversationEntry[],
 ): readonly ConversationRow[] {
+  // A call names its parent by the parent call's id, never by the id of the entry that draws it.
   const parentOf = new Map(
     entries.flatMap((e) =>
-      e.kind === 'tool' && e.call.kind === 'subagent' ? [[e.id, e.call.parentId] as const] : [],
+      e.kind === 'tool' && e.call.kind === 'subagent'
+        ? [[e.call.id, e.call.parentId] as const]
+        : [],
     ),
   );
   /** The top-level subagent `id` sits under, following parents; a cycle stops at its first repeat. */
@@ -71,7 +74,7 @@ export function conversationRows(
   for (const entry of entries) {
     const parent = entry.kind === 'tool' ? entry.call.parentId : null;
     const root = parent !== null && parentOf.has(parent) ? rootOf(parent) : null;
-    if (entry.kind === 'tool' && root !== null && root !== entry.id) {
+    if (entry.kind === 'tool' && root !== null && root !== entry.call.id) {
       const children = nested.get(root) ?? [];
       children.push(entry);
       nested.set(root, children);
@@ -103,7 +106,7 @@ export function conversationRows(
     close();
     rows.push(
       entry.kind === 'tool'
-        ? { kind: 'tool', entry, nested: nested.get(entry.id) ?? [] }
+        ? { kind: 'tool', entry, nested: nested.get(entry.call.id) ?? [] }
         : { kind: 'entry', entry },
     );
   }
@@ -236,6 +239,52 @@ function withLiveRun(rows: readonly ConversationRow[]): readonly ConversationRow
       ? { ...row, live: true, newest: i === rows.length - 1 ? (row.rows.at(-1) ?? null) : null }
       : row,
   );
+}
+
+/** The ids of the entries a row draws, those inside it too. */
+export function idsOf(row: ConversationRow): readonly string[] {
+  switch (row.kind) {
+    case 'entry':
+      return [row.entry.id];
+    case 'tool':
+      return [row.entry.id, ...row.nested.map((n) => n.id)];
+    case 'tool_group':
+    case 'edit_group':
+      return row.entries.map((e) => e.id);
+    case 'work':
+      return row.rows.flatMap(idsOf);
+  }
+}
+
+/** A group's key in the row state, apart from its first call's own. */
+export const groupKey = (entries: readonly ToolEntry[]): string => `${entries[0]?.id ?? ''}\0group`;
+
+/**
+ * The innermost row drawing entry `id`, with the row state keys of what is closed around it,
+ * outermost first: runs of work, then a fold or the subagent's row. A subagent's row opens by its
+ * call's id.
+ */
+export function rowHolding(
+  rows: readonly ConversationRow[],
+  id: string,
+): { readonly row: ConversationRow; readonly openIds: readonly string[] } | null {
+  for (const row of rows) {
+    if (!idsOf(row).includes(id)) continue;
+    switch (row.kind) {
+      case 'work': {
+        const inner = rowHolding(row.rows, id);
+        return inner === null ? null : { row: inner.row, openIds: [row.id, ...inner.openIds] };
+      }
+      case 'tool_group':
+      case 'edit_group':
+        return { row, openIds: [groupKey(row.entries)] };
+      case 'tool':
+        return { row, openIds: row.entry.id === id ? [] : [row.entry.call.id] };
+      case 'entry':
+        return { row, openIds: [] };
+    }
+  }
+  return null;
 }
 
 /**
