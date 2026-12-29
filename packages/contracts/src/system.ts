@@ -259,6 +259,11 @@ export const CARD_CONSEQUENCE_DETAIL = 'card_reason_consequence';
 export const CARD_CALL_DETAIL = 'card_call';
 export const CardCallBody = { Text: 'text', Markdown: 'markdown' } as const;
 export type CardCallBody = (typeof CardCallBody)[keyof typeof CardCallBody];
+/**
+ * The `detail` key of such a card whose title says the limit the call may cross: the title the card would have
+ * had without the limit, which names the call once the card is answered.
+ */
+export const CARD_CALL_NAME_DETAIL = 'card_call_name';
 
 /**
  * What "always allow every tool of this server" would cover, fixed when the card is raised: the server, the

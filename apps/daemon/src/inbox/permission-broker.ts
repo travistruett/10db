@@ -16,6 +16,7 @@ import {
   Provider,
   MCP_TOOL_GRANT_DETAIL,
   CARD_CALL_DETAIL,
+  CARD_CALL_NAME_DETAIL,
   CARD_CONSEQUENCE_DETAIL,
   CARD_WHY_DETAIL,
   CardCallBody,
@@ -122,6 +123,7 @@ import { ownToolWords } from './own-tool-words';
 import {
   permissionBrief,
   permissionTitle,
+  toolSentence,
   WhenLeft,
   type PermissionSubject,
 } from './permission-brief';
@@ -856,7 +858,9 @@ export function createPermissionBroker(
     const lines = own === null ? callLines(req) : own.body;
     // A limit card's title says the limit, so the body opens with what the call does.
     const notedBody =
-      own === null ? (lines ?? summary) : [own.title, own.body].filter(Boolean).join('\n\n');
+      lines === null
+        ? summary
+        : [own?.title ?? toolSentence(req.toolName), lines].filter(Boolean).join('\n\n');
     const subject: PermissionSubject =
       own === null
         ? subjectOf(req, ask)
@@ -867,6 +871,9 @@ export function createPermissionBroker(
       toolName: req.toolName,
       summary,
       ...(saysCall ? { [CARD_CALL_DETAIL]: own?.drawn ?? CardCallBody.Text } : {}),
+      ...(saysCall && noted !== undefined
+        ? { [CARD_CALL_NAME_DETAIL]: permissionTitle(subject) }
+        : {}),
       // What Always in this project quotes, as the hook judge names the call when it matches it.
       ...(judged && !onceOnly ? { [GRANT_CALL_DETAIL]: grantCall } : {}),
       ...(grant === null ? {} : { [MCP_TOOL_GRANT_DETAIL]: grant }),

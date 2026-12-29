@@ -1,5 +1,5 @@
 import {
-  BrowserAction,
+  BROWSER_ACTION_WORDS,
   BrowserToolInputs,
   BrowserToolName,
   CardCallBody,
@@ -87,14 +87,6 @@ function ofTask(verb: string, taskId: TaskId, facts: OwnToolFacts): OwnToolWords
     sentence(`${verb.charAt(0).toLowerCase()}${verb.slice(1)} “${title}”`),
   );
 }
-
-const PAGE_ACTIONS: Readonly<Record<BrowserAction, string>> = {
-  [BrowserAction.Click]: 'Click on the page in its browser',
-  [BrowserAction.Fill]: 'Type into a field in its browser',
-  [BrowserAction.Select]: 'Choose an option in its browser',
-  [BrowserAction.Check]: 'Tick a box in its browser',
-  [BrowserAction.Press]: 'Press a key in its browser',
-};
 
 type Say = (input: unknown, facts: OwnToolFacts) => OwnToolWords | null;
 
@@ -201,7 +193,7 @@ const SAY: ReadonlyMap<string, Say> = new Map<string, Say>([
     (input) => {
       const call = BrowserToolInputs.browser_act.safeParse(input).data;
       if (call === undefined) return null;
-      const title = PAGE_ACTIONS[call.action];
+      const title = BROWSER_ACTION_WORDS[call.action];
       return words(
         { title, whole: null },
         sentence(`${title.charAt(0).toLowerCase()}${title.slice(1)}`),

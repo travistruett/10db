@@ -63,6 +63,10 @@ function toolWords(name: string): string {
   return name;
 }
 
+/** The sentence that names a tool on a card whose title says something else. */
+export const toolSentence = (name: string): string =>
+  `The agent wants to use ${named(toolWords(name))}.`;
+
 /** A permission card's title: what the agent wants, as a question, with no JSON and no path past its last two parts. */
 export function permissionTitle(subject: PermissionSubject): string {
   return fitTitle(permissionQuestion(subject));

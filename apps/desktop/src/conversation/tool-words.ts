@@ -1,5 +1,6 @@
 import { counted, type LimitName, type ToolCallView } from '@10db/contracts';
 import type { ToolEntry } from './entry';
+import { ownToolRow } from './own-tool-row';
 
 // The words of a tool row (sessions UI spec §7.3 and §14), one pure table per kind. A row draws
 // `verb`, `target` in mono and `meta` dimmed; `name` is the whole row as a
@@ -75,8 +76,13 @@ function otherParts(title: string, preview: string): { name: string; target: str
   return { name: title.slice(0, at), target: title.slice(at + 3) };
 }
 
-/** An MCP call's arguments as a row shows them; null for a call that sends nothing. */
+/**
+ * An MCP call's arguments as a row shows them, those the row's own sentence says left out; null for a call that
+ * sends nothing more.
+ */
 export function argumentsOf(call: Extract<ToolCallView, { kind: 'mcp' }>): string | null {
+  const own = ownToolRow(call);
+  if (own !== null) return own.rest;
   return ['', '{}', 'null'].includes(call.argumentsPreview) ? null : call.argumentsPreview;
 }
 
@@ -174,14 +180,16 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         meta: call.matchCount === null ? null : counted(call.matchCount, 'match', 'matches'),
         join: ' ',
       };
-    case 'mcp':
+    case 'mcp': {
+      const own = ownToolRow(call);
       return {
         icon: ToolIcon.Plug,
-        verb: `${call.server} · ${call.tool}`,
-        target: argumentsOf(call),
+        verb: own === null ? `${call.server} · ${call.tool}` : own.sentence,
+        target: own === null ? argumentsOf(call) : null,
         meta: null,
         join: ': ',
       };
+    }
     case 'subagent': {
       const parts = [counted(nested, 'call', 'calls'), formatDuration(call.durationMs), call.model];
       return {

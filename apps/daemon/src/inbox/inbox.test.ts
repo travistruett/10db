@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import {
   Answerer,
   briefOf,
+  CARD_CALL_NAME_DETAIL,
   DEFAULT_HAZARDS,
   DeniedBy,
   DelegableCard,
@@ -796,6 +797,29 @@ describe('permission broker in a sandboxed lane', () => {
       void noted(ws)(request('Bash', { command: 'ls' }));
       await settle();
       expect(onlyOpenCard().title).toBe('Let the agent change a live system?');
+    });
+
+    it.each([
+      [
+        'mcp__10db__merge_pull_request',
+        { number: 7 },
+        'Merge pull request #7',
+        'Merge pull request #7',
+      ],
+      [
+        'mcp__linear__save_issue',
+        { title: 'Ship it' },
+        'Let the agent use "save issue" in Linear?',
+        'The agent wants to use "save issue" in Linear.\n\ntitle: Ship it',
+      ],
+    ])('its limit card still names the call: %s', async (tool, input, name, body) => {
+      const ws = seedWorkstream(base);
+      void noted(ws)(request(tool, input));
+      await settle();
+      const card = onlyOpenCard();
+      expect(card.title).toBe('Let the agent change a live system?');
+      expect(card.detail?.[CARD_CALL_NAME_DETAIL]).toBe(name);
+      expect(card.body).toBe(body);
     });
 
     it('a once-only call never offers Always in this project', async () => {
