@@ -248,6 +248,9 @@ import type {
   ResearchProjects,
   ReplayDecision,
   ReplayQuestion,
+  FrictionEntryId,
+  FrictionKind,
+  FrictionVerdict,
 } from '@10db/contracts';
 import { ConversationItemKind, EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -3590,6 +3593,36 @@ export const acceptanceFollowUps = sqliteTable('acceptance_follow_ups', {
  * A call the builder allowed in a project from now on (Always in this project, trust line §5): the limit its
  * card named, or none, and a one-line target every judge reads. Gone with its project.
  */
+/**
+ * A problem a project's sessions ran into: one row per problem, counting its repeats. `text` is fixed words 10db
+ * built or a note that passed the secret check, never a command, a path or output. `createdAt` is first seen.
+ */
+export const frictionEntries = sqliteTable(
+  'friction_entries',
+  {
+    id: text('id').$type<FrictionEntryId>().primaryKey(),
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<FrictionKind>().notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    text: text('text').notNull(),
+    count: integer('count').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+    /** When the batch review last read it; null while it waits for one. */
+    reviewedAt: text('reviewed_at'),
+    verdict: text('verdict').$type<FrictionVerdict>(),
+    /** The task filed for it, once the builder filed its proposal. */
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .references(() => tasks.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('friction_entries_fingerprint_idx').on(t.projectId, t.fingerprint)],
+);
+
 export const trustGrants = sqliteTable(
   'trust_grants',
   {

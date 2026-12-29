@@ -139,6 +139,8 @@ export * from './judge-replays';
 export * from './names';
 export * from './judge-config';
 export * from './small-proposal-limit';
+export * from './friction';
+export * from './friction-log';
 export * from './trust-grants';
 export * from './trust-precedents';
 export * from './devices';
