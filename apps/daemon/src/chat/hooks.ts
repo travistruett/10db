@@ -136,7 +136,7 @@ import {
   type ChatCall,
   type ChatPlace,
 } from './confinement';
-<<<<<<< f8ebbbe8f2b7984fa4ff9c12fc901b67ec52b67d
+import { freshDigest, HANDOFF_REQUEST, HANDOFF_SHOWN } from './handoff';
 import { forgetHeldEdits } from './last-choice';
 import {
   forgetStoppedSubagents,
@@ -144,10 +144,6 @@ import {
   recordStoppedSubagents,
   stoppedSubagentsNote,
 } from './stopped-subagents';
-||||||| 11b70ca92
-=======
-import { freshDigest, HANDOFF_REQUEST, HANDOFF_SHOWN } from './handoff';
->>>>>>> 3a0157c60973d70b85492ed38e3cb476445b2e2b
 import { nestedNote, workNote } from './work-note';
 import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
@@ -1709,8 +1705,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         touchChat(ctx, chat.id, deps.now().toISOString());
       });
       const shapeId = planOf(conv);
-<<<<<<< f8ebbbe8f2b7984fa4ff9c12fc901b67ec52b67d
-      if (shapeId !== null) deps.plan?.onTurnEnded(shapeId, end);
+      if (shapeId !== null) {
+        // A note's turn answers nothing the builder sent: a failed one is not theirs to send again.
+        if (end.starters.some((id) => isHandoffRequest(getItem(state.db, id))))
+          deps.plan?.announce(shapeId);
+        else deps.plan?.onTurnEnded(shapeId, end);
+      }
       // A turn that did not finish may not have reached the agent, so the next start tells it again.
       const told = toldOfStopped.get(chat.id) ?? 0;
       if (told > 0 && end.how === 'complete') {
@@ -1719,16 +1719,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           forgetStoppedSubagents(ctx, chat.id, told);
         });
       }
-||||||| 11b70ca92
-      if (shapeId !== null) deps.plan?.onTurnEnded(shapeId, end);
-=======
-      if (shapeId !== null) {
-        // A note's turn answers nothing the builder sent: a failed one is not theirs to send again.
-        if (end.starters.some((id) => isHandoffRequest(getItem(state.db, id))))
-          deps.plan?.announce(shapeId);
-        else deps.plan?.onTurnEnded(shapeId, end);
-      }
->>>>>>> 3a0157c60973d70b85492ed38e3cb476445b2e2b
       return Promise.resolve();
     },
 
