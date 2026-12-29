@@ -246,6 +246,15 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   // Stop and Redo while a turn works sends the draft whole: its words, its @ file and its picture.
   await sendLine(page, 'Write the release note');
   await expect(page.getByText('Drafting the release note.', { exact: true })).toBeVisible();
+  // A message sent while a command runs says it waits, and for what, until the agent reads it.
+  await sendLine(page, 'Keep it short.');
+  const waits = page.getByText(
+    'Waiting for Claude Code to read it. Running now: git log --oneline',
+  );
+  await expect(waits).toBeVisible();
+  // The agent reads both on the second message, so Stop and Redo below finds nothing unread to replace.
+  await sendLine(page, 'Add the date.');
+  await expect(waits).toHaveCount(0);
   await composer.click();
   await composer.pressSequentially('Match this picture @log');
   await page.getByRole('option', { name: /login\.ts/ }).click();

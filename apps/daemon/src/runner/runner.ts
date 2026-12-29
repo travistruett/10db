@@ -1624,7 +1624,12 @@ interface SessionState {
   /** Stops the session if it has not ended its turn in time after being told to give way in a claim deadlock. */
   giveWayTimer: Timer | null;
   /** The commands the session started in the background that still run, as the adapter last reported. */
-  backgroundTasks: readonly { readonly id: string; readonly description: string }[];
+  backgroundTasks: readonly {
+    readonly id: string;
+    readonly description: string;
+    /** 10db moved it there so a message was read. */
+    readonly moved?: true;
+  }[];
   /**
    * Set when a turn ended with commands still running in the background: the step is held open, not
    * done. Cleared when the session works again, or when the commands finish and it is told so.
@@ -7156,15 +7161,17 @@ export function createRunner(opts: RunnerOptions): Runner {
               owedNudge();
             } else if (
               st.backgroundTasks.length > 0 &&
-              !(readOnly
-                ? resultRecorded()
-                : (await claimedChanges(getWorkstreamRow(db, id))).length === 0)
+              (st.backgroundTasks.some((task) => task.moved) ||
+                !(readOnly
+                  ? resultRecorded()
+                  : (await claimedChanges(getWorkstreamRow(db, id))).length === 0))
             ) {
               // Ending the turn is not finishing the step while a command it started still runs and the
               // step's work is still outstanding: the command's result is what the session meant to act
               // on. The session stays open and is told when the command finishes; one that never does
               // fails the step, naming the command. A step that has recorded its result, or has nothing
-              // left uncommitted, is done whatever it left running (a dev server, a watcher).
+              // left uncommitted, is done whatever it left running (a dev server, a watcher). A command
+              // moved there for a message is one the turn was waiting for, so it holds the step either way.
               st.heldForBackground = true;
               st.backgroundTimer?.cancel();
               const commands = st.backgroundTasks.map((t) => t.description);

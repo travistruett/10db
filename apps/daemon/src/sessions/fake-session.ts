@@ -567,6 +567,7 @@ export function runFakeLaneSession(
               description: named.description,
               ...('kind' in named && named.kind !== undefined ? { kind: named.kind } : {}),
               ...('agent' in named && named.agent !== undefined ? { agent: named.agent } : {}),
+              ...('moved' in named && named.moved === true ? { moved: true as const } : {}),
             };
           }),
         });
