@@ -9,6 +9,7 @@ import {
   type ConversationStatus,
   type ConversationId,
   type ConversationItemId,
+  type ProjectId,
   type SessionId,
 } from '@10db/contracts';
 import { taskKind } from './background-task-kind';
@@ -23,6 +24,7 @@ import {
 import { cacheReadPriceOf } from '../catalogue';
 import type { Clock } from '../clock';
 import type { LiveFrames, StateStore } from '../events';
+import { recordToolFriction } from '../friction';
 import type { Logger } from '../log';
 import { measureWork, WorkKind } from '../slow-work';
 import type { SessionEvent, SessionHandle } from '../sessions';
@@ -85,6 +87,7 @@ export interface OpenSessionDeps {
   readonly dataDir: string;
   readonly frames: LiveFrames;
   readonly conversationId: ConversationId;
+  readonly projectId: ProjectId;
   readonly sessionId: SessionId;
   readonly handle: SessionHandle;
   readonly launch: ExploreLaunch;
@@ -165,6 +168,8 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       case 'tool_call':
       case 'plan_update':
         items.record(event);
+        if (event.type === 'tool_call')
+          recordToolFriction({ state, logger: deps.log }, deps.projectId, sessionId, event.call);
         if (!answered && event.type !== 'plan_update') {
           answered = true;
           sink.answering();

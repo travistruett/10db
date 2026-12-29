@@ -299,6 +299,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       dataDir: core.deps.dataDir,
       frames: core.deps.frames,
       conversationId: rt.id,
+      projectId: conv.projectId,
       sessionId,
       handle,
       launch,
