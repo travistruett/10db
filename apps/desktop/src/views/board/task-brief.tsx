@@ -15,7 +15,7 @@ import {
   type WorkstreamSummaryDto,
   LANE_STATES,
 } from '@10db/contracts';
-import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { useTaskLinearPosts } from '../../daemon/linear-queries';
@@ -23,8 +23,6 @@ import { RunningApps } from '../../shell/running-apps';
 import { TaskGoalLink } from '../goals/task-goal-link';
 import { TaskCardAnswer } from '../inbox/task-card-answer';
 import { ReviewRoundsList, roundVerdict } from '../review/review-rounds-list';
-import { OpenTaskLink } from '../sessions/open-task-link';
-import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { TaskSizeLine } from '../sessions/plan/task-size-line';
 import { BatchPanel, batchHasMore } from './batch-panel';
 import { useBriefRead } from './brief-reads';
@@ -41,7 +39,6 @@ import { PlanContextDisclosure } from './plan-context-disclosure';
 import { ExternalLink } from './pull-request-link';
 import { QuestionRoutesLine } from './question-routes-line';
 import { ShipTogether } from './ship-together';
-import { TaskAttachments } from './task-attachments';
 import { cardName } from './task-card';
 import { TaskCriteria } from './task-criteria';
 import { TaskForYou } from './task-for-you';
@@ -323,7 +320,6 @@ export function TaskBrief({
             ))}
             <TaskPlan steps={run?.steps ?? []} />
             <TaskReport steps={run?.steps ?? []} onTop={outcome !== ''} />
-            <TaskAttachments taskId={task.id} />
             {task.keptWork === true ? <KeptWork taskId={task.id} /> : null}
             <ShipTogether task={task} />
             <TaskGoalLink task={task} />
@@ -333,11 +329,7 @@ export function TaskBrief({
             <TaskSizeLine taskId={task.id} />
             <PlanContextDisclosure taskId={task.id} />
           </div>
-          <Group gap="sm">
-            <OpenPlanSession target={{ taskId: task.id }} />
-            <OpenTaskLink taskId={task.id} projectId={task.projectId} />
-            {run !== undefined && !isTerminal(run.state) ? <RunningApps /> : null}
-          </Group>
+          {run !== undefined && !isTerminal(run.state) ? <RunningApps /> : null}
         </>
       ) : null}
     </Stack>

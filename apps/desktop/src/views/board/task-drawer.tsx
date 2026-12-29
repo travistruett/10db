@@ -33,14 +33,16 @@ import {
   IconListCheck,
   IconPencil,
 } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActivityRows } from '../../daemon/activity-queries';
 import { useTaskDiscussion } from '../../daemon/chat-queries';
+import { useTaskAttachments, useTaskLinks } from '../../daemon/task-attachment-queries';
 import { useInbox, usePatchTask } from '../../daemon/queries';
 import { useRunSteps, withSteps } from '../../daemon/run-steps';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useReportUnsaved } from '../../shell/unsaved-guard';
 import { cardOfRun } from '../inbox/task-card-answer';
+import { OpenSourceSession } from '../sessions/open-source-session';
 import { CARD_LINE_ICON } from './card-line-icon';
 import { ciLine } from './ci-line';
 import { shownStatus } from './column-of';
@@ -49,6 +51,7 @@ import { parkedDependencyOf } from './parked-dependency';
 import { ExternalLink, PullRequestLink } from './pull-request-link';
 import type { StartNote } from './start-note';
 import { TaskActivity } from './task-activity';
+import { TaskFiles } from './task-attachments';
 import { TaskBrief } from './task-brief';
 import { cardName } from './task-card';
 import { TaskAsk, TaskChat } from './task-chat';
@@ -69,7 +72,12 @@ import { useSuggestedCriteria } from './use-suggested-criteria';
 import { useTaskActions, type TaskAction } from './use-task-actions';
 import { ModalActions } from '../../shell/modal-actions';
 
-const DrawerTab = { Brief: 'brief', Chat: 'chat', Activity: 'activity' } as const;
+const DrawerTab = {
+  Brief: 'brief',
+  Chat: 'chat',
+  Files: 'files',
+  Activity: 'activity',
+} as const;
 type DrawerTab = (typeof DrawerTab)[keyof typeof DrawerTab];
 
 const isTab = (value: string | null): value is DrawerTab =>
@@ -128,9 +136,9 @@ export interface TaskDrawerProps {
 }
 
 /**
- * A task's drawer. Its head stays put: where the task stands, its title, and three tabs. Brief says what to do now
- * and what must be true when the task is done; Chat holds what the builder asked about it, from the box at the foot; Activity what
- * happened to it. Editing takes the body and the foot over, from the menu.
+ * A task's drawer. Its head stays put: where the task stands, its title, and four tabs. Brief says what to do now
+ * and what must be true when the task is done; Chat holds what the builder asked about it, from the box at the foot;
+ * Files what they handed it; Activity what happened to it. Editing takes the body and the foot over, from the menu.
  */
 export function TaskDrawer({
   task,
@@ -231,6 +239,8 @@ export function TaskDrawer({
   // A pass's page is answered and signed off in the Workbench, never here.
   const card = batch?.passId == null ? cardOfRun(inbox, run) : null;
   const events = taskTimeline(run, batch, activity.rows);
+  const files =
+    (useTaskAttachments(task.id).data?.length ?? 0) + (useTaskLinks(task.id).data?.length ?? 0);
   const live = run !== undefined && !isTerminal(run.state);
   const editing = draft !== null;
   const chat = useTaskDiscussion(task.id);
@@ -266,6 +276,7 @@ export function TaskDrawer({
               </ActionIcon>
             </Tooltip>
           )}
+          <OpenSourceSession taskId={task.id} />
           <TaskLinks task={task} batch={batch} batches={batches} />
           <TaskMenu
             task={task}
@@ -294,16 +305,10 @@ export function TaskDrawer({
               <Tabs.List>
                 <Tabs.Tab value={DrawerTab.Brief}>Brief</Tabs.Tab>
                 <Tabs.Tab value={DrawerTab.Chat}>Chat</Tabs.Tab>
-                <Tabs.Tab
-                  value={DrawerTab.Activity}
-                  rightSection={
-                    events.length === 0 ? null : (
-                      <Text span size="xs" c="dimmed">
-                        {events.length}
-                      </Text>
-                    )
-                  }
-                >
+                <Tabs.Tab value={DrawerTab.Files} rightSection={tabCount(files)}>
+                  Files
+                </Tabs.Tab>
+                <Tabs.Tab value={DrawerTab.Activity} rightSection={tabCount(events.length)}>
                   Activity
                 </Tabs.Tab>
               </Tabs.List>
@@ -406,13 +411,23 @@ export function TaskDrawer({
         />
       ) : tab === DrawerTab.Chat ? (
         <TaskChat task={task} run={run} chat={chat} actions={actions} suggested={suggested} />
-      ) : (
+      ) : tab === DrawerTab.Files ? null : (
         <TaskActivity
           events={events}
           hasMore={activity.hasMore}
           loadingMore={activity.loadingMore}
           onMore={activity.loadMore}
           error={(activity.error ?? activity.moreError)?.message ?? null}
+        />
+      )}
+      {/* Over every tab but Chat, whose box takes a paste of its own: a file dropped on the Brief lands here too. */}
+      {editing || tab === DrawerTab.Chat ? null : (
+        <TaskFiles
+          taskId={task.id}
+          shown={tab === DrawerTab.Files}
+          onGiven={() => {
+            setTab(DrawerTab.Files);
+          }}
         />
       )}
       {actions.dialog}
@@ -448,6 +463,14 @@ export function TaskDrawer({
     </SurfaceDrawer>
   );
 }
+
+/** How many a tab holds, beside its name; nothing when it holds none. */
+const tabCount = (count: number): ReactNode =>
+  count === 0 ? null : (
+    <Text span size="xs" c="dimmed">
+      {count}
+    </Text>
+  );
 
 /** Where the task's card sits on the Board, with the mark and color its card wears. */
 function TaskPlace({

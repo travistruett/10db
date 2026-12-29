@@ -356,15 +356,17 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   const otherDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(otherDrawer.getByRole('button', { name: /^Linear/ })).toContainText('Not linked');
   // A file handed to the task from its drawer is kept: its chip names it. A file holding a key is refused in
-  // the daemon's words and leaves no chip. With no file yet its line has nothing to open, only the way to add one.
-  await expect(otherDrawer.getByRole('button', { name: 'Add Files' })).toBeVisible();
+  // the daemon's words and leaves no chip. A file given over the Brief turns the drawer to its Files.
   const attached = otherDrawer.getByRole('list', { name: 'Attached files' });
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'greeting-spec.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from('# Greeting spec\nSay hello first.\n'),
   });
-  await openBriefRow(otherDrawer, 'Files');
+  await expect(otherDrawer.getByRole('tab', { name: 'Files' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(attached.getByRole('button', { name: 'Remove greeting-spec.md' })).toBeVisible();
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'keys.env',
@@ -376,6 +378,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
     otherDrawer.getByText(/keys\.env looks like it holds a secret .* so 10db kept nothing/),
   ).toBeVisible();
   await expect(attached.getByRole('listitem')).toHaveCount(1);
+  await otherDrawer.getByRole('tab', { name: 'Brief' }).click();
   await openBriefRow(otherDrawer, 'Linear');
   await expect(otherDrawer.getByRole('button', { name: 'Find Issue' })).toBeVisible();
   await expect(otherDrawer.getByRole('button', { name: 'Link', exact: true })).toBeDisabled();

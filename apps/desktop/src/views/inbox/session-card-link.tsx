@@ -35,7 +35,8 @@ export function SessionSource({ chat }: { readonly chat: ChatDto }) {
 }
 
 /**
- * The task a card's lane works on, for a card a task's run raised: Open Session then opens the task's tab.
+ * The task a card's lane works on, for a card a task's run raised: Open Session then opens the session
+ * the task came from.
  * A card that names no workstream has none.
  */
 export function useTaskOfCard(item: InboxItemDto): TaskId | null {

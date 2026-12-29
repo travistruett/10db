@@ -3,7 +3,9 @@ import { useElementSize } from '@mantine/hooks';
 import { useEffect, useEffectEvent, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useFrameSlots } from './frame-slots';
+import { EdgeShadows } from './scroll-edges';
 import classes from './surface-drawer.module.css';
+import { useHiddenEdges } from './use-hidden-edges';
 
 /** The drawer's smallest and largest width, and the share of the surface it takes between them. */
 const MIN_PX = 480;
@@ -68,6 +70,7 @@ export function SurfaceDrawer({
   const { drawerHost } = useFrameSlots();
   const { ref: layerRef, width } = useElementSize();
   const drawer = useRef<HTMLElement | null>(null);
+  const { ref: bodyRef, edges, onScroll } = useHiddenEdges();
 
   // Focus moves in, so Esc works at once, and goes back to where it was when the drawer closes.
   useEffect(() => {
@@ -169,8 +172,16 @@ export function SurfaceDrawer({
           <CloseButton aria-label={closeLabel} onClick={onClose} />
         </div>
         {pinned === undefined ? null : <div className={classes['pinned']}>{pinned}</div>}
-        <div className={classes['body']} data-fill={fill ? '' : undefined}>
-          {children}
+        <div className={classes['scroll']}>
+          <div
+            ref={bodyRef}
+            onScroll={onScroll}
+            className={classes['body']}
+            data-fill={fill ? '' : undefined}
+          >
+            {children}
+          </div>
+          {fill ? null : <EdgeShadows edges={edges} />}
         </div>
         {footer === undefined ? null : <div className={classes['footer']}>{footer}</div>}
       </aside>

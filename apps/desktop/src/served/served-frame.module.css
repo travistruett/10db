@@ -102,7 +102,9 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* Its own stacking context, so nothing in a view rises over a drawer opened on it. */
 .main {
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   display: flex;

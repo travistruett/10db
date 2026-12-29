@@ -15,7 +15,6 @@ import { useShapeOf, useShapeView } from '../../daemon/shape-queries';
 import { useShipTogether } from '../../daemon/ship-together-queries';
 import { workstreamSkipsQuery } from '../../daemon/skip-queries';
 import { useTaskPreview } from '../../daemon/task-preview-queries';
-import { useTaskSession } from '../../daemon/task-session-queries';
 import { useWatchpointHits } from '../../daemon/watchpoint-queries';
 import { previewTaskOf } from './use-try-it';
 
@@ -58,7 +57,6 @@ export function useBriefRead(
     shape,
     useShapeView(shape.data?.shapeId ?? null),
     useTaskPlanContext(task.id),
-    useTaskSession(task.id),
   ];
   const read = reads.every(answered);
   const [drawn, setDrawn] = useState(read);
