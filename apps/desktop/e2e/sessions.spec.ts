@@ -101,7 +101,9 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText('pnpm exec vitest run login.test.ts')).toBeVisible();
   // The turn has ended and the subagent still runs, which the session's row says. Open reads its steps
   // beside the conversation and Close goes back; Stop ends it from there.
-  await expect(sessionRow(page, /Login fails after sleep/)).toContainText('subagent');
+  await expect(sessionRow(page, /Login fails after sleep/)).toHaveAccessibleName(
+    /a subagent is running/,
+  );
   const openSubagent = page.getByRole('button', {
     name: 'Open subagent: Find where the token expires',
   });
