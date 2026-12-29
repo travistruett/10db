@@ -27,7 +27,8 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   About This Goal, Done When, the QA checklist and More: `BriefRow` lines, the window of changes (`goal-since.tsx`) among
   them. A run with an open Inbox card stands as its question, never also as a stop.
 - Rows come from `factory/task-rows.ts` (`taskRows`), which gives each its `group`, the Board card's name and its
-  line (`cardLine`); the list groups by it and the bar counts it, so the two never disagree.
+  line (`cardLine`); the list is ordered by it and the bar counts it, so the two never disagree. The groups draw no
+  headings; each is a `list` named for a screen reader, and Merged folds while other work is open.
 - `qa-checklist.tsx` (`QaChecklist`, props `projectId` and `goalId: GoalId | null`) is the steps only the builder can try, read with
   `useQaChecklist` (`GET /projects/:projectId/qa-checklist?goalId=`, `daemon/qa-checklist-queries.ts`) and ticked with
   `useSetQaChecklistItemDone` (`PATCH /qa-checklist/:itemId`, which invalidates the list; the tick appends no event). Each step is a
