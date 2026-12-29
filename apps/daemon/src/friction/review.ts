@@ -53,7 +53,7 @@ const FrictionChoice = { File: 'File to Icebox', NotNow: 'Not Now' } as const;
 const foldKey = (projectId: ProjectId): string => `friction:${projectId}`;
 
 /** One question to the project's own account with no tool; declined while the account can't take one. */
-export type FrictionQuestion =
+type FrictionQuestion =
   | {
       readonly kind: 'ready';
       readonly ask: (

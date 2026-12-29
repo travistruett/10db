@@ -1,2 +1,2 @@
 export { noteFriction, recordToolFriction } from './record';
-export { applyFrictionAnswer, reviewFriction, type FrictionQuestion } from './review';
+export { applyFrictionAnswer, reviewFriction } from './review';
