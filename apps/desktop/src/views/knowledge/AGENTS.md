@@ -7,7 +7,7 @@
   places as a `TreeSelect`. It holds All Principles (or All Decisions), Whole Project (the records that name no part,
   left out until some record names one, since the two rows would hold the same), the repository's parts and, when a
   record names a path that is gone, No Longer There. A part counts the records that name it, hold it or are in it, of the tab shown; a part that at least a tenth of
-  the recent changes touched and no record names says "none" in yellow. At a part the lists show the same records, and
+  the recent changes touched and no record names says "None" in yellow. At a part the lists show the same records, and
   under Current a line says how many more are for the whole project, since those reach work there too: under the rows,
   or in the empty list's own words.
 - Below its parts the tree opens to every folder and file, read as each is opened (`use-below-parts.ts`, over

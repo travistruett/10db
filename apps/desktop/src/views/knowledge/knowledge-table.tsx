@@ -1,5 +1,5 @@
 import type { PrincipleKind } from '@10db/contracts';
-import { Alert, Badge, Box, Group, Text, UnstyledButton } from '@mantine/core';
+import { Alert, Badge, Box, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import {
   useDataTableColumns,
   type DataTableColumn,
@@ -87,6 +87,7 @@ export function KnowledgeTable<T>({
   onSort = () => undefined,
   paging,
   empty,
+  emptyAlso = null,
   loading = null,
   failure = null,
   flush = false,
@@ -103,6 +104,8 @@ export function KnowledgeTable<T>({
   /** The page shown, the daemon's or the list's own; without one the table lists every record it is given. */
   readonly paging?: TablePage;
   readonly empty: ReactNode;
+  /** A second line under `empty`, set apart from it. */
+  readonly emptyAlso?: ReactNode;
   /** What assistive tech hears while the list has nothing to show yet, such as "Loading decisions". */
   readonly loading?: string | null;
   /** Why the list could not be read, which stands in for its rows. */
@@ -165,9 +168,12 @@ export function KnowledgeTable<T>({
             {failure.message}
           </Alert>
         ) : loading === null ? (
-          <Text c="dimmed" size="sm" ta="center" maw={420}>
-            {empty}
-          </Text>
+          <Stack gap="xs" ta="center" maw={420}>
+            <Text c="dimmed" size="sm">
+              {empty}
+            </Text>
+            {emptyAlso}
+          </Stack>
         ) : (
           <Box
             w="100%"

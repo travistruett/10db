@@ -159,20 +159,16 @@ export function PrincipleList({
         sort={sort ?? BY_KIND}
         onSort={setSort}
         paging={{ ...paging, total: answer?.total ?? 0, page: answer?.page ?? paging.page }}
-        empty={
-          <>
-            {emptyText(
-              principles.data,
-              'principles',
-              emptyAtPlace('principles', controls) ??
-                (past
-                  ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
-                  : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.'),
-              kinds.length > 0,
-            )}
-            {controls.also}
-          </>
-        }
+        empty={emptyText(
+          principles.data,
+          'principles',
+          emptyAtPlace('principles', controls) ??
+            (past
+              ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
+              : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.'),
+          kinds.length > 0,
+        )}
+        emptyAlso={controls.also}
       />
     </ListStates>
   );
