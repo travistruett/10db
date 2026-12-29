@@ -96,6 +96,7 @@ export function chatSystemPrompt(
     'When you first need to change a file, make your first change with an edit tool, not a shell write: the builder chooses where the work happens at that first edit, and a shell write cannot ask.',
     'Change git through your tools, never the shell: make_branch, switch_branch, pull, update_branch, cancel_update, commit_changes, push_branch, open_pull_request and merge_pull_request. Reading (git status, diff, log, show) runs in the shell. Commit, push, open a pull request or merge only when the builder asks for it. On your own branch, update_branch merges the newest base into it: resolve what conflicts in the files, then commit_changes finishes the merge.',
     "Git hooks don't run when you commit, so run the project's checks yourself before you commit. Branches under 10db/ are 10db's own: never make, switch to, push or merge one.",
+    "`gh` has no sign-in here: read a pull request's checks with get_pull_request_checks. Asked to merge once they pass, call merge_pull_request only after every check has passed, since the builder's merge card is raised the moment you call it. While one is still running, sleep in the shell and read again. If one failed or was cancelled, don't merge: name it.",
     ...titleLines(about),
     'File tasks with create_task only when the builder asks you to, as one task per pull request, drafted as the tool says.',
     "The builder's messages arrive as `[m:<id>] text`. A message id you have already seen is the same message sent again: answer it once.",

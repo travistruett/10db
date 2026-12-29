@@ -59,6 +59,8 @@ export const ChatToolName = {
   /** New Topic's draft tools: served only to the chat linked to the draft. */
   ...TopicDraftToolName,
   ...ChatGitToolName,
+  /** Reads a pull request's checks for the session, whose sandbox has no GitHub sign-in. It changes nothing. */
+  GetPullRequestChecks: 'get_pull_request_checks',
   /** Drafts the brief of a second opinion for the builder to edit and ask; it sends nothing. */
   DraftSecondOpinion: 'draft_second_opinion',
 } as const;
@@ -197,6 +199,14 @@ export const ChatToolInputs = {
     base: z.string().min(1).max(200).optional(),
   }),
   [ChatToolName.MergePullRequest]: z.object({ number: z.number().int().positive() }),
+  [ChatToolName.GetPullRequestChecks]: z.object({
+    number: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("Leave it out for the pull request of this session's branch."),
+  }),
   [ChatToolName.DraftSecondOpinion]: DraftSecondOpinionInput,
 } as const satisfies Record<ChatToolName, z.ZodType>;
 

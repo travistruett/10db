@@ -269,6 +269,14 @@ export interface Gh {
     call: GhCall,
   ): Promise<RequiredChecks>;
   /**
+   * Every check of the pull request, required or not, read and sorted as `prRequiredChecks` reads the
+   * required ones: `none` when GitHub reports no check on its head.
+   */
+  prChecks(
+    input: { readonly repo: string; readonly url: string },
+    call: GhCall,
+  ): Promise<RequiredChecks>;
+  /**
    * The state, required checks and queue place of pull requests of one repository, by URL, read in one
    * query. Throws a GhError when the query itself fails; a pull request GitHub answers with an error
    * of its own carries it.
@@ -963,6 +971,7 @@ function failure(args: readonly string[], out: GhOutput): GhError {
  * 15). The list decides either way.
  */
 const CHECKS_EXITS = new Set([0, 1, 8]);
+const CHECK_FIELDS = 'name,state,bucket,link,workflow,description,startedAt,completedAt';
 /**
  * gh's two messages of none, matched against the whole of stderr. "no checks reported on the '<branch>'
  * branch" comes when the head commit has no checks at all, which gh says before it filters to
@@ -1482,16 +1491,11 @@ export function createGh(
       });
     },
     async prRequiredChecks({ repo, url }, call) {
-      const args = [
-        'pr',
-        'checks',
-        url,
-        '-R',
-        repo,
-        '--required',
-        '--json',
-        'name,state,bucket,link,workflow,description,startedAt,completedAt',
-      ];
+      const args = ['pr', 'checks', url, '-R', repo, '--required', '--json', CHECK_FIELDS];
+      return parseRequiredChecks(args, await exec(args, call));
+    },
+    async prChecks({ repo, url }, call) {
+      const args = ['pr', 'checks', url, '-R', repo, '--json', CHECK_FIELDS];
       return parseRequiredChecks(args, await exec(args, call));
     },
     async jobLog({ repo, jobId }, call) {
