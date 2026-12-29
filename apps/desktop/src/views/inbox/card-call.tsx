@@ -15,16 +15,19 @@ export function CardCall({ item }: { readonly item: InboxItemDto }) {
   const drawn = cardCallOf(item);
   if (drawn === null || item.body === '') return null;
   return (
-    <ShowAllFold maxHeight={CALL_FOLD_PX}>
-      <Box style={{ overflowWrap: 'anywhere' }}>
-        {drawn === CardCallBody.Markdown ? (
-          <Markdown text={item.body} spellOutAddresses />
-        ) : (
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-            {item.body}
-          </Text>
-        )}
-      </Box>
-    </ShowAllFold>
+    // Opened, a long body scrolls in its own box, so the answers stay on screen.
+    <Box style={{ maxHeight: '30dvh', overflowY: 'auto', flexShrink: 0 }}>
+      <ShowAllFold maxHeight={CALL_FOLD_PX}>
+        <Box style={{ overflowWrap: 'anywhere' }}>
+          {drawn === CardCallBody.Markdown ? (
+            <Markdown text={item.body} spellOutAddresses />
+          ) : (
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+              {item.body}
+            </Text>
+          )}
+        </Box>
+      </ShowAllFold>
+    </Box>
   );
 }

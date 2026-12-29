@@ -4,18 +4,7 @@ import {
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
-import {
-  Box,
-  Button,
-  Divider,
-  Group,
-  Kbd,
-  Paper,
-  Stack,
-  Text,
-  TextInput,
-  Tooltip,
-} from '@mantine/core';
+import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
@@ -135,12 +124,7 @@ export function AskCard({
           ) : null}
         </Group>
         {call === null ? null : <CommandBlock command={call} />}
-        {saysCall && item.body !== '' ? (
-          // Opened, a long body scrolls in its own box, so the answers never leave the screen.
-          <Box style={{ maxHeight: '40dvh', overflowY: 'auto' }}>
-            <CardCall item={item} />
-          </Box>
-        ) : null}
+        {saysCall ? <CardCall item={item} /> : null}
         {hasReasonRows(item) ? (
           <CardReasonRows item={item} />
         ) : saysCall || rest === '' ? null : (
