@@ -1,6 +1,7 @@
 import {
   BUILDER_TOOL_DESCRIPTIONS,
   ChatToolName,
+  NOTE_FRICTION_DESCRIPTION,
   TOPIC_DRAFT_TOOL_DESCRIPTIONS,
   type ChatId,
   type ConversationId,
@@ -85,6 +86,7 @@ export const CHAT_TOOL_DESCRIPTIONS: Readonly<Record<ChatToolName, string>> = Ob
         name,
         'Name this session in at most 28 characters, in sentence case, with no trailing period. Call it once, after your first reply.',
       ];
+    if (name === ChatToolName.NoteFriction) return [name, NOTE_FRICTION_DESCRIPTION];
     if (name === ChatToolName.GetTask)
       return [
         name,

@@ -1,1 +1,1 @@
-export { fileDefect } from './file-defect';
+export { fileDefect, tenDbProject } from './file-defect';

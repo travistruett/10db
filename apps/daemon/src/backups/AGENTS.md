@@ -35,3 +35,5 @@
   A copy keeps the freed pages (SQLite's backup copies every page), so the copies stop growing but do not shrink.
 - The nightly run also removes the Icebox tasks 10db filed that nobody touched (`retireUntouchedFiled`, `inbox/`),
   after the copy, so the night's backup always holds what it removes.
+- It also starts the friction log's batch review (`reviewFriction`, `friction/`) and does not wait for it: that
+  asks each project's account a question, and a slow one must not hold the off-Mac copy.

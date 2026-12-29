@@ -46,6 +46,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/area-overlaps',
   '/projects/:projectId/hazard-assessment',
   '/projects/:projectId/small-proposal-limit',
+  '/projects/:projectId/friction-log',
   '/projects/:projectId/routing-rules',
   '/projects/:projectId/auto-ceiling',
   '/projects/:projectId/candidates',

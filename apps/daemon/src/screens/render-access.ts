@@ -187,6 +187,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/area-overlaps': 'No screen draws a setting.',
   '/projects/:projectId/hazard-assessment': 'No screen draws a setting.',
   '/projects/:projectId/small-proposal-limit': 'No screen draws a setting.',
+  '/projects/:projectId/friction-log': 'No screen draws a setting.',
   '/projects/:projectId/routing-rules': 'No screen draws a setting.',
   '/projects/:projectId/auto-ceiling': 'No screen draws a setting.',
   '/projects/:projectId/precedents': 'No screen draws a setting.',

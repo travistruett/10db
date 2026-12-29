@@ -118,6 +118,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"people","kind":"card","label":"When Someone Hasn't Answered","description":"Hours are real time: a timer due while the Mac sleeps fires on wake."},
   {"section":"people","kind":"row","label":"Bring It Back to You After","description":"The question returns to your Inbox."},
   {"section":"people","kind":"row","label":"Remind Them After","description":"One reminder in their thread; off never nudges."},
+  {"section":"planning","kind":"row","label":"Log 10db Friction","description":"Notes what got in a session's way and proposes fixes."},
   {"section":"planning","kind":"row","label":"One-Way Paths","description":"Files that make Plan write a spec before Convert."},
   {"section":"planning","kind":"row","label":"Send Brainstorm Messages to Fast Models","description":"Sends brainstorm messages, not code, to a fast model."},
   {"section":"planning","kind":"row","label":"Size Limit for Small Proposals","description":"The longest proposal filed to the Icebox without a card."},

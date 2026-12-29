@@ -196,6 +196,18 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await claude.fill('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(unsaved).toHaveCount(0);
+
+  // Planning holds the switch for 10db's friction log, on until the builder turns it off.
+  await page.goto('/settings/planning');
+  const friction = page.getByRole('switch', { name: 'Log 10db Friction' });
+  await expect(friction).toBeChecked();
+  await friction.uncheck({ force: true });
+  const savedFriction = await recordSaved(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await savedFriction();
+  await page.reload();
+  await expect(friction).toBeEnabled();
+  await expect(friction).not.toBeChecked();
 });
 
 const Held = z.array(

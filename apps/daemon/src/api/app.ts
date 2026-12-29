@@ -154,6 +154,7 @@ import {
   PassOpenRequest,
   PassTurnId,
   SmallProposalLimitDto,
+  FrictionLogDto,
   SCREEN_READ_HEADER,
   type ScreenClaimInput,
   ScreenImageInput,
@@ -1154,6 +1155,20 @@ export function createApp(deps: ApiDeps) {
       (c) =>
         c.json(
           deps.services.setSmallProposalLimit(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
+        ),
+    )
+    .get('/projects/:projectId/friction-log', (c) =>
+      c.json(deps.services.getFrictionLog(ProjectId.parse(c.req.param('projectId')))),
+    )
+    .put(
+      '/projects/:projectId/friction-log',
+      validator('json', (value): FrictionLogDto => FrictionLogDto.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.setFrictionLog(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
           ),

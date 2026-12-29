@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BuilderToolInputs, BuilderToolName } from './builder-mcp-tools';
 import { refuseProcessOnly } from './criterion-class';
+import { FrictionNoteInput } from './friction';
 import { InboxAnswer, RetryInput, TaskPatchFields } from './entities';
 import { InboxItemId, ResearchFindingId, ResearchRunId, TaskId } from './ids';
 import { TaskLanding } from './landing';
@@ -27,6 +28,8 @@ export const ChatGitToolName = {
 export const ChatToolName = {
   ...BuilderToolName,
   SetTitle: 'set_title',
+  /** Logs what got in the agent's way, for 10db's batch review. */
+  NoteFriction: 'note_friction',
   /** Stops a task's run. */
   CancelRun: 'cancel_run',
   /** Ends a task whose latest run failed. */
@@ -149,6 +152,7 @@ export const ChatToolInputs = {
   [ChatToolName.WithdrawKnowledge]: BuilderToolInputs.withdraw_knowledge,
   [ChatToolName.ListProposals]: BuilderToolInputs.list_proposals.omit({ projectId: true }),
   [ChatToolName.SetTitle]: z.object({ title: z.string().trim().min(1).max(80) }),
+  [ChatToolName.NoteFriction]: FrictionNoteInput,
   [ChatToolName.CancelRun]: z.object({ taskId: TaskId }),
   [ChatToolName.CloseTask]: z.object({ taskId: TaskId }),
   [ChatToolName.HoldTask]: z.object({ taskId: TaskId }),

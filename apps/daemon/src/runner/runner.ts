@@ -415,6 +415,7 @@ import {
   type MigrationsBase,
 } from '../delivery';
 import { createLiveFrames, type LiveFrames, type StateStore } from '../events';
+import { recordToolFriction } from '../friction';
 import { guardrailHits } from '../guardrails';
 import { readCommitted, readComposeServices } from '../folders';
 import {
@@ -6807,6 +6808,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             log.debug(streamEventLogFields(event), 'session stream event');
             items?.recorder.record(event);
             writes.call(event.call);
+            recordToolFriction(
+              { state: opts.state, logger: log },
+              project.id,
+              session.id,
+              event.call,
+            );
             // Here, in the stream's order, so an edit after the commit shows its file is the run's again.
             if (isFinishedCommit(event.call)) takeCommits(id, writes);
             // A call shown while its input streamed is not yet the call: its use is the first sighting.
