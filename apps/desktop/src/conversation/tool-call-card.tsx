@@ -78,7 +78,7 @@ function Body({
                   nested={[]}
                   peek
                   // A nested subagent's calls are its siblings here, all under the outermost one.
-                  callCount={nested.filter((n) => n.call.parentId === child.id).length}
+                  callCount={nested.filter((n) => n.call.parentId === child.call.id).length}
                   {...(loadFull === undefined ? {} : { loadFull })}
                   {...(onAllow === undefined ? {} : { onAllow })}
                 />

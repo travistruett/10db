@@ -50,9 +50,12 @@ function foldOf(entry: ToolEntry): Fold | null {
 export function conversationRows(
   entries: readonly ConversationEntry[],
 ): readonly ConversationRow[] {
+  // A call names its parent by the parent call's id, never by the id of the entry that draws it.
   const parentOf = new Map(
     entries.flatMap((e) =>
-      e.kind === 'tool' && e.call.kind === 'subagent' ? [[e.id, e.call.parentId] as const] : [],
+      e.kind === 'tool' && e.call.kind === 'subagent'
+        ? [[e.call.id, e.call.parentId] as const]
+        : [],
     ),
   );
   /** The top-level subagent `id` sits under, following parents; a cycle stops at its first repeat. */
@@ -71,7 +74,7 @@ export function conversationRows(
   for (const entry of entries) {
     const parent = entry.kind === 'tool' ? entry.call.parentId : null;
     const root = parent !== null && parentOf.has(parent) ? rootOf(parent) : null;
-    if (entry.kind === 'tool' && root !== null && root !== entry.id) {
+    if (entry.kind === 'tool' && root !== null && root !== entry.call.id) {
       const children = nested.get(root) ?? [];
       children.push(entry);
       nested.set(root, children);
@@ -103,7 +106,7 @@ export function conversationRows(
     close();
     rows.push(
       entry.kind === 'tool'
-        ? { kind: 'tool', entry, nested: nested.get(entry.id) ?? [] }
+        ? { kind: 'tool', entry, nested: nested.get(entry.call.id) ?? [] }
         : { kind: 'entry', entry },
     );
   }
