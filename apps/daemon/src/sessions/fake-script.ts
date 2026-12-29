@@ -104,6 +104,8 @@ export const FakeStep = z.discriminatedUnion('do', [
           description: z.string(),
           kind: z.string().optional(),
           agent: z.string().optional(),
+          /** Moved there by 10db so a message was read. */
+          moved: z.literal(true).optional(),
         }),
       ]),
     ),

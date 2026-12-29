@@ -271,6 +271,28 @@ describe('runner', () => {
       expect(engine.adapter.sent.map((m) => m.text)).not.toContain(BACKGROUND_DONE_NUDGE);
     });
 
+    it('waits for a command moved to the background for a message, though everything is committed', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          [
+            write('src/api/a.txt'),
+            commit('op-bg-005', ['src/api/a.txt']),
+            { do: 'background', tasks: [{ description: rehearsal, moved: true }] },
+            turn,
+            { do: 'background', tasks: [] },
+            { do: 'await_message', contains: BACKGROUND_DONE_NUDGE },
+            turn,
+          ],
+        ],
+      });
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(ws(workstream.id)).toMatchObject({ state: 'DONE' });
+      expect(engine.adapter.sent.map((m) => m.text)).toContain(BACKGROUND_DONE_NUDGE);
+    });
+
     it('fails the step naming the command when it never finishes, instead of sending the step back for uncommitted changes', async () => {
       const logs = captureLogs();
       engine = await createTestEngine(

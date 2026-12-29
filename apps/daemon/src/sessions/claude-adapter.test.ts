@@ -5,14 +5,17 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
 import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbox';
 import { createClaudeAdapter } from './claude-adapter';
 import type { ConnectorDirectory } from './claude-connectors';
+import { MID_TURN_GRACE_MS } from './claude-mid-turn';
 import type { QueryFn } from './claude-session';
 import {
   initMessage,
@@ -40,6 +43,8 @@ function fakeQuery(
   query: QueryFn;
   inputs: SDKUserMessage[];
   registered: string[];
+  /** The tool use of each call the session moved to the background. */
+  backgrounded: (string | undefined)[];
   /** The options of each query, as Claude Code got them. */
   options: Parameters<QueryFn>[0]['options'][];
   /** How many prompts had gone in when each read of the plan's meter came. */
@@ -47,6 +52,7 @@ function fakeQuery(
 } {
   const inputs: SDKUserMessage[] = [];
   const registered: string[] = [];
+  const backgrounded: (string | undefined)[] = [];
   const planReadsAt: number[] = [];
   const asked: Parameters<QueryFn>[0]['options'][] = [];
   const query: QueryFn = ({ prompt, options }) => {
@@ -93,13 +99,17 @@ function fakeQuery(
       getContextUsage: () =>
         Promise.resolve({ totalTokens: 30_000, maxTokens: 200_000, percentage: 15 }),
       getSettings: () => Promise.resolve(loadedSettings),
+      backgroundTasks: (toolUseId?: string) => {
+        backgrounded.push(toolUseId);
+        return Promise.resolve(true);
+      },
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => {
         planReadsAt.push(inputs.length);
         return Promise.resolve(planUsage);
       },
     }) as unknown as Query;
   };
-  return { query, inputs, registered, options: asked, planReadsAt };
+  return { query, inputs, registered, backgrounded, options: asked, planReadsAt };
 }
 
 /** Drains the session until `done` or for 5 s, then stops it; returns every event it sent. */
@@ -464,6 +474,62 @@ describe("the plan's usage meter", () => {
     expect(keyed.fake.planReadsAt).toEqual([]);
     expect(keyed.events).toContain('turn_complete');
     expect(keyed.events).not.toContain('plan_usage');
+  });
+});
+
+describe('a message sent while a command runs', () => {
+  it('moves the command to the background once the message has waited, never one outside the sandbox', async () => {
+    const clock = new ManualClock();
+    const fake = fakeQuery([initMessage('ANTHROPIC_API_KEY')], {
+      apiProvider: 'firstParty',
+      apiKeySource: 'ANTHROPIC_API_KEY',
+    });
+    const session = createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query: fake.query,
+      allowUnsandboxed: true,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+      clock,
+    }).open(keyedSpec());
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const deadline = Date.now() + 5_000;
+    while (!events.some((e) => e.type === 'started') && Date.now() < deadline)
+      await new Promise((resolve) => setImmediate(resolve));
+    const runs = async (id: string, input: Record<string, unknown>): Promise<void> => {
+      const call = {
+        hook_event_name: 'PreToolUse',
+        session_id: PROVIDER_SESSION,
+        transcript_path: '/transcript.jsonl',
+        cwd: '/repo',
+        tool_name: 'Bash',
+        tool_input: input,
+        tool_use_id: id,
+      } as const;
+      for (const { hooks } of fake.options[0]?.hooks?.PreToolUse ?? [])
+        for (const hook of hooks) await hook(call, id, { signal: new AbortController().signal });
+    };
+    await runs('toolu_tests', { command: 'pnpm test' });
+    await runs('toolu_outside', { command: 'gh pr view', dangerouslyDisableSandbox: true });
+
+    // 10db's own nudge carries no uuid: nobody waits for it, so the command is left as it is.
+    session.send('Wrap up soon.');
+    clock.advance(20_000);
+    expect(fake.backgrounded).toEqual([]);
+
+    session.send('Are you there?', [], randomUUID());
+    clock.advance(MID_TURN_GRACE_MS - 1);
+    expect(fake.backgrounded).toEqual([]);
+    clock.advance(1);
+    expect(fake.backgrounded).toEqual(['toolu_tests']);
+
+    await session.stop();
+    await drained;
   });
 });
 
