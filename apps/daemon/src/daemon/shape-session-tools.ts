@@ -431,6 +431,7 @@ export function createShapePreparer(
           : {}),
         ...(input.unsandboxedAsk === undefined ? {} : { allowUnsandboxedCommands: true }),
         ...(input.planFiles === undefined ? {} : { planFiles: input.planFiles }),
+        ...(input.notes === undefined ? {} : { notes: input.notes }),
         // The agent that runs the session, and a ChatGPT session's temp root, as its lane's would be.
         provider: input.harness,
         ...(HARNESS_TRAITS[input.harness].ownTempRoot ? { tempRoot: deps.codexLaneTempRoot } : {}),

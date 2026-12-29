@@ -294,6 +294,12 @@ export interface LaneSessionInput {
    */
   readonly planFiles?: string;
   /**
+   * The folder the project names for its notes, as a real path `checkNotesFolder` passed: its commands read and
+   * write it, a read-only session's too, but never a `.git` at its top, whose hooks would run outside the
+   * sandbox. Only a chat's session gets one.
+   */
+  readonly notes?: string;
+  /**
    * The builder's skills and plugins and the project's cleaned definitions to bring along. Each real
    * path is judged before it opens read-only to the session; none is given to the gate or a repo server.
    */
@@ -507,20 +513,25 @@ function secretReadRules(path: string): string[] {
 /**
  * How a session's setup is judged, from the project's access. `moreNeeds` are paths the session reads
  * beyond its checkout, worktree root, git common dir, stored Reads and toolchain: a lane-writable folder
- * in a skill root that is, holds or lies in one is never denied whole.
+ * in a skill root that is, holds or lies in one is never denied whole. `notesFolders` are lane-writable
+ * ground: a chat's session writes them, so no setup opens from one.
  */
 function setupJudge(
   home: string,
   access: ProjectAccess,
-  worktreeRoot: string,
+  { worktreeRoot, notesFolders }: Pick<LaneSandboxDeps, 'worktreeRoot' | 'notesFolders'>,
   moreNeeds: readonly string[] = [],
 ): SetupJudge {
+  const notes = notesFolders?.() ?? [];
   const ctx = {
     home: realPathOr(home),
     protectedReads: access.protectedReads,
     secretFiles: [...access.checkoutSecrets, ...access.toolchain.secretFiles],
     sandboxRoots: access.sandboxRoots,
-    laneWritable: [...access.writableRoots, worktreeRoot, realPathOr(worktreeRoot)],
+    laneWritable: [
+      ...access.writableRoots,
+      ...[worktreeRoot, ...notes].flatMap((path) => [path, realPathOr(path)]),
+    ],
   };
   const needs = [
     access.checkout,
@@ -609,11 +620,12 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           setupDir = createSetupDir(
             filesRoot,
             input.setup,
-            setupJudge(deps.home, { ...access, sandboxRoots }, deps.worktreeRoot, [
+            setupJudge(deps.home, { ...access, sandboxRoots }, deps, [
               ...(input.openReads === undefined
                 ? []
                 : [...input.checkouts, input.project.repoPath]),
               ...(input.planFiles === undefined ? [] : [input.planFiles]),
+              ...(input.notes === undefined ? [] : [input.notes]),
               ...(input.taskFiles === undefined ? [] : [input.taskFiles]),
             ]),
             deps.home,
@@ -629,6 +641,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
         // later lands inside what the warm session already has.
         const planReads =
           input.planFiles !== undefined && existsSync(input.planFiles) ? [input.planFiles] : [];
+        const notes = input.notes === undefined ? [] : [input.notes];
         // Outside every lane-writable dir: it names the processes to stop after a daemon restart.
         // Named for this daemon, so a later one leaves it alone while this one runs, and held, so
         // this one's sweep does too until the session is gone.
@@ -807,10 +820,10 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           // A linked worktree's common dir is read for the git a lane runs, never written.
           // The env file is read to set up each command's shell, in case that happens in the sandbox;
           // the files root lies in no protected read, so the grant stays.
-          extraReads: [envFile, ...access.gitReads, ...(docker?.reads ?? [])],
-          // Claude Code opens the checkout for writing itself; Docker's builder state is the only
-          // other write.
-          extraWrites: docker?.writes ?? [],
+          extraReads: [envFile, ...access.gitReads, ...(docker?.reads ?? []), ...notes],
+          // Claude Code opens the checkout for writing itself; Docker's builder state and the project's
+          // notes folder are the only other writes.
+          extraWrites: [...(docker?.writes ?? []), ...notes],
           // Claude Code would otherwise open the checkout's git state with the checkout, and a
           // project nested in it.
           denyWrites: [
@@ -818,6 +831,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
             ...access.gitState,
             ...access.otherCheckouts,
             ...access.pinnedTools,
+            ...notes.map((folder) => join(folder, '.git')),
           ],
           sandboxRoots,
           ownFiles: [envFile, ...(ownSetupDir === undefined ? [] : [ownSetupDir])],
@@ -861,6 +875,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
                 grants: [
                   ...readList,
                   ...planReads,
+                  ...notes,
                   ...(found.reads.scope === OpenReadsScope.Machine ? toolchain.reads : []),
                 ],
                 regions: [...protectedList, ...sandboxRoots, ...found.reads.closedRegions],
@@ -902,7 +917,12 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
         // folder among it, is left to the guard and the file tools' judge, which refuse it.
         const pictures =
           input.taskFiles !== undefined && existsSync(input.taskFiles) ? input.taskFiles : null;
-        const openInside = [...(pictures === null ? [] : [pictures]), ...setupReads, ...planReads];
+        const openInside = [
+          ...(pictures === null ? [] : [pictures]),
+          ...setupReads,
+          ...planReads,
+          ...notes,
+        ];
         // An open chat's file tools keep its closed regions, credential stores and secret files closed
         // too, for the Grep inside a checkout; a stored Read rule's folder opens in a region as a setup read
         // does. No name glob rule is added: it would close `.env.example` to the Read tool.
@@ -1021,8 +1041,8 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
             own: tmpDir,
           },
           worktreeRoot: deps.worktreeRoot,
-          // The plan's folder is read as the setup's folders are: a command that reads it settles read-only.
-          setupReads: [...setupReads, ...planReads],
+          // The plan's and the notes folders are read as the setup's are: a command that reads one settles read-only.
+          setupReads: [...setupReads, ...planReads, ...notes],
           get providerSessionId() {
             return providerSessionId;
           },
@@ -1171,7 +1191,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
         setupDir = createSetupDir(
           input.filesRoot,
           input.setup,
-          setupJudge(deps.home, { ...access, sandboxRoots }, deps.worktreeRoot, [
+          setupJudge(deps.home, { ...access, sandboxRoots }, deps, [
             ...input.checkouts,
             input.project.repoPath,
           ]),
@@ -1251,11 +1271,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
         { ...deps, tmpRoot, laneWritableRoots: laneRoots },
         { project, env: {}, rules: [], configDirs: [], checkouts },
       );
-      const kept = keepSetup(
-        setupInput,
-        setupJudge(deps.home, access, deps.worktreeRoot),
-        deps.home,
-      );
+      const kept = keepSetup(setupInput, setupJudge(deps.home, access, deps), deps.home);
       return {
         loaded: {
           skills: kept.keptSkills.map((skill) => skill.name),

@@ -81,6 +81,8 @@ export interface ShapePrepareInput {
   readonly writes?: boolean;
   /** The plan's folder: open to the file tools, and a read-only kernel grant of exactly it. */
   readonly planFiles?: string;
+  /** The project's notes folder, which the session's commands may write; only a chat without Full access has one. */
+  readonly notes?: string;
   /**
    * The folder the session works in when it is not the project's checkout (a session's own worktree): the
    * sandbox roots there, and the checkout is denied to it.
