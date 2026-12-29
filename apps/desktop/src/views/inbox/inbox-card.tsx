@@ -587,7 +587,8 @@ export function InboxCard({
     </Radio.Group>
   ) : null;
   // On a phone a permission card's answers are held at the foot with Send Answer, on screen however long the
-  // call is; the card's text scrolls behind them.
+  // call is; the card's text scrolls behind them. A wider or shorter screen keeps them in the card's own column,
+  // which the bar's `margin-top: auto` would otherwise pull apart.
   const holdAnswers = !framed && narrow && item.kind === InboxKind.Permission;
 
   return (
