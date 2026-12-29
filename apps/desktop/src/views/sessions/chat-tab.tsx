@@ -35,7 +35,13 @@ import { focusAtEnd } from '../../conversation/focus-at-end';
 import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
-import { BackgroundTasks, BackgroundToggle } from '../../conversation/background-tasks';
+import {
+  BackgroundTasks,
+  BackgroundToggle,
+  RunningSubagents,
+} from '../../conversation/background-tasks';
+import { SubagentControlsProvider } from '../../conversation/subagent-controls';
+import { SubagentDrawer } from './subagent-drawer';
 import { streamingOf } from '../../conversation/live-items';
 import { latestTodos, TodoList } from '../../conversation/todo-list';
 import {
@@ -64,6 +70,7 @@ import {
   useSendNow,
   useStartFresh,
   useStopConversation,
+  useStopSubagent,
   useToolCallFull,
 } from '../../daemon/conversation-queries';
 import { useModels } from '../../daemon/model-queries';
@@ -216,6 +223,7 @@ export function ChatTab({
   const [draft, setDraft] = useSessionDraft(key);
   const send = useSendConversationMessage();
   const stop = useStopConversation();
+  const stopSubagent = useStopSubagent();
   const redo = useRedoConversation();
   const sendNow = useSendNow();
   const startFresh = useStartFresh();
@@ -464,6 +472,11 @@ export function ChatTab({
     changesChoice.set(chat.id, false);
     setChangesOpen(false);
   };
+  // The subagent open beside the conversation, by its call.
+  const [openSubagent, setOpenSubagent] = useState<string | null>(null);
+  const closeSubagent = (): void => {
+    setOpenSubagent(null);
+  };
   const quoteChange = (text: string): void => {
     setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
     setPage(SessionPage.Chat);
@@ -480,16 +493,21 @@ export function ChatTab({
       clearWhy();
       return;
     }
-    // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
-    // read as a layer that owns the key or as a Stop.
-    if (changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
+    // The subagent's and the Changes drawers are dialogs that are not modal: Esc closes one wherever focus
+    // is, before it can read as a layer that owns the key or as a Stop.
+    if (
+      (openSubagent !== null || changesOpen) &&
+      !event.defaultPrevented &&
+      !escapeHasOwner(event)
+    ) {
       const others = [...document.querySelectorAll('[role="dialog"]')].some(
         (d) => d.getAttribute('aria-modal') !== 'false',
       );
       const popup = document.querySelector('[role="menu"], [aria-expanded="true"][aria-haspopup]');
       if (!others && popup === null) {
         event.preventDefault();
-        closeChanges();
+        if (openSubagent === null) closeChanges();
+        else closeSubagent();
         return;
       }
     }
@@ -659,9 +677,34 @@ export function ChatTab({
   // What streams now, of the items not stored yet: a stored item or a finished call says nothing of now.
   const now = streamingOf(live, new Set(items.map((item) => item.id)));
   const streaming: Streaming = now.streaming;
-  // Folded until the builder asks: what still runs behind the turn is a count on the working line.
+  // Subagents that still run are always in sight; the rest behind the turn is a count on the working
+  // line, folded until the builder asks.
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const inBackground = caps.backgroundTasks ? conversation.backgroundTasks : [];
+  const agents = inBackground.filter((task) => task.kind === 'agent');
+  const otherTasks = inBackground.filter((task) => task.kind !== 'agent');
+  const subagentCalls = new Map(
+    shown.flatMap((entry) =>
+      entry.kind === 'tool' && entry.call.kind === 'subagent' && entry.call.run !== null
+        ? [
+            [
+              entry.call.run.taskId,
+              { callId: entry.call.id, startedAt: entry.call.startedAt },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+  const stoppingSubagent = stopSubagent.isPending ? stopSubagent.variables.taskId : null;
+  const stopTask = (taskId: string): void => {
+    stopSubagent.mutate({ conversationId: chat.conversationId, taskId });
+  };
+  const subagentControls = {
+    // While a turn runs, or with an agent that lists no tasks, a stored run is all there is to go by.
+    live: working || !caps.backgroundTasks ? null : new Set(inBackground.map((task) => task.id)),
+    stop: stopTask,
+    stopping: stoppingSubagent,
+  };
   const { freshStart } = conversation;
 
   const phase = composerPhase({
@@ -842,11 +885,13 @@ export function ChatTab({
               streaming={streaming}
               agentLabel={caps.label}
               // Esc stops the turn only when nothing before it takes the key (see the listener above).
-              {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
+              {...(why === null && !changesOpen && openSubagent === null && open.length === 0
+                ? { stopKey: 'Esc' }
+                : {})}
               background={
-                inBackground.length === 0 || open.length > 0 ? null : (
+                otherTasks.length === 0 || open.length > 0 ? null : (
                   <BackgroundToggle
-                    count={inBackground.length}
+                    count={otherTasks.length}
                     open={backgroundOpen}
                     onToggle={() => {
                       setBackgroundOpen(!backgroundOpen);
@@ -856,7 +901,14 @@ export function ChatTab({
               }
             />
             {/* A card that waits on the builder keeps the room. */}
-            <BackgroundTasks tasks={inBackground} open={backgroundOpen && open.length === 0} />
+            <RunningSubagents
+              tasks={open.length === 0 ? agents : []}
+              callOf={(taskId) => subagentCalls.get(taskId)}
+              onOpen={setOpenSubagent}
+              onStop={stopTask}
+              stopping={stoppingSubagent}
+            />
+            <BackgroundTasks tasks={otherTasks} open={backgroundOpen && open.length === 0} />
             {freshStart === 'waiting' ? (
               <Text size="xs" c="dimmed" px="md" role="status">
                 {FRESH_WAITS}
@@ -1070,73 +1122,81 @@ export function ChatTab({
   );
 
   return (
-    <Box
-      ref={sizeRef}
-      style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'row' }}
-    >
-      {listFirst ? (
-        <SessionPages
-          page={page}
-          onPage={setPage}
-          planRows={offersPlan ? (planView.data?.proposals.length ?? 0) : null}
-          plan={
-            planId === null ? (
-              <NoPlanYet
-                pending={showPlan.isPending}
-                onStart={() => {
-                  togglePlan();
-                  setPage(SessionPage.Chat);
-                }}
-              />
-            ) : (
-              <PlanPanel
-                shapeId={planId}
-                onWhy={showWhy}
-                onAskForChanges={askForChanges}
-                {...panelFiles}
-              />
-            )
-          }
-          changed={offersChanges ? (totals ?? { added: 0, removed: 0 }) : null}
-          changes={changesBody}
-        >
-          {column}
-        </SessionPages>
-      ) : (
-        <PlanSide
-          open={planOpen}
-          width={width}
-          shapeId={planId}
-          onClose={() => {
-            setPlanOpen(false);
-          }}
-          {...panelFiles}
-          onAskForChanges={askForChanges}
-          onWhy={showWhy}
-          {...(changesOpen ? { changes: changesBody } : {})}
-        >
-          {column}
-        </PlanSide>
-      )}
-      {shownOpinion === null || project === undefined ? null : (
-        <SecondOpinionDialog
-          key={shownOpinion.id}
-          opinion={shownOpinion}
-          projectId={chat.projectId}
-          agent={caps.label}
-          has={{ plan: planId !== null, diff: hasChanges }}
-          onClose={() => {
-            setOpinionId(null);
-          }}
+    <SubagentControlsProvider value={subagentControls}>
+      <Box
+        ref={sizeRef}
+        style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'row' }}
+      >
+        {listFirst ? (
+          <SessionPages
+            page={page}
+            onPage={setPage}
+            planRows={offersPlan ? (planView.data?.proposals.length ?? 0) : null}
+            plan={
+              planId === null ? (
+                <NoPlanYet
+                  pending={showPlan.isPending}
+                  onStart={() => {
+                    togglePlan();
+                    setPage(SessionPage.Chat);
+                  }}
+                />
+              ) : (
+                <PlanPanel
+                  shapeId={planId}
+                  onWhy={showWhy}
+                  onAskForChanges={askForChanges}
+                  {...panelFiles}
+                />
+              )
+            }
+            changed={offersChanges ? (totals ?? { added: 0, removed: 0 }) : null}
+            changes={changesBody}
+          >
+            {column}
+          </SessionPages>
+        ) : (
+          <PlanSide
+            open={planOpen}
+            width={width}
+            shapeId={planId}
+            onClose={() => {
+              setPlanOpen(false);
+            }}
+            {...panelFiles}
+            onAskForChanges={askForChanges}
+            onWhy={showWhy}
+            {...(changesOpen ? { changes: changesBody } : {})}
+          >
+            {column}
+          </PlanSide>
+        )}
+        {shownOpinion === null || project === undefined ? null : (
+          <SecondOpinionDialog
+            key={shownOpinion.id}
+            opinion={shownOpinion}
+            projectId={chat.projectId}
+            agent={caps.label}
+            has={{ plan: planId !== null, diff: hasChanges }}
+            onClose={() => {
+              setOpinionId(null);
+            }}
+          />
+        )}
+        <ChangesDrawer
+          opened={changesOpen && !planOpen && !listFirst}
+          onClose={closeChanges}
+          changes={changes}
+          pullRequest={work.data?.pullRequest?.url ?? null}
+          onQuote={quoteChange}
         />
-      )}
-      <ChangesDrawer
-        opened={changesOpen && !planOpen && !listFirst}
-        onClose={closeChanges}
-        changes={changes}
-        pullRequest={work.data?.pullRequest?.url ?? null}
-        onQuote={quoteChange}
-      />
-    </Box>
+        <SubagentDrawer
+          callId={openSubagent}
+          entries={shown}
+          loadFull={loadFull}
+          onClose={closeSubagent}
+        />
+      </Box>
+    </SubagentControlsProvider>
   );
 }
