@@ -3590,10 +3590,6 @@ export const acceptanceFollowUps = sqliteTable('acceptance_follow_ups', {
 });
 
 /**
- * A call the builder allowed in a project from now on (Always in this project, trust line §5): the limit its
- * card named, or none, and a one-line target every judge reads. Gone with its project.
- */
-/**
  * A problem a project's sessions ran into: one row per problem, counting its repeats. `text` is fixed words 10db
  * built or a note that passed the secret check, never a command, a path or output. `createdAt` is first seen.
  */
@@ -3623,6 +3619,10 @@ export const frictionEntries = sqliteTable(
   (t) => [uniqueIndex('friction_entries_fingerprint_idx').on(t.projectId, t.fingerprint)],
 );
 
+/**
+ * A call the builder allowed in a project from now on (Always in this project, trust line §5): the limit its
+ * card named, or none, and a one-line target every judge reads. Gone with its project.
+ */
 export const trustGrants = sqliteTable(
   'trust_grants',
   {
