@@ -63,6 +63,7 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /conversations/:conversationId/send-now': 'sends the message already waiting',
   'POST /conversations/:conversationId/start-fresh': 'the path names the conversation',
   'POST /conversations/:conversationId/stop': 'the path names the conversation',
+  'POST /conversations/:conversationId/subagents/:taskId/stop': 'the path names the run',
   'POST /chats/:chatId/pull-request': 'opens one from the commits the chat has',
   'POST /chats/:chatId/merge': "merges the chat's own pull request",
   'POST /chats/:chatId/unarchive': 'the path names the chat',

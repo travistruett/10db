@@ -355,16 +355,19 @@ describe('useEventStream', () => {
     expect(ofSession('session.started')).toContainEqual(['tasks']);
   });
 
-  it("reads only the conversation's own state again for a background or command report", () => {
+  it("reads only the conversation's own state again for a background or command report, and the session rows for background work", () => {
     const conversationId = mintId('Conversation');
-    for (const data of [{ backgroundTasks: true }, { commands: true }]) {
+    for (const [data, keys] of [
+      [{ backgroundTasks: true }, [['chats']]],
+      [{ commands: true }, []],
+    ] as const) {
       const report = daemonEvent({
         type: 'conversation.state',
         entityType: 'conversation',
         entityId: conversationId,
         data,
       });
-      expect(invalidationsFor(report)).toEqual([]);
+      expect(invalidationsFor(report)).toEqual(keys);
       expect(exactInvalidationsFor(report)).toEqual([['conversations', conversationId]]);
     }
     const turn = daemonEvent({

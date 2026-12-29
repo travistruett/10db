@@ -1,4 +1,5 @@
 import type { ConversationEntry, ToolEntry } from './entry';
+import { isRunning } from './subagent-run';
 
 // How entries become rows: consecutive reads and searches fold into one row, as do consecutive
 // edits, and a subagent's calls sit under it, a nested subagent's calls under the outermost one. A
@@ -116,10 +117,11 @@ export function conversationRows(
 
 /**
  * A call that ended, well or not: it folds into the run. A failed call says "failed" on its own row and the run
- * counts it; a denied one, which needs the builder, stays out.
+ * counts it; a denied one, which needs the builder, stays out, and so does a subagent that still runs after
+ * its call returned.
  */
 function settled(entry: ToolEntry): boolean {
-  return entry.call.status === 'done' || entry.call.status === 'failed';
+  return (entry.call.status === 'done' || entry.call.status === 'failed') && !isRunning(entry.call);
 }
 
 /**

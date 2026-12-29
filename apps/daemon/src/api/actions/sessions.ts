@@ -220,6 +220,12 @@ export const SESSIONS_ACTIONS = {
     did: "stopped a conversation's running turn",
     who: Who.Agent,
   },
+  'POST /conversations/:conversationId/subagents/:taskId/stop': {
+    name: 'sessions.stop-subagent',
+    says: "Stop one of a conversation's running subagents",
+    did: "stopped one of a conversation's subagents",
+    who: Who.Agent,
+  },
   'GET /conversations/:conversationId/takeover': {
     name: 'sessions.get-takeover',
     says: 'See whether a session is open in the terminal',

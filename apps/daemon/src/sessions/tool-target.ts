@@ -84,7 +84,7 @@ export function titled(call: UntitledToolCall): ToolCallView {
     case 'mcp':
       return { ...call, title: cut(`${call.server}.${call.tool}`, TITLE_CHARS) };
     case 'subagent':
-      return { ...call, title: cut(call.agent, TITLE_CHARS) };
+      return { ...call, title: cut(call.description ?? call.agent, TITLE_CHARS) };
     case 'web':
       return { ...call, title: cut(call.query ?? call.url ?? call.harnessTool, TITLE_CHARS) };
     case 'other':

@@ -291,6 +291,32 @@ export function useStopConversation() {
   });
 }
 
+/** Stops one subagent, whether or not a turn runs; its row changes when the session reports it gone. */
+export function useStopSubagent() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      readonly conversationId: ConversationId;
+      readonly taskId: string;
+    }) =>
+      readJson(
+        await client.conversations[':conversationId'].subagents[':taskId'].stop.$post({
+          param: input,
+        }),
+        ConversationDto,
+      ),
+    onSuccess: (_dto, input) => refreshAfter(queryClient, input.conversationId),
+    onError: (error) => {
+      notifications.show({
+        color: 'red',
+        title: "Couldn't stop the subagent",
+        message: error.message,
+      });
+    },
+  });
+}
+
 /** Stops the turn and sends the edited message, with its pictures, as the next one. */
 export function useRedoConversation() {
   const { client } = useDaemon();

@@ -1242,6 +1242,8 @@ export interface ApiServices extends PlanRecordServices {
   startFreshConversation(id: ConversationId, by: Answerer): ConversationDto;
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
+  /** Stops one running subagent, in a turn or after it; ConflictError where the agent can't. */
+  stopSubagent(id: ConversationId, taskId: string): Promise<ConversationDto>;
   /** Stops the turn and sends the edited message, with its pictures and files, as the next. */
   redoConversation(
     id: ConversationId,

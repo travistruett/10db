@@ -29,6 +29,7 @@ import {
   rateLimitEvent,
   resultMessage,
   streamEvent,
+  taskMessage,
   textBlock,
   textDelta,
   toolResultMessage,
@@ -150,6 +151,25 @@ describe('mapSdkMessage', () => {
       ]);
     });
 
+    it('names a subagent by what it was asked from the block’s start, never as an unknown tool', () => {
+      const { state, tick } = ticking();
+      mapSdkMessage(streamEvent(messageStart('msg_7')), state);
+      expect(
+        calls(mapSdkMessage(streamEvent(toolUseStart(0, 'toolu_a', 'Agent')), state)),
+      ).toMatchObject([{ id: 'toolu_a', kind: 'subagent', description: null, promptPreview: '' }]);
+      tick(150);
+      expect(
+        calls(
+          mapSdkMessage(
+            streamEvent(inputJsonDelta(0, '{"description":"Resolve 17 conflicts","prompt":"Mer')),
+            state,
+          ),
+        ),
+      ).toMatchObject([
+        { kind: 'subagent', title: 'Resolve 17 conflicts', description: 'Resolve 17 conflicts' },
+      ]);
+    });
+
     it('ends a call whose tool use never came when the turn ends, and shows a subagent’s too', () => {
       const { state } = ticking();
       mapSdkMessage(streamEvent(messageStart('msg_7')), state);
@@ -203,6 +223,135 @@ describe('mapSdkMessage', () => {
     expect(calls(mapSdkMessage(toolResultMessage('bash_1', 'ok'), state))).toMatchObject([
       { id: 'bash_1', status: 'done' },
     ]);
+  });
+
+  it('keeps a subagent’s run on its call, past its launch’s result and the turn, until it ends', () => {
+    const state = mapping(['msg_1']);
+    const last = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e] : [])).at(-1);
+    const launch = (id: string, task: string, background: boolean) => {
+      mapSdkMessage(
+        assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, id)]),
+        state,
+      );
+      return last(
+        mapSdkMessage(
+          taskMessage('task_started', {
+            task_id: task,
+            tool_use_id: id,
+            is_backgrounded: background,
+          }),
+          state,
+        ),
+      );
+    };
+    expect(launch('agent_bg', 'task_bg', true)).toMatchObject({
+      later: true,
+      call: { run: { taskId: 'task_bg', status: 'running', background: true } },
+    });
+    // Its launch returns at once, which is no report; the run goes on.
+    expect(last(mapSdkMessage(toolResultMessage('agent_bg', 'launched'), state))).toMatchObject({
+      call: { status: 'done', run: { status: 'running', report: null } },
+    });
+    // A subagent the turn waits for reports with its call's result.
+    launch('agent_fg', 'task_fg', false);
+    expect(last(mapSdkMessage(toolResultMessage('agent_fg', 'Found it.'), state))).toMatchObject({
+      call: { run: { status: 'completed', report: 'Found it.' } },
+    });
+    // One moved to the background for a message returns too, before any report says it moved.
+    launch('agent_moved', 'task_moved', false);
+    state.calls.backgrounded('agent_moved', true);
+    expect(last(mapSdkMessage(toolResultMessage('agent_moved', 'launched'), state))).toMatchObject({
+      call: { run: { status: 'running', background: true, report: null } },
+    });
+    mapSdkMessage(
+      taskMessage('task_notification', { task_id: 'task_moved', status: 'completed' }),
+      state,
+    );
+    mapSdkMessage(resultMessage({ input: 1, output: 1, costUsd: 0 }), state);
+    state.calls.run({ taskId: 'task_bg', report: 'All 17 resolved.' });
+    expect(
+      last(
+        mapSdkMessage(
+          taskMessage('task_notification', {
+            task_id: 'task_bg',
+            status: 'completed',
+            summary: 'd finished',
+            usage: { duration_ms: 65_000 },
+          }),
+          state,
+        ),
+      ),
+    ).toMatchObject({
+      later: true,
+      call: {
+        id: 'agent_bg',
+        run: { status: 'completed', durationMs: 65_000, report: 'All 17 resolved.' },
+      },
+    });
+    // The session ending takes what still runs with it, and nothing that had ended.
+    launch('agent_left', 'task_left', true);
+    // A stopped subagent's command sends no result: it ends with the run.
+    mapSdkMessage(
+      assistantMessage(
+        [toolUseBlock('Bash', { command: 'sleep 600' }, 'hung')],
+        undefined,
+        'msg_1',
+        'agent_left',
+      ),
+      state,
+    );
+    expect(state.calls.stopRuns()).toMatchObject([
+      { call: { id: 'agent_left', run: { status: 'stopped' } } },
+      { later: true, call: { id: 'hung', status: 'failed' } },
+    ]);
+  });
+
+  it('records the runs an interrupt ends as stopped, since Claude Code reports nothing for them', () => {
+    let at = Date.parse('2026-01-01T00:00:00.000Z');
+    const state: ReturnType<typeof mapping> = {
+      ...mapping(),
+      calls: createClaudeToolCalls({ now: () => new Date(at), read: () => ({ kind: 'unread' }) }),
+    };
+    const runs = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
+    for (const [id, task, background] of [
+      ['agent_bg', 'task_bg', true],
+      ['agent_fg', 'task_fg', false],
+    ] as const) {
+      mapSdkMessage(
+        assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, id)]),
+        state,
+      );
+      mapSdkMessage(
+        taskMessage('task_started', {
+          task_id: task,
+          tool_use_id: id,
+          is_backgrounded: background,
+        }),
+        state,
+      );
+    }
+    mapSdkMessage(toolResultMessage('agent_bg', 'launched'), state);
+    const listed = backgroundTasksChanged([
+      { task_id: 'task_bg', task_type: 'local_agent', description: 'd' },
+    ]);
+    const none = backgroundTasksChanged([]);
+    // With no interrupt, a task that leaves the list finished, and its own report says how.
+    expect(runs(mapSdkMessage(none, state))).toEqual([]);
+
+    at += 7_000;
+    state.calls.interrupting();
+    // Still listed, so nothing has ended yet.
+    expect(runs(mapSdkMessage(listed, state))).toEqual([]);
+    // A call the turn waited for gets the interrupt's error as its result.
+    expect(
+      runs(mapSdkMessage(toolResultMessage('agent_fg', 'interrupted', true), state)),
+    ).toMatchObject([{ run: { status: 'stopped' } }]);
+    expect(runs(mapSdkMessage(none, state))).toMatchObject([
+      { id: 'agent_bg', run: { status: 'stopped', durationMs: 7_000 } },
+    ]);
+    expect(runs(mapSdkMessage(none, state))).toEqual([]);
   });
 
   it("a subagent's assistant text gives no message, and its tool use names its parent", () => {

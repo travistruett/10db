@@ -128,6 +128,21 @@ describe('a subagent a turn left running', () => {
       expect(w.folderHold.holdsTurn(chat.id)).toBe(false);
     },
   );
+
+  it('gives the folder back as soon as the builder stops it', async () => {
+    const { chat, turn, edits } = await leftRunning(SANDBOXED_HERE, 'local_agent');
+    expect(w.folderHold.holdsTurn(chat.id)).toBe(true);
+
+    await w.engine.stopSubagent(chat.conversationId, 'job');
+    await waitFor(() => jobsOf(chat).length === 0);
+    // The chat finds nothing left on its next poll, and looks once more before it lets go.
+    await pass(BACKGROUND_POLL_MS);
+    await pass(BACKGROUND_POLL_MS);
+
+    expect(w.folderHold.holdsTurn(chat.id)).toBe(false);
+    expect(stateOf(chat)).toBe(ConversationState.IdleWarm);
+    expect(edits(turn)).toBe('deny');
+  });
 });
 
 describe('a command a turn left running', () => {

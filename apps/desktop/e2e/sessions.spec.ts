@@ -95,9 +95,25 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   // The agent's todo list and what it left running sit above the composer.
   await expect(page.getByText('Plan · 1 of 3 done')).toBeVisible();
   await expect(page.getByLabel('Find why the retry is skipped, interrupted')).toBeVisible();
-  await page.getByRole('button', { name: '2 in the background' }).click();
+  // A running subagent is always in sight; the command behind the turn is a count.
   await expect(page.getByText('Subagent · Explore')).toBeVisible();
+  await page.getByRole('button', { name: '1 in the background' }).click();
   await expect(page.getByText('pnpm exec vitest run login.test.ts')).toBeVisible();
+  // The turn has ended and the subagent still runs, which the session's row says. Open reads its steps
+  // beside the conversation and Close goes back; Stop ends it from there.
+  await expect(sessionRow(page, /Login fails after sleep/)).toHaveAccessibleName(
+    /a subagent is running/,
+  );
+  const openSubagent = page.getByRole('button', {
+    name: 'Open subagent: Find where the token expires',
+  });
+  await openSubagent.click();
+  const subagent = page.getByRole('dialog', { name: 'Subagent' });
+  await expect(subagent.getByRole('group', { name: 'Its steps' })).toContainText('login.ts');
+  await subagent.getByRole('button', { name: 'Stop' }).click();
+  await expect(subagent.getByRole('status')).toContainText('stopped');
+  await subagent.getByRole('button', { name: 'Close' }).click();
+  await expect(openSubagent).toHaveCount(0);
   await expect(page.getByText(/Read 1 file/)).toHaveCount(0);
   // The context ring's card says what the context holds; this agent reports no split, so it says that.
   await expect(
