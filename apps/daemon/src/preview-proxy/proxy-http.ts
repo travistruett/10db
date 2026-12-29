@@ -1,11 +1,18 @@
-import { request, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+  request as httpRequest,
+  type ClientRequest,
+  type IncomingMessage,
+  type RequestOptions,
+  type ServerResponse,
+} from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream';
 import { injectIntoHead, pageNonce, pickerScriptTag } from './inject-picker';
 import { PathVerdict, previewPathVerdict } from './path-rule';
 import { appTarget, proxyRequestHeaders, proxyResponseHeaders } from './rewrite-headers';
 
 export interface PreviewHttpInput {
-  /** The project's dev server, a loopback http URL. */
+  /** The project's dev server, a loopback http or https URL. */
   readonly appUrl: string;
   /**
    * The picker script's URL, set for a web session: its HTML pages get the tag as the first child of `<head>`.
@@ -13,7 +20,7 @@ export interface PreviewHttpInput {
    */
   readonly pickerSrc?: string | undefined;
   /** The page a browser gets in place of a plain 502 while nothing answers at `appUrl`. */
-  readonly noAnswer?: { readonly headers: Readonly<Record<string, string>>; readonly page: string };
+  readonly noAnswer?: { readonly headers: Readonly<Record<string, string>>; readonly body: string };
 }
 
 /** The raw path of a request target, before a URL parser could fold a `..` away. `null` when it is not a path. */
@@ -23,11 +30,20 @@ export function rawPathOf(target: string | undefined): string | null {
   return end === -1 ? target : target.slice(0, end);
 }
 
-/** The host and port a Node request needs for a loopback app URL (an IPv6 address comes without brackets). */
-export function upstreamAddress(appUrl: string): { readonly host: string; readonly port: number } {
+/** A request to a loopback app URL. A dev server's own certificate is taken as it is: it never leaves this Mac. */
+export function requestApp(
+  appUrl: string,
+  options: Pick<RequestOptions, 'method' | 'path' | 'headers'>,
+): ClientRequest {
   const url = new URL(appUrl);
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  return { host, port: url.port === '' ? 80 : Number(url.port) };
+  const secure = url.protocol === 'https:';
+  const address = {
+    ...options,
+    // An IPv6 address comes without brackets.
+    host: url.hostname.replace(/^\[|\]$/g, ''),
+    port: url.port === '' ? (secure ? 443 : 80) : Number(url.port),
+  };
+  return secure ? httpsRequest({ ...address, rejectUnauthorized: false }) : httpRequest(address);
 }
 
 function plain(res: ServerResponse, status: number, text: string): void {
@@ -62,14 +78,11 @@ export function proxyHttp(
     return;
   }
   const target = appTarget(input.appUrl);
-  const address = upstreamAddress(input.appUrl);
   const headers = proxyRequestHeaders(req.headers, target, false);
   // An uncompressed page is one the proxy can add the tag to.
   if (input.pickerSrc !== undefined) headers['accept-encoding'] = 'identity';
 
-  const upstream = request({
-    host: address.host,
-    port: address.port,
+  const upstream = requestApp(input.appUrl, {
     method: req.method,
     path: req.url,
     headers,
@@ -112,7 +125,7 @@ export function proxyHttp(
   upstream.once('error', () => {
     if (input.noAnswer !== undefined && !res.headersSent) {
       res.writeHead(502, input.noAnswer.headers);
-      res.end(input.noAnswer.page);
+      res.end(input.noAnswer.body);
       return;
     }
     plain(res, 502, 'The app did not answer');

@@ -1,97 +1,133 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { serve } from '@hono/node-server';
-import type { Clock, Timer } from '../clock';
+import { getRequestListener } from '@hono/node-server';
+import type { ProjectId } from '@10db/contracts';
+import { repeating, type Clock } from '../clock';
 import type { SocketRegistry } from '../devices';
 import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
-import { proxyUpgrade } from '../preview-proxy';
+import type { Logger } from '../log';
+import { proxyHttp, proxyUpgrade, refuseUpgrade } from '../preview-proxy';
 import type { ShareListenResult } from '../sharing';
-import { admit } from './admit';
-import { createPreviewApp, type PreviewAppDeps } from './app';
-import { ownerOf } from './sessions';
+import { admit, type AdmitDeps } from './admit';
+import { closesWithItsConnections } from './close-server';
+import { createExchange, type ExchangeDeps } from './exchange';
+import { noApp, refusal, starting, wantsPage, type OwnAnswer } from './pages';
+import { ownerOf, type PreviewSession } from './sessions';
 
-/** An open socket is a page being looked at: this often it renews its session and its project's app. */
-const SOCKET_BEAT_MS = 60_000;
+export interface PreviewListenerInput extends AdmitDeps, ExchangeDeps {
+  readonly port: number;
+  readonly clock: Clock;
+  readonly log: Logger;
+  readonly sockets: SocketRegistry;
+  readonly holderOf: (port: number) => Promise<string | null>;
+  /** Where the project's app answers, a loopback address; null for a project that shows none or is gone. */
+  readonly appUrlOf: (projectId: ProjectId) => string | null;
+  /** The session is being looked at: its project's app is kept running. Answers why it last wasn't, or null. */
+  readonly keepUp: (session: PreviewSession) => string | null;
+}
 
-/** The path of an upgrade as the app's router would read it; null when the target is not a path. */
-function pathOf(target: string | undefined): string | null {
-  if (target === undefined || !target.startsWith('/')) return null;
-  try {
-    return decodeURI(new URL(`http://preview${target}`).pathname);
-  } catch {
-    return null;
+/** A page with something open is being looked at: this often it renews its session and its project's app. */
+const LOOK_EVERY_MS = 60_000;
+
+function send(res: ServerResponse, { status, headers, body }: OwnAnswer): void {
+  res.writeHead(status, headers).end(body);
+}
+
+/** Passes one admitted request on to the project's app. */
+function toApp(
+  input: PreviewListenerInput,
+  session: PreviewSession,
+  req: IncomingMessage,
+  res: ServerResponse,
+): void {
+  const appUrl = input.appUrlOf(session.projectId);
+  if (appUrl === null) {
+    send(res, noApp());
+    return;
   }
+  const why = input.keepUp(session);
+  // An answer can stay open for hours (a stream of events), so it ends with the session too.
+  res.once(
+    'close',
+    input.sessions.socketsOf(session).add(ownerOf(session), {
+      close: () => {
+        res.destroy();
+      },
+    }),
+  );
+  proxyHttp(req, res, {
+    appUrl,
+    ...(req.method === 'GET' && wantsPage(req.headers.accept) ? { noAnswer: starting(why) } : {}),
+  });
+}
+
+/** Joins one admitted WebSocket to the project's app. */
+function toAppSocket(
+  input: PreviewListenerInput,
+  session: PreviewSession,
+  req: IncomingMessage,
+  client: Duplex,
+  head: Buffer,
+): void {
+  const appUrl = input.appUrlOf(session.projectId);
+  if (appUrl === null) {
+    refuseUpgrade(client, '404 Not Found');
+    return;
+  }
+  input.keepUp(session);
+  const sockets = input.sessions.socketsOf(session);
+  proxyUpgrade(req, client, head, { appUrl, owner: ownerOf(session), sockets });
 }
 
 /**
- * An HTTP server on 127.0.0.1 answering with the preview app, which Tailscale serve fronts on the pages port.
- * Closing it ends every preview session, so a stopped share leaves no cookie that is still good.
+ * An HTTP server on 127.0.0.1 that shows projects' apps, which Tailscale serve fronts on the pages port. It mounts no
+ * route of the API: the only paths that are 10db's are the two of the exchange, and every other request is the
+ * project's app, passed on once a session holds. `admit` judges the raw request before anything reads it, so there is
+ * one reading of its path and headers. Closing it ends every session, so a stopped share leaves no cookie still good.
  */
 export async function startPreviewListener(
-  input: PreviewAppDeps & {
-    readonly port: number;
-    readonly clock: Clock;
-    readonly sockets: SocketRegistry;
-    readonly holderOf: (port: number) => Promise<string | null>;
-  },
+  input: PreviewListenerInput,
 ): Promise<ShareListenResult> {
-  const app = createPreviewApp(input);
-  const server = serve({
-    fetch: app.fetch,
-    hostname: '127.0.0.1',
-    port: input.port,
-    serverOptions: IDLE_SOCKETS_STAY_OPEN,
+  const exchange = getRequestListener(createExchange(input).fetch);
+  const failed = (error: unknown): void => {
+    input.log.warn({ error: String(error) }, 'preview: a request failed');
+  };
+  // Nothing may be thrown out of either handler: Node has no caller to hand it to, and the daemon would stop.
+  const server = createServer(IDLE_SOCKETS_STAY_OPEN, (req, res) => {
+    try {
+      const admitted = admit(input, req, 'page');
+      if (admitted.to === 'exchange') exchange(req, res).catch(failed);
+      else if (admitted.to === 'app') toApp(input, admitted.session, req, res);
+      else send(res, refusal(req.headers.accept, admitted.status, admitted.error));
+    } catch (error) {
+      failed(error);
+      if (res.headersSent) res.destroy();
+      else send(res, refusal(undefined, 500, 'internal_error'));
+    }
   });
+  const close = closesWithItsConnections(server);
   server.on('upgrade', (req: IncomingMessage, client: Duplex, head: Buffer) => {
     client.on('error', () => {
       client.destroy();
     });
-    const refuse = (line: string): void => {
-      client.end(`HTTP/1.1 ${line}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
-    };
-    const path = pathOf(req.url);
-    if (path === null) {
-      refuse('400 Bad Request');
-      return;
+    try {
+      const admitted = admit(input, req, 'socket');
+      if (admitted.to === 'app') toAppSocket(input, admitted.session, req, client, head);
+      else if (admitted.to === 'nowhere')
+        refuseUpgrade(client, `${String(admitted.status)} ${admitted.error}`);
+      else refuseUpgrade(client, '404 not_found');
+    } catch (error) {
+      failed(error);
+      client.destroy();
     }
-    const admitted = admit(input, {
-      method: req.method ?? 'GET',
-      path,
-      header: (name) => {
-        const value = req.headers[name];
-        return Array.isArray(value) ? value.join(', ') : value;
-      },
-    });
-    const session = admitted.ok ? admitted.session : null;
-    const appUrl = session === null ? null : input.appUrlOf(session.projectId);
-    if (session === null || appUrl === null) {
-      refuse(admitted.ok ? '404 Not Found' : `${String(admitted.status)} ${admitted.error}`);
-      return;
-    }
-    let beat: Timer | null = null;
-    const look = (): void => {
-      if (input.sessions.find(session.sessionId) === null) return;
-      input.keepUp(session);
-      beat = input.clock.setTimeout(look, SOCKET_BEAT_MS);
-    };
-    look();
-    client.once('close', () => {
-      beat?.cancel();
-    });
-    proxyUpgrade(req, client, head, {
-      appUrl,
-      owner: ownerOf(session),
-      sockets: input.sessions.socketsOf(session),
-    });
   });
   const failure = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
     server.once('listening', () => {
       resolve(null);
     });
-    server.once('error', (error: NodeJS.ErrnoException) => {
-      resolve(error);
-    });
+    server.once('error', resolve);
+    server.listen(input.port, '127.0.0.1');
   });
   if (failure !== null) {
     if (failure.code === 'EADDRINUSE') {
@@ -99,6 +135,10 @@ export async function startPreviewListener(
     }
     throw failure;
   }
+  const looks = repeating(input.clock, LOOK_EVERY_MS, () => {
+    for (const session of input.sessions.inUse()) input.keepUp(session);
+  });
+  looks.start();
   // A server listening on a TCP port reports an AddressInfo.
   const port = (server.address() as AddressInfo).port;
   return {
@@ -106,13 +146,9 @@ export async function startPreviewListener(
     listener: {
       port,
       async close() {
+        looks.stop();
         input.sockets.closeListener(Listener.Preview);
-        if ('closeAllConnections' in server) server.closeAllConnections();
-        await new Promise<void>((resolve) => {
-          server.close(() => {
-            resolve();
-          });
-        });
+        await close();
       },
     },
   };

@@ -9,7 +9,8 @@ the picker's script URL (web sessions only), the page to show while nothing answ
 where it is kept. `preview-listener/` calls them. Designed, not yet built: a web session, which would give the picker's
 URL.
 
-- `proxy-http.ts`: judges the raw request path (a URL parser would fold a `..` away first), streams the body both
+- `proxy-http.ts`: takes an `http` or `https` app address (a dev server's own certificate is not checked: the request
+  never leaves this Mac), judges the raw request path (a URL parser would fold a `..` away first), streams the body both
   ways, and reads a web session's `text/html` page whole to add the picker tag, asking the app for an unencoded
   page (`accept-encoding: identity`). Any other body streams as it arrives.
 - `proxy-upgrade.ts`: carries a WebSocket handshake to the app and then joins the two sockets byte for byte. The

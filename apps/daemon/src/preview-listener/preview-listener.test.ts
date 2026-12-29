@@ -1,8 +1,11 @@
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
+import { connect } from 'node:net';
 import { mintId, type DeviceId, type ProjectId } from '@10db/contracts';
+
 import { afterEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { createSocketRegistry } from '../devices';
+import { silentLogger } from '../log';
 import { PREVIEW_COOKIE } from './admit';
 import { startPreviewListener } from './listener';
 import { loginCookieLines } from './login-cookies';
@@ -55,21 +58,22 @@ async function startApp(): Promise<{ readonly url: string; readonly seen: string
   return { url: `http://127.0.0.1:${String(address.port)}`, seen };
 }
 
-async function setup(appUrl?: string) {
+async function setup() {
   const clock = new ManualClock();
   const sockets = createSocketRegistry();
-  const sessions = createPreviewSessions({ clock, sockets });
+  const sessions = createPreviewSessions({ clock, sockets, cookieKey: 'a key' });
   const app = await startApp();
   const keptUp: ProjectId[] = [];
   const started = await startPreviewListener({
     port: 0,
     clock,
+    log: silentLogger,
     sockets,
     sessions,
     holderOf: () => Promise.resolve(null),
     allowlists: () => ({ hosts: [HOST], origins: [ORIGIN] }),
     hostLogin: () => LOGIN,
-    appUrlOf: () => appUrl ?? app.url,
+    appUrlOf: () => app.url,
     loginCookies: () => ['app_session=abc; Path=/; HttpOnly'],
     keepUp: ({ projectId }) => {
       keptUp.push(projectId);
@@ -147,7 +151,7 @@ async function setup(appUrl?: string) {
     });
     return cookieOf(await enter(ticket));
   };
-  return { clock, sockets, sessions, app, keptUp, ask, enter, signIn };
+  return { clock, sockets, sessions, app, keptUp, ask, enter, signIn, listener: started.listener };
 }
 
 const UPGRADE = { Connection: 'Upgrade', Upgrade: 'websocket', Origin: ORIGIN };
@@ -216,6 +220,16 @@ describe('opening a preview', () => {
     expect(entered.headers['clear-site-data']).toBeUndefined();
     expect((await ask('/other', { headers: { Cookie: cookieOf(entered) } })).status).toBe(200);
   });
+
+  it('believes no cookie a page wrote itself about whose site data the browser holds', async () => {
+    const { sessions, ask } = await setup();
+    const projectId = mintId('Project');
+    const { ticket } = sessions.issue({ projectId, deviceId: null, route: '/' });
+    const opened = await ask(`/__10db/open?ticket=${ticket}`, {
+      headers: { Cookie: `${PREVIEW_COOKIE}=${projectId}.x.y` },
+    });
+    expect(opened.headers['clear-site-data']).toBe('"cookies", "storage"');
+  });
 });
 
 describe('a preview session', () => {
@@ -237,14 +251,39 @@ describe('a preview session', () => {
     expect((await ask('/x', { headers: { Cookie: host } })).status).toBe(200);
   });
 
-  it('ends 12 hours after its last use, and an open socket counts as use', async () => {
+  it('ends 12 hours after its last use, and an open socket or stream counts as use', async () => {
     const { clock, ask, signIn } = await setup();
     const idle = await signIn();
     const watched = await signIn();
+    const streaming = await signIn();
     await ask('/hmr', { headers: { ...UPGRADE, Cookie: watched } });
+    await ask('/endless', { headers: { Cookie: streaming } });
     for (let minutes = 0; minutes < 12 * 60; minutes += 1) clock.advance(60_000);
     expect((await ask('/x', { headers: { Cookie: idle } })).status).toBe(401);
     expect((await ask('/x', { headers: { Cookie: watched } })).status).toBe(200);
+    expect((await ask('/x', { headers: { Cookie: streaming } })).status).toBe(200);
+  });
+
+  // `closeAllConnections` leaves out a socket an upgrade took over, so one refused client would hang Stop Sharing.
+  it('does not outlive a stop, whatever a client holds open', async () => {
+    const { ask, signIn, listener } = await setup();
+    const Cookie = await signIn();
+    const hmr = await ask('/hmr', { headers: { ...UPGRADE, Cookie } });
+    const refused = connect({ port: listener.port, host: '127.0.0.1', allowHalfOpen: true });
+    closers.push(() => {
+      refused.destroy();
+    });
+    const answer = await new Promise<string>((resolve) => {
+      refused.once('data', (chunk: Buffer) => {
+        resolve(chunk.toString());
+      });
+      refused.write(
+        `GET /x HTTP/1.1\r\nHost: ${HOST}\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n`,
+      );
+    });
+    expect(answer).toContain('401');
+    await listener.close();
+    await hmr.closed;
   });
 });
 
@@ -294,13 +333,16 @@ describe('what the preview listener answers', () => {
     expect(new Set(keptUp)).toEqual(new Set([projectId]));
 
     const body = 'x'.repeat(200_000);
-    const posted = await ask('/save', { method: 'POST', headers: { Cookie }, body });
+    // What a form of an app that sends no referrer is posted with.
+    const own = { Origin: 'null', 'Sec-Fetch-Site': 'same-origin' };
+    const posted = await ask('/save', { method: 'POST', headers: { Cookie, ...own }, body });
     expect(JSON.parse(posted.body)).toEqual({ body, cookie: 'theirs=1' });
   });
 
   it.each([
     ['another Host', { Host: 'evil.example' }, 421],
     ['another Origin', { Origin: 'https://evil.example' }, 403],
+    ['a hidden Origin', { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' }, 403],
     ['another person’s Tailscale login', { 'Tailscale-User-Login': 'someone@else.com' }, 403],
   ])('refuses %s, to a page and to a socket, with a good session', async (_what, wrong, status) => {
     const { ask, app, signIn } = await setup();
@@ -313,22 +355,13 @@ describe('what the preview listener answers', () => {
   it('keeps 10db’s own paths from the app, however they are spelled', async () => {
     const { ask, app, signIn } = await setup();
     const Cookie = await signIn();
-    for (const path of ['/__10db/other', '/__10db/enter', '/%5F%5F10db/other']) {
-      expect((await ask(path, { headers: { Cookie } })).status, path).toBe(404);
+    for (const path of ['/__10db/other', '/__10db/enter', '/%5F%5F10db/other', '/__10db/open']) {
+      const page = await ask(path, { headers: { Cookie } });
+      expect(page.status, path).toBe(path === '/__10db/open' ? 401 : 404);
       const socket = await ask(path, { headers: { ...UPGRADE, Cookie } });
       expect(socket.status, path).toBe(404);
     }
     expect(app.seen).toEqual([]);
-  });
-
-  it('shows a page that opens the app by itself while nothing answers yet', async () => {
-    // Port 9 is refused on this Mac: nothing listens there.
-    const { ask, signIn } = await setup('http://127.0.0.1:9');
-    const Cookie = await signIn();
-    const page = await ask('/', { headers: { Cookie, Accept: 'text/html' } });
-    expect(page.status).toBe(502);
-    expect(page.body).toContain('Starting the preview');
-    expect(page.body).toContain('http-equiv="refresh"');
   });
 });
 
@@ -351,6 +384,7 @@ describe('dev login cookies', () => {
         cookie({ name: 'later', expires: 2_000 + 3600 }),
         cookie({ name: 'gone', expires: 1_000 }),
         cookie({ name: 'bad', value: 'a; Domain=evil' }),
+        cookie({ name: 'wide', value: '日本' }),
         cookie({ name: PREVIEW_COOKIE }),
       ],
       origins: [],

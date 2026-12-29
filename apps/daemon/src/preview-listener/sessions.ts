@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { TicketScope, type DeviceId, type ProjectId } from '@10db/contracts';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { ProjectId, TicketScope, type DeviceId } from '@10db/contracts';
 import type { Clock } from '../clock';
 import type { SocketLike, SocketRegistry, TicketOwner } from '../devices';
 import { Listener } from '../listeners';
@@ -22,7 +22,7 @@ export interface PreviewTicket {
 }
 
 export interface PreviewSession extends PreviewOwner {
-  /** The cookie's value: the project's id, a dot and 32 random bytes. */
+  /** The cookie's value: the project's id, 32 random bytes, and 10db's signature of the two, joined by dots. */
   readonly sessionId: string;
 }
 
@@ -37,6 +37,13 @@ export interface PreviewSessions {
   find(sessionId: string | undefined): PreviewSession | null;
   /** Ends one session and closes everything proxied for it that is still open. */
   end(sessionId: string | undefined): void;
+  /**
+   * The project a session cookie was for, also after the session ended or 10db restarted: whose site data the browser
+   * may still hold. Null for a value 10db did not sign, which a page's own script can set. It opens nothing.
+   */
+  projectOf(sessionId: string | undefined): ProjectId | null;
+  /** The sessions with something open, which counts as use. Any other left idle too long is ended. */
+  inUse(): readonly PreviewSession[];
   /** Where what is open for the session is kept, so it closes with the session as well as with its device. */
   socketsOf(session: PreviewSession): Pick<SocketRegistry, 'add'>;
 }
@@ -60,14 +67,6 @@ interface Live {
 }
 
 /**
- * The project a session cookie was for, read from the cookie alone. It says whose site data the browser may still
- * hold, also after the session ended or 10db restarted; it opens nothing.
- */
-export function projectOfCookie(sessionId: string): string {
-  return sessionId.slice(0, Math.max(0, sessionId.indexOf('.')));
-}
-
-/**
  * The tickets and sessions of the preview listener, in memory only. Each is registered with the device sockets as a
  * socket of its own, so a revoked device (`closeDevice`) and a stopped share (`closeListener`) end it with the same
  * calls that close a device's event streams.
@@ -75,11 +74,16 @@ export function projectOfCookie(sessionId: string): string {
 export function createPreviewSessions(deps: {
   readonly clock: Clock;
   readonly sockets: SocketRegistry;
+  /** What a session's cookie is signed with; kept across restarts, or an old cookie names no project. */
+  readonly cookieKey: string;
 }): PreviewSessions {
   const tickets = new Map<string, Pending>();
   const live = new Map<string, Live>();
 
   const now = (): number => deps.clock.now().getTime();
+  const idle = (entry: Live): boolean => now() - entry.lastSeen >= SESSION_IDLE_MS;
+  const signature = (text: string): Buffer =>
+    createHmac('sha256', deps.cookieKey).update(text).digest();
 
   function drop(sessionId: string): void {
     const entry = live.get(sessionId);
@@ -118,7 +122,8 @@ export function createPreviewSessions(deps: {
       entry.release();
       if (entry.expiresAt <= now()) return null;
       const { projectId, deviceId, route } = entry.input;
-      const sessionId = `${projectId}.${randomBytes(32).toString('base64url')}`;
+      const named = `${projectId}.${randomBytes(32).toString('base64url')}`;
+      const sessionId = `${named}.${signature(named).toString('base64url')}`;
       const session: PreviewSession = { sessionId, projectId, deviceId };
       // Its proxied sockets are in the registry under the same owner, so what closes this closes them.
       const release = deps.sockets.add(ownerOf(session), {
@@ -133,16 +138,35 @@ export function createPreviewSessions(deps: {
       if (sessionId === undefined) return null;
       const entry = live.get(sessionId);
       if (entry === undefined) return null;
-      const at = now();
-      if (at - entry.lastSeen >= SESSION_IDLE_MS) {
+      if (idle(entry)) {
         drop(sessionId);
         return null;
       }
-      entry.lastSeen = at;
+      entry.lastSeen = now();
       return entry.session;
     },
     end(sessionId) {
       if (sessionId !== undefined) drop(sessionId);
+    },
+    projectOf(sessionId) {
+      const at = sessionId?.lastIndexOf('.') ?? -1;
+      if (sessionId === undefined || at < 0) return null;
+      const named = sessionId.slice(0, at);
+      const given = Buffer.from(sessionId.slice(at + 1), 'base64url');
+      const right = signature(named);
+      if (given.length !== right.length || !timingSafeEqual(given, right)) return null;
+      const project = ProjectId.safeParse(named.slice(0, named.indexOf('.')));
+      return project.success ? project.data : null;
+    },
+    inUse() {
+      const used: PreviewSession[] = [];
+      for (const [sessionId, entry] of [...live]) {
+        if (entry.proxied.size > 0) {
+          entry.lastSeen = now();
+          used.push(entry.session);
+        } else if (idle(entry)) drop(sessionId);
+      }
+      return used;
     },
     socketsOf(session) {
       return {

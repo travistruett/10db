@@ -275,6 +275,7 @@ import {
   PREVIEW_COOKIE,
   createKeepUp,
   createPreviewSessions,
+  previewCookieKey,
   loginCookieLines,
   startPreviewListener,
 } from '../preview-listener';
@@ -5447,7 +5448,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const tailscaleCli = () =>
     opts.tailscaleOff ? null : (opts.tailscaleCli ?? findTailscaleCli(existsSync));
   // What the preview listener shows: the project's app in Your folder, at its app address.
-  const previewSessions = createPreviewSessions({ clock, sockets: deviceSockets });
+  const previewSessions = createPreviewSessions({
+    clock,
+    sockets: deviceSockets,
+    cookieKey: previewCookieKey(state),
+  });
   // A project can be removed while a browser still shows it.
   const pageAppUrl = (projectId: ProjectId) =>
     orNull(() => getProject(state.db, projectId))?.appUrl ?? null;
@@ -5490,6 +5495,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startPreviewListener({
         port: pagesPort,
         clock,
+        log: logger.child({ component: 'preview-listener' }),
         sockets: deviceSockets,
         holderOf: portHolder,
         sessions: previewSessions,

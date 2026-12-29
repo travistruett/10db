@@ -1,4 +1,5 @@
-import { AuthVerdict, Credential, authorize, previewRouteClassOf } from '../api';
+import type { IncomingMessage } from 'node:http';
+import { AuthVerdict, Credential, RouteClass, authorize, previewRouteClassOf } from '../api';
 import { Listener, type ListenerAllowlists } from '../listeners';
 import type { PreviewSession, PreviewSessions } from './sessions';
 
@@ -13,9 +14,19 @@ export interface AdmitDeps {
   readonly hostLogin: () => string | null;
 }
 
+export type RefusalStatus = 400 | 401 | 403 | 404 | 421 | 503;
+
 export type Admitted =
-  | { readonly ok: true; readonly session: PreviewSession | null }
-  | { readonly ok: false; readonly status: 401 | 403 | 404 | 421 | 503; readonly error: string };
+  /** One of the two requests that open a session. */
+  | { readonly to: 'exchange' }
+  | { readonly to: 'app'; readonly session: PreviewSession }
+  | { readonly to: 'nowhere'; readonly status: RefusalStatus; readonly error: string };
+
+const refuse = (status: RefusalStatus, error: string): Admitted => ({
+  to: 'nowhere',
+  status,
+  error,
+});
 
 /** The value of the session cookie in a request's `Cookie` header; undefined when it is not sent. */
 export function sessionCookie(header: string | undefined): string | undefined {
@@ -26,50 +37,62 @@ export function sessionCookie(header: string | undefined): string | undefined {
   return undefined;
 }
 
-const refuse = (status: Extract<Admitted, { ok: false }>['status'], error: string): Admitted => ({
-  ok: false,
-  status,
-  error,
-});
+/** The path a request names, decoded once, so 10db's own paths are known however they are spelled; null for none. */
+function pathOf(target: string | undefined): string | null {
+  if (target === undefined || !target.startsWith('/')) return null;
+  try {
+    return decodeURI(new URL(`http://preview${target}`).pathname);
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Whether the preview listener lets a request in, a page's and a WebSocket's alike: its Host, then its Origin, then
+ * Where a request on the preview listener goes, a page's and a WebSocket's alike: its Host, then its Origin, then
  * whose Tailscale login it carries, then the matrix. The session's cookie is the only credential read: a bearer or
  * any header an API credential travels in is not looked at, so none can reach a row that passes.
  */
 export function admit(
   deps: AdmitDeps,
-  request: {
-    readonly method: string;
-    readonly path: string;
-    readonly header: (name: string) => string | undefined;
-  },
+  request: Pick<IncomingMessage, 'method' | 'url' | 'headers'>,
+  kind: 'page' | 'socket',
 ): Admitted {
+  const { headers } = request;
   const lists = deps.allowlists();
   if (lists === null) return refuse(503, 'not_shared');
-  const host = request.header('host')?.toLowerCase();
+  const host = headers.host?.toLowerCase();
   if (!lists.hosts.some((one) => one.toLowerCase() === host)) return refuse(421, 'misdirected');
-  const origin = request.header('origin');
-  if (origin !== undefined && !lists.origins.includes(origin)) {
-    return refuse(403, 'forbidden origin');
-  }
+  const { origin } = headers;
+  // An app that sends no referrer (`Referrer-Policy: no-referrer`) has its own forms posted with `Origin: null`; the
+  // browser then vouches for them in a header no page can set.
+  const own =
+    origin === undefined ||
+    lists.origins.includes(origin) ||
+    (origin === 'null' && headers['sec-fetch-site'] === 'same-origin');
+  if (!own) return refuse(403, 'forbidden origin');
   // Another person on the tailnet is refused, session or not. A tagged peer sends no login: the session decides.
-  const login = request.header('tailscale-user-login');
-  if (login !== undefined && login.toLowerCase() !== deps.hostLogin()?.toLowerCase()) {
+  const login = headers['tailscale-user-login'];
+  if (login !== undefined && String(login).toLowerCase() !== deps.hostLogin()?.toLowerCase()) {
     return refuse(403, 'forbidden');
   }
-  const session = deps.sessions.find(sessionCookie(request.header('cookie')));
+  const path = pathOf(request.url);
+  if (path === null) return refuse(400, 'bad_request');
+  const session = deps.sessions.find(sessionCookie(headers.cookie));
+  const route = previewRouteClassOf(request.method ?? 'GET', path);
   const verdict = authorize(
     Listener.Preview,
-    previewRouteClassOf(request.method, request.path),
+    route,
     session === null ? Credential.None : Credential.PreviewSession,
   );
   switch (verdict) {
-    case AuthVerdict.Pass:
-      return { ok: true, session };
     case AuthVerdict.NotFound:
       return refuse(404, 'not_found');
     case AuthVerdict.Unauthorized:
       return refuse(401, 'unauthorized');
+    case AuthVerdict.Pass:
+      if (route !== RouteClass.PreviewApp) {
+        return kind === 'page' ? { to: 'exchange' } : refuse(404, 'not_found');
+      }
+      return session === null ? refuse(401, 'unauthorized') : { to: 'app', session };
   }
 }

@@ -1,2 +1,2 @@
 export { proxyHttp } from './proxy-http';
-export { proxyUpgrade } from './proxy-upgrade';
+export { proxyUpgrade, refuseUpgrade } from './proxy-upgrade';

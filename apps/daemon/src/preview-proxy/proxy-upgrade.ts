@@ -1,9 +1,9 @@
-import { request, type IncomingMessage } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { pipeline, type Duplex } from 'node:stream';
 import type { SocketRegistry, TicketOwner } from '../devices';
 import { PathVerdict, previewPathVerdict } from './path-rule';
 import { appTarget, proxyRequestHeaders } from './rewrite-headers';
-import { rawPathOf, upstreamAddress } from './proxy-http';
+import { rawPathOf, requestApp } from './proxy-http';
 
 export interface PreviewUpgradeInput {
   readonly appUrl: string;
@@ -34,8 +34,11 @@ function responseHead(answer: IncomingMessage, drop: readonly string[]): string 
   return head;
 }
 
-function refuse(socket: Duplex, line: string): void {
-  socket.end(`HTTP/1.1 ${line}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
+/** Answers a handshake with a status line and ends the socket, which would otherwise stay until the client ends it. */
+export function refuseUpgrade(socket: Duplex, line: string): void {
+  socket.end(`HTTP/1.1 ${line}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`, () => {
+    socket.destroy();
+  });
 }
 
 /**
@@ -52,13 +55,10 @@ export function proxyUpgrade(
 ): void {
   const path = rawPathOf(req.url);
   if (path === null || previewPathVerdict(path) === PathVerdict.Refuse) {
-    refuse(client, '404 Not Found');
+    refuseUpgrade(client, '404 Not Found');
     return;
   }
-  const address = upstreamAddress(input.appUrl);
-  const upstream = request({
-    host: address.host,
-    port: address.port,
+  const upstream = requestApp(input.appUrl, {
     method: req.method,
     path: req.url,
     headers: proxyRequestHeaders(req.headers, appTarget(input.appUrl), true),
@@ -105,7 +105,7 @@ export function proxyUpgrade(
     pipeline(answer, client, () => undefined);
   });
   upstream.once('error', () => {
-    if (joined === undefined) refuse(client, '502 Bad Gateway');
+    if (joined === undefined) refuseUpgrade(client, '502 Bad Gateway');
     else client.destroy();
   });
   upstream.end();

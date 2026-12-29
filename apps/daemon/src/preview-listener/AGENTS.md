@@ -3,15 +3,22 @@
 What a paired phone or another Mac opens a project's app through, on its own tailnet port (`PAGES_PORT_DEFAULT`), apart
 from the share listener's. `sharing/pages-share.ts` opens and closes it.
 
-- **It is its own Hono app and is never mounted on the API's.** `api/credential.ts`, `api/app.ts`'s CORS and
+- **It is a server of its own and never the API's app.** `api/credential.ts`, `api/app.ts`'s CORS and
   `api/request-guards.ts` take any listener that is not Share for Main, so an API app on this port would answer as the
   main one does. Only `GET /__10db/open` and `POST /__10db/enter` are 10db's here; every other path is the project's
   app, its own `/health`, `/app` or `/events/stream` included.
-- **`admit.ts` is the one judge, for a page and a WebSocket alike.** Node hands an upgrade to a different event, which
-  no Hono middleware sees, so a check added to `app.ts` alone would leave sockets open.
-- **The cookie names its project** (`<projectId>.<secret>`) and outlives the session by far. The next open reads it to
-  tell whose cookies and storage the browser still holds, which after a restart of 10db nothing else could say. It
-  opens nothing by itself.
+- **`admit.ts` is the one judge, for a page and a WebSocket alike**, and it reads Node's raw request before anything
+  else does. Node hands an upgrade to a different event, which no Hono middleware sees, so a check added to
+  `exchange.ts` alone would leave sockets open. Hono serves only the two exchange answers.
+- **An app's answer is written to Node's response, never handed back through Hono.** `@hono/node-server`'s
+  `RESPONSE_ALREADY_SENT` is known by a class the package swaps in when its first server starts, so whether it works
+  depends on what was imported first: it answered a blank 200 in place of the app.
+- **The cookie names its project, signed** (`<projectId>.<secret>.<signature>`), and outlives the session by far. The
+  next open reads it to tell whose cookies and storage the browser still holds, which after a restart of 10db nothing
+  else could say. It opens nothing by itself. Unsigned, a page's own script could push the cookie out, write one that
+  names another project, and have its storage carried into that project's page.
+- **Closing destroys every connection** (`close-server.ts`). `closeAllConnections` leaves out a socket an upgrade took
+  over, so one client holding a refused one open would keep Stop Sharing, and all that queues behind it, waiting.
 - **`enter` never clears site data and never redirects to `open`**, so a browser that drops the cookies ends at a 401,
   not in a loop.
 - **A session is a socket on the `SocketRegistry`** (listener Preview, the opening device's id), so `closeDevice` on a
@@ -19,7 +26,7 @@ from the share listener's. `sharing/pages-share.ts` opens and closes it.
   window opened has `deviceId: null`, which no revoke closes.
 - **`locationOf` encodes only what a header can't hold.** The route is a URL's path already: encoding the whole of it
   turns `%20` into `%2520`, and normalising it with `new URL()` can turn a path into `//host`.
-- **Looking keeps the app up.** Each request, and each minute a socket stays open, renews the preview's own hold
+- **Looking keeps the app up.** Each request, and each minute a socket or a stream stays open, renews the preview's own hold
   (`keep-up.ts`), which starts the app when nothing answers. The browser gets a page that asks again meanwhile.
 
 Nothing in the UI opens a session yet; `POST /projects/:projectId/preview/session` answers the address to open.

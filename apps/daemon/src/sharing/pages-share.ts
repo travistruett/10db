@@ -110,7 +110,11 @@ export function createPagesShare(deps: {
       }
     },
     async stop() {
-      await unserve();
+      try {
+        await unserve();
+      } catch (error) {
+        deps.log.warn({ error: String(error) }, 'sharing: could not unserve the pages port');
+      }
       await close();
       problem = null;
     },
