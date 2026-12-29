@@ -289,13 +289,15 @@
           {
             "description": "pnpm exec vitest run login.test.ts",
             "kind": "local_bash"
-          },
-          {
-            "description": "Find where the token expires",
-            "kind": "local_agent",
-            "agent": "Explore"
           }
         ]
+      },
+      {
+        "do": "subagent",
+        "description": "Find where the token expires",
+        "agent": "Explore",
+        "prompt": "Find where the login token expires and why the retry is skipped.",
+        "reads": ["src/login.ts"]
       },
       {
         "do": "say",

@@ -108,6 +108,17 @@ export const FakeStep = z.discriminatedUnion('do', [
       ]),
     ),
   }),
+  /**
+   * The agent starts a subagent that runs on past the turn, which reads these files and then keeps running
+   * until it is stopped. It joins the background tasks the session reports.
+   */
+  z.object({
+    do: z.literal('subagent'),
+    description: z.string().min(1),
+    agent: z.string().min(1),
+    prompt: z.string(),
+    reads: z.array(z.string().min(1)),
+  }),
   z.object({ do: z.literal('crash'), message: z.string() }),
   /** The session ends before its first prompt, on a cause that may pass: the runner waits and tries again. */
   z.object({ do: z.literal('start_fails'), message: z.string() }),
@@ -130,6 +141,7 @@ export const TURN_STEPS: ReadonlySet<FakeStep['do']> = new Set([
   'think',
   'plan',
   'tool_call',
+  'subagent',
 ]);
 
 /** Task title → one step list per session, indexed by the session's sequence within its workstream. */

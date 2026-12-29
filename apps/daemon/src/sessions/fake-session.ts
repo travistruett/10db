@@ -2,7 +2,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { DeniedBy, type AccountRefusal, type ModelMarkBasis } from '@10db/contracts';
+import {
+  DeniedBy,
+  SubagentRunStatus,
+  type AccountRefusal,
+  type ModelMarkBasis,
+} from '@10db/contracts';
 import type { GuardVerdict } from '../guard';
 import { matchesAllowedTool } from '../permissions';
 import { limitOfDenial, type ReportedMode } from '../trust';
@@ -53,6 +58,8 @@ export interface FakeSessionCore {
   /** Settles when end() has run. */
   readonly done: Promise<void>;
 }
+
+type BackgroundTasksReport = Extract<SessionEvent, { type: 'background_tasks' }>['tasks'];
 
 /** A message as the fake streams it: the text split at its middle code point, then the whole. */
 function sayEvents(itemId: string, text: string): SessionEvent[] {
@@ -152,7 +159,10 @@ export function runFakeLaneSession(
 ): SessionHandle {
   const { title, steps, reportedModel } = context;
   const core = createFakeSessionCore();
+  /** The background tasks the session last reported as running. */
+  let inBackground: BackgroundTasksReport = [];
   const emit = (event: SessionEvent): void => {
+    if (event.type === 'background_tasks') inBackground = event.tasks;
     core.emit(event);
   };
   const end: FakeSessionCore['end'] = (reason, message, refusal, basis, unsent) => {
@@ -571,6 +581,36 @@ export function runFakeLaneSession(
           }),
         });
         return 'continue';
+      case 'subagent': {
+        // As Claude Code reports a background agent: its call, its run, the launch's own result, its calls.
+        const toolUseId = `fake-agent-${String(index)}`;
+        const taskId = `fake-run-${String(index)}`;
+        const { description, prompt, agent } = step;
+        const events = [
+          ...toolCalls.use({
+            id: toolUseId,
+            name: 'Agent',
+            input: { description, prompt, subagent_type: agent, run_in_background: true },
+            parentId: null,
+          }),
+          ...toolCalls.run({ taskId, toolUseId, started: true, background: true }),
+          ...toolCalls.result(toolUseId, { isError: false, content: 'Async agent launched.' }),
+          ...step.reads.flatMap((path, i) => {
+            const id = `${toolUseId}-read-${String(i)}`;
+            const input = { file_path: resolve(spec.cwd, path) };
+            return [
+              ...toolCalls.use({ id, name: 'Read', input, parentId: toolUseId }),
+              ...toolCalls.result(id, { isError: false, content: '' }),
+            ];
+          }),
+        ];
+        for (const event of events) emit(event);
+        emit({
+          type: 'background_tasks',
+          tasks: [...inBackground, { id: taskId, description, kind: 'local_agent', agent }],
+        });
+        return 'continue';
+      }
       case 'crash':
         end('error', step.message);
         return 'halt';
@@ -655,6 +695,11 @@ export function runFakeLaneSession(
       if (inTurn) completeTurn('error');
       return Promise.resolve(receipt);
     },
+    stopTask(taskId) {
+      for (const event of toolCalls.run({ taskId, status: SubagentRunStatus.Stopped })) emit(event);
+      emit({ type: 'background_tasks', tasks: inBackground.filter((task) => task.id !== taskId) });
+      return Promise.resolve();
+    },
     async stop() {
       const gate = context.stopGate();
       if (gate !== null) await gate;
@@ -706,7 +751,7 @@ export function runFakeExploreSession(
   const core = createFakeSessionCore();
   core.onEnd(onEnded);
   /** The background tasks the session last reported as running. */
-  let inBackground: Extract<SessionEvent, { type: 'background_tasks' }>['tasks'] = [];
+  let inBackground: BackgroundTasksReport = [];
   const emit = (event: SessionEvent): void => {
     if (event.type === 'background_tasks') inBackground = event.tasks;
     core.emit(event);
