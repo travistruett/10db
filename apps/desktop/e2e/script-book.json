@@ -374,6 +374,28 @@
       },
       {
         "do": "turn_complete"
+      },
+      {
+        "do": "await_message",
+        "contains": "Hold the line comes after the retry"
+      },
+      {
+        "do": "consume"
+      },
+      {
+        "do": "mcp",
+        "tool": "edit_task",
+        "args": {
+          "taskId": "$task:Hold the line",
+          "dependsOn": ["$task:Retry login once on a 401"]
+        }
+      },
+      {
+        "do": "say",
+        "text": "Hold the line waits on the retry now."
+      },
+      {
+        "do": "turn_complete"
       }
     ]
   ],
@@ -1017,6 +1039,60 @@
       {
         "do": "turn_complete"
       }
+    ]
+  ],
+  "Chat: Tidy the login retry": [
+    [
+      { "do": "consume" },
+      { "do": "say", "text": "The retry now waits for the token." },
+      { "do": "context", "percentage": 80 },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "hand-off note for it now" },
+      { "do": "consume" },
+      {
+        "do": "say",
+        "text": "Goal: retry the login once after sleep.\n\nDecided: retry once, since a second 401 means the token is gone.\n\nOpen: whether to log the retry.\n\nFiles that matter: src/login.ts holds the retry.\n\nTried and failed: clearing the cache changed nothing.\n\nNext step: add the retry test."
+      },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ],
+    [
+      { "do": "await_prompt", "contains": "src/login.ts holds the retry" },
+      { "do": "consume" },
+      { "do": "say", "text": "src/login.ts matters, and we retry once." },
+      { "do": "context", "percentage": 12 },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ]
+  ],
+  "Chat: Watch the login tests": [
+    [
+      { "do": "consume" },
+      { "do": "say", "text": "The tests are running in the background." },
+      { "do": "context", "percentage": 30 },
+      { "do": "background", "tasks": ["pnpm test --watch"] },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "finish the watch run" },
+      { "do": "consume" },
+      { "do": "say", "text": "The watch run passed." },
+      { "do": "background", "tasks": [] },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "hand-off note for it now" },
+      { "do": "consume" },
+      {
+        "do": "say",
+        "text": "Goal: keep the login tests green.\n\nDecided: watch them while we edit.\n\nOpen: nothing.\n\nFiles that matter: src/login.ts is what they test.\n\nTried and failed: nothing yet.\n\nNext step: add a test for the retry."
+      },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ],
+    [
+      { "do": "await_prompt", "contains": "src/login.ts is what they test" },
+      { "do": "consume" },
+      { "do": "say", "text": "We decided to watch them while we edit." },
+      { "do": "context", "percentage": 8 },
+      { "do": "turn_complete" },
+      { "do": "hang" }
     ]
   ],
   "Chat: Report the pending Linear updates.": [

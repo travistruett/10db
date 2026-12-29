@@ -1231,6 +1231,10 @@ export type UnmetDependency = z.infer<typeof UnmetDependency>;
 export const LONG_TITLE_OVER = 45;
 export const SHORT_TITLE_MAX = 40;
 
+/** A merged pull request that appears to have done a task's work: nothing is settled until the builder says. */
+export const MaybeDoneBy = z.object({ url: z.url(), title: z.string() });
+export type MaybeDoneBy = z.infer<typeof MaybeDoneBy>;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,
@@ -1279,6 +1283,16 @@ export const TaskDto = z.object({
    * issue says; the builder's Start still runs it. Absent otherwise, and on the task's own read.
    */
   autoStartHold: AutoStartHold.optional(),
+  /**
+   * The merged pull request that did this task outside its own runs: it named the task, or the builder or an agent
+   * they asked said so. Absent otherwise.
+   */
+  doneByPr: z.url().optional(),
+  /**
+   * Set on an open task that a merged pull request appears to have done already: Auto-start leaves it alone, and the
+   * builder marks it done or starts it anyway. Absent otherwise.
+   */
+  maybeDoneBy: MaybeDoneBy.optional(),
   areas: z.array(z.string()),
   /** The rigor set on the task; null follows the project's default and the task's kinds. */
   rigor: z.enum(Rigor).nullable(),
@@ -1359,6 +1373,8 @@ export const TaskPatchFields = z.object({
   effortPin: z.enum(Effort).nullable(),
   /** Replaces the task's areas; only while none of its runs holds a claim, and only with the project's own. */
   areas: z.array(Name).min(1),
+  /** Replaces what the task waits on, the project's own tasks only; only while its run is not active. */
+  dependsOn: z.array(TaskId),
 });
 
 /**
@@ -1791,6 +1807,10 @@ export const ReleaseDependentsInput = z.object({
   discardSavedWork: z.boolean().optional(),
 });
 export type ReleaseDependentsInput = z.infer<typeof ReleaseDependentsInput>;
+
+/** `POST /tasks/:id/done`: the merged pull request that did the task outside its own runs. */
+export const TaskDoneInput = z.strictObject({ prUrl: z.url({ protocol: /^https$/ }) });
+export type TaskDoneInput = z.infer<typeof TaskDoneInput>;
 
 /** A task whose wait on a closed or removed task ended. */
 export const ReleasedTaskDto = z.object({ id: TaskId, title: z.string() });

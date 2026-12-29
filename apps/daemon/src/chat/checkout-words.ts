@@ -1,6 +1,6 @@
 import { FolderHolderKind, type FolderHolderDto } from '@10db/contracts';
 
-// What the title row and the bar say about whoever has the builder's checkout: whole sentences, built from the
+// What the strip and the bar say about whoever has the builder's checkout: whole sentences, built from the
 // holder and the branch the checkout is on. `holderWords` in `folder-hold/` stays a fragment for the callers that
 // place it inside a sentence of their own.
 

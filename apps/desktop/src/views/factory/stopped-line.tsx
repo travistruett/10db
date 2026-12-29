@@ -52,6 +52,7 @@ export function StoppedLine({
       title={run.taskTitle}
       run={run}
       detail={refusal === null ? whyStopped(run) : refusal.message}
+      wide
       when={when}
       onOpen={onOpen}
       action={

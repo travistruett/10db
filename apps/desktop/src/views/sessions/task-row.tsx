@@ -37,6 +37,7 @@ const FIELD_WORDS: Readonly<Record<keyof TaskEditPrevious, string>> = {
   kindsOff: 'the kinds taken off',
   effortPin: 'the effort',
   areas: 'the areas',
+  dependsOn: 'what it waits on',
   landing: 'the landing',
 };
 

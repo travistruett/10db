@@ -63,6 +63,16 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'The model reads each task’s title, description, criteria, areas and goal title. Only pull-request projects, and only tasks the playbook lets share a pull request. Tasks of one goal join its batch without being asked about, and a task you split is never grouped again.',
   },
+  [JudgeDecision.AlreadyMerged]: {
+    group: DecisionGroup.Delivery,
+    label: 'Work Already Merged',
+    asks: 'Before 10db starts a task by itself: has a pull request merged since the task was filed already done it?',
+    onAnswer: 'Yes: the task is not started, and names the pull request. No: it starts.',
+    whenUnsure: 'The task starts.',
+    fellBack: 'the task started',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the task’s title, description and criteria, and the title and body of up to 10 merged pull requests that share words with them. Only projects on GitHub. A pull request that names the task marks it done without asking the model, and your Start never asks.',
+  },
   [JudgeDecision.AcceptanceSecond]: {
     group: DecisionGroup.Delivery,
     label: 'Second Opinion on Criteria',

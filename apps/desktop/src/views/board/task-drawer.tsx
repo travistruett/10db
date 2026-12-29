@@ -485,9 +485,10 @@ function TaskLinks({
   const ci = ciLine(batch, batches);
   // A CI link to the pull request itself (queued, conflicting) would repeat the pull request link.
   const ciLink = ci?.link && ci.link.url !== batch?.prUrl ? ci.link : null;
+  const pullRequest = task.doneByPr ?? batch?.prUrl;
   return (
     <>
-      {batch?.prUrl ? <PullRequestLink url={batch.prUrl} button /> : null}
+      {pullRequest ? <PullRequestLink url={pullRequest} button /> : null}
       {ciLink ? (
         <ExternalLink
           url={ciLink.url}

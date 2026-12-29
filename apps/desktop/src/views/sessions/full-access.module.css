@@ -1,0 +1,6 @@
+/* In a narrow composer (a phone, or a session beside its plan) the chip is its shield alone. */
+@container (max-width: 480px) {
+  .word {
+    display: none;
+  }
+}

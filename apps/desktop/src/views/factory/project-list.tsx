@@ -8,19 +8,8 @@ import {
   type TaskId,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
-import {
-  Accordion,
-  Badge,
-  Box,
-  Collapse,
-  HoverCard,
-  Stack,
-  Text,
-  Title,
-  UnstyledButton,
-} from '@mantine/core';
-import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { Accordion, Badge, Box, HoverCard, Stack, Text, Title } from '@mantine/core';
+import { IconChevronRight } from '@tabler/icons-react';
 import { useQaChecklist } from '../../daemon/qa-checklist-queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { ProjectTile } from '../../shell/project-tile';
@@ -35,8 +24,7 @@ import {
   type LiveRow,
 } from './factory-summary';
 import classes from './factory-overview.module.css';
-import { useBarColumn } from './bar-column';
-import { ClippedText } from './clipped-text';
+import { Fold } from './fold';
 import { GoalList } from './goal-list';
 import { LiveGroup, lastMoment } from './live-groups';
 import { shortAgo } from './short-ago';
@@ -81,47 +69,6 @@ export interface ProjectListProps {
   readonly canClose: (ws: WorkstreamSummaryDto) => boolean;
   readonly onOpen: (ws: WorkstreamSummaryDto) => void;
   readonly onOpenPass: (projectId: ProjectId) => void;
-}
-
-/** A line that opens and closes the lines under it, such as "5 pull requests open". */
-function Fold({
-  label,
-  detail,
-  mark,
-  children,
-}: {
-  readonly label: string;
-  readonly detail: string;
-  readonly mark: ReactNode;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const Chevron = open ? IconChevronDown : IconChevronRight;
-  return (
-    <>
-      <div className={classes['line']}>
-        <div className={classes['cols']}>
-          <span className={classes['lineMark']}>{mark}</span>
-          <UnstyledButton
-            className={classes['lineOpen']}
-            aria-expanded={open}
-            onClick={() => {
-              setOpen(!open);
-            }}
-          >
-            <ClippedText text={label} className={classes['lineTitle']} />
-            <ClippedText text={detail} c="dimmed" className={classes['lineState']} wide />
-            <span className={classes['when']}>
-              <Chevron size={14} stroke={1.5} aria-hidden />
-            </span>
-          </UnstyledButton>
-        </div>
-      </div>
-      <Collapse expanded={open} keepMounted={false} pl={24}>
-        {children}
-      </Collapse>
-    </>
-  );
 }
 
 /** A line's mark: yellow waits on the builder, blue moves or is in review, else its state's color. */
@@ -216,7 +163,6 @@ function Work({
         <Fold
           mark={<RunMark color="blue" />}
           label={`${String(inReview.length)} ${inReview.length === 1 ? 'pull request' : 'pull requests'} open`}
-          detail="In review"
         >
           {inReview.map((run) => line(run, LiveGroup.InReview))}
         </Fold>
@@ -231,11 +177,7 @@ function Work({
         </Fold>
       ) : null}
       {merged.length > 0 ? (
-        <Fold
-          mark={<RunMark color="green" />}
-          label={`${String(merged.length)} merged today`}
-          detail="Done"
-        >
+        <Fold mark={<RunMark color="green" />} label={`${String(merged.length)} merged today`}>
           {merged.map((run) => line(run, LiveGroup.Done))}
         </Fold>
       ) : null}
@@ -250,12 +192,10 @@ function ProjectQaChecklist({ projectId }: { readonly projectId: ProjectId }) {
   if (items.length === 0) return null;
   const open = items.filter((item) => item.doneAt === null).length;
   return (
-    <Fold
-      mark={<RunMark color="gray" />}
-      label={`QA checklist (${String(open)} open)`}
-      detail="Steps for you"
-    >
-      <QaChecklist projectId={projectId} goalId={null} />
+    <Fold mark={<RunMark color="gray" />} label="QA checklist" detail={`${String(open)} open`}>
+      <Box px={44} py="sm">
+        <QaChecklist projectId={projectId} goalId={null} />
+      </Box>
     </Fold>
   );
 }
@@ -281,22 +221,10 @@ function ProjectItem({
     ? rows.filter((r) => (props.goalOf.get(r.run.taskId) ?? null) === null)
     : rows;
   const stopped = rows.filter((r) => r.group === LiveGroup.Stopped).map((r) => r.run);
-  const card = useRef<HTMLDivElement>(null);
-  const header = useRef<HTMLDivElement>(null);
-  // The bar starts on the goal bars' edge and runs to their status column; folded, it keeps its own size.
-  const column = useBarColumn(card, header, classes['cols']);
   return (
-    <Accordion.Item value={project.id} ref={card}>
+    <Accordion.Item value={project.id}>
       <Accordion.Control aria-label={`${project.name} ${line}`}>
-        <Box
-          ref={header}
-          className={classes['projectHead']}
-          __vars={{
-            // The tile and two gaps sit before the name.
-            '--project-name-width': `${String(column === null ? 220 : Math.max(0, column.left - 42))}px`,
-            '--project-bar-width': `${String(column?.width ?? 240)}px`,
-          }}
-        >
+        <Box className={`${classes['cols'] ?? ''} ${classes['projectHead'] ?? ''}`}>
           <ProjectTile name={project.name} projectId={project.id} size={18} />
           <Text fw={600} c="bright" truncate className={classes['projectName']}>
             {project.name}
@@ -310,11 +238,7 @@ function ProjectItem({
             withRoles={false}
           >
             <HoverCard.Target>
-              <Box
-                // The bar gives way before the badges do on a narrow card.
-                className={classes['projectBar']}
-                style={{ opacity: idle ? 0.45 : undefined }}
-              >
+              <Box className={classes['projectBar']} style={{ opacity: idle ? 0.45 : undefined }}>
                 <StackedBar counts={counts} />
               </Box>
             </HoverCard.Target>
@@ -343,22 +267,25 @@ function ProjectItem({
         }}
       >
         {hasGoals ? <GoalList project={project} list={goals} /> : null}
-        {hasGoals && loose.length + passes.length > 0 ? (
-          <Text size="xs" fw={600} c="dimmed" pt={16} pb={6}>
-            Not in a goal
+        {hasGoals && loose.length + passes.length + stopped.length > 0 ? (
+          <Text size="xs" c="dimmed" pt="md" pb={6} px={13}>
+            Other tasks
           </Text>
         ) : null}
-        <Work
-          rows={loose}
-          stopped={stopped}
-          passes={passes}
-          now={props.now}
-          canRetry={props.canRetry}
-          canClose={props.canClose}
-          onOpen={props.onOpen}
-          onOpenPass={props.onOpenPass}
-        />
-        <ProjectQaChecklist projectId={project.id} />
+        {/* The tray is not drawn while nothing is in it. */}
+        <div className={classes['tray']}>
+          <Work
+            rows={loose}
+            stopped={stopped}
+            passes={passes}
+            now={props.now}
+            canRetry={props.canRetry}
+            canClose={props.canClose}
+            onOpen={props.onOpen}
+            onOpenPass={props.onOpenPass}
+          />
+          <ProjectQaChecklist projectId={project.id} />
+        </div>
         {!hasGoals && loose.length + passes.length === 0 ? (
           <Text size="xs" c="dimmed" pt={4}>
             Nothing open

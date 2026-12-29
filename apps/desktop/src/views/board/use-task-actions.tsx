@@ -1,4 +1,5 @@
 import {
+  isTerminal,
   TaskStatus,
   type BatchDto,
   type TaskDto,
@@ -17,6 +18,8 @@ import {
   useStartTaskOver,
 } from '../../daemon/queries';
 import { closeNote, finishNote } from './batch/close-note';
+import { MarkDoneModal } from './mark-done-modal';
+import { maybeDoneBy } from './merged-elsewhere';
 import { runNextNote } from './queue-place';
 import { ReleaseDependentsModal, useWaitingOn } from './release-dependents-modal';
 import { canRunNext } from './run-next';
@@ -26,6 +29,7 @@ import { heldOnCard, holdOption, isHeld } from './task-hold';
 import { holdsSavedWorkOnly, isSpent } from './task-spent';
 import {
   canCloseRun,
+  canReopen,
   canRetryRun,
   canStartOver,
   pullRequestClosed,
@@ -99,6 +103,7 @@ export function useTaskActions({
   const waiting = useWaitingOn(task);
   const [note, setNote] = useState('');
   const [releasing, setReleasing] = useState<'Close' | 'Remove' | null>(null);
+  const [markingDone, setMarkingDone] = useState(false);
 
   const all = [retry, close, runNext, hold, start, startOver, remove, reopen];
   /** Each action clears what the last one answered, so only the latest is on screen. */
@@ -113,7 +118,7 @@ export function useTaskActions({
   const retryable = run !== undefined && canRetryRun(task, run, batch);
   // Its pull request closed without merging: a finished task is reopened, one shipped anyway is started again.
   const closedUnmerged =
-    (task.status === TaskStatus.Done && pullRequestClosed(batch)) ||
+    (task.status === TaskStatus.Done && task.doneByPr === undefined && pullRequestClosed(batch)) ||
     (task.status === TaskStatus.Open && shippedAnywayAndClosed(run, batch));
   const closable =
     closeFinishes || closedUnmerged || (run !== undefined && canCloseRun(run, batch));
@@ -126,6 +131,15 @@ export function useTaskActions({
   const now: TaskAction[] = [];
   const more: TaskAction[] = [];
 
+  if (task.status === TaskStatus.Open && !inPass && task.passId == null)
+    (maybeDoneBy(task, run) === null ? more : now).push({
+      key: 'mark-done',
+      label: 'Mark Done',
+      note: 'For work that merged in another pull request.',
+      run: doing(() => {
+        setMarkingDone(true);
+      }),
+    });
   if (retryable)
     now.push({
       key: 'retry',
@@ -150,8 +164,9 @@ export function useTaskActions({
         start.mutate(taskId);
       }),
     });
-  if (task.status === TaskStatus.Done && closedUnmerged)
-    now.push({
+  if (canReopen(task, batch))
+    // One another pull request did waits on nobody; opening it again only takes back a wrong mark.
+    (closedUnmerged ? now : more).push({
       key: 'reopen',
       label: 'Reopen Task',
       note: 'Puts the task back in Ready to run again.',
@@ -257,7 +272,15 @@ export function useTaskActions({
         : placed === null
           ? null
           : { text: placed, failed: false },
-    dialog: (
+    dialog: markingDone ? (
+      <MarkDoneModal
+        task={task}
+        running={run !== undefined && !isTerminal(run.state)}
+        onClose={() => {
+          setMarkingDone(false);
+        }}
+      />
+    ) : (
       <ReleaseDependentsModal
         verb={releasing ?? 'Close'}
         savedWork={releasing === 'Remove' && savedOnly}

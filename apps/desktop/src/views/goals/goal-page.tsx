@@ -15,6 +15,7 @@ import {
   Grid,
   Group,
   Menu,
+  Spoiler,
   Stack,
   Text,
   Tooltip,
@@ -33,6 +34,7 @@ import { Markdown } from '../../conversation/markdown';
 import { useQaChecklist } from '../../daemon/qa-checklist-queries';
 import { useShapeOf } from '../../daemon/shape-queries';
 import { ContentWidth } from '../../shell/content-width';
+import { RaisedPanel } from '../../shell/raised-panel';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { BriefRow } from '../board/brief-row';
@@ -44,6 +46,7 @@ import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
 import { formatTokens } from '../settings/accounts/usage-text';
 import { WorkOnThis } from '../workbench/work-on-this';
 import { DiscussButton } from './discuss-button';
+import classes from './goal-page.module.css';
 import { GoalEditForm } from './goal-edit-form';
 import { NextAction, nextStep } from './goal-next-step';
 import { SinceRow, type OpenedDigest } from './goal-since';
@@ -149,7 +152,7 @@ export function GoalPage({
         </Menu>
       </Group>
       {removal.modal}
-      <Grid gap={40} pb="xl">
+      <Grid gap="xl" pb="xl">
         <Grid.Col span={{ base: 12, md: 7.5 }}>
           <Stack gap="xl">
             <GoalStanding digest={digest} rows={rows}>
@@ -165,7 +168,7 @@ export function GoalPage({
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4.5 }}>
-          <Stack gap="xl">
+          <RaisedPanel>
             {editing ? (
               <Section title="Edit Goal">
                 <GoalEditForm
@@ -185,7 +188,7 @@ export function GoalPage({
             )}
             <QaChecklistSection projectId={project.id} goalId={goal.id} />
             <More summary={summary} opened={opened} />
-          </Stack>
+          </RaisedPanel>
         </Grid.Col>
       </Grid>
     </Container>
@@ -247,7 +250,7 @@ function NextStepAction({
   }
 }
 
-/** A part of the right column: its name over its content, flat on the page. */
+/** A part of the right column's panel: its name over its content. */
 function Section({
   title,
   aside,
@@ -259,9 +262,9 @@ function Section({
   readonly children: ReactNode;
 }) {
   return (
-    <Stack component="section" gap="xs" aria-label={title}>
+    <Stack component="section" gap="xs" aria-label={title} className={classes['part']}>
       <Group justify="space-between" wrap="nowrap" align="center" mih={22}>
-        <Text size="sm" fw={600}>
+        <Text size="sm" fw={600} c="bright">
           {title}
         </Text>
         {aside}
@@ -270,6 +273,9 @@ function Section({
     </Stack>
   );
 }
+
+/** Three lines of the objective, before Show More. */
+const OBJECTIVE_HEIGHT = 63;
 
 function About({ objective, onEdit }: { readonly objective: string; readonly onEdit: () => void }) {
   return (
@@ -281,15 +287,35 @@ function About({ objective, onEdit }: { readonly objective: string; readonly onE
         </ActionIcon>
       }
     >
-      <Text size="sm">{objective}</Text>
+      <Spoiler
+        maxHeight={OBJECTIVE_HEIGHT}
+        showLabel="Show More"
+        hideLabel="Show Less"
+        styles={{ control: { fontSize: 'var(--mantine-font-size-xs)' } }}
+      >
+        <Text size="sm">{objective}</Text>
+      </Spoiler>
     </Section>
   );
 }
 
-/** The goal's criteria, each a line with whether it is proven; its mark's tooltip says how it is. */
+/** How many criteria show before Show All, what is still to prove first. */
+const CRITERIA_SHOWN = 4;
+/** Longer than two lines of the column hold. */
+const LONG_CRITERION = 85;
+
+/**
+ * The goal's criteria, each with whether it is proven; its mark's tooltip says how it is. The first few show, cut to
+ * two lines, until Show All.
+ */
 function DoneWhen({ summary }: { readonly summary: GoalSummaryDto }) {
   const { criteria } = summary.goal;
-  const proven = criteria.filter((c) => c.state === CriterionState.Proven).length;
+  const [whole, setWhole] = useState(false);
+  const isDone = (c: (typeof criteria)[number]): boolean => c.state === CriterionState.Proven;
+  const ordered = [...criteria.filter((c) => !isDone(c)), ...criteria.filter(isDone)];
+  const proven = criteria.length - criteria.filter((c) => !isDone(c)).length;
+  const more =
+    criteria.length > CRITERIA_SHOWN || criteria.some((c) => c.text.length > LONG_CRITERION);
   return (
     <Section
       title="Done When"
@@ -307,8 +333,8 @@ function DoneWhen({ summary }: { readonly summary: GoalSummaryDto }) {
         </Text>
       ) : (
         <Stack gap={10}>
-          {criteria.map((c) => {
-            const isProven = c.state === CriterionState.Proven;
+          {(whole ? ordered : ordered.slice(0, CRITERIA_SHOWN)).map((c) => {
+            const isProven = isDone(c);
             const Mark = isProven ? IconCircleCheck : IconCircleDashed;
             return (
               <Group key={c.id} gap={10} wrap="nowrap" align="flex-start">
@@ -323,12 +349,33 @@ function DoneWhen({ summary }: { readonly summary: GoalSummaryDto }) {
                     style={{ flex: 'none', marginTop: 2 }}
                   />
                 </Tooltip>
-                <Text size="sm" {...(isProven ? { c: 'dimmed' } : {})}>
+                <Text
+                  size="sm"
+                  {...(isProven ? { c: 'dimmed' } : {})}
+                  {...(whole ? {} : { lineClamp: 2 })}
+                >
                   {c.text}
                 </Text>
               </Group>
             );
           })}
+          {more ? (
+            <Anchor
+              component="button"
+              size="xs"
+              aria-expanded={whole}
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => {
+                setWhole(!whole);
+              }}
+            >
+              {whole
+                ? 'Show Less'
+                : criteria.length > 1
+                  ? `Show All ${String(criteria.length)}`
+                  : 'Show All'}
+            </Anchor>
+          ) : null}
         </Stack>
       )}
     </Section>

@@ -31,6 +31,7 @@ import { ContextRing } from '../../conversation/context-ring';
 import { composerPhase } from '../../conversation/composer-phase';
 import { afterFailedSend, EMPTY_DRAFT, hasContent, type Draft } from '../../conversation/drafts';
 import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
+import { focusAtEnd } from '../../conversation/focus-at-end';
 import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
@@ -61,6 +62,7 @@ import {
   useRedoConversation,
   useSendConversationMessage,
   useSendNow,
+  useStartFresh,
   useStopConversation,
   useToolCallFull,
 } from '../../daemon/conversation-queries';
@@ -109,9 +111,10 @@ import {
 import { AttachedChips } from './attached-chips';
 import { attachedFiles, useWaitingFiles } from './attached-files';
 import { changesTotals, withQuote } from './changes-files';
+import { ChatAccessControl } from './full-access';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
-import { sessionMeta } from './session-meta';
+import { sessionPlace } from './session-meta';
 import { SessionPage, SessionPages } from './session-pages';
 import { SessionStrip } from './session-strip';
 import type { SessionActions } from './session-menu';
@@ -120,7 +123,10 @@ import { draftKey, sessionDrafts, useSessionDraft } from './session-drafts';
 
 /** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
-const CONTEXT_TIP = 'Past 70%, the next turn continues in a fresh session with a summary.';
+const CONTEXT_TIP =
+  'Past 70%, the agent writes a hand-off note and the chat continues in a fresh session.';
+/** Said in the open while a fresh start has to wait, so the builder sees it without opening the ring's card. */
+const FRESH_WAITS = 'A fresh start is waiting for this turn and its background work to finish.';
 
 export interface ChatTabProps {
   readonly chat: ChatDto;
@@ -212,6 +218,7 @@ export function ChatTab({
   const stop = useStopConversation();
   const redo = useRedoConversation();
   const sendNow = useSendNow();
+  const startFresh = useStartFresh();
   const sendNested = useSendNested(chat);
   const nested = useNestedChats(chat.id);
   const openSession = useOpenSession();
@@ -236,8 +243,8 @@ export function ChatTab({
   const [uncopied, setUncopied] = useState<string | null>(null);
   const [lastCommand, setLastCommand] = useState<string | null>(null);
   const [modelRefusal, setModelRefusal] = useState<string | null>(null);
-  // A git step or Show Plan Tasks the daemon refused or that failed, until the builder dismisses it.
-  const [gitError, setGitError] = useState<string | null>(null);
+  // A git step, an access change or Show Plan Tasks the daemon refused or that failed, until the builder dismisses it.
+  const [refused, setRefused] = useState<string | null>(null);
   const models = useChatModels(chat.projectId);
   const folder = useProjectFolder(chat.projectId);
   const work = useChatWork(chat.id);
@@ -279,7 +286,7 @@ export function ChatTab({
           planChoice.set(chat.id, open);
         },
         onError: (error: unknown) => {
-          setGitError(
+          setRefused(
             `Couldn't switch Planning ${open ? 'on' : 'off'}: ${error instanceof Error ? error.message : String(error)}`,
           );
         },
@@ -298,7 +305,7 @@ export function ChatTab({
         planChoice.set(chat.id, true);
       },
       onError: (error: unknown) => {
-        setGitError(
+        setRefused(
           `Couldn't show the Plan: ${error instanceof Error ? error.message : String(error)}`,
         );
       },
@@ -426,14 +433,12 @@ export function ChatTab({
   };
 
   // The composer takes the cursor when the tab is shown (a chat made from a fresh tab keeps typing).
-  // The caret goes to the end of what was typed before the tab was a chat, which WebKit leaves at the start.
   useEffect(() => {
     const field = input.current;
     // A chat in the terminal puts the focus on Hand Back, the likely next act; a bar asking where the work
     // happens takes it, so 1, 2 and Esc work at once.
     if (field === null || inTerminal || asking || listFirst) return;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
+    focusAtEnd(field);
     // The focus moves when the tab is shown, not each time the chat changes state.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [chat.id]);
@@ -657,6 +662,7 @@ export function ChatTab({
   // Folded until the builder asks: what still runs behind the turn is a count on the working line.
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const inBackground = caps.backgroundTasks ? conversation.backgroundTasks : [];
+  const { freshStart } = conversation;
 
   const phase = composerPhase({
     state: conversation.state,
@@ -682,6 +688,31 @@ export function ChatTab({
     );
   };
 
+  const access = (
+    <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefused} />
+  );
+  const contextRing = (
+    <ContextRing
+      percent={conversation.contextPct}
+      makeup={conversation.contextMakeup}
+      agent={caps.label}
+      more={[
+        CONTEXT_TIP,
+        ...(conversation.costUsd === null ? [] : [`$${conversation.costUsd.toFixed(2)} so far`]),
+      ]}
+      {...(freshStart === undefined || removed
+        ? {}
+        : {
+            freshStart: {
+              state: freshStart,
+              pending: startFresh.isPending,
+              onStart: () => {
+                startFresh.mutate(chat.conversationId);
+              },
+            },
+          })}
+    />
+  );
   const gitStep =
     work.data === undefined || removed ? null : (
       <GitStepButton
@@ -693,40 +724,27 @@ export function ChatTab({
           post({ ...EMPTY_DRAFT, text }).then(
             () => undefined,
             (error: unknown) => {
-              setGitError(error instanceof Error ? error.message : String(error));
+              setRefused(error instanceof Error ? error.message : String(error));
             },
           )
         }
-        onError={setGitError}
+        onError={setRefused}
       />
     );
 
   // Under the composer, or under the line that stands in for it, so a sealed or removed session keeps it too.
   const strip = (
     <SessionStrip
-      place={sessionMeta({
+      place={sessionPlace({
         projectName: project?.name ?? '',
         place,
         movingTo,
         state: work.data,
+        checkoutBranch,
         terminalSince:
           takeover.data === undefined ? null : dayjs(takeover.data.since).format('HH:mm'),
         inTerminal,
       })}
-      agent={caps.label}
-      context={
-        <ContextRing
-          percent={conversation.contextPct}
-          makeup={conversation.contextMakeup}
-          agent={caps.label}
-          more={[
-            CONTEXT_TIP,
-            ...(conversation.costUsd === null
-              ? []
-              : [`$${conversation.costUsd.toFixed(2)} so far`]),
-          ]}
-        />
-      }
       changes={
         offersChanges || changesOpen
           ? {
@@ -739,10 +757,7 @@ export function ChatTab({
       {...(offersPlan
         ? { plan: { open: planOpen, onToggle: togglePlan, pending: showPlan.isPending } }
         : {})}
-      {...(canAskOpinion
-        ? { secondOpinion: { onOpen: askSecondOpinion, pending: openOpinion.isPending } }
-        : {})}
-      {...(listFirst ? { step: gitStep } : {})}
+      step={gitStep}
     />
   );
 
@@ -791,7 +806,6 @@ export function ChatTab({
       <SessionTitle
         chat={chat}
         conversation={conversation}
-        steps={listFirst ? null : gitStep}
         switcherFor={switcherFor}
         projectPath={project?.repoPath ?? null}
         actions={{
@@ -806,22 +820,6 @@ export function ChatTab({
         {...(onTerminalAsked === undefined ? {} : { onTerminalAsked })}
         onTerminalUncopied={setUncopied}
       />
-      {gitError === null ? null : (
-        <Alert
-          role="alert"
-          color="red"
-          mx="md"
-          mt="md"
-          py={6}
-          withCloseButton
-          closeButtonLabel="Dismiss"
-          onClose={() => {
-            setGitError(null);
-          }}
-        >
-          {gitError}
-        </Alert>
-      )}
       <ConversationLayout
         label="Conversation"
         header={
@@ -859,6 +857,11 @@ export function ChatTab({
             />
             {/* A card that waits on the builder keeps the room. */}
             <BackgroundTasks tasks={inBackground} open={backgroundOpen && open.length === 0} />
+            {freshStart === 'waiting' ? (
+              <Text size="xs" c="dimmed" px="md" role="status">
+                {FRESH_WAITS}
+              </Text>
+            ) : null}
             <PermissionRequest items={open} />
             {inTerminal ? (
               <TerminalBanner
@@ -919,6 +922,21 @@ export function ChatTab({
                 {settledWords(shownSettled)}
               </Text>
             ) : null}
+            {refused === null ? null : (
+              <Alert
+                role="alert"
+                color="red"
+                mx="md"
+                py={6}
+                withCloseButton
+                closeButtonLabel="Dismiss"
+                onClose={() => {
+                  setRefused(null);
+                }}
+              >
+                {refused}
+              </Alert>
+            )}
             {conversation.state === 'sealed' ? (
               <>
                 <HandedOffLine chat={chat} />
@@ -934,6 +952,11 @@ export function ChatTab({
             ) : asks.length > 0 ? (
               <>
                 <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
+                {/* The card takes the composer's place, and Full Access is wanted most while it asks. */}
+                <Group justify="space-between" wrap="nowrap" px="md">
+                  {access}
+                  {contextRing}
+                </Group>
                 <Box px="md">{strip}</Box>
               </>
             ) : (
@@ -957,13 +980,13 @@ export function ChatTab({
                 inputRef={input}
                 history={sentHistory(items)}
                 modelControl={
-                  <Group gap={4} wrap="nowrap">
+                  <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
                     {caps.modelSwitch === 'none' || offered.length === 0 ? (
-                      named === null ? null : (
-                        <Text size="xs" c="dimmed">
-                          {nameOf(named, new Map((modelRows.data ?? []).map((r) => [r.model, r])))}
-                        </Text>
-                      )
+                      <Text size="xs" c="dimmed" truncate>
+                        {named === null
+                          ? caps.label
+                          : nameOf(named, new Map((modelRows.data ?? []).map((r) => [r.model, r])))}
+                      </Text>
                     ) : (
                       <ModelMenu
                         offered={offered}
@@ -976,8 +999,10 @@ export function ChatTab({
                         onPick={changeModel}
                       />
                     )}
+                    {access}
                   </Group>
                 }
+                reading={contextRing}
                 {...(!offersPlan
                   ? {}
                   : {

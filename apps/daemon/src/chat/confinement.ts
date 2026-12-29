@@ -66,6 +66,19 @@ export const isJudgedBrowserTool = (toolName: string): boolean =>
   FULL_ACCESS_JUDGED_BROWSER_TOOLS.has(toolName.slice(OWN_PREFIX.length));
 
 /**
+ * The chat tools that throw work away, send it or speak for the builder, which the session's judge reads. They
+ * are not asked about on a card: the hook allows them bare, so auto mode's classifier still sees each one when it
+ * is left out of `allowedTools`, and 10db's judge sees it because the fast path settles none of them.
+ */
+export const JUDGE_READ_CHAT_TOOLS: ReadonlySet<string> = new Set([
+  ChatToolName.CancelRun,
+  ChatToolName.CloseTask,
+  ChatToolName.ShipBatch,
+  ChatToolName.AbandonBatch,
+  ChatToolName.AnswerCard,
+]);
+
+/**
  * Why a Full access chat's call to one of them is asked about when 10db's judge can't answer. It is the verdict's
  * reason only: the builder sees the ordinary permission card for the tool, which does not carry it.
  */

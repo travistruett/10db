@@ -12,6 +12,7 @@ export {
 } from './delivery-rules';
 export { BUSY } from './explore-runtime';
 export { openTerminalRefusal } from './explore-state';
+export { HANDOFF_NOTICE, isHandoffRequest } from './explore-handoff';
 export { createExploreEngine, type ExploreEngine } from './explore-engine';
 export { itemsWithFull, readFullOutput } from './full-output';
 export { itemDtoOf } from './item-dto';

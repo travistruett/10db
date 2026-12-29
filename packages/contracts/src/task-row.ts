@@ -27,6 +27,7 @@ const Core = TaskDto.pick({
   dependsOn: TaskDto.shape.dependsOn.optional(),
   /** Left out when the task has no run. */
   workstreamId: TaskDto.shape.workstreamId.unwrap().optional(),
+  doneByPr: TaskDto.shape.doneByPr,
 });
 
 /** A task done and merged: its status and column follow from that, so it names neither. */
@@ -43,6 +44,7 @@ const LiveRow = Core.extend({
   attachmentCount: TaskDto.shape.attachmentCount,
   prerequisiteDepth: TaskDto.shape.prerequisiteDepth,
   autoStartHold: TaskDto.shape.autoStartHold,
+  maybeDoneBy: TaskDto.shape.maybeDoneBy,
   blocked: TaskDto.shape.blocked,
   unmetDependencies: TaskDto.shape.unmetDependencies,
   ...TaskDto.pick({
@@ -78,6 +80,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
     ...(task.landingGroupId == null ? {} : { landingGroupId: task.landingGroupId }),
     ...(task.passId == null ? {} : { passId: task.passId }),
     ...(task.external == null ? {} : { external: task.external }),
+    ...(task.doneByPr === undefined ? {} : { doneByPr: task.doneByPr }),
   };
   if (task.status === TaskStatus.Done && task.boardStatus === BoardStatus.Done)
     return { ...core, settled: true };
@@ -101,6 +104,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
     ...(task.attachmentCount === undefined ? {} : { attachmentCount: task.attachmentCount }),
     ...(task.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: task.prerequisiteDepth }),
     ...(task.autoStartHold === undefined ? {} : { autoStartHold: task.autoStartHold }),
+    ...(task.maybeDoneBy === undefined ? {} : { maybeDoneBy: task.maybeDoneBy }),
     ...(task.blocked === undefined ? {} : { blocked: task.blocked }),
     ...(task.unmetDependencies === undefined ? {} : { unmetDependencies: task.unmetDependencies }),
   };
@@ -130,6 +134,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     landingGroupId: row.landingGroupId ?? null,
     passId: row.passId ?? null,
     external: row.external ?? null,
+    ...(row.doneByPr === undefined ? {} : { doneByPr: row.doneByPr }),
     rigorSource: null,
     effectiveRigorSource: EffectiveRigorSource.Default,
     effectiveRigorReason: null,
@@ -171,6 +176,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     ...(row.attachmentCount === undefined ? {} : { attachmentCount: row.attachmentCount }),
     ...(row.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: row.prerequisiteDepth }),
     ...(row.autoStartHold === undefined ? {} : { autoStartHold: row.autoStartHold }),
+    ...(row.maybeDoneBy === undefined ? {} : { maybeDoneBy: row.maybeDoneBy }),
     ...(row.blocked === undefined ? {} : { blocked: row.blocked }),
     ...(row.unmetDependencies === undefined ? {} : { unmetDependencies: row.unmetDependencies }),
   };

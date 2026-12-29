@@ -1,7 +1,5 @@
 import { SimpleGrid } from '@mantine/core';
 import { StatTile } from '../../shell/stat-tile';
-import { BarPart } from './factory-summary';
-import { BarSwatch } from './stacked-bar';
 import { StatusDot } from '../../shell/status-dot';
 import classes from './glance-tiles.module.css';
 
@@ -45,7 +43,7 @@ export function GlanceTiles({ figures: f }: { readonly figures: GlanceFigures })
       />
       <StatTile
         n={f.inReview}
-        mark={<BarSwatch part={BarPart.InReview} />}
+        mark={<StatusDot color="blue" />}
         label={`${plural(f.inReview, 'pull request')} open`}
       />
       <StatTile n={f.merged} mark={<StatusDot color="green" />} label="merged today" />

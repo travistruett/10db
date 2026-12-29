@@ -4,6 +4,7 @@ import {
   PlacementMoveRequest,
   ReleaseDependentsInput,
   StartTaskInput,
+  TaskDoneInput,
   TaskLinkInput,
   TaskMove,
   TaskPatch,
@@ -54,6 +55,13 @@ export const TASKS_ACTIONS = {
     did: 'closed a task whose latest run failed',
     who: Who.Agent,
     body: { kind: 'json', schema: ReleaseDependentsInput },
+  },
+  'POST /tasks/:taskId/done': {
+    name: 'tasks.mark-done',
+    says: 'Mark an open task done by the merged pull request that did it',
+    did: 'marked a task done by the pull request that did it',
+    who: Who.Agent,
+    body: { kind: 'json', schema: TaskDoneInput },
   },
   'POST /tasks/:taskId/reopen': {
     name: 'tasks.reopen',

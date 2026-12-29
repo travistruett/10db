@@ -505,6 +505,8 @@ export function useCleanupReport() {
 /** How often the pinned agent copies are asked about: quickly while one is being downloaded, rarely after. */
 const AGENT_FETCHING_POLL_MS = 3_000;
 const AGENT_RELEASE_POLL_MS = 10 * 60_000;
+/** How often the check is read while the login shell can't be: 10db keeps trying it, and the card leaves once it works. */
+const LOGIN_SHELL_POLL_MS = 30_000;
 
 /**
  * The daemon's startup check: login-env status and the tools the daemon runs. The pinned Claude Code and
@@ -522,7 +524,9 @@ export function useSystemCheck() {
     refetchInterval: (query) =>
       query.state.data?.agents?.some((agent) => agent.state === AgentCopyState.Fetching)
         ? AGENT_FETCHING_POLL_MS
-        : AGENT_RELEASE_POLL_MS,
+        : query.state.data?.loginEnv.warning
+          ? LOGIN_SHELL_POLL_MS
+          : AGENT_RELEASE_POLL_MS,
   });
 }
 
@@ -785,6 +789,23 @@ export function useCloseTask() {
       readJson(
         await client.tasks[':taskId'].close.$post(retireRequest(input), retireOptions(input)),
         // The answer's `released` list is dropped by the parse: the lists are read again below.
+        TaskDto,
+      ),
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
+      refetchInBackground(queryClient, [['tasks'], ['candidates']]);
+    },
+  });
+}
+
+/** Marks an open task done by the merged pull request that did it; the daemon stops a run it has going. */
+export function useMarkTaskDone() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ taskId, prUrl }: { readonly taskId: TaskId; readonly prUrl: string }) =>
+      readJson(
+        await client.tasks[':taskId'].done.$post({ param: { taskId }, json: { prUrl } }),
         TaskDto,
       ),
     onSuccess: (saved) => {

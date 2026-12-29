@@ -267,6 +267,19 @@ export function pullRequestClosed(batch: BatchDto | undefined): boolean {
   return batch?.state === BatchState.Shipped && batch.pr?.state === PullRequestState.Closed;
 }
 
+/**
+ * Whether a finished task can be opened again, as the daemon does: its pull request closed without
+ * merging, or another pull request was said to have done it, which may have been wrong.
+ */
+export function canReopen(
+  task: Pick<TaskDto, 'status' | 'doneByPr'>,
+  batch: BatchDto | undefined,
+): boolean {
+  return (
+    task.status === TaskStatus.Done && (task.doneByPr !== undefined || pullRequestClosed(batch))
+  );
+}
+
 /** The task fields `retryWorkstream` reads before it accepts a retry. */
 export type RetryTask = Pick<
   TaskDto,

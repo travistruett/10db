@@ -351,6 +351,28 @@ export function useSendNow() {
 }
 
 /**
+ * Asks for the session's hand-off note now, so a fresh session follows it. It waits for the turn and its
+ * background work, which the conversation's `freshStart` says; refused with the daemon's words.
+ */
+export function useStartFresh() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (conversationId: ConversationId) =>
+      readJson(
+        await client.conversations[':conversationId']['start-fresh'].$post({
+          param: { conversationId },
+        }),
+        ConversationDto,
+      ),
+    onSuccess: (_dto, conversationId) => refreshAfter(queryClient, conversationId),
+    onError: (error) => {
+      notifications.show({ color: 'red', title: "Couldn't start fresh", message: error.message });
+    },
+  });
+}
+
+/**
  * Reads a tool call's whole output or patch from disk, by the adapter's call id as the kit gives it.
  * What is kept on disk never changes, so each is read once.
  */

@@ -56,6 +56,7 @@ export type ConversationApiServices = Pick<
   | 'fitPictures'
   | 'postConversationMessage'
   | 'sendConversationNow'
+  | 'startFreshConversation'
   | 'stopConversation'
   | 'redoConversation'
   | 'conversationFull'
@@ -135,7 +136,7 @@ function offerOf(db: DbReader, row: ConversationItemRow): NoticeOffer | null {
 export function createConversationServices(deps: {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
-  readonly chat: Pick<ChatService, 'send' | 'sendNow' | 'stop' | 'redo' | 'waiting'>;
+  readonly chat: Pick<ChatService, 'send' | 'sendNow' | 'startFresh' | 'stop' | 'redo' | 'waiting'>;
   /** The tracked files of the conversation's checkout an `@` query matches. */
   readonly files: (id: ConversationId, q: string) => Promise<ProjectFileMatchDto[]>;
   readonly dataDir: string;
@@ -241,6 +242,10 @@ export function createConversationServices(deps: {
     },
     sendConversationNow(id, by) {
       deps.chat.sendNow(explore(id), by);
+      return engine.view(id);
+    },
+    startFreshConversation(id, by) {
+      deps.chat.startFresh(explore(id), by);
       return engine.view(id);
     },
     async stopConversation(id) {

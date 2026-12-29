@@ -151,6 +151,8 @@ function prView(state, fields) {
 function restBody(path) {
   if (/\/commits\/[^/]+\/check-runs/.test(path)) return { status: 200, body: { check_runs: [] } };
   if (/\/commits(\?|$)/.test(path)) return { status: 200, body: [] };
+  // No pull request merged outside what a test opens.
+  if (/\/pulls\?state=closed/.test(path)) return { status: 200, body: [] };
   if (/\/actions\/runs(\?|$)/.test(path)) return { status: 200, body: { workflow_runs: [] } };
   if (/\/rules\/branches\//.test(path)) return { status: 200, body: [] };
   if (/\/protection\/required_status_checks/.test(path))

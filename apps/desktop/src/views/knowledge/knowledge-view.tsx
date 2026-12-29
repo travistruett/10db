@@ -123,8 +123,7 @@ function AlsoReaches({
   readonly onPlace: (place: string) => void;
 }) {
   return (
-    // A span, as an empty list says it inside its own line of text.
-    <Text component="span" display="block" size="xs" c="dimmed" style={{ pointerEvents: 'auto' }}>
+    <Text size="xs" c="dimmed" style={{ pointerEvents: 'auto' }}>
       Work here also gets{' '}
       <Anchor
         component="button"

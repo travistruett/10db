@@ -67,5 +67,9 @@
 - No event moves a conversation to `sealed`: only a stored row is in it. A message body may carry `purpose: 'brief'`
   (the brief request, which digests skip), and a notice may carry `handedTo` (the task the chat became).
 - `openTerminal`, `handBack` and `terminalFailed` move a conversation to and from `taken_over` (the reducer's rows, `explore-state.ts`); a message sent while taken over is stored held, with `holdStarts` keeping its turn from starting until Hand Back parks it on the folder (`releaseStarts` if Hand Back fails).
+- A hand-off note (`explore-handoff.ts`) is the reply to an ordinary turn, never a side channel, so every account kind
+  writes it the same way. Nothing joins that turn: a message sent while the note is written waits for the fresh
+  session. An owner with `handoff` never has a session left behind without being asked for its note; a session that
+  didn't hold the conversation is never asked.
 - A Linear reporter's conversation (`ConversationOwnerKind.Reporter`) and a Plan reviewer's (`ConversationOwnerKind.Reviewer`, `shape/AGENTS.md`), each registered like a chat's owner, are 10db's own errands: `busy()` and the warm cap leave them out (one predicate for both), so an update drain never waits on them and they never evict a builder's chat.
 - A conversation runs on the pair `accountOf` gives now. A session records its pair (`Session.pair`): a builder message to a warm session, a next turn (`NextTurn`) and the replay after a Stop compare it first, and on another pair the handle is stopped, the queued messages kept, and a fresh session starts from the digest. A start resumes the thread only when the session row that ran it (`getSessionOfConversationThread`) is on the same account and harness. What a start goes on from (its own thread, a copy of another conversation's, the digest, nothing) is one rule table, `start-from.ts`.

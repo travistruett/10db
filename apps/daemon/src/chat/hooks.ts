@@ -40,6 +40,7 @@ import {
   getChat,
   getAccountRow,
   getConversation,
+  getItem,
   getProject,
   insertItem,
   listFiles,
@@ -63,6 +64,7 @@ import {
   BUSY,
   CopiedAs,
   heldInlineBytes,
+  isHandoffRequest,
   outgoingMessage,
   pathImageReasons,
   pathReasonText,
@@ -126,6 +128,7 @@ import { digestText, type AttachedFileLines } from './brief';
 import {
   FULL_ACCESS_BROWSER_ASK,
   FULL_ACCESS_JUDGED_BROWSER_TOOLS,
+  JUDGE_READ_CHAT_TOOLS,
   isJudgedBrowserTool,
   judgeChatCall,
   judgeFullAccessCall,
@@ -133,6 +136,7 @@ import {
   type ChatCall,
   type ChatPlace,
 } from './confinement';
+<<<<<<< f8ebbbe8f2b7984fa4ff9c12fc901b67ec52b67d
 import { forgetHeldEdits } from './last-choice';
 import {
   forgetStoppedSubagents,
@@ -140,6 +144,10 @@ import {
   recordStoppedSubagents,
   stoppedSubagentsNote,
 } from './stopped-subagents';
+||||||| 11b70ca92
+=======
+import { freshDigest, HANDOFF_REQUEST, HANDOFF_SHOWN } from './handoff';
+>>>>>>> 3a0157c60973d70b85492ed38e3cb476445b2e2b
 import { nestedNote, workNote } from './work-note';
 import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
@@ -249,11 +257,14 @@ const PLAN_MCP_TOOLS: readonly string[] = Object.values(ShapeToolName).map(
  * A chat's tools by whether it has a sandbox to run commands in. The web tools stay out of
  * `allowedTools`: an allow rule would approve a call before auto mode's classifier sees it, and with
  * no judge the hook refuses them. `anyLoopback` is a Full access chat, whose browser reaches any server on
- * this Mac: the tools that can change one stay out too.
+ * this Mac: the tools that can change one stay out too. `autoMode` is a session auto mode's classifier
+ * judges, where the tools it should read (`JUDGE_READ_CHAT_TOOLS`) stay out for the same reason; elsewhere
+ * they stay in, so a session with no judge runs them with no card.
  */
 export function chatProfile(
   sandboxed: boolean,
   anyLoopback = false,
+  autoMode = false,
 ): Omit<ExploreProfile, 'kind' | 'systemPrompt' | 'judge'> {
   return {
     tools: [
@@ -269,7 +280,10 @@ export function chatProfile(
       'Grep',
       'Glob',
       'Skill',
-      ...CHAT_MCP_TOOLS.filter((tool) => !JUDGED_CHAT_TOOLS.has(tool.slice('mcp__10db__'.length))),
+      ...CHAT_MCP_TOOLS.filter((tool) => {
+        const own = tool.slice('mcp__10db__'.length);
+        return !JUDGED_CHAT_TOOLS.has(own) && !(autoMode && JUDGE_READ_CHAT_TOOLS.has(own));
+      }),
       // A contained chat's browser reaches only what the chat started, so it never asks.
       ...BROWSER_MCP_TOOLS.filter(
         (tool) =>
@@ -1310,6 +1324,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             ...chatProfile(
               full !== null || fullOwn || ready?.commands !== undefined,
               full !== null || fullOwn,
+              judge === JudgeKind.Native,
             ),
             ...(plan === undefined
               ? {}
@@ -1436,8 +1451,11 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       secretFiles: access.secretFiles ?? [],
                       preExisting: [],
                       setupReads: access.setupReads ?? [],
-                      // Codex's Full access chat is the one of the two that 10db's judge watches.
-                      ...(fullOwn ? { judgedOwnTools: FULL_ACCESS_JUDGED_BROWSER_TOOLS } : {}),
+                      // Codex's Full access chat is the one of the two that 10db's judge watches, so only
+                      // it has its browser's calls read.
+                      judgedOwnTools: fullOwn
+                        ? new Set([...JUDGE_READ_CHAT_TOOLS, ...FULL_ACCESS_JUDGED_BROWSER_TOOLS])
+                        : JUDGE_READ_CHAT_TOOLS,
                     },
                     policy: policy ?? policyOf(null),
                     allowLines: () => projectGrantLines(state.db, project.id),
@@ -1590,7 +1608,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       if (shapeId !== null) deps.plan?.announce(shapeId);
     },
 
+    handoff: () => ({ text: HANDOFF_REQUEST, shown: HANDOFF_SHOWN }),
+
     outgoing(conv, item, session) {
+      // The request for a note is 10db's alone: it takes no plan lines, and the rules a session is owed wait.
+      if (item.kind === ConversationItemKind.Message && isHandoffRequest(item)) {
+        const { text } = parseItemBody(item.kind, item.body);
+        return { text, images: [], blocks: [], sent: () => undefined };
+      }
       const shapeId = planOf(conv);
       const message = deliverable(state, item);
       const carried = session.fresh ? { bytes: 0, pictures: 0 } : carriedBy(conv, session.limits);
@@ -1684,6 +1709,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         touchChat(ctx, chat.id, deps.now().toISOString());
       });
       const shapeId = planOf(conv);
+<<<<<<< f8ebbbe8f2b7984fa4ff9c12fc901b67ec52b67d
       if (shapeId !== null) deps.plan?.onTurnEnded(shapeId, end);
       // A turn that did not finish may not have reached the agent, so the next start tells it again.
       const told = toldOfStopped.get(chat.id) ?? 0;
@@ -1693,6 +1719,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           forgetStoppedSubagents(ctx, chat.id, told);
         });
       }
+||||||| 11b70ca92
+      if (shapeId !== null) deps.plan?.onTurnEnded(shapeId, end);
+=======
+      if (shapeId !== null) {
+        // A note's turn answers nothing the builder sent: a failed one is not theirs to send again.
+        if (end.starters.some((id) => isHandoffRequest(getItem(state.db, id))))
+          deps.plan?.announce(shapeId);
+        else deps.plan?.onTurnEnded(shapeId, end);
+      }
+>>>>>>> 3a0157c60973d70b85492ed38e3cb476445b2e2b
       return Promise.resolve();
     },
 
@@ -1724,7 +1760,5 @@ export function chatDigest(
   conversationId: ConversationId,
   fileLines: AttachedFileLines,
 ): string {
-  const text = digestText(listItems(state.db, conversationId, {}), fileLines);
-  if (text === '') return '';
-  return `This chat continues in a fresh session. What was said so far:\n\n${text}`;
+  return freshDigest(listItems(state.db, conversationId, {}), fileLines);
 }

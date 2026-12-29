@@ -104,7 +104,7 @@ const STOP_REASON: Record<CiStopped, string> = {
 };
 
 /** A short GitHub pull request number, else the ordinary label. */
-function pullRequestIdentity(url: string): string {
+export function pullRequestIdentity(url: string): string {
   const parsed = githubUrl(url);
   if (parsed === null) return 'Pull request';
   const match = /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(new URL(parsed).pathname);

@@ -115,6 +115,7 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     JudgeDecision.TaskArea,
     JudgeDecision.TaskPictures,
     JudgeDecision.ReplyKind,
+    JudgeDecision.AlreadyMerged,
   ] as const) {
     const first = decisions[decision].model;
     if (offered.has(first)) continue;

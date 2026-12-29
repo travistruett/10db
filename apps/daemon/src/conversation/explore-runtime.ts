@@ -1,6 +1,7 @@
 import type { JudgeKind } from '@10db/contracts';
 import {
   ConversationState,
+  type Answerer,
   type AccountId,
   type AgentCapabilitiesDto,
   type BackgroundTaskDto,
@@ -100,6 +101,8 @@ export interface Taken {
   readonly waiting: ReadonlySet<ConversationItemId>;
   readonly end: TurnEnd;
   readonly event: ExploreEvent['type'];
+  /** The request whose note the turn under way, or starting, was to write; null for any other. */
+  readonly note: ConversationItemId | null;
 }
 
 export interface Session {
@@ -173,6 +176,14 @@ export interface Runtime {
   closeReason: string | null;
   /** A parked starter waits for the update hold to clear. */
   parkWait: boolean;
+  /** The open request for a hand-off note, queued or with the session; null for none. */
+  note: ConversationItemId | null;
+  /** Who pressed Start Fresh Now, until the request is queued. Never stored: a restart forgets the press. */
+  freshAsked: Answerer | null;
+  /** A Stop cancelled the last request: the limit asks again only after another turn. */
+  noteCancelled: boolean;
+  /** Ends a note's turn that runs too long. */
+  deadline: Timer | null;
   /** Its owner archived it: nothing it is sent starts a turn until it is brought back. */
   retired: boolean;
   /**
@@ -217,6 +228,10 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     restartedWhilePaused: false,
     closeReason: null,
     parkWait: false,
+    note: null,
+    freshAsked: null,
+    noteCancelled: false,
+    deadline: null,
     retired: false,
     judge: null,
     makeup: null,
@@ -255,4 +270,8 @@ export interface EngineCore {
   tasksStopped(rt: Runtime, tasks: readonly BackgroundTaskDto[], byBuilder: boolean): void;
   /** Resolves whoever waits for the conversation to move. */
   wake(rt: Runtime): void;
+  /** A starter was stored: its turn begins, or waits on a hold. */
+  queued(id: ConversationId): void;
+  /** Tells the screen that what Start Fresh Now shows has changed. */
+  announceFresh(rt: Runtime): void;
 }

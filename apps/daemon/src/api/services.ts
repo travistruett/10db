@@ -390,6 +390,8 @@ interface StartedBy {
   readonly refusalAnswered?: boolean;
   /** An agent asked for it, which may start only a task that is Ready, held, or failed and started over. */
   readonly byAgent?: boolean;
+  /** The start may wait for unfinished dependencies instead of being refused (`StartOptions`). */
+  readonly afterDependencies?: boolean;
 }
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */
@@ -474,6 +476,13 @@ export interface TaskRemovalServices {
    * it, with its own waits, and the answer names them. `answerer` is who asked, as `retryWorkstream` takes it.
    */
   closeTask(taskId: TaskId, input?: ReleaseDependentsInput, answerer?: Answerer): ClosedTaskDto;
+  /**
+   * Marks an open task Done by the merged pull request that did it, and stops its run. Throws
+   * InvalidError for an address that is no pull request of the project's repository, ConflictError for
+   * one that hasn't merged where the task lands or a task that isn't open, and UpstreamError when
+   * GitHub can't be read.
+   */
+  markTaskDone(taskId: TaskId, prUrl: string): Promise<TaskDto>;
   /**
    * Opens a finished task again after its pull request closed without merging, so it is planned
    * work once more. Throws ConflictError for any other task.
@@ -1218,6 +1227,8 @@ export interface ApiServices extends PlanRecordServices {
   takeoverPreview(id: ConversationId): Promise<TakeoverPreviewDto>;
   /** Sends what waits under "Send now"; ConflictError, with the state's words, when nothing would run. */
   sendConversationNow(id: ConversationId, by: Answerer): ConversationDto;
+  /** Start Fresh Now; ConflictError where there is nothing to hand off. */
+  startFreshConversation(id: ConversationId, by: Answerer): ConversationDto;
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
   /** Stops the turn and sends the edited message, with its pictures and files, as the next. */

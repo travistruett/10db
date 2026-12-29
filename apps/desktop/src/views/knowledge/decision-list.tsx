@@ -126,20 +126,16 @@ export function DecisionList({
         sort={sort ?? NEWEST}
         onSort={setSort}
         paging={{ ...paging, total: answer?.total ?? 0, page: answer?.page ?? paging.page }}
-        empty={
-          <>
-            {emptyText(
-              decisions.data,
-              'decisions',
-              emptyAtPlace('decisions', controls) ??
-                (past
-                  ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
-                  : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.'),
-              false,
-            )}
-            {controls.also}
-          </>
-        }
+        empty={emptyText(
+          decisions.data,
+          'decisions',
+          emptyAtPlace('decisions', controls) ??
+            (past
+              ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
+              : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.'),
+          false,
+        )}
+        emptyAlso={controls.also}
       />
     </ListStates>
   );

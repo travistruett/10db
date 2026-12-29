@@ -118,6 +118,11 @@ export const ConversationDto = z.object({
   turnStartedAt: Timestamp.nullable().default(null),
   /** Retrying or compacting, while the turn runs; null otherwise. */
   status: ConversationStatus.nullable().default(null),
+  /**
+   * Start Fresh Now: offered, asked for and waiting on the turn or its background work, or the hand-off note being
+   * written. Absent where there is nothing to hand off.
+   */
+  freshStart: z.enum(['available', 'waiting', 'writing']).optional(),
 });
 export type ConversationDto = z.infer<typeof ConversationDto>;
 
@@ -158,8 +163,11 @@ export const ConversationItemDto = z.discriminatedUnion('kind', [
     text: z.string(),
     /** The paths the message's `@` mentions name; none for a message without. */
     mentions: z.array(z.string()).default([]),
-    /** Set on a line 10db posted to the session, not one the builder wrote: `carry_on` goes on after a hold. */
-    purpose: z.enum(['brief', 'carry_on']).optional(),
+    /**
+     * Set on a line 10db posted to the session, not one the builder wrote: `carry_on` goes on after a hold,
+     * `handoff` asks for the note a fresh session starts from.
+     */
+    purpose: z.enum(['brief', 'carry_on', 'handoff']).optional(),
     /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
     shown: z.string().optional(),
     /** The pictures sent with it; absent for a message without. */

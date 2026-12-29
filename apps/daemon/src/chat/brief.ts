@@ -29,9 +29,10 @@ export function chatLines(
   for (const item of items) {
     if (item.kind === ConversationItemKind.Message) {
       const body = parseItemBody(item.kind, item.body);
-      // A carry-on is 10db's line to the session, not something the builder said.
-      if (body.purpose === 'carry_on') continue;
       inBriefTurn = body.purpose === 'brief';
+      // A carry-on and a request for a hand-off note are 10db's lines to the session, not something the builder
+      // said. The note that answers one is kept.
+      if (body.purpose === 'carry_on' || body.purpose === 'handoff') continue;
       const agents = isFromAgent(body.text);
       // What waits is sent as a turn of its own, and an agent's that left the queue was never said here.
       if (item.pushedAt === null && (agents || item.deliveredAt === null)) continue;

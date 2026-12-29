@@ -76,7 +76,7 @@ export interface ChatWorkServiceDeps {
   readonly now: () => Date;
   /** What the move to a new branch needs of git and the worktree root. */
   readonly move: ChatMoveDeps;
-  /** The git and GitHub facts the title row reads. */
+  /** The git and GitHub facts the strip reads. */
   readonly facts: ChatWorkStateReader;
   /** The sessions whose next start says they moved: the move adds a chat, the session's start takes it. */
   readonly firstStartAfterMove: Set<ChatId>;
@@ -119,7 +119,7 @@ export interface ChatWorkService {
   takeHereForGitTool(chatId: ChatId): void;
   /** A reading or choosing session works Here from now on, its card withdrawn; any other place is untouched. */
   enterHere(chatId: ChatId): void;
-  /** The facts the title row and the bar are drawn from, read now from the session's root. */
+  /** The facts the strip and the bar are drawn from, read now from the session's root. */
   state(chatId: ChatId, signal: AbortSignal): Promise<ChatWorkStateDto>;
   /** A pull request of the session's branch was opened or merged: its next read asks GitHub afresh. */
   forgetPullRequest(chatId: ChatId, branch?: string): void;

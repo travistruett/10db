@@ -9,10 +9,14 @@ import {
   cutTitle,
   DecisionId,
   InboxState,
+  isTerminal,
   PermissionChoice,
   PrincipleId,
   QuestionCategory,
   TaskEditPrevious,
+  TaskStatus,
+  WorkstreamState,
+  type BatchId,
   type ChatToolResult,
   type InboxItemDto,
   type InboxItemId,
@@ -24,11 +28,13 @@ import {
 import {
   chatMadeTask,
   chatView,
+  dependencyWaits,
   getDecision,
   getGoal,
   getInboxItem,
   getPrinciple,
   getProject,
+  latestWorkstreamOf,
   listResearchFindings,
   requireResearchFinding,
   requireResearchRun,
@@ -36,6 +42,7 @@ import {
   recordChatTask,
   setChatTitle,
 } from '@10db/db';
+import type { ApiServices, TaskRemovalServices } from '../api';
 import type { SecondOpinions } from '../second-opinion';
 import { createTopicDraftTools, untrustedFindingBlock, untrustedReportBlock } from '../radar';
 import type { Clock } from '../clock';
@@ -55,7 +62,22 @@ import { taskForChat } from './task-view';
 /** What the tools on the Board, the Inbox and Knowledge answer, by name, over the daemon's services, for who the call acts as. */
 export type BuilderTools = Record<BuilderToolName, (args: unknown, by: Answerer) => unknown>;
 
+/** The services the window and the CLI use that a chat's tools drive themselves. */
+export type ChatServices = Pick<
+  ApiServices,
+  | 'startTask'
+  | 'settleSizing'
+  | 'cancelWorkstream'
+  | 'holdTask'
+  | 'retryWorkstream'
+  | 'shipBatch'
+  | 'abandonBatch'
+  | 'answerInbox'
+> &
+  Pick<TaskRemovalServices, 'closeTask'>;
+
 export interface ChatToolsDeps {
+  readonly services: ChatServices;
   readonly state: StateStore;
   readonly bus: Pick<EventBus, 'subscribe'>;
   readonly inbox: Pick<InboxService, 'ask' | 'withdraw'>;
@@ -100,6 +122,7 @@ const EDITED_FIELDS = [
   'rigor',
   'kinds',
   'areas',
+  'dependsOn',
   'landing',
 ] as const;
 
@@ -129,7 +152,7 @@ function inProject(args: unknown, projectId: ProjectId): Record<string, unknown>
 }
 
 export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
-  const { state, builder } = deps;
+  const { state, builder, services } = deps;
 
   return (session): ChatToolHandlers => {
     const { projectId, chatId, conversationId, sessionId } = session;
@@ -147,6 +170,17 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       if (card.projectId !== projectId)
         throw new ConflictError('That card is in another project; this chat works in its own.');
       return card;
+    };
+    /** The task and its latest run, when it is the chat's project's. */
+    const ownRun = (taskId: TaskId) => ({
+      task: ownTask(taskId),
+      run: latestWorkstreamOf(state.db, taskId),
+    });
+    /** The batch the task's latest run is in. */
+    const ownBatch = (taskId: TaskId): { task: TaskDto; batchId: BatchId } => {
+      const { task, run } = ownRun(taskId);
+      if (run?.batchId == null) throw new ConflictError(`“${task.title}” is in no batch.`);
+      return { task, batchId: run.batchId };
     };
     /** Refuses a goal of another project, as `ownTask` refuses a task. */
     const ownGoal = (args: unknown): void => {
@@ -299,7 +333,14 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       },
       [ChatToolName.RemoveTask]: async (args) => {
         const { taskId } = ChatToolInputs.remove_task.parse(args);
-        const task = ownTask(taskId);
+        const { task, run: latest } = ownRun(taskId);
+        // Said before any card, in the words of the tools a chat has.
+        if (task.status === TaskStatus.Open && latest !== undefined) {
+          if (latest.state === WorkstreamState.Failed)
+            throw new ConflictError(`“${task.title}” has a failed run: call close_task.`);
+          if (!isTerminal(latest.state) && latest.state !== WorkstreamState.Held)
+            throw new ConflictError(`“${task.title}” has a run going: call cancel_run first.`);
+        }
         if (!chatMadeTask(state.db, chatId, taskId))
           return asked(
             `Remove “${task.title}”?`,
@@ -310,11 +351,68 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         return run(BuilderToolName.RemoveTask, { taskId });
       },
       [ChatToolName.StartTask]: async (args) => {
-        const start = ChatToolInputs.start_task.parse(args);
-        ownTask(start.taskId);
-        await run(BuilderToolName.StartTask, start);
-        const result: ChatToolResult = { kind: 'start', taskId: start.taskId, started: true };
+        const { taskId, fresh } = ChatToolInputs.start_task.parse(args);
+        ownTask(taskId);
+        // Before any read, so two quick starts of one task run their checks one after the other.
+        await services.settleSizing([taskId]);
+        services.startTask(taskId, fresh === undefined ? {} : { fresh }, {
+          refusalAnswered: true,
+          byAgent: true,
+          afterDependencies: true,
+        });
+        const waits = dependencyWaits(state.db, taskId);
+        if (waits.length > 0)
+          return { done: true, queued: true, waitingOn: waits.map((wait) => wait.title) };
+        const result: ChatToolResult = { kind: 'start', taskId, started: true };
         return result;
+      },
+      [ChatToolName.CancelRun]: async (args) => {
+        const { task, run } = ownRun(ChatToolInputs.cancel_run.parse(args).taskId);
+        if (run === undefined || isTerminal(run.state))
+          throw new ConflictError(`“${task.title}” has no run to cancel.`);
+        await services.cancelWorkstream(run.id);
+        return { done: true, note: `Cancelled the run of “${task.title}”.` };
+      },
+      [ChatToolName.CloseTask]: (args) => {
+        const { task, run } = ownRun(ChatToolInputs.close_task.parse(args).taskId);
+        if (run !== undefined && !isTerminal(run.state))
+          throw new ConflictError(
+            `“${task.title}” has a run going: call cancel_run first, then remove_task.`,
+          );
+        services.closeTask(task.id, {}, Answerer.Agent);
+        return Promise.resolve({ done: true, note: `Closed “${task.title}”.` });
+      },
+      [ChatToolName.HoldTask]: (args) => {
+        const task = ownTask(ChatToolInputs.hold_task.parse(args).taskId);
+        services.holdTask(task.id, true);
+        return Promise.resolve({ done: true, note: `Held “${task.title}”.` });
+      },
+      [ChatToolName.RetryTask]: (args) => {
+        const { taskId, note } = ChatToolInputs.retry_task.parse(args);
+        const { task, run } = ownRun(taskId);
+        if (run === undefined) throw new ConflictError(`“${task.title}” has no run to retry.`);
+        services.retryWorkstream(run.id, note, Answerer.Agent);
+        return Promise.resolve({ done: true, note: `Retrying “${task.title}”.` });
+      },
+      [ChatToolName.ShipBatch]: (args) => {
+        const { task, batchId } = ownBatch(ChatToolInputs.ship_batch.parse(args).taskId);
+        services.shipBatch(batchId, Answerer.Agent);
+        return Promise.resolve({ done: true, note: `Shipping the batch of “${task.title}”.` });
+      },
+      [ChatToolName.AbandonBatch]: (args) => {
+        const { task, batchId } = ownBatch(ChatToolInputs.abandon_batch.parse(args).taskId);
+        services.abandonBatch(batchId, Answerer.Agent);
+        return Promise.resolve({ done: true, note: `Abandoned the batch of “${task.title}”.` });
+      },
+      [ChatToolName.AnswerCard]: (args) => {
+        const { cardId, choice, note } = ChatToolInputs.answer_card.parse(args);
+        ownCard(cardId);
+        services.answerInbox(
+          cardId,
+          { choice, ...(note === undefined ? {} : { note }) },
+          Answerer.Agent,
+        );
+        return Promise.resolve({ done: true, note: `Answered “${choice}”.` });
       },
       [ChatToolName.MoveTask]: (args) => {
         ownTask(ChatToolInputs.move_task.parse(args).taskId);

@@ -5,7 +5,7 @@ import { chatKeys } from './chat-queries';
 import { chatWorkKeys } from './chat-work-queries';
 import { useDaemon } from './provider';
 
-// The title row's git steps (sessions spec §4.6): each is a daemon route that needs no turn and no warm
+// The strip's git steps (sessions spec §4.6): each is a daemon route that needs no turn and no warm
 // session. A step that has to wait for the session's own turn answers when the turn is over, so the
 // request stays open until then.
 

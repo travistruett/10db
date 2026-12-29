@@ -94,6 +94,28 @@ describe('a start behind a prerequisite whose pull request is open', () => {
     expect(h.cards()).toEqual([]);
   });
 
+  it('holds a start that may wait for an unfinished one, and cuts it once that one is merged', async () => {
+    const alpha = h.addTask('Alpha');
+    const first = await started(alpha);
+    const beta = h.addTask('Beta', { areas: ['ui'], dependsOn: [alpha.id] });
+    const held = h.starter.startTask(beta.id, { afterDependencies: true });
+    await advance();
+    expect(getBatch(h.store.db, held.id).state).toBe('CUTTING');
+    expect(states(held.id)).toEqual(['QUEUED']);
+    expect(h.cards()).toEqual([]);
+
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: first.id })).id, 'DONE');
+    const url = h.gh.openPr(first.branch ?? '');
+    h.state.write((c) => {
+      transitionBatch(c, first.id, { to: 'SHIPPING' });
+      transitionBatch(c, first.id, { to: 'SHIPPED', patch: { prUrl: url } });
+    });
+    h.gh.setState(url, 'MERGED');
+    watched(first.id, 'merged');
+    await advance();
+    expect(getBatch(h.store.db, held.id).state).toBe('OPEN');
+  });
+
   it('keeps waiting under one card once that pull request closes, and goes with its last run', async () => {
     const { alpha, batch, url } = await shippedPrerequisite();
     const held = await started(h.addTask('Beta', { areas: ['ui'], dependsOn: [alpha.id] }));

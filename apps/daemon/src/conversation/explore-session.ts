@@ -46,6 +46,8 @@ export interface SessionSink {
   consumed(uuids: readonly string[]): void;
   /** The running turn's first output: it has taken what it began with. */
   answering(): void;
+  /** The session reported what it runs in the background. */
+  backgroundTasks(): void;
   /** What the window held at the agent's last reading, for the view. */
   contextRead(makeup: ContextMakeup): void;
   rateLimited(resetsAt: Date | null): void;
@@ -151,6 +153,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         });
       });
       sink.subagentsChanged();
+      sink.backgroundTasks();
       return;
     }
     if (event.type === 'turn_complete') reportDue = false;

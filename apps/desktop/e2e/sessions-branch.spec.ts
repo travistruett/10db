@@ -63,7 +63,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   // The session read, then went to change a file: the bar asks, and the row says it needs the builder.
   await expect(page.getByText('Reading the notes first.', { exact: true })).toBeVisible();
   await expect(workBar(page)).toBeVisible();
-  await expect(page.getByText(/waiting for your choice/)).toBeVisible();
+  await expect(page.getByText('Waiting for your choice', { exact: true })).toBeVisible();
 
   // On a New Branch: the same conversation carries on in a worktree, which is the root of its edits.
   await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
@@ -80,8 +80,10 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   expect(git(repo, 'status', '--porcelain')).toBe('');
   expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('# Notes\n');
   await page.reload();
-  // The strip under the composer says where the session works, and its count says how much changed.
-  await expect(page.getByText(/on edit-on-a-branch · not committed/)).toBeVisible();
+  // The strip under the composer names the branch, its tooltip the whole place, and its count how much changed.
+  await expect(page.getByTitle(/on edit-on-a-branch · not committed/)).toHaveText(
+    'edit-on-a-branch',
+  );
   await expect(page.getByRole('button', { name: /^Changes: 1 file, 2 added/ })).toBeVisible();
 
   // Commit lists the file, unchecked as nothing of the session's tools touched it, and commits it.
@@ -92,7 +94,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await modal.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect(modal).toBeHidden();
   expect(git(worktree, 'log', '-1', '--format=%s')).toBe('Edit on a branch');
-  await expect(page.getByText(/1 commit not merged into main/)).toBeVisible();
+  await expect(page.getByTitle(/1 commit not merged into main/)).toBeVisible();
 
   // Changes opens as a drawer and Esc closes it.
   await page.getByRole('button', { name: /^Changes/ }).click();
@@ -112,7 +114,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await page.getByRole('button', { name: 'Merge into main' }).click();
   await expect.poll(() => git(repo, 'log', 'main', '--format=%s')).toContain('Edit on a branch');
   expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('# Notes\n\nWritten on a branch.\n');
-  await expect(page.getByText(/on edit-on-a-branch · nothing ahead of main/)).toBeVisible();
+  await expect(page.getByTitle(/on edit-on-a-branch · nothing ahead of main/)).toBeVisible();
   await expect(page.getByRole('button', { name: /Merge into main/ })).toHaveCount(0);
 });
 
@@ -155,7 +157,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   await page.keyboard.press('Enter');
   await expect(page.getByText('Wrote the todo list.', { exact: true })).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
-  await expect(page.getByText(/ · on main/)).toBeVisible();
+  await expect(page.getByTitle(/ · on main/)).toBeVisible();
 
   // Make a Board Task says where the task will run and how it lands before anything is created.
   await page.getByRole('button', { name: 'More session actions' }).click();
@@ -192,7 +194,7 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   await expect(sessionRow(page, /Edit then archive/)).toBeVisible();
   await expect.poll(() => existsSync(worktree)).toBe(true);
   expect(existsSync(join(worktree, 'scratch.txt'))).toBe(false);
-  await expect(page.getByText(/ · on edit-then-archive/)).toBeVisible();
+  await expect(page.getByTitle(/ · on edit-then-archive/)).toBeVisible();
 });
 
 test('a pull request that conflicts: Resolve Conflicts has the session merge main in, only its own lines count as changed, and the pull request merges', async ({
@@ -249,6 +251,6 @@ test('a pull request that conflicts: Resolve Conflicts has the session merge mai
   await expect(page.getByRole('button', { name: /^Changes: 1 file, 1 added/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Merge', exact: true }).click();
-  await expect(page.getByText(/merged into main/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Merged into main' })).toBeVisible();
   expect(git(bare, 'show', 'main:notes.md')).toBe('# Notes\n\nFrom main.\nFrom the session.');
 });

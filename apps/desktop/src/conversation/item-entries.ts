@@ -98,8 +98,9 @@ export function senderOf(text: string): MessageSender | undefined {
 }
 
 function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): ConversationEntry {
-  // A carry-on is 10db's line to the session, not something the builder said: the builder reads `shown`.
-  if (item.purpose === 'carry_on')
+  // A carry-on and a request for a hand-off note are 10db's lines to the session, not something the builder
+  // said: the builder reads `shown`.
+  if (item.purpose === 'carry_on' || item.purpose === 'handoff')
     return { kind: 'notice', id: item.id, text: item.shown ?? item.text, tone: 'info' };
   const unsent = item.deliveredAt === null;
   const held = opts.inTerminal === true && unsent;

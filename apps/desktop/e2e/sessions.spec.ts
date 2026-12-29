@@ -101,7 +101,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText(/Read 1 file/)).toHaveCount(0);
   // The context ring's card says what the context holds; this agent reports no split, so it says that.
   await expect(
-    page.getByRole('img', {
+    page.getByRole('button', {
       name: /of the context used\. Claude Code doesn’t say how much is tools/,
     }),
   ).toBeVisible();
@@ -170,6 +170,8 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     card.getByRole('textbox', { name: 'Tell Claude Code what to do instead' }),
   ).toBeFocused();
   await expect(card.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // Full Access is wanted most while a card asks, so the access chip stays though the composer is gone.
+  await expect(page.getByRole('button', { name: 'Access: Sandboxed' })).toBeVisible();
   // With a card waiting, the plan and the background tasks fold to their headings, so on a short narrow
   // window the card stays on screen.
   await page.setViewportSize({ width: 480, height: 600 });
@@ -271,6 +273,23 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   expect(redone?.files?.map((file) => file.name)).toEqual(['release.png']);
   expect(redone?.mentions).toEqual(['src/login.ts']);
 
+  // Told to make one task wait on another, the agent edits that task: its drawer says what it waits on, and the
+  // Board holds no second copy.
+  await sendLine(page, 'Hold the line comes after the retry.');
+  await expect(page.getByText('Changed what it waits on')).toBeVisible();
+  await page.getByRole('link', { name: 'Hold the line', exact: true }).click();
+  await expect(page.getByRole('dialog').getByTestId('waits-on')).toContainText(
+    'Retry login once on a 401',
+  );
+  await expect(page.getByRole('button', { name: /^Hold the line/ })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: /^Sessions/ })
+    .click();
+  await sessionRow(page, /Login fails after sleep/).click();
+
   // The started task opens on the Board from its row.
   await page.getByRole('link', { name: 'Started Retry login once on a 401' }).first().click();
   await expect(page).toHaveURL(/\/board/);
@@ -317,16 +336,18 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.reload();
   await expect(sessionRow(page, /Login fails after sleep/)).toBeVisible();
 
-  // Full access: the header toggle is off, one click turns it on, a reload keeps it and one click turns it off.
+  // Full access: the composer's chip says Sandboxed, its card turns Full Access on, a reload keeps it and the card
+  // turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
-  const access = page.getByRole('button', { name: 'Full access', exact: true });
-  await expect(access).toHaveAttribute('aria-pressed', 'false');
-  await access.click();
-  await expect(access).toHaveAttribute('aria-pressed', 'true');
+  const sandboxed = page.getByRole('button', { name: 'Access: Sandboxed' });
+  const fullAccess = page.getByRole('button', { name: 'Access: Full Access' });
+  await sandboxed.click();
+  await page.getByRole('button', { name: 'Turn On Full Access' }).click();
+  await expect(fullAccess).toBeVisible();
   await page.reload();
-  await expect(access).toHaveAttribute('aria-pressed', 'true');
-  await access.click();
-  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await fullAccess.click();
+  await page.getByRole('button', { name: 'Sandbox It Again' }).click();
+  await expect(sandboxed).toBeVisible();
 
   // Archive, from the ⋯ menu: the row is gone.
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -371,14 +392,15 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
     await expect(page.getByText('Ready for the terminal.')).toBeVisible();
 
     // Open in Terminal warns first; Copy the Command takes the chat and shows the banner.
-    await page.getByRole('button', { name: 'Open in Terminal' }).click();
+    await page.getByRole('button', { name: 'More session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open in Terminal' }).click();
     const popover = page.getByRole('dialog', { name: 'Open in Terminal' });
     await expect(popover.getByText(/runs outside 10db's sandbox/)).toBeVisible();
     await expect(popover.getByText('Your folder is held until you hand back.')).toBeVisible();
     await popover.getByRole('button', { name: 'Copy the Command' }).click();
     const banner = page.getByRole('region', { name: 'In Your Terminal' });
     await expect(banner).toBeVisible();
-    await expect(page.getByText(/ · in your terminal since \d\d:\d\d$/)).toBeVisible();
+    await expect(page.getByTitle(/ · in your terminal since \d\d:\d\d$/)).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Hand Back' })).toBeFocused();
 
     // A message typed meanwhile is held.

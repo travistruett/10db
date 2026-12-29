@@ -53,12 +53,15 @@ export function leftOut(member: WorkstreamDto): boolean {
  *   that is one 10db never tries again by itself, so nothing is left to wait for;
  * - a run that ended holding only its branch for a question or a plan: its card stays and its answer
  *   puts it back in the queue. One waiting on the builder's check of its finished work (`builder_review`)
- *   holds its batch, since leaving it out would revert the work that awaits the check.
+ *   holds its batch, since leaving it out would revert the work that awaits the check;
+ * - a failed run whose task another pull request did: nothing is left to try.
  * Each case here is one more way a run can end without a decision the builder still owes.
  */
 export function leavesOutBySelf(db: DbReader, member: WorkstreamDto): boolean {
   if (endedOnBranch(member)) return member.nextAction.kind !== 'builder_review';
-  if (member.state !== WorkstreamState.Failed || !isFinishable(member.failureKind)) return false;
+  if (member.state !== WorkstreamState.Failed) return false;
+  if (getTask(db, member.taskId).doneByPr != null) return true;
+  if (!isFinishable(member.failureKind)) return false;
   const stopped = readStoppedRun(db, member.id);
   return stopped === null
     ? member.failureKind === WorkstreamFailure.RejectedAtLimit

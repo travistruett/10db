@@ -13,6 +13,7 @@ import {
   type Gh,
   type JobLog,
   type MergeBlocked,
+  type MergedPullRequest,
   type PullRequest,
   type PullRequestStatus,
   type RateReading,
@@ -31,6 +32,7 @@ export type GhMethod =
   | 'repoAllowsAutoMerge'
   | 'prView'
   | 'prBody'
+  | 'mergedPullRequests'
   | 'prBranches'
   | 'prStatus'
   | 'prRequiredChecks'
@@ -186,6 +188,16 @@ export class FakeGh implements Gh {
 
   prBody(input: { readonly repo: string; readonly ref: string }): Promise<string | null> {
     return this.call('prBody', input, () => this.byRef.get(input.ref)?.body ?? null);
+  }
+
+  /** The pull requests merged outside the daemon, newest first, whatever base is asked for. */
+  readonly mergedPulls: MergedPullRequest[] = [];
+
+  mergedPullRequests(input: {
+    readonly repo: string;
+    readonly base: string;
+  }): Promise<readonly MergedPullRequest[]> {
+    return this.call('mergedPullRequests', input, () => [...this.mergedPulls]);
   }
 
   prBranches(input: {

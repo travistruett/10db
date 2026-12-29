@@ -19,7 +19,11 @@ import { createMemoryKeychain, handoffArgs, isolatedGitEnv, tempDir } from './fi
 
 /** A launcher whose project env is `base` less its billing switches. */
 export const launcherOver = (base: Record<string, string>) => ({
-  launcher: createLauncher({ base, clientApp: 'test', keychain: createMemoryKeychain() }),
+  launcher: createLauncher({
+    base: () => base,
+    clientApp: 'test',
+    keychain: createMemoryKeychain(),
+  }),
 });
 
 export const write = (path: string, content = 'x') => ({

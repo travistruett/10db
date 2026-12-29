@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.17.0](https://github.com/travistruett/10db/compare/v0.16.0...v0.17.0) (2026-12-29)
+
+
+### Features
+
+* a push the builder asked for does not ask again ([#1933](https://github.com/travistruett/10db/issues/1933)) ([f6ff70a](https://github.com/travistruett/10db/commit/f6ff70af859f091696d33e60734b78369021a56f))
+* a resumed task run isn't ended by a leftover notice about a stopped background job ([#1938](https://github.com/travistruett/10db/issues/1938)) ([020932a](https://github.com/travistruett/10db/commit/020932a128cc8ea061be2898dca69d5785b03496))
+* a session merges its base branch and resolves the conflicts ([#1931](https://github.com/travistruett/10db/issues/1931)) ([d80637d](https://github.com/travistruett/10db/commit/d80637dec56400b89744a3afde914e64c56a5d50))
+* **daemon:** start a session's branch from the newest base on origin ([#1928](https://github.com/travistruett/10db/issues/1928)) ([c612fdd](https://github.com/travistruett/10db/commit/c612fdd9685534993de31b6ac475f229512ee84d))
+* deliver pictures sent while a turn runs ([#1930](https://github.com/travistruett/10db/issues/1930)) ([c8233b8](https://github.com/travistruett/10db/commit/c8233b895cd73251b3e993559b31207b0809ed60))
+* **desktop:** a goal's page says each thing once, and sessions read calmer ([#1926](https://github.com/travistruett/10db/issues/1926)) ([a58ea1d](https://github.com/travistruett/10db/commit/a58ea1dd975fd1a96fc5b70026f2b7f3f77e989d))
+* give a session its connectors' tools only when needed ([#1929](https://github.com/travistruett/10db/issues/1929)) ([6819e56](https://github.com/travistruett/10db/commit/6819e56f1b1e28f4422176dc8fa603b63d73bde7))
+* let a chat on a branch see its own UI ([#1925](https://github.com/travistruett/10db/issues/1925)) ([f1df3b8](https://github.com/travistruett/10db/commit/f1df3b8f9a7ec00bf3cfd54d06fb27b4db7819af))
+* make a session's first message start faster ([#1927](https://github.com/travistruett/10db/issues/1927)) ([39bce90](https://github.com/travistruett/10db/commit/39bce90ca02d98cf0563964f7c9f48a1dc6e5f5f))
+* **repo:** open 10db's own UI in a browser with a demo project ([#1940](https://github.com/travistruett/10db/issues/1940)) ([89edbda](https://github.com/travistruett/10db/commit/89edbda21386659bc7b677c1b6acbeb23d2b4471))
+* show the card when a chat's command needs a host ([#1939](https://github.com/travistruett/10db/issues/1939)) ([6c1190b](https://github.com/travistruett/10db/commit/6c1190be2290a0f4ba4b59811ed7c389586b9204))
+* stop the chat guard refusing harmless commands ([#1936](https://github.com/travistruett/10db/issues/1936)) ([9529c6f](https://github.com/travistruett/10db/commit/9529c6f9be3f6a73a87d70de52173f8bb6e8911b))
+
+
+### Bug Fixes
+
+* **daemon:** know a push the builder asked for on Claude ([#1941](https://github.com/travistruett/10db/issues/1941)) ([ebb02fe](https://github.com/travistruett/10db/commit/ebb02fe5d42359744179c13e107d78d006231a94))
+* **daemon:** let a session read its saved results and list tasks briefly ([#1934](https://github.com/travistruett/10db/issues/1934)) ([eb67c89](https://github.com/travistruett/10db/commit/eb67c89a23d82d8defa0bbe843f3240e88d4015d))
+* **daemon:** let what a turn left running go on after it ([#1937](https://github.com/travistruett/10db/issues/1937)) ([ee57524](https://github.com/travistruett/10db/commit/ee57524e1de812c02b3792c8510e91557e735a34))
+* **daemon:** send a branch session to 10db's browser for its screenshots ([#1932](https://github.com/travistruett/10db/issues/1932)) ([d70e272](https://github.com/travistruett/10db/commit/d70e272517962c504c22789abc780639a58a6333))
+* **desktop:** a held goal and a phone session say what is true, whole ([#1935](https://github.com/travistruett/10db/issues/1935)) ([9379e16](https://github.com/travistruett/10db/commit/9379e16b1dcc14ebfb323cda8715ec14dfcaa2db))
+* **desktop:** keep what a number field holds while it is typed ([#1942](https://github.com/travistruett/10db/issues/1942)) ([11b70ca](https://github.com/travistruett/10db/commit/11b70ca92f1c0396bf3c8fa90e89f88c383a43e5))
+* **desktop:** sessions opens with the plan panel closed and older models are dim ([#1923](https://github.com/travistruett/10db/issues/1923)) ([10d8b33](https://github.com/travistruett/10db/commit/10d8b333dae59037d6154bd1f2aa91ff336450aa))
+
 ## [0.16.0](https://github.com/travistruett/10db/compare/v0.15.2...v0.16.0) (2026-12-27)
 
 

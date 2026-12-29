@@ -47,8 +47,8 @@ favors legibility and calm over decoration.
   problems", "After Export invoices", "2nd in line"). A card its column already explains has no line. A run under
   way adds a thin track of its steps. Cards of one goal that sit together share the goal's title once, above the
   first. A card has no badges, icons row, why, or links: the drawer holds them, and the card's screen-reader
-  summary still speaks them. A parked task, in a human column, is one quiet
-  row with its name.
+  summary still speaks them. A parked task, in a human column, is a card like any other. The ⋯ menu shows while
+  the card is pointed at or the keyboard is on it, never because a closed drawer gave the card its focus back.
 - **Board depth:** depth comes from tone, not lines, and every tone is a Selenized background. A column
   with cards is a recessed tray (`--tendb-color-column`) under a header band of its own tone, with a soft
   `bg_1` edge; an empty column or rail is an unfilled dashed slot. Cards are raised (level 1 of the
@@ -153,27 +153,27 @@ favors legibility and calm over decoration.
   the Board's In review column: a task whose pull request is open is in review, never done. Green is only
   for work that has merged: a goal with open pull requests is Shipping, in blue, never green. A goal's
   Decisions are those its own tasks recorded, not every decision in the project.
-- **Factory leads with what needs the builder, then each project as a bar:** five figures at a glance (need you, running of the Mac's lanes, pull requests open, merged today, stopped; tiles raised (see Elevation), and a figure of 0 is dimmed); a Needs you panel, raised, the Inbox's own rows in the Inbox's order, six of them and then "N more in the Inbox", a click on one opening its card there; then, apart and unlit, a Waiting on others table naming each question out with someone else by its person and its own words; then Projects, one separated accordion card each (raised, with the `md` radius): chevron, tile, name, a bar split by where the work stands (green merged, blue running, striped blue in review, yellow needs you, `bg_2` waiting, gray stopped), 6 px, and, about 22 px after it, only one small badge for what needs the builder, "1 needs you" (`xs`, light, yellow, sentence case) (`decisions/2026-11-25-factory-leads-with-needs-you-then-projects.md`, `decisions/2026-12-21-the-inbox-holds-decisions-and-factory-shows-the-same-ones.md`). The badge carries what needs the builder; hovering the bar opens a card under it listing each part with work in it, in the bar's order, as its swatch, name and count (tabular figures), which also explains the colors; a project with nothing open says "Idle · nothing open" there, dimmed. An idle project, with nothing that needs the builder, runs or waits, keeps its name readable and dims its bar, so busy projects stand out. An open card's project bar starts where its goal bars start and runs to where their status begins; it is 6 px against their 4 px, so it reads as the whole of them. A project that needs the builder or runs work starts open; an idle one is folded. Opened, it holds its goals, then its work in no goal: needs you, running, waiting and failed lines (40 px tall, `xs` text, 20 px between columns; colored text only for "Waiting on you"; the columns shrink with the card and never push the time past its edge; a line with no step under way lets its state take the progress and model columns, and a cut title or state shows the whole of it in a tooltip; a running line shows Mantine's segmented progress, one `sm` segment per step, done solid blue, the current one blue striped and moving, the rest an empty track, each naming its step in a tooltip, then "Implement 2/3" in the state column and its model as a monospace `xs` badge in its own), then one line each for its open pull requests, the runs that couldn't finish (gray) and today's merges, which opens them. A stopped line's action is one split button, Retry with Close Task in its menu, with no confirm, or only a ⋯ menu with Close Task where the daemon takes no retry. A task line, a Needs you row and a goal's task open the task's drawer over Factory (the Board's drawer, `?task=` in Factory's link, so Back and a shared link work), with Open on Board for the Board's context. Metrics, a tab beside Live, holds Rigor, Human touch and Card types for one project. Within a project, goals are rows of one list separated by hairline dividers, and the open
-  goal's area takes the `bg_1` fill. Rows take no borders and no shadows; cards stay the Board's draggable
-  things. Each row is a button (`aria-expanded`) over a `role="region"`: title, status dot, a small bar, the
-  short status (dimmed, yellow only when the goal waits on the builder), the merged count ("2/5") in a
-  right-aligned column and any news as a small dim badge ("3 new"), collapsed until opened, one open at a
-  time; its hover card holds only what the row doesn't show. Order: failed, waiting on you, waiting on someone, paused, running,
-  shipping, idle, not started, then done goals under one collapsed "Done (n)". Goal rows and task lines inside a project card share one set of columns (chevron, dot,
-  title, bar, a flexible middle, step progress, state, model, when), so titles, bars, states and times each
-  run down one edge.
+- **Factory leads with what needs the builder, then each project as a bar:** five figures at a glance (need you, running of the Mac's lanes, pull requests open, merged today, stopped; tiles raised (see Elevation), and a figure of 0 is dimmed); a Needs you panel, raised, the Inbox's own rows in the Inbox's order, six of them and then "N more in the Inbox", a click on one opening its card there; then, apart and unlit, a Waiting on others table naming each question out with someone else by its person and its own words; then Projects, one separated accordion card each (raised, with the `md` radius): chevron, tile, name, a bar split by where the work stands (green merged, blue running, striped blue in review, yellow needs you, `bg_2` waiting, gray stopped), 6 px, and, about 22 px after it, only one small badge for what needs the builder, "1 needs you" (`xs`, light, yellow, sentence case) (`decisions/2026-11-25-factory-leads-with-needs-you-then-projects.md`, `decisions/2026-12-21-the-inbox-holds-decisions-and-factory-shows-the-same-ones.md`). The badge carries what needs the builder; hovering the bar opens a card under it listing each part with work in it, in the bar's order, as its swatch, name and count (tabular figures), which also explains the colors; a project with nothing open says "Idle · nothing open" there, dimmed. An idle project, with nothing that needs the builder, runs or waits, keeps its name readable and dims its bar, so busy projects stand out. A project's bar is on the same column as its goals' bars, 6 px against their 4 px, so it reads as the whole of them. A project that needs the builder or runs work starts open; an idle one is folded. Opened, it holds its goals, then, under "Other tasks", its work in no goal: needs you, running, waiting and failed lines, then one line each for its open pull requests, the runs that couldn't finish (gray) and today's merges, which opens them. Each list is a recessed tray in the card (`--tendb-color-column`, as a Board column) with a hairline between rows, so the rows read as a list and not as loose text. A row is 40 px: an `sm` title, then `xs` columns; colored text only for "Waiting on you" (yellow) and "Failed" (red). The columns shrink with the card and never push the time past its edge; a line with no step under way lets its state take the bar's column, and a cut title or state shows the whole of it in a tooltip. A running line shows Mantine's segmented progress in the bar's column, one `sm` segment per step, done solid blue, the current one blue striped and moving, the rest an empty track, each naming its step in a tooltip, then "Implement 2/3"; its model is in the task's drawer. A stopped line's action is one split button, Retry with Close Task in its menu, with no confirm, or only a ⋯ menu with Close Task where the daemon takes no retry. A task line, a Needs you row and a goal's task open the task's drawer over Factory (the Board's drawer, `?task=` in Factory's link, so Back and a shared link work), with Open on Board for the Board's context. Metrics, a tab beside Live, holds Rigor, Human touch and Card types for one project. Within a project, each goal is
+  one row that opens the goal's page: status dot, title with any news as a small dim badge ("3 new"), a small bar,
+  the short status and the merged count ("2/5"); its hover card holds only what the row doesn't show. Order: failed,
+  waiting on you, waiting on someone, paused, running, shipping, idle, not started, then done goals under one
+  collapsed "2 goals done". The project's header, its goals and its task lines share one set of columns (mark,
+  title, bar, state, when), so each runs down one edge.
 - **A goal's page says each thing once.** Left, a raised panel says where the goal stands: its status, one
   sentence, "4 of 7 merged" over a bar split as the list under it is grouped, then each thing that holds the goal up
   (a stopped task, a question for the builder, a question out with someone) with what the builder can do about it:
-  Retry and Close Task, Open Task when the daemon takes no retry, or Answer. Under it, the tasks. Right, flat on the
-  page: About This Goal (the objective), Done When (one line a criterion; the mark's tooltip says how it is proven),
+  Retry and Close Task, Open Task when the daemon takes no retry, or Answer. Under it, the tasks. Right, one raised
+  panel with a hairline between its parts: About This Goal (the objective, three lines and then Show More), Done When
+  (the unproven criteria first, four of them, two lines each, then Show All; the mark's tooltip says how it is proven),
   then one line for each thing there is to look into (Matters most, Notes, New, Planned in, Team, Cost), as a task's
   Brief has them. The page's buttons are one height (30 px) on All Goals' line, and Discuss is one button.
-- **A task row** on that page is one line in a group: Stopped, Needs You, In Progress, In Review, Ready, Not Started,
-  Merged, in that order, a group with nothing in it not drawn. It holds the name the task's Board card has, in the text
-  color, the card's own few words with their icon and color, the pull request as an icon and a short age ("13d"), each on
-  its own edge down the list; where the list is narrow the name wraps and those few words go under it. What the group says the row doesn't, so a merged row is a name and an age, dimmed. It
-  opens the task's drawer over the page, where every action is.
+- **A task row** on that page is one line of one raised list, a hairline between rows, in this order: Stopped, Needs
+  You, In Progress, In Review, Ready, Not Started, Merged. The groups take no headings: each row starts with its
+  icon in its color and says its few words. It holds the name the task's Board card has, in the text color, the
+  card's own few words, the pull request as an icon and a short age ("13d"), each on its own edge down the list;
+  where the list is narrow the name wraps and those few words go under it. Merged rows, a name and an age, dimmed, are
+  behind one "2 merged" line while other work is open. A row opens the task's drawer over the page, where every
+  action is.
 - **Content width:** a view's content grows to one of two widths, then centres in the content area: **Reading**
   (720 px) for prose and conversation (a session, the Inbox's card, a Plan's record, the Workbench setup) and
   **Page** (1080 px) for pages of rows, tables and figures (Factory, Settings, Knowledge). A workspace whose
@@ -306,17 +306,18 @@ favors legibility and calm over decoration.
   14 / 500, a drawer's title 16 / 600, body 14, meta 12. A split view's pane may have a 13 px / 600 label row with
   its own actions. Workspaces, where the content is the work, keep compact headers of their own: an open Workbench pass.
   Sessions' title row is the frame's: the session's title, which is the switcher (the title and a ⌄ as one quiet
-  button that opens the session menu and takes the row up to the controls; rename is in ⋯), then the next git
-  step (a filled xs button: Commit, Open Pull Request, Merge), the terminal button and ⋯. A thin dim strip under the composer holds
-  the rest: the project and its place in git's words on the left ("acme-web · on `main`", or only the project
-  while the session has changed nothing), then the agent (its tooltip says what it is), the context ring and the
-  change count ("+41 −6", which opens Changes). The composer lists no keys. The panel lists sessions by project, one 32 px row each: its title and one
+  button that opens the session menu and takes the row up to ⋯) and ⋯, which holds the rest: rename, Plan Tasks, Second
+  Opinion, Open in Terminal. What the builder acts on sits by the message box. In it: Attach, the mic, the model and the
+  access chip (Sandboxed, Full Access) on the left; the context ring, then Stop or Send on the right. Under it, one thin
+  dim line: the branch, the pull request while it has one, the change count ("+41 −6", which opens Changes) and the next
+  git step, the page's one small filled button (Commit, Open Pull Request, Checks 3 of 9, Merge, Resolve Conflicts).
+  A refusal shows just over the box. The composer lists no keys. The panel lists sessions by project, one 32 px row each: its title and one
   mark, with no place icon (where it works is the strip's line). A fresh tab reads New Session, with a +, in the
   create button's dashed slot and no ×; a fresh tab whose project is gone is dropped, and a removed project's
   sessions group under "Removed project". A project is a folder row as tall and wide as a session row, open or closed
   with no chevron or count, dim while folded; its sessions sit indented under its name. The fold is kept per window,
   and a folded group still shows the selected session. The switcher lists sessions, not fresh tabs, and
-  the title row's ⋯ leaves Open in Terminal to the terminal button beside it; there is no tab strip. A session reads freely, and the
+  there is no tab strip. A session reads freely, and the
   first time it goes to change files a bar above the composer asks **Here, on `<branch>`** or **On a New
   Branch**; Changes opens as a drawer from the right.
 - **Surfaces:** the frame is the bar (the top 44 px, carrying the traffic lights, the sidebar button and each

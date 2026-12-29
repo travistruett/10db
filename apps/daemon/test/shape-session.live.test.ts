@@ -336,7 +336,7 @@ async function runSession({
     logger: createLogger({ level: 'info', destination: { write: () => undefined } }),
   });
   const launcher = createLauncher({
-    base: login.vars,
+    base: () => login.vars,
     clientApp: '10db/live-test',
     keychain: devKeychain,
   });

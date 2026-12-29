@@ -91,6 +91,7 @@ import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
 import { queuedCopyBatchIds } from './local-copies';
+import { mergeWaitBatchIds } from './merge-waits';
 import { getProject } from './projects';
 import { batchOfRun } from './run-batch';
 import { skipFollowUpSourceTask } from './skip-follow-ups';
@@ -120,6 +121,8 @@ export interface BoardStatusInput {
   readonly inPass?: boolean;
   /** The latest run failed and its batch shipped without its work: its pull request says nothing of it. */
   readonly leftOut?: boolean;
+  /** The task was done by a pull request of its own, outside its runs: their batch says nothing of it. */
+  readonly doneElsewhere?: boolean;
 }
 
 /**
@@ -137,7 +140,9 @@ export function deriveBoardStatus({
   pullRequest = null,
   inPass = false,
   leftOut = false,
+  doneElsewhere = false,
 }: BoardStatusInput): BoardStatus {
+  if (taskStatus === TaskStatus.Done && doneElsewhere) return BoardStatus.Done;
   const column =
     batchState === BatchState.Shipped && pullRequest?.url
       ? pullRequestColumn(pullRequest.state)
@@ -1092,7 +1097,8 @@ function writeTask(
 export function setTaskStatus(ctx: WriteContext, id: TaskId, status: TaskStatus): void {
   const result = ctx.tx
     .update(schema.tasks)
-    .set({ status, updatedAt: ctx.now })
+    // Work to do again is no longer done by the pull request that had done it.
+    .set({ status, updatedAt: ctx.now, ...(status === TaskStatus.Open ? { doneByPr: null } : {}) })
     .where(eq(schema.tasks.id, id))
     .run();
   if (result.changes === 0) throw new NotFoundError('task', id);
@@ -1303,6 +1309,8 @@ interface DoneRunFacts {
   readonly prState: PullRequestState | null;
   /** The batch's local copy journal row, when the batch is a separate copy. */
   readonly copy: BatchId | null;
+  /** The task's own `done_by_pr`. */
+  readonly doneByPr: string | null;
 }
 
 /**
@@ -1319,6 +1327,8 @@ function doneWorkLeftOf(
 ): DoneWorkLeft {
   if (run?.batchId == null || run.batchId === dependentBatchId || run.batchState === null)
     return { kind: 'landed' };
+  // Done by a pull request that merged: the work is on the base, whatever the task's own batch holds.
+  if (run.doneByPr !== null) return { kind: 'landed' };
   if (run.copy !== null)
     return run.batchState === BatchState.Shipped
       ? { kind: 'landed' }
@@ -1351,6 +1361,7 @@ function doneWorkLeft(
       prUrl: schema.batches.prUrl,
       prState: schema.batches.prState,
       copy: schema.localCopies.batchId,
+      doneByPr: schema.tasks.doneByPr,
     })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
@@ -1614,6 +1625,7 @@ const latestRunColumns = {
   batchWorktree: schema.batches.worktreePath,
   batchPassId: schema.batches.passId,
   delivery: schema.projects.delivery,
+  doneByPr: schema.tasks.doneByPr,
 };
 
 /** The reason each held run was last held with, read from its state changes in one query. */
@@ -1695,6 +1707,7 @@ function toTaskDto(
       : null,
     inPass,
     leftOut: latest !== undefined && leftOutOfPullRequest(latest),
+    doneElsewhere: row.doneByPr !== null,
   });
   // Every Blocked task has a run: it is that run, or its batch, that blocks it.
   const blocked =
@@ -1755,6 +1768,10 @@ function toTaskDto(
     workspaceMode: row.workspaceMode,
     placementReason: row.placementReason,
     status: row.status,
+    ...(row.doneByPr === null ? {} : { doneByPr: row.doneByPr }),
+    ...(row.maybeDoneBy === null || row.status !== TaskStatus.Open
+      ? {}
+      : { maybeDoneBy: row.maybeDoneBy }),
     boardOrder: row.boardOrder,
     boardColumnId: row.boardColumnId,
     dependsOn: [...dependsOn],
@@ -2104,6 +2121,7 @@ function taskWindowPlace(
       pullRequest: latest
         ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
         : null,
+      doneElsewhere: latest !== undefined && latest.doneByPr !== null,
     }) === BoardStatus.Done;
   return {
     id: row.id,
@@ -2334,8 +2352,9 @@ function removeUnstarted(
     );
   }
   // A pull-request start inserts its workstreams only once its batch is cut; removing a task in that
-  // window would abort the cut. A copy waiting for its turn has begun no cut.
-  const queued = new Set(queuedCopyBatchIds(ctx.tx));
+  // window would abort the cut. A copy waiting for its turn, and a batch waiting for a prerequisite to
+  // merge, have begun no cut.
+  const queued = new Set([...queuedCopyBatchIds(ctx.tx), ...mergeWaitBatchIds(ctx.tx)]);
   const cutting = ctx.tx
     .select({ id: schema.batches.id, title: schema.batches.title })
     .from(schema.batches)
@@ -2402,7 +2421,7 @@ export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption = {
       throw new ConflictError(`Task ${task.title} is finished and can't be closed`);
   } else if (latestRun(ctx.tx, id)?.state !== WorkstreamState.Failed) {
     throw new ConflictError(
-      `Task ${task.title} hasn't failed, so it can't be closed; a task that never started is removed, and a running one is cancelled in Factory`,
+      `Task ${task.title} hasn't failed, so it can't be closed; a task that never started is removed, one whose run was cancelled is removed, and a running one is cancelled first`,
     );
   } else {
     // A failed run shipped anyway is judged by its pull request, like a finished one.
@@ -2434,20 +2453,21 @@ function leftByPass(db: DbReader, task: Pick<TaskDto, 'id' | 'status' | 'passId'
 }
 
 /**
- * Opens a finished task again after its pull request closed without merging, so it is planned work
- * once more: Ready, or Backlog while a dependency is unfinished, and the builder starts it afresh.
- * Its earlier run and batch stay as history. A task whose pull request is anything but closed is
- * refused.
+ * Opens a finished task again after its pull request closed without merging, or after a pull request
+ * 10db did not open was wrongly said to have done it, so it is planned work once more: Ready, or
+ * Backlog while a dependency is unfinished, and the builder starts it afresh. Its earlier run and
+ * batch stay as history. Any other task is refused.
  */
 export function reopenTask(ctx: WriteContext, id: TaskId): TaskDto {
   const task = getTask(ctx.tx, id);
-  if (task.status !== TaskStatus.Done || !pullRequestClosed(ctx.tx, id))
+  const reopenable = task.doneByPr !== undefined || pullRequestClosed(ctx.tx, id);
+  if (task.status !== TaskStatus.Done || !reopenable)
     throw new ConflictError(
-      `Task ${task.title} can be reopened only once its pull request closed without merging`,
+      `Task ${task.title} can be reopened only once its pull request closed without merging, or when another pull request marked it done`,
     );
   ctx.tx
     .update(schema.tasks)
-    .set({ status: TaskStatus.Open, updatedAt: ctx.now })
+    .set({ status: TaskStatus.Open, doneByPr: null, updatedAt: ctx.now })
     .where(eq(schema.tasks.id, id))
     .run();
   ctx.emit({
@@ -2739,7 +2759,8 @@ export function patchTask(
     changes.kinds = checkTaskKinds(ctx.tx, changes.kinds, getTask(ctx.tx, id).kinds);
   if (getTask(ctx.tx, id).status === TaskStatus.Cancelled)
     throw new ConflictError('A removed task can no longer be edited');
-  const { landing, ...fields } = changes;
+  const { landing, dependsOn, ...fields } = changes;
+  if (dependsOn !== undefined) checkDependencyEdit(ctx.tx, getTask(ctx.tx, id), dependsOn);
   if (landing !== undefined) {
     // The branch is cut and the pull request opened for the task's batch, so once the task has run
     // its landing is its batch's.
@@ -2793,6 +2814,7 @@ export function patchTask(
     })
     .where(eq(schema.tasks.id, id))
     .run();
+  if (dependsOn !== undefined) setTaskDependencies(ctx, id, dependsOn);
   // A rename names the new title, so a client writes it into the task's run rows without reading them.
   ctx.emit({
     type: EventType.TaskChanged,
@@ -2801,6 +2823,52 @@ export function patchTask(
     ...(fields.title === undefined ? {} : { data: { title: fields.title } }),
   });
   return getTask(ctx.tx, id);
+}
+
+/**
+ * Refuses a new list of what `task` waits on: for a finished task or one with an active run, and for a
+ * list that names the task itself, an unknown, removed or another project's task, or one that already
+ * waits on it, however far off, which would leave both waiting for ever.
+ */
+function checkDependencyEdit(db: DbReader, task: TaskDto, dependsOn: readonly TaskId[]): void {
+  if (task.status === TaskStatus.Done)
+    throw new ConflictError(`Task ${task.title} is finished, so what it waits on is fixed`);
+  const run = latestRun(db, task.id);
+  if (run !== undefined && !isTerminal(run.state))
+    throw new ConflictError(
+      `Task ${task.title} has already started, so cancel its run first; then what it waits on can change`,
+    );
+  const waitsOn = projectDependencies(db, task.projectId);
+  for (const id of dependsOn) {
+    if (id === task.id) throw new InvalidError(`Task ${task.title} can't wait on itself`);
+    const other = db
+      .select({
+        title: schema.tasks.title,
+        projectId: schema.tasks.projectId,
+        status: schema.tasks.status,
+      })
+      .from(schema.tasks)
+      .where(eq(schema.tasks.id, id))
+      .get();
+    if (!other) throw new InvalidError(`There is no task ${id} to wait on`);
+    if (other.projectId !== task.projectId)
+      throw new InvalidError(
+        `${other.title} is in another project, and a task waits only on tasks in its own`,
+      );
+    if (other.status === TaskStatus.Cancelled)
+      throw new InvalidError(`${other.title} was removed, so nothing can wait on it`);
+    const behind = [id];
+    const seen = new Set<TaskId>();
+    for (let next = behind.pop(); next !== undefined; next = behind.pop()) {
+      if (next === task.id)
+        throw new InvalidError(
+          `${other.title} already waits on ${task.title}, so waiting on it would make a circle`,
+        );
+      if (seen.has(next)) continue;
+      seen.add(next);
+      behind.push(...(waitsOn.get(next) ?? []));
+    }
+  }
 }
 
 /**
