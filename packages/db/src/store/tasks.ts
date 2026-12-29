@@ -1859,6 +1859,18 @@ export function listOpenTaskTitles(
   return { titles, total };
 }
 
+/** The titles of the project's finished tasks, the most lately changed first. */
+export function listDoneTaskTitles(db: DbReader, projectId: ProjectId, limit: number): string[] {
+  return db
+    .select({ title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, TaskStatus.Done)))
+    .orderBy(desc(schema.tasks.updatedAt), desc(schema.tasks.id))
+    .limit(limit)
+    .all()
+    .map((row) => row.title);
+}
+
 /**
  * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed, nor is a pass copy's setup task or an onboarding repair's.
  * However many tasks there are, it reads in the same few queries: the tasks, the project and kinds, the
