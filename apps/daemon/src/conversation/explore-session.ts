@@ -1,4 +1,5 @@
 import {
+  BackgroundTaskKind,
   COMPACTED_NOTICE,
   ConversationItemAuthor,
   ConversationItemKind,
@@ -45,12 +46,17 @@ export interface SessionSink {
   consumed(uuids: readonly string[]): void;
   /** The running turn's first output: it has taken what it began with. */
   answering(): void;
-  /** The session reported what it runs in the background. */
-  backgroundTasks(): void;
+  /**
+   * The session reported what it runs in the background. `ended` are the subagents an interrupt found running
+   * that have left the list with this report: the interrupt ended them, and they report nothing.
+   */
+  backgroundTasks(ended: readonly BackgroundTaskDto[]): void;
   /** What the window held at the agent's last reading, for the view. */
   contextRead(makeup: ContextMakeup): void;
   rateLimited(resetsAt: Date | null): void;
   turnComplete(event: TurnComplete): void;
+  /** A report of the background tasks, or a turn's end: what `subagentsPending` answers may have changed. */
+  subagentsChanged(): void;
   ended(event: Ended): void;
 }
 
@@ -61,6 +67,8 @@ export interface OpenSession {
   readonly buffers: LiveBuffers;
   /** The background commands and subagents the session reports as running. */
   readonly backgroundTasks: () => readonly BackgroundTaskDto[];
+  /** A subagent runs, or one has finished and no turn has ended since, so its report may be under way. */
+  readonly subagentsPending: () => boolean;
   /** Retrying or compacting now; null when neither. */
   readonly status: () => ConversationStatus | null;
   /** Reads no more events but `ended`. */
@@ -70,6 +78,11 @@ export interface OpenSession {
    * its stop): they are dropped, up to and including its `turn_complete`.
    */
   skipTurn(): void;
+  /**
+   * An interrupt is about to be sent, which ends the running turn's subagents: the ones listed now are kept, so
+   * the report that drops one is read as its end and not as its finishing. Forgotten when the next turn begins.
+   */
+  interrupting(): void;
   /** Stores what streamed, marked partial, and empties the buffers. */
   storePartial(): ConversationItemId[];
   /** A turn begins: its plan is a new item. */
@@ -107,6 +120,11 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   /** The running turn has produced output, so `answering` was heard for it. */
   let answered = false;
   let backgroundTasks: readonly BackgroundTaskDto[] = [];
+  /** A subagent left the running list by finishing, and no turn has ended since. */
+  let reportDue = false;
+  /** The subagents the last interrupt found running, until each leaves the list or the next turn begins. */
+  let cut: readonly BackgroundTaskDto[] = [];
+  const isAgent = (task: BackgroundTaskDto): boolean => task.kind === BackgroundTaskKind.Agent;
   let status: ConversationStatus | null = null;
 
   /** Not stored: the view reads it from the open session, and this tells the screen to read the view. */
@@ -126,12 +144,23 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   const onEvent = (event: SessionEvent): void => {
     if (detached && event.type !== 'ended') return;
     if (event.type === 'background_tasks') {
-      backgroundTasks = event.tasks.map((t) => ({
+      const next = event.tasks.map((t) => ({
         id: t.id,
         description: t.description,
         kind: taskKind(t.kind),
         agent: t.agent ?? null,
       }));
+      const gone = (task: BackgroundTaskDto): boolean => !next.some((t) => t.id === task.id);
+      // One an interrupt ended has no report to make, so nothing waits for it.
+      const ended = cut.filter(gone);
+      cut = cut.filter((task) => !gone(task));
+      if (
+        backgroundTasks
+          .filter(isAgent)
+          .some((was) => gone(was) && !ended.some((task) => task.id === was.id))
+      )
+        reportDue = true;
+      backgroundTasks = next;
       // Not stored: the view reads it from the open session, and this tells the screen to read the view.
       state.write((ctx) => {
         ctx.emit({
@@ -141,11 +170,16 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
           data: { backgroundTasks: true },
         });
       });
-      sink.backgroundTasks();
+      sink.subagentsChanged();
+      sink.backgroundTasks(ended);
       return;
     }
+    if (event.type === 'turn_complete') reportDue = false;
     if (skipping > 0 && event.type !== 'ended') {
-      if (event.type === 'turn_complete') skipping -= 1;
+      if (event.type === 'turn_complete') {
+        skipping -= 1;
+        sink.subagentsChanged();
+      }
       return;
     }
     if (status !== null && event.type !== 'status') setStatus(null);
@@ -224,6 +258,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
           },
         });
         sink.turnComplete(event);
+        sink.subagentsChanged();
         return;
       case 'rate_limit':
         if (event.status === 'rejected') sink.rateLimited(event.resetsAt);
@@ -289,6 +324,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     launch: deps.launch,
     buffers: items.buffers,
     backgroundTasks: () => backgroundTasks,
+    subagentsPending: () => reportDue || backgroundTasks.some(isAgent),
     status: () => status,
     detach() {
       detached = true;
@@ -297,10 +333,15 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       setStatus(null);
       skipping += 1;
     },
+    interrupting() {
+      cut = backgroundTasks.filter(isAgent);
+    },
     storePartial: () => items.storePartial(),
     newTurn() {
       setStatus(null);
       answered = false;
+      // A subagent that outlived the interrupt runs on in this turn, and may finish in it.
+      cut = [];
       items.newTurn();
     },
     done,

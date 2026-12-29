@@ -133,9 +133,17 @@ import {
   judgeChatCall,
   judgeFullAccessCall,
   outsideSandboxRefusal,
+  type ChatCall,
   type ChatPlace,
 } from './confinement';
 import { freshDigest, HANDOFF_REQUEST, HANDOFF_SHOWN } from './handoff';
+import { forgetHeldEdits } from './last-choice';
+import {
+  forgetStoppedSubagents,
+  readStoppedSubagents,
+  recordStoppedSubagents,
+  stoppedSubagentsNote,
+} from './stopped-subagents';
 import { nestedNote, workNote } from './work-note';
 import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
@@ -371,7 +379,7 @@ export interface ChatHooksDeps {
   /** Where the chat's tools find the session that calls them. */
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
-  readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
+  readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind, call: ChatCall) => void;
   /** Closes a session's browser once the session ends; absent, no chat has one. */
   readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
 }
@@ -452,6 +460,7 @@ const chatCallOf = (req: Omit<ShapeToolRequest, 'toolUseId'>) => ({
   agentId: req.agentId,
   agentType: req.agentType,
   cwd: req.cwd,
+  patch: req.patch,
 });
 
 const FullAccessWay = {
@@ -625,6 +634,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   // can be switched meanwhile and only applies from the next turn, so the session that turn opens reads this,
   // not the chat's row. Dropped when the chat's turns end.
   const turnAccess = new Map<ChatId, boolean>();
+  // How many stopped subagents each chat's last start was told of, forgotten once a turn of it finishes.
+  const toldOfStopped = new Map<ChatId, number>();
   // How each chat's open session forgets the commands the builder allowed again outside the sandbox: when its
   // turn ends, and when another chat's turn joins it in the checkout.
   const outsideForget = new Map<
@@ -691,6 +702,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // Full access switched on during the previous turn records a reading session as Here now that its turn is over.
       if (chatOf(conv).fullAccess) enterHere(state, chatOf(conv).id);
       const chat = chatOf(conv);
+      if (chat.workPlace === WorkPlace.Choosing)
+        state.write((ctx) => {
+          forgetHeldEdits(ctx, chat.id);
+        });
       turnAccess.set(chat.id, chat.fullAccess);
       cancelRelease(chat.id);
       // Only a session working in the builder's checkout takes the hold. One that reads or is being asked holds
@@ -904,7 +919,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             : null,
         root,
         checkout: launch.cwd,
-        firstChange: (kind) => deps.firstChange?.(chat.id, kind),
+        firstChange: (kind, call) => deps.firstChange?.(chat.id, kind, call),
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
       // Claude's flagged command, or Codex's sandbox escalation. Full access has no sandbox.
@@ -1257,6 +1272,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         chat.workPlace === WorkPlace.Branch
           ? workNote(chat, launch.cwd, deps.firstStartAfterMove?.delete(chat.id) ?? false)
           : null;
+      const lost = readStoppedSubagents(state.db, chat.id);
+      toldOfStopped.set(chat.id, lost.length);
       // Said at the start that is given the parent's conversation, whose copy keeps it.
       const parent = knownParent(chat);
       const nested =
@@ -1274,6 +1291,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const parts = [
         ...(nested === null ? [] : [nested]),
         ...(where === null ? [] : [where]),
+        ...(lost.length === 0 ? [] : [stoppedSubagentsNote(lost)]),
         ...(ready?.note === null || ready?.note === undefined ? [] : [ready.note]),
         ...(start.resume === null ? [principlesBrief(state.db, conv.projectId, false)] : []),
         ...(start.digest === null ? [] : [start.digest]),
@@ -1694,7 +1712,30 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           deps.plan?.announce(shapeId);
         else deps.plan?.onTurnEnded(shapeId, end);
       }
+      // A turn that did not finish may not have reached the agent, so the next start tells it again.
+      const told = toldOfStopped.get(chat.id) ?? 0;
+      if (told > 0 && end.how === 'complete') {
+        toldOfStopped.delete(chat.id);
+        state.write((ctx) => {
+          forgetStoppedSubagents(ctx, chat.id, told);
+        });
+      }
       return Promise.resolve();
+    },
+
+    onBackgroundStopped(conv, tasks, byBuilder) {
+      const chat = chatOf(conv);
+      const agents = tasks.filter((task) => task.kind === BackgroundTaskKind.Agent);
+      // The builder's Stop is theirs; during a move the stop is 10db's, whatever ended the turn.
+      const moving = chat.workPlace === WorkPlace.Choosing || chat.workPlace === WorkPlace.Moving;
+      if (agents.length === 0 || (byBuilder && !moving)) return;
+      state.write((ctx) => {
+        recordStoppedSubagents(
+          ctx,
+          chat.id,
+          agents.map((agent) => agent.description),
+        );
+      });
     },
 
     describeModel: describe,

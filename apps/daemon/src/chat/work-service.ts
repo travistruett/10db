@@ -1,4 +1,5 @@
 import {
+  BackgroundTaskKind,
   BuilderOwns,
   Answerer,
   CHAT_DEFAULT_TITLE,
@@ -43,13 +44,17 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 
+import type { ChatCall } from './confinement';
+import { applyHeldEdits, heldEditsOf, heldFiles } from './held-edits';
 import {
   forgetAskedFor,
+  holdEdit,
   readAskedBoth,
   readAskedFor,
   recordAskedBoth,
   recordAskedFor,
   rememberChoice,
+  takeHeldEdits,
 } from './last-choice';
 import { carryOnText, refusedOf } from './work-note';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
@@ -100,8 +105,11 @@ export interface ChatMoveDeps {
 }
 
 export interface ChatWorkService {
-  /** A reading session's first change: asks where, once; a later one only raises `askedAt`. */
-  firstChange(chatId: ChatId, kind: FirstChangeKind): void;
+  /**
+   * A reading session's first change: asks where, once, and keeps the refused call's edit; a later one only
+   * raises `askedAt`.
+   */
+  firstChange(chatId: ChatId, kind: FirstChangeKind, call: ChatCall): void;
   /**
    * The builder's choice of where the work happens. A repeat of the settled choice answers it; any other
    * choice is a `ChatWorkConflict` carrying the settled state.
@@ -229,6 +237,11 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
   const failures = new Map<ChatId, string>();
   const moves = new Map<ChatId, Promise<void>>();
   const workOf = (chatId: ChatId): ChatWork | null => chatView(state.db, chatId).work;
+  /** The subagents the chat's open session reports as running. */
+  const agentsOf = (chat: Pick<ChatRow, 'conversationId'>) =>
+    engine
+      .backgroundTasks(chat.conversationId)
+      .filter((task) => task.kind === BackgroundTaskKind.Agent);
 
   async function chooseHere(chatId: ChatId, by: Answerer): Promise<ChatWork> {
     const chat = getChat(state.db, chatId);
@@ -239,8 +252,10 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         log.warn({ err: error, chatId }, 'how far the checkout is behind origin could not be read');
         return 0;
       });
+      // The session restarts on the profile that can write, so a turn still running is stopped. Its subagents end
+      // with it, which the engine says of a stop of 10db's own.
       if (BUSY.has(engine.view(chat.conversationId).state)) {
-        await engine.stop(chat.conversationId);
+        await engine.stopOwn(chat.conversationId);
         await engine.settled(chat.conversationId);
       }
       const behind = await measured;
@@ -307,8 +322,14 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
             throw error;
         }
       }
-      // A turn still running is stopped here, not waited for: the move's own step closes the warm session.
-      if (BUSY.has(engine.view(chat.conversationId).state)) await engine.stop(chat.conversationId);
+      // A turn still running is stopped here, not waited for: the move's own step closes the warm session. One
+      // whose subagents still run, or that reads a report of theirs, is left to end by itself, since an interrupt
+      // ends them: the move waits for both.
+      if (
+        BUSY.has(engine.view(chat.conversationId).state) &&
+        !engine.subagentsPending(chat.conversationId)
+      )
+        await engine.stopOwn(chat.conversationId);
     } catch (error) {
       if (!recorded) engine.releaseStarts(chat.conversationId);
       throw error;
@@ -351,6 +372,20 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       // A stopping daemon leaves the move for its restart: the row stays moving and the starts stay held.
       if (made === null) return;
+      // The restart below stops what the old session runs, so its subagents finish and report first.
+      const agents = agentsOf(chat);
+      if (agents.length > 0)
+        state.write((ctx) => {
+          const who = agents.length === 1 ? 'a subagent' : `${String(agents.length)} subagents`;
+          const what = agents.map((agent) => agent.description).join('; ');
+          insertItem(ctx, chat.conversationId, {
+            author: ConversationItemAuthor.System,
+            kind: ConversationItemKind.Notice,
+            body: { text: `Waiting for ${who} to finish before moving: ${what}.` },
+          });
+        });
+      // A stopping daemon again: the restart finishes the move.
+      if (!(await engine.awaitAgents(chat.conversationId))) return;
       try {
         await engine.relocate(chat.conversationId);
       } catch (error) {
@@ -360,6 +395,8 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       const from = made.from ?? made.baseHead.slice(0, 7);
       const branch = chat.branch ?? '';
+      // Made once no session is open in the old folder, and before the agent is told what is left to it.
+      const edits = makeHeldEdits(chat, project, reopen);
       const done = state.write((ctx) => {
         if (
           !setChatWork(ctx, chatId, WorkPlace.Moving, {
@@ -376,6 +413,12 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
             kind: ConversationItemKind.Notice,
             body: { text: `Moved to a new branch, ${branch}, from ${from}.` },
           });
+        if (edits.made.length > 0)
+          insertItem(ctx, chat.conversationId, {
+            author: ConversationItemAuthor.System,
+            kind: ConversationItemKind.Notice,
+            body: { text: `10db made the waiting change on ${branch}: ${edits.made.join(', ')}.` },
+          });
         return true;
       });
       if (!done) {
@@ -387,7 +430,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         deps.firstStartAfterMove.add(chatId);
         deps.carryOn(
           chatId,
-          carryOnText(refused, { place: 'branch', branch, from }),
+          carryOnText(refused, { place: 'branch', branch, from, ...edits }),
           `You chose a new branch (${branch}).`,
           by,
         );
@@ -397,6 +440,23 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       engine.releaseStarts(chat.conversationId);
       throw error;
     }
+  }
+
+  /**
+   * Makes the session's held edits in its new worktree. They are taken in a write of its own first, so a move run
+   * again after the daemon stopped in the middle makes none of them twice: every file is then the agent's to check.
+   */
+  function makeHeldEdits(
+    chat: ChatRow,
+    project: ProjectDto,
+    reopen: boolean,
+  ): { readonly made: string[]; readonly left: string[]; readonly unsure: boolean } {
+    if (reopen || chat.worktreePath === null) return { made: [], left: [], unsure: false };
+    const taken = state.write((ctx) => takeHeldEdits(ctx, chat.id));
+    if (taken.before)
+      return { made: [], left: heldFiles(taken.edits, project.repoPath), unsure: true };
+    const roots = { checkout: project.repoPath, worktree: chat.worktreePath };
+    return { ...applyHeldEdits(taken.edits, roots), unsure: false };
   }
 
   /** A move that could not make its worktree: back to the question, or for a reopen to a branch with none. */
@@ -518,13 +578,19 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
     },
 
-    firstChange(chatId, kind) {
+    firstChange(chatId, kind, call) {
       const at = deps.now().toISOString();
       const chat = getChat(state.db, chatId);
       const project = getProject(state.db, chat.projectId);
       const branch = checkoutBranchNow(project.repoPath);
+      // Kept so that a new branch can have the edit made without the agent asking for it again.
+      const edits = heldEditsOf(call, project.repoPath);
+      const hold = (ctx: WriteContext): void => {
+        for (const edit of edits) holdEdit(ctx, chatId, edit);
+      };
       const place = state.write((ctx) => {
         if (setChatWork(ctx, chatId, null, { place: WorkPlace.Choosing, askedAt: at })) {
+          hold(ctx);
           recordAskedFor(ctx, chatId, kind);
           raiseChoiceCard(ctx, chat, project, branch, kind);
           return WorkPlace.Choosing;
@@ -534,6 +600,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         if (
           setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Choosing, askedAt: at })
         ) {
+          hold(ctx);
           const before = readAskedFor(ctx.tx, chatId);
           const merged =
             before === FirstChangeKind.Edit || kind === FirstChangeKind.Edit
@@ -555,7 +622,10 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         // A store closed since (a daemon stopping) has nothing left to stop.
         const stopping = (async () => {
           if (!BUSY.has(engine.view(chat.conversationId).state)) return;
-          await engine.stop(chat.conversationId);
+          // An interrupt ends the session's subagents with the turn, so a turn that has one running, or whose
+          // subagent made the call, is left to end by itself: the refused call already says to wait.
+          if (call.agentId !== undefined || agentsOf(chat).length > 0) return;
+          await engine.stopOwn(chat.conversationId);
         })();
         stopping.catch((error: unknown) => {
           log.warn({ err: error, chatId }, 'a session could not be stopped for its first change');

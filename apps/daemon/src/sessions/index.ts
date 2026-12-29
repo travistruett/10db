@@ -66,6 +66,8 @@ export type {
   FullAccessSettings,
   LaneSessionSpec,
   McpSignIn,
+  PatchChange,
+  PatchedFile,
   SessionEvent,
   ShapeAgentDefinition,
   SessionHandle,

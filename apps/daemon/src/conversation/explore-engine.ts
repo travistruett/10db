@@ -1,6 +1,6 @@
 import {
-  type BackgroundTaskDto,
   Answerer,
+  BackgroundTaskKind,
   ConflictError,
   EventType,
   ConversationOwnerKind,
@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   ModelSwitch,
   TurnMarker,
+  type BackgroundTaskDto,
   type ConversationDto,
   type ConversationId,
   type ConversationLiveDto,
@@ -79,6 +80,8 @@ import { warmToClose } from './warm-cap';
 
 export const IDLE_MS = 10 * 60_000;
 export const STOP_GRACE_MS = 10_000;
+/** How long a restart waits for a session's subagents before it goes on and stops them. */
+const AGENTS_WAIT_MS = 10 * 60_000;
 export const WARM_CAP = 4;
 /** A live session this close to its credentials' expiry is closed before a push, so the next start has fresh ones. */
 const CREDENTIALS_MARGIN_MS = 5 * 60_000;
@@ -87,10 +90,22 @@ export const FRESH_SESSION_NOTICE = 'Continued in a fresh session. Nothing is lo
 /** What a chat reads once it is handed back from the builder's terminal. */
 export const HAND_BACK_NOTICE =
   "Turns from your terminal are in the agent's memory; they aren't shown here.";
-/** What a chat reads when its session closed with background jobs still running: they ended with it. */
-export const stoppedJobsNotice = (jobs: readonly { readonly description: string }[]): string => {
+/** What stopped a session's background jobs, as the words a notice of it opens with. */
+const SESSION_CLOSED = 'The session closed';
+const TURN_STOPPED = '10db stopped the turn';
+/**
+ * What a chat reads when background jobs ended with what ran them: a session that closed with them still running,
+ * or a turn 10db stopped.
+ */
+export const stoppedJobsNotice = (
+  jobs: readonly BackgroundTaskDto[],
+  what: string = SESSION_CLOSED,
+): string => {
   const count = jobs.length === 1 ? 'a background job' : `${String(jobs.length)} background jobs`;
-  return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
+  const again = jobs.some((job) => job.kind === BackgroundTaskKind.Agent)
+    ? ' The agent may start a subagent again.'
+    : '';
+  return `${what}, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.${again}`;
 };
 export const pausedNotice = (until: Date, now: Date): string => {
   // The Mac's own time, with the day when it isn't today.
@@ -127,6 +142,11 @@ export interface ExploreEngine {
   /** A turn starter was stored; reduces `builder_message`, or parks it behind a hold. */
   queued(id: ConversationId): void;
   stop(id: ConversationId): Promise<void>;
+  /**
+   * A stop 10db makes for a reason of its own (a question, a move), not the builder's Stop. An interrupt ends the
+   * turn's subagents, so the thread and the owner are told which ones ended, as each leaves the session's list.
+   */
+  stopOwn(id: ConversationId): Promise<void>;
   /** Stop, then the edited message as the next turn; `byAgent` when an agent wrote it. */
   redo(
     id: ConversationId,
@@ -147,6 +167,11 @@ export interface ExploreEngine {
   view(id: ConversationId): ConversationDto;
   /** The background tasks the open session reports running; none with no session. */
   backgroundTasks(id: ConversationId): readonly BackgroundTaskDto[];
+  /**
+   * A subagent of the open session runs, or one has finished and the turn on its report has not ended: a stop now
+   * would end it or lose its report. False with no session.
+   */
+  subagentsPending(id: ConversationId): boolean;
   /** What the open session was launched with; null with no session. */
   openLaunch(id: ConversationId): ExploreLaunch | null;
   /** The Full access the owner gave the conversation's starting turn; null where it gave none. */
@@ -168,6 +193,13 @@ export interface ExploreEngine {
   /** Resolves once the conversation runs no turn and has no effect left to apply. */
   settled(id: ConversationId): Promise<void>;
   /**
+   * Waits until the open session's subagents have finished and the turn on their reports has ended, for ten
+   * minutes at most and with any turn still running inside that limit, so a restart that follows stops none. A
+   * session with none pending is not waited for: its turn is the caller's to stop. False when the engine closed
+   * meanwhile.
+   */
+  awaitAgents(id: ConversationId): Promise<boolean>;
+  /**
    * Its owner archives it (sessions spec §6.7): a start is cancelled, a turn stopped within the stop
    * grace (its partial text kept), a card withdrawn, and a warm session closed with its row ended, so
    * its token reaches nothing. Until `unretire`, nothing it is sent starts a turn.
@@ -175,10 +207,10 @@ export interface ExploreEngine {
   retire(id: ConversationId): Promise<void>;
   unretire(id: ConversationId): void;
   /**
-   * A chat's work moved to another folder: a turn still running is stopped (its stop, not its end, is awaited as
-   * far as the grace allows), then the warm session is closed so the next start opens in the new root, resuming
-   * the same provider session. Agents' messages leave the queue where the next turn has Full access. Nothing else
-   * changes; starts held by the caller stay held.
+   * A chat's work moved to another folder: a turn still running is stopped as 10db's own stop (its stop, not its
+   * end, is awaited as far as the grace allows), then the warm session is closed so the next start opens in the new
+   * root, resuming the same provider session. Agents' messages leave the queue where the next turn has Full
+   * access. Nothing else changes; starts held by the caller stay held.
    */
   relocate(id: ConversationId): Promise<void>;
   /**
@@ -551,6 +583,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       end: { how: rt.ended, starters: [...rt.starters] },
       event: event.type,
       note: facts.handoff ? rt.note : null,
+      ownStop: event.type === 'stop' && event.own === true,
     };
     setState(rt, outcome.next);
     for (const effect of outcome.effects) enqueue(rt, () => apply(rt, effect, taken));
@@ -588,6 +621,19 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     });
   };
 
+  /** Says which background jobs ended before they finished, and what ended them, in the thread and to the owner. */
+  const jobsStopped = (
+    rt: Runtime,
+    tasks: readonly BackgroundTaskDto[],
+    byBuilder: boolean,
+    what: string,
+  ): void => {
+    if (tasks.length === 0) return;
+    notice(rt, stoppedJobsNotice(tasks, what));
+    const conv = conversation(rt.id);
+    hooksOf(conv).onBackgroundStopped?.(conv, tasks, byBuilder);
+  };
+
   const core: EngineCore = {
     deps,
     stopGraceMs: STOP_GRACE_MS,
@@ -606,6 +652,13 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     keptOpen,
     enqueue,
     notice,
+    tasksStopped(rt, tasks, byBuilder) {
+      jobsStopped(rt, tasks, byBuilder, SESSION_CLOSED);
+    },
+    turnStopped(rt, tasks) {
+      jobsStopped(rt, tasks, false, TURN_STOPPED);
+    },
+    wake,
     queued: (id) => {
       queued(id);
     },
@@ -668,10 +721,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         const full = taken.event === 'context_full' || taken.note !== null;
         const reason = rt.closeReason ?? (full ? 'continued' : 'idle');
         rt.closeReason = null;
-        // Read before the stop: the report belongs to the open session and goes with it.
-        const stopped = session.open.backgroundTasks();
         await stops.stopSession(rt, session, reason);
-        if (stopped.length > 0) notice(rt, stoppedJobsNotice(stopped));
         return;
       }
       case E.HandBackNotice:
@@ -711,6 +761,9 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         rt.grace = clock.setTimeout(() => {
           stops.graceOver(rt, session);
         }, STOP_GRACE_MS);
+        // Read here, as the interrupt goes out: the report of what it ended may come before or after it settles.
+        session.ownStop = taken.ownStop;
+        session.open.interrupting();
         const receipt = session.open.handle.interrupt().catch(() => null);
         rt.receipt = receipt;
         void receipt.then((answered) => {
@@ -937,7 +990,20 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       turns.storePartialNow(rt);
       stopping.push(stops.stopSession(rt, session, 'stopped'));
     }
+    for (const rt of runtimes.values()) wake(rt);
     await Promise.all(stopping);
+  };
+
+  /** Resolves once the stop's effects have been applied: the interrupt asked, or the start cancelled. */
+  const stop = async (id: ConversationId, own: boolean): Promise<void> => {
+    const rt = runtimeOf(id);
+    const outcome = reduce(rt, own ? { type: 'stop', own } : { type: 'stop' });
+    // An interrupt is asked for on the chain; a cancelled start answers at once, as its preparation
+    // may still be under way.
+    if ('effects' in outcome && outcome.effects.includes(E.Interrupt))
+      await new Promise<void>((resolve) => {
+        enqueue(rt, resolve);
+      });
   };
 
   return {
@@ -945,17 +1011,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       owners.set(kind, hooks);
     },
     queued,
-    /** Resolves once the stop's effects have been applied: the interrupt asked, or the start cancelled. */
-    async stop(id) {
-      const rt = runtimeOf(id);
-      const outcome = reduce(rt, { type: 'stop' });
-      // An interrupt is asked for on the chain; a cancelled start answers at once, as its preparation
-      // may still be under way.
-      if ('effects' in outcome && outcome.effects.includes(E.Interrupt))
-        await new Promise<void>((resolve) => {
-          enqueue(rt, resolve);
-        });
-    },
+    stop: (id) => stop(id, false),
+    stopOwn: (id) => stop(id, true),
     redo: (id, byAgent, post) => stops.redo(id, byAgent, post, queued),
     sendNow(id) {
       const rt = runtimeOf(id);
@@ -1052,6 +1109,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       return release(rt);
     },
     backgroundTasks: (id) => runtimeOf(id).session?.open.backgroundTasks() ?? [],
+    subagentsPending: (id) => runtimeOf(id).session?.open.subagentsPending() ?? false,
     openLaunch: (id) => runtimeOf(id).session?.open.launch ?? null,
     turnAccess(id) {
       const conv = conversation(id);
@@ -1107,6 +1165,30 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       [...runtimes.values()].filter((rt) => BUSY.has(rt.state) && !isErrand(rt)).map((rt) => rt.id),
     parked: (id) => runtimeOf(id).parked,
     settled,
+    async awaitAgents(id) {
+      const rt = runtimeOf(id);
+      const session = rt.session;
+      const until = clock.now().getTime() + AGENTS_WAIT_MS;
+      const limit = clock.setTimeout(() => {
+        wake(rt);
+      }, AGENTS_WAIT_MS);
+      // A turn the session still runs is inside the same limit: stopping it would end the subagents too.
+      while (
+        !closed &&
+        clock.now().getTime() < until &&
+        rt.session === session &&
+        session !== null
+      ) {
+        if (!session.open.subagentsPending()) break;
+        // The warm cap passes over it while it waits.
+        rt.idleSince = null;
+        await new Promise<void>((resolve) => {
+          rt.waiters.push(resolve);
+        });
+      }
+      limit.cancel();
+      return !closed;
+    },
     async retire(id) {
       const rt = runtimeOf(id);
       rt.retired = true;
@@ -1123,13 +1205,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     },
     async relocate(id) {
       const rt = runtimeOf(id);
-      if (BUSY.has(rt.state)) {
-        const outcome = reduce(rt, { type: 'stop' });
-        if ('effects' in outcome && outcome.effects.includes(E.Interrupt))
-          await new Promise<void>((resolve) => {
-            enqueue(rt, resolve);
-          });
-      }
+      if (BUSY.has(rt.state)) await stop(id, true);
       await settled(id);
       // A stop leaves its session warm, and a session in the old root must not take the next turn.
       if (rt.session !== null) reduce(rt, { type: 'idle_close' });

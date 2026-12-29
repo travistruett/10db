@@ -347,6 +347,28 @@ export interface ShapeToolRequest {
    * Absent where the agent reports none (Codex, the fake, a Plan session until it runs in auto mode).
    */
   readonly reportedMode?: ReportedMode;
+  /**
+   * Every file of the Codex `apply_patch` call this edit is one path of, with what the patch does to it. One
+   * refused path refuses the whole patch, so the hook hears of the paths after it only here.
+   */
+  readonly patch?: readonly PatchedFile[] | undefined;
+}
+
+/** One run of a file's lines that a patch replaces: the lines it expects there, and the ones it leaves. */
+export interface PatchChunk {
+  readonly old: readonly string[];
+  readonly new: readonly string[];
+}
+
+/** What a patch does to one file, as text: the whole of a file it adds, or the runs of lines it replaces. */
+export type PatchChange =
+  | { readonly kind: 'write'; readonly content: string }
+  | { readonly kind: 'lines'; readonly chunks: readonly PatchChunk[] };
+
+/** One file of a patch, by the path its edit is judged on. `change` is null for a delete, a move or a body 10db can't read. */
+export interface PatchedFile {
+  readonly path: string;
+  readonly change: PatchChange | null;
 }
 
 /** A tool call that has run, as a Shape session's PostToolUse hook sees it, with what it returned. */
