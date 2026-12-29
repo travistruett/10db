@@ -37,6 +37,7 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   (`scripts/seed-factory-demo.ts`). Their account is paused with no end, so nothing runs; startup recovery
   re-queues the runs seeded as running.
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
+  `src/preview-listener` is a third, which shows a project's own app and answers no API route;
   `api/auth-matrix.ts` says which credential each route takes on each listener
   (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
 - A route, project field or judge decision that lets agents do more is the builder's in the table of actions

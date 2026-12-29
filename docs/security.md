@@ -164,6 +164,11 @@ and loads none of the project's settings or hooks into it.
   sets up review links, getting the Mac's certificate and turning Tailscale on. **A device token doesn't expire**; it
   works until you revoke the device, which closes its connections at once. A laptop keeps its token in the login
   Keychain; a phone keeps it in the browser's storage for the 10db page.
+- **Sharing also opens a second port for your projects' own apps** (4320 by default, tailnet only). It shows an app to a
+  browser that a paired device or the window opened it for, through a link that works once within 30 seconds, and it
+  reaches nothing of 10db. Revoking the device ends it. Your projects share that one address: opening another
+  project clears what the last one stored in that browser, but while a tab of the first stays open, its page can read the
+  second's app.
 - **Treat a paired phone as a key to 10db, and revoke it if you lose it** (Settings › Devices). Revoking doesn't undo
   what it did, and a session with Full access could have run anything on your Mac. In 10db, look for three things: a device you don't know in Devices, a link you didn't make in
   Settings › Remote Access, and, under Review Links there, a link service that isn't yours. Remove, revoke or

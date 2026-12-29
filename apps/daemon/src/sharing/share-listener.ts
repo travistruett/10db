@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { serve, type WebSocketServerLike } from '@hono/node-server';
 import { WebSocketServer } from 'ws';
-import { IDLE_SOCKETS_STAY_OPEN, Listener, type ApiBindings } from '../listeners';
+import { SERVER_OPTIONS, Listener, type ApiBindings } from '../listeners';
 import type { SocketRegistry } from '../devices';
 
 export interface ShareListener {
@@ -32,7 +32,7 @@ export async function startShareListener(input: {
     fetch: (req, env) => input.fetch(req, Object.assign(env, { listener: Listener.Share })),
     hostname: '127.0.0.1',
     port: input.port,
-    serverOptions: IDLE_SOCKETS_STAY_OPEN,
+    serverOptions: SERVER_OPTIONS,
     // ws declares `options.noServer?: boolean`, which WebSocketServerLike rejects under
     // exactOptionalPropertyTypes; the runtime shape is what @hono/node-server expects.
     websocket: { server: wss as WebSocketServerLike },

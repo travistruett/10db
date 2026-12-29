@@ -385,7 +385,8 @@ export function startPreview(deps: PreviewDeps): Preview {
       return keepUp(projectId, holds.get(projectId)?.say);
     },
     async hold(projectId, say) {
-      await keepUp(projectId, say);
+      // A pass that holds the same project keeps its lines when a caller with none to show renews the hold.
+      await keepUp(projectId, say ?? holds.get(projectId)?.say);
       return waitForApp(projectId);
     },
     async restart(projectId) {

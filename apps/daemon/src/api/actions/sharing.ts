@@ -3,6 +3,7 @@ import {
   CreateReviewLinkBody,
   PairRequest,
   PersonInput,
+  PreviewSessionBody,
   PushSubscriptionInput,
   PutSharingBody,
   RoutingRulesInput,
@@ -51,6 +52,13 @@ export const SHARING_ACTIONS = {
     name: 'sharing.get-power',
     says: 'See whether this Mac stays reachable when it sleeps or restarts',
     who: Who.Agent,
+  },
+  'POST /projects/:projectId/preview/session': {
+    name: 'sharing.open-project-page',
+    says: "Open a project's app from another of your devices",
+    who: Who.Builder,
+    because: Because.Reach,
+    body: { kind: 'json', schema: PreviewSessionBody },
   },
   'GET /devices': {
     name: 'sharing.list-devices',

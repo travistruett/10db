@@ -133,6 +133,15 @@ export interface ExploreOwnerHooks {
   ): Outgoing;
   onTurnEnded(conv: ConversationRow, end: TurnEnd): Promise<void>;
   /**
+   * Told the background jobs that ended before they finished: those a closing session still ran, and the
+   * subagents a stop of 10db's own ended with their turn. `byBuilder` where the builder's Stop closed the session.
+   */
+  onBackgroundStopped?(
+    conv: ConversationRow,
+    tasks: readonly BackgroundTaskDto[],
+    byBuilder: boolean,
+  ): void;
+  /**
    * What reading the agent's own conversation back needs after a restart; absent for an owner
    * whose agent keeps no conversation to read (Claude Code's).
    */

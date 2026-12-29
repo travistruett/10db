@@ -5,6 +5,7 @@ import {
   loopbackMappingOn,
   serveArgs,
   unserveArgs,
+  withoutPort,
 } from './serve-mapping';
 import type { TailscaleRun } from './tailscale-cli';
 
@@ -16,7 +17,7 @@ export class ServeUnreadableError extends Error {
 
 /** Reads and changes the port mappings of `tailscale serve`, and keeps the last status it read. */
 export interface ServeControl {
-  /** The last status read; null before the first read, or when the read after a removal failed. */
+  /** The last status read, without a mapping removed since; null before the first read. */
   current(): ServeStatus | null;
   /** Throws `ServeUnreadableError`. */
   read(cli: string): Promise<ServeStatus>;
@@ -75,7 +76,10 @@ export function createServeControl(deps: {
           );
           return false;
         }
-        serve = await read(cli).catch(() => null);
+        // One read that fails must not forget the other ports: the share is up while its mapping is known to be there.
+        await read(cli).catch(() => {
+          serve = withoutPort(status, port);
+        });
         return true;
       } catch (error) {
         deps.log.warn(

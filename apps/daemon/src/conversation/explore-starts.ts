@@ -358,15 +358,21 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
               markItemsDelivered(ctx, rt.id, [only]);
             });
         },
-        backgroundTasks: () => {
+        backgroundTasks: (ended) => {
+          if (self === null || rt.session !== self) return;
+          // The builder's own Stop ends them too, and is theirs: only a stop of 10db's is said.
+          if (self.ownStop) core.turnStopped(rt, ended);
           // A press waits for the background work; an idle session that reports it over is asked now.
-          if (rt.session !== self || rt.freshAsked === null || rt.state !== S.IdleWarm) return;
+          if (rt.freshAsked === null || rt.state !== S.IdleWarm) return;
           core.enqueue(rt, () => {
             turns.freshIfFull(rt);
           });
         },
         contextRead: (makeup) => {
           rt.makeup = makeup;
+        },
+        subagentsChanged: () => {
+          core.wake(rt);
         },
         rateLimited: (resetsAt) => {
           rt.rateReset = resetsAt;
@@ -403,6 +409,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
           rt.grace?.cancel();
           rt.grace = null;
           rt.lastSession = self;
+          core.tasksStopped(rt, self.open.backgroundTasks(), false);
           const how = endedHow(event.reason);
           // A limit keeps an untaken request for when the account returns; one already taken is over, and the
           // context limit asks again.
@@ -447,6 +454,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       pair: { accountId: account.id, harness: account.harness },
       asked: false,
       started: false,
+      ownStop: false,
       endReason: null,
       released: null,
     };

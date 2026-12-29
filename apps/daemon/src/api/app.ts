@@ -232,6 +232,8 @@ import {
   TicketScope,
   EventTicketDto,
   PairRequest,
+  PreviewSessionBody,
+  type PreviewSessionDto,
   PutSharingBody,
   ConnectReviewRouterBody,
   CreateReviewLinkBody,
@@ -386,6 +388,19 @@ export interface SharingRoutes {
 }
 
 /**
+ * Opens a project's app on the preview listener. Declared here, as `SharingRoutes` is. It throws the project's
+ * not-found, and a conflict while the pages port isn't shared or the project shows no app.
+ */
+export interface PreviewSessionRoutes {
+  open(input: {
+    readonly projectId: ProjectId;
+    readonly route: string;
+    /** The paired device that asks; null for the window on this Mac. */
+    readonly deviceId: DeviceId | null;
+  }): PreviewSessionDto;
+}
+
+/**
  * What the review router's routes call: Connect This Mac, Test and Disconnect. Declared here, as `SharingRoutes`
  * is, so the desktop's `AppType` pulls in no daemon import; the review-links connection fits it.
  */
@@ -445,6 +460,8 @@ export interface ApiDeps {
   readonly sockets: SocketRegistry;
   /** The sharing and device-management services behind their routes. */
   readonly remote: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
+  /** The preview listener's sessions; the route answers 501 without it. */
+  readonly previewSessions?: PreviewSessionRoutes;
   /** This Mac's connection to its review router; the routes answer 501 without it. */
   readonly reviewRouter?: ReviewRouterRoutes;
   readonly routerSetup?: RouterSetupRoutes;
@@ -3583,6 +3600,23 @@ export function createApp(deps: ApiDeps) {
       deps.services.appRuntimeSeen(AppSeenBody.parse(await c.req.json()).copyIds);
       return c.body(null, 204);
     })
+    // Opens the project's app to a browser on the tailnet, so it is the builder's alone, from the window or a paired
+    // device: the middleware above refuses every other caller.
+    .post(
+      '/projects/:projectId/preview/session',
+      validator('json', (value) => PreviewSessionBody.parse(value)),
+      (c) => {
+        if (!deps.previewSessions) return c.json({ error: 'not_implemented' }, 501);
+        const principal = c.var.principal;
+        return c.json(
+          deps.previewSessions.open({
+            projectId: ProjectId.parse(c.req.param('projectId')),
+            route: c.req.valid('json').route,
+            deviceId: principal.kind === 'device' ? principal.deviceId : null,
+          }),
+        );
+      },
+    )
     .post('/projects/:projectId/preview/restart', async (c) => {
       await deps.services.restartPreview(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);

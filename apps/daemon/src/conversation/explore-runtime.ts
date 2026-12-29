@@ -4,6 +4,7 @@ import {
   type Answerer,
   type AccountId,
   type AgentCapabilitiesDto,
+  type BackgroundTaskDto,
   type ContextMakeup,
   type ConversationId,
   type ConversationItemId,
@@ -102,6 +103,8 @@ export interface Taken {
   readonly event: ExploreEvent['type'];
   /** The request whose note the turn under way, or starting, was to write; null for any other. */
   readonly note: ConversationItemId | null;
+  /** The event was a stop of 10db's own, not the builder's. */
+  readonly ownStop: boolean;
 }
 
 export interface Session {
@@ -112,6 +115,8 @@ export interface Session {
   asked: boolean;
   /** It reported `started`: the turn its first message began ran on it. */
   started: boolean;
+  /** The last interrupt it was sent was 10db's own, so the subagents that interrupt ends are named. */
+  ownStop: boolean;
   /** Why the engine ended it, kept on its row; its own end reason otherwise. */
   endReason: string | null;
   /** Resolves once what the session was prepared with has been released, after its end. */
@@ -265,6 +270,12 @@ export interface EngineCore {
   /** Runs `work` on the conversation's chain, after every effect before it. */
   enqueue(rt: Runtime, work: () => Promise<void> | void): void;
   notice(rt: Runtime, text: string): void;
+  /** Says which background jobs a closing session stopped, in the thread and to the owner. */
+  tasksStopped(rt: Runtime, tasks: readonly BackgroundTaskDto[], byBuilder: boolean): void;
+  /** Says which subagents a stop of 10db's own ended with the turn, in the thread and to the owner. */
+  turnStopped(rt: Runtime, tasks: readonly BackgroundTaskDto[]): void;
+  /** Resolves whoever waits for the conversation to move. */
+  wake(rt: Runtime): void;
   /** A starter was stored: its turn begins, or waits on a hold. */
   queued(id: ConversationId): void;
   /** Tells the screen that what Start Fresh Now shows has changed. */

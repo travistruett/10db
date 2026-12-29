@@ -40,15 +40,17 @@ if (args[0] === 'status' && args.includes('--json')) {
 } else if (args[0] === 'serve') {
   const https = args.find((a) => a.startsWith('--https='))?.slice('--https='.length);
   if (https === undefined) process.exit(1);
-  if (args.at(-1) === 'off') {
-    writeServe({});
-  } else {
-    const target = args.at(-1);
-    writeServe({
-      TCP: { [https]: { HTTPS: true } },
-      Web: { [`${FAKE_FQDN}:${https}`]: { Handlers: { '/': { Proxy: target } } } },
-    });
-  }
+  // Each port has a mapping of its own: the share's, and the one project previews open on.
+  const { TCP, Web } = readServe();
+  const off = args.at(-1) === 'off';
+  // An undefined entry is left out of the file.
+  writeServe({
+    TCP: { ...TCP, [https]: off ? undefined : { HTTPS: true } },
+    Web: {
+      ...Web,
+      [`${FAKE_FQDN}:${https}`]: off ? undefined : { Handlers: { '/': { Proxy: args.at(-1) } } },
+    },
+  });
 } else if (args[0] === 'cert') {
   // The certificate and key go to stdout in the real one; the daemon drops it, so nothing is printed.
 } else {

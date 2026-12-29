@@ -5,9 +5,10 @@ import { DeniedBy } from '@10db/contracts';
 import { z } from 'zod';
 import { PatchHunk } from '../trust';
 import type { ClaudeDenial } from './claude-tool-calls';
+import { patchChange } from './codex-patch-text';
 import { codexWebCalls, isCodexWebTool } from './codex-web-call';
 import { judgedVerdict } from './session-judge';
-import type { AgentSessionCore } from './types';
+import type { AgentSessionCore, PatchedFile } from './types';
 
 /** What Codex's `PreToolUse` hook sends: the keys 10db reads, with the rest passed over. */
 export const HookInput = z.looseObject({
@@ -57,6 +58,8 @@ function trimmed(text: string): string {
 interface PatchEntry {
   readonly path: string;
   hunk: PatchHunk;
+  /** The lines under the hunk's header, as the patch has them, with its end-of-file marks. */
+  readonly body: string[];
 }
 
 interface ReadPatch {
@@ -76,14 +79,21 @@ function readPatch(patch: string): ReadPatch {
   const entries: PatchEntry[] = [];
   let unknownMarker = false;
   let hunk: Hunk = 'none';
+  /** The hunk whose body the next lines are; null outside a patch and under a header that names no path. */
+  let under: PatchEntry | null = null;
   for (const raw of patch.split('\n')) {
     const line = trimmed(raw);
-    if (!line.startsWith('***')) continue;
-    if (hunk === 'update' && !raw.startsWith('***')) continue;
+    if (!line.startsWith('***') || (hunk === 'update' && !raw.startsWith('***'))) {
+      under?.body.push(raw);
+      continue;
+    }
     const header = PATCH_HEADERS.find((prefix) => line.startsWith(prefix));
     if (header === undefined) {
       if (!PATCH_MARKERS.includes(line)) unknownMarker = true;
-      if (line === '*** Begin Patch' || line === '*** End Patch') hunk = 'none';
+      if (line === '*** Begin Patch' || line === '*** End Patch') {
+        hunk = 'none';
+        under = null;
+      } else under?.body.push(line);
       continue;
     }
     // Codex keeps whitespace after the prefix as part of the path.
@@ -92,10 +102,11 @@ function readPatch(patch: string): ReadPatch {
       // A move takes the file away from where it was and writes it where it lands: both read as a move.
       const from = entries.at(-1);
       if (from !== undefined) from.hunk = PatchHunk.Move;
-      if (path !== '') entries.push({ path, hunk: PatchHunk.Move });
-    } else if (path !== '') {
-      entries.push({ path, hunk: HUNK_OF[header] ?? PatchHunk.Update });
+      if (path !== '') entries.push({ path, hunk: PatchHunk.Move, body: [] });
+      continue;
     }
+    under = path === '' ? null : { path, hunk: HUNK_OF[header] ?? PatchHunk.Update, body: [] };
+    if (under !== null) entries.push(under);
     if (header === '*** Add File: ') hunk = 'add';
     else if (header === '*** Delete File: ') hunk = 'delete';
     else if (header === '*** Update File: ') hunk = 'update';
@@ -106,6 +117,25 @@ function readPatch(patch: string): ReadPatch {
 /** Every path a patch adds, updates, deletes or moves, in order. */
 export function patchPaths(patch: string): readonly string[] {
   return readPatch(patch).entries.map((e) => e.path);
+}
+
+/** A patch hook's hunks, each path resolved against the hook's `cwd`; null when the patch can't be read fully. */
+function patchEntries(hook: HookInput): readonly PatchEntry[] | null {
+  const input = PatchInput.safeParse(hook.tool_input);
+  if (!input.success) return null;
+  const { entries, unknownMarker } = readPatch(input.data.command);
+  if (unknownMarker) return null;
+  const { cwd } = hook;
+  return cwd === undefined ? entries : entries.map((e) => ({ ...e, path: resolve(cwd, e.path) }));
+}
+
+/** Every file of a patch hook with what the patch does to it; undefined for any other call. */
+function patchedFiles(hook: HookInput): readonly PatchedFile[] | undefined {
+  if (hook.tool_name !== 'apply_patch') return undefined;
+  return patchEntries(hook)?.map(({ path, hunk, body }) => ({
+    path,
+    change: patchChange(hunk, body),
+  }));
 }
 
 /**
@@ -120,15 +150,11 @@ export function guardCalls(hook: HookInput): readonly GuardCall[] | null {
     return input.success ? [{ toolName: name, input: input.data, hunk: null }] : null;
   }
   if (name === 'apply_patch') {
-    const input = PatchInput.safeParse(hook.tool_input);
-    if (!input.success) return null;
-    const { entries, unknownMarker } = readPatch(input.data.command);
-    if (unknownMarker) return null;
-    return entries.map(({ path, hunk }) => ({
-      toolName: 'Edit',
-      input: { file_path: hook.cwd === undefined ? path : resolve(hook.cwd, path) },
-      hunk,
-    }));
+    const entries = patchEntries(hook);
+    return (
+      entries?.map(({ path, hunk }) => ({ toolName: 'Edit', input: { file_path: path }, hunk })) ??
+      null
+    );
   }
   if (name.startsWith('mcp__')) {
     const input = InputRecord.safeParse(hook.tool_input ?? {});
@@ -193,6 +219,8 @@ export async function judgeHookCall(
   if (calls === null) return refused(refusedByTenDb(unreadable(hook.tool_name)));
   if (calls.length === 0 && !isCodexWebTool(hook.tool_name))
     return refused(refusedByTenDb('10db found no file path in this patch, so it was refused.'));
+  // The first refused path ends the patch, so each path's call carries every file of it.
+  const patch = patchedFiles(hook);
   for (const call of calls) {
     if (signal.aborted)
       return refused(refusedByTenDb('The session ended before this call was checked.'));
@@ -207,6 +235,7 @@ export async function judgeHookCall(
       spec.preToolUse({
         ...req,
         ...(hook.tool_use_id === undefined ? {} : { toolUseId: hook.tool_use_id }),
+        ...(patch === undefined ? {} : { patch }),
       }),
       { ...req, toolUseId: hook.tool_use_id ?? null, signal, hunk: call.hunk },
     );

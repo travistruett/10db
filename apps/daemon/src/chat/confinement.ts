@@ -15,7 +15,7 @@ import {
   runsOutsideSandbox,
   stringField,
 } from '../guard';
-import type { ShapeVerdict } from '../sessions';
+import type { PatchedFile, ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
 import { firstChangeOf } from './first-change';
@@ -120,8 +120,8 @@ export interface ChatPlace {
   readonly root: string;
   /** The builder's checkout. */
   readonly checkout: string;
-  /** The first change was asked for: records the question and stops the turn. */
-  firstChange(kind: FirstChangeKind): void;
+  /** The first change was asked for: records the question and the refused call, and stops the turn. */
+  firstChange(kind: FirstChangeKind, call: ChatCall): void;
 }
 
 /** What a chat's agent reads when it calls a tool after its turn ended, or from another session. */
@@ -213,6 +213,8 @@ export interface ChatCall {
   readonly agentId?: string | undefined;
   readonly agentType?: string | undefined;
   readonly cwd?: string | undefined;
+  /** Every file of the Codex patch this edit is one path of, which a refusal of this path refuses whole. */
+  readonly patch?: readonly PatchedFile[] | undefined;
 }
 
 /** A call to one of 10db's own tools. One that pushes, or opens or merges a pull request, asks on every judge. */
@@ -261,7 +263,7 @@ export function judgeChatCall(
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {
-      folder.firstChange(outside ? FirstChangeKind.Command : FirstChangeKind.Edit);
+      folder.firstChange(outside ? FirstChangeKind.Command : FirstChangeKind.Edit, call);
       return deny(WAITING_FOR_CHOICE);
     }
   }
