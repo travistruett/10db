@@ -700,6 +700,17 @@ export function ChatTab({
         CONTEXT_TIP,
         ...(conversation.costUsd === null ? [] : [`$${conversation.costUsd.toFixed(2)} so far`]),
       ]}
+      {...(freshStart === undefined || removed
+        ? {}
+        : {
+            freshStart: {
+              state: freshStart,
+              pending: startFresh.isPending,
+              onStart: () => {
+                startFresh.mutate(chat.conversationId);
+              },
+            },
+          })}
     />
   );
   const gitStep =
@@ -734,49 +745,6 @@ export function ChatTab({
           takeover.data === undefined ? null : dayjs(takeover.data.since).format('HH:mm'),
         inTerminal,
       })}
-<<<<<<< 9a5a68111142d841a175126b4d8ab8aa57c2bb62
-      agent={caps.label}
-      context={
-        <ContextRing
-          percent={conversation.contextPct}
-          makeup={conversation.contextMakeup}
-          agent={caps.label}
-          more={[
-            CONTEXT_TIP,
-            ...(conversation.costUsd === null
-              ? []
-              : [`$${conversation.costUsd.toFixed(2)} so far`]),
-          ]}
-          {...(freshStart === undefined || removed
-            ? {}
-            : {
-                freshStart: {
-                  state: freshStart,
-                  pending: startFresh.isPending,
-                  onStart: () => {
-                    startFresh.mutate(chat.conversationId);
-                  },
-                },
-              })}
-        />
-      }
-||||||| b681dacd6
-      agent={caps.label}
-      context={
-        <ContextRing
-          percent={conversation.contextPct}
-          makeup={conversation.contextMakeup}
-          agent={caps.label}
-          more={[
-            CONTEXT_TIP,
-            ...(conversation.costUsd === null
-              ? []
-              : [`$${conversation.costUsd.toFixed(2)} so far`]),
-          ]}
-        />
-      }
-=======
->>>>>>> de68b999a160fb883c810a33e53516ac6eafb737
       changes={
         offersChanges || changesOpen
           ? {
