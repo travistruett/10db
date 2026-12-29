@@ -1,15 +1,7 @@
-<<<<<<< b359acb0b0ec4ef39d02932fe3f76f9031112d92
 import type { ContextMakeup, ContextParts, ConversationDto } from '@10db/contracts';
 import { Button, Popover, RingProgress, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-||||||| 0f5f445f6
-import type { ContextMakeup, ContextParts } from '@10db/contracts';
-import { Box, RingProgress, Stack, Text, Tooltip } from '@mantine/core';
-=======
-import type { ContextMakeup, ContextParts } from '@10db/contracts';
-import { Box, RingProgress, Stack, Text, Tooltip } from '@mantine/core';
 import classes from './context-ring.module.css';
->>>>>>> b681dacd66d4f90d7394d9ab052ec527d9607136
 
 /** Past this share the ring warns: the next turn of a chat continues in a fresh session. */
 const WARN_AT_PCT = 70;
@@ -75,14 +67,6 @@ export interface ContextRingProps {
   readonly freshStart?: ContextFreshStart;
 }
 
-<<<<<<< b359acb0b0ec4ef39d02932fe3f76f9031112d92
-/** A very small ring of how much of the session's context is used, which opens a card of what it holds. */
-export function ContextRing({ percent, makeup, agent, more = [], freshStart }: ContextRingProps) {
-  const [opened, { toggle, close, set }] = useDisclosure(false);
-||||||| 0f5f445f6
-/** A very small ring of how much of the session's context is used, with what it holds on hover. */
-export function ContextRing({ percent, makeup, agent, more = [] }: ContextRingProps) {
-=======
 /** The number and its words, each in its own column so the numbers line up down the card. */
 function ShareRow({ share, fw }: { readonly share: Share; readonly fw?: number }) {
   return (
@@ -97,35 +81,20 @@ function ShareRow({ share, fw }: { readonly share: Share; readonly fw?: number }
   );
 }
 
-/** A very small ring of how much of the session's context is used, with what it holds on hover. */
-export function ContextRing({ percent, makeup, agent, more = [] }: ContextRingProps) {
->>>>>>> b681dacd66d4f90d7394d9ab052ec527d9607136
+/** A very small ring of how much of the session's context is used, which opens a card of what it holds. */
+export function ContextRing({ percent, makeup, agent, more = [], freshStart }: ContextRingProps) {
+  const [opened, { toggle, close, set }] = useDisclosure(false);
   if (percent === null) return null;
   const used = Math.min(100, Math.max(0, percent));
-<<<<<<< b359acb0b0ec4ef39d02932fe3f76f9031112d92
-  const lines = [
-    `${String(Math.round(used))}% of the context used`,
-    ...makeupLines(makeup, agent),
-    ...more,
-  ];
-  const reason = freshStart === undefined ? null : FRESH_START_REASON[freshStart.state];
-||||||| 0f5f445f6
-  const lines = [
-    `${String(Math.round(used))}% of the context used`,
-    ...makeupLines(makeup, agent),
-    ...more,
-  ];
-=======
   const total: Share = { pct: `${String(Math.round(used))}%`, of: 'of the context used' };
   const parts = makeup === null || makeup.parts === null ? [] : partShares(makeup.parts);
   const notes = [...makeupNotes(makeup, agent), ...more];
   const spoken = [...[total, ...parts].map(({ pct, of }) => `${pct} ${of}`), ...notes].join('. ');
->>>>>>> b681dacd66d4f90d7394d9ab052ec527d9607136
+  const reason = freshStart === undefined ? null : FRESH_START_REASON[freshStart.state];
   return (
-<<<<<<< b359acb0b0ec4ef39d02932fe3f76f9031112d92
     // Opened by a press, so a finger and the keyboard reach it too; the focus goes in, so Esc closes it.
     <Popover
-      width={240}
+      width={300}
       position="top"
       withArrow
       shadow="md"
@@ -136,7 +105,7 @@ export function ContextRing({ percent, makeup, agent, more = [] }: ContextRingPr
     >
       <Popover.Target>
         <UnstyledButton
-          aria-label={lines.join('. ')}
+          aria-label={spoken}
           onClick={toggle}
           display="inline-flex"
           // A finger's room around the ring, which takes none in the row.
@@ -150,35 +119,8 @@ export function ContextRing({ percent, makeup, agent, more = [] }: ContextRingPr
           />
         </UnstyledButton>
       </Popover.Target>
-      <Popover.Dropdown>
-        <Stack gap={2} tabIndex={-1} data-autofocus>
-          {lines.map((line) => (
-            <Text key={line} size="xs">
-              {line}
-            </Text>
-          ))}
-||||||| 0f5f445f6
-    <Tooltip
-      multiline
-      w={240}
-      // A tap or the keyboard opens it too: what it holds is nowhere else, and a phone has no hover.
-      events={{ hover: true, focus: true, touch: true }}
-      label={
-        <Stack gap={2}>
-          {lines.map((line) => (
-            <Text key={line} size="xs">
-              {line}
-            </Text>
-          ))}
-=======
-    <Tooltip
-      multiline
-      w={300}
-      p="sm"
-      // A tap or the keyboard opens it too: what it holds is nowhere else, and a phone has no hover.
-      events={{ hover: true, focus: true, touch: true }}
-      label={
-        <Stack gap="xs">
+      <Popover.Dropdown p="sm">
+        <Stack gap="xs" tabIndex={-1} data-autofocus>
           <div className={classes['shares']}>
             <ShareRow share={total} fw={600} />
             {parts.map((share) => (
@@ -194,9 +136,7 @@ export function ContextRing({ percent, makeup, agent, more = [] }: ContextRingPr
               ))}
             </Stack>
           )}
->>>>>>> b681dacd66d4f90d7394d9ab052ec527d9607136
         </Stack>
-<<<<<<< b359acb0b0ec4ef39d02932fe3f76f9031112d92
         {freshStart === undefined ? null : (
           <Stack gap={4} mt="xs">
             <Button
@@ -221,34 +161,5 @@ export function ContextRing({ percent, makeup, agent, more = [] }: ContextRingPr
         )}
       </Popover.Dropdown>
     </Popover>
-||||||| 0f5f445f6
-      }
-    >
-      <Box
-        component="span"
-        role="img"
-        aria-label={lines.join('. ')}
-        tabIndex={0}
-        display="inline-flex"
-      >
-        <RingProgress
-          size={18}
-          thickness={3}
-          sections={[{ value: used, color: used >= WARN_AT_PCT ? 'orange' : 'gray' }]}
-        />
-      </Box>
-    </Tooltip>
-=======
-      }
-    >
-      <Box component="span" role="img" aria-label={spoken} tabIndex={0} display="inline-flex">
-        <RingProgress
-          size={18}
-          thickness={3}
-          sections={[{ value: used, color: used >= WARN_AT_PCT ? 'orange' : 'gray' }]}
-        />
-      </Box>
-    </Tooltip>
->>>>>>> b681dacd66d4f90d7394d9ab052ec527d9607136
   );
 }
