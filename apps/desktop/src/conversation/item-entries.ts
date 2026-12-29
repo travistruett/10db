@@ -53,13 +53,14 @@ export interface ItemEntryOptions {
 
 /**
  * What a permission card asked about: the call when it has one, else its title without the question mark. A card
- * that says its whole call in words is named by them, never by its input as JSON.
+ * that says its whole call in words is named by them, never by its input as JSON. "Let the agent use X?" is
+ * named "using X", which reads after "You allowed".
  */
 function askedOf(card: InboxItemDto): string {
   const summary = card.detail?.['summary'];
   return cardCallOf(card) === null && typeof summary === 'string' && summary !== ''
     ? summary
-    : card.title.replace(/\?$/, '');
+    : card.title.replace(/\?$/, '').replace(/^Let the agent use /, 'using ');
 }
 
 /** What the builder, or an agent, answered on a card: words, the call it was about, and what follows it. */

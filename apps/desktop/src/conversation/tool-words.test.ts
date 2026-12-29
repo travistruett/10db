@@ -31,14 +31,17 @@ describe('a call that sends nothing', () => {
     expect(words.target).toBeNull();
   });
 
-  it("is named by its card's words once answered, never by its input", () => {
+  it.each([
+    ['Push fix-login to GitHub', 'Push fix-login to GitHub'],
+    ['Let the agent use "log decision" in Orgtools?', 'using "log decision" in Orgtools'],
+  ])("is named by its card's words once answered, never by its input: %s", (title, named) => {
     // Only the fields the line reads: a whole card says nothing more here.
     const card = {
       kind: InboxKind.Permission,
-      title: 'Push fix-login to GitHub',
+      title,
       answer: { choice: PermissionChoice.AllowOnce },
       detail: { summary: '{}', [CARD_CALL_DETAIL]: 'text' },
     } as unknown as InboxItemDto;
-    expect(answeredLine(card)?.call).toBe('Push fix-login to GitHub');
+    expect(answeredLine(card)?.call).toBe(named);
   });
 });
