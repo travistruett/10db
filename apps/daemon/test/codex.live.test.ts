@@ -956,7 +956,7 @@ describe.skipIf(!live)(
       codexPath = await ensureLiveAgent(AgentTool.Codex, liveEnv.TENDB_LIVE_RELEASE_CODEX);
       const login = await captureLoginEnv({ inherited: process.env });
       launcher = createLauncher({
-        base: login.vars,
+        base: () => login.vars,
         clientApp: '10db/live-test',
         keychain: createMemoryKeychain(),
       });

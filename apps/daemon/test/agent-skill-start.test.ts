@@ -103,7 +103,11 @@ describe('a started daemon and the agent skill', () => {
       const { api } = await skill.start({
         agentSkill: { kind: 'installable', shippedDir: skill.shipped },
         agentServerBridge: { node: '/n/tendb-node', script: '/n/builder-mcp.mjs' },
-        loginEnv: { PATH: `${tools}:${linked}` },
+        loginEnv: {
+          vars: () => ({ PATH: `${tools}:${linked}` }),
+          status: () => ({ warning: null }),
+          tryAgain: () => Promise.resolve(),
+        },
       });
       const { repoPath } = await skill.createProject('demo');
       plant(repoPath);

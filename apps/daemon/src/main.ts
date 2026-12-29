@@ -22,6 +22,7 @@ import {
   buildNetworkEnv,
   AgentTool,
   captureLoginEnv,
+  startLoginEnvReader,
   loginConfigDirOf,
   pinnedToolsRoot,
   probeVersionResult,
@@ -123,20 +124,27 @@ const dataDir = resolveDataDir(env);
 // A GUI-launched sidecar inherits a bare PATH; the login shell has the builder's real one. It lives
 // only in memory because it can hold secrets. Fake sessions (tests, the E2E, UI work) run no real
 // tools, so they keep the inherited environment and never run the builder's shell profile.
-const login: LoginEnv = env.TENDB_FAKE_SCRIPTS
-  ? {
-      vars: Object.fromEntries(
-        Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined),
-      ),
-      source: 'inherited',
-      warning: null,
-    }
-  : await captureLoginEnv({ inherited: process.env });
-if (login.warning) console.warn(`10db daemon: ${login.warning}`);
+const inheritedEnv: LoginEnv = {
+  vars: Object.fromEntries(
+    Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined),
+  ),
+  source: 'inherited',
+  warning: null,
+};
+const login = await startLoginEnvReader({
+  read: env.TENDB_FAKE_SCRIPTS
+    ? () => Promise.resolve(inheritedEnv)
+    : async (how) => {
+        const read = await captureLoginEnv({ inherited: process.env, ...how });
+        if (read.warning) console.warn(`10db daemon: ${read.warning}`);
+        return read;
+      },
+  clock: systemClock,
+});
 
 // The daemon's services keep the last answer and ask again only on a recheck.
 const check = (resolved: ResolvedTools, ghLogin: GhLoginProbe): Promise<SystemCheckDto> =>
-  systemCheck(login, resolved, ghLogin);
+  systemCheck(login.vars(), resolved, ghLogin);
 
 // Real sessions run the pinned copies of Claude Code and Codex, fetched into the data dir and checked
 // against the recorded checksums; no session runs the builder's own installs. Fake sessions run neither.
@@ -209,7 +217,7 @@ function adapterOn(tool: AgentTool, path: string, logger: Logger): AgentAdapter 
         claudePath: path,
         pluginDir: resolveHarnessDir(),
         logger: logger.child({ component: 'claude' }),
-        loginConfigDir: () => loginConfigDirOf(login.vars),
+        loginConfigDir: () => loginConfigDirOf(login.vars()),
         connectorProbeRoot: connectorProbeRoot(dataDir),
         ...(env.TENDB_LANE_TRANSCRIPT_DAYS === undefined
           ? {}
@@ -289,7 +297,7 @@ try {
     catalogueSnapshot:
       env.TENDB_CATALOGUE_SNAPSHOT ?? join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),
     aaKey: aaKeyReaderFromEnv(env, () => keychain.read(AA_KEY_ACCOUNT)),
-    loginEnv: login.vars,
+    loginEnv: login,
     keychain,
     systemCheck: check,
     // With the fake adapter no Codex is installed, so Settings lists a fixed few features.
@@ -298,10 +306,10 @@ try {
       : createCodexFeaturesReader(
           () => sourceOf(AgentTool.Codex),
           join(dataDir, 'codex-features'),
-          login.vars['PATH'],
+          () => login.vars()['PATH'],
         ),
     ...(agents ? { agents, agentTrialAdapter: adapterOn } : {}),
-    networkEnv: () => buildNetworkEnv(login.vars),
+    networkEnv: () => buildNetworkEnv(login.vars()),
     ...(sqliteBinding ? { sqliteBinding } : {}),
     // Restore restarts 10db by stopping it, which only the shell's supervisor answers with a new start.
     ...(env.TENDB_PARENT_STDIN === '1'
@@ -325,6 +333,7 @@ try {
     stopping = true;
     watchdog?.stop();
     agents?.stop();
+    login.stop();
     stopWithin(() => daemon.stop(), {
       clock: systemClock,
       deadlineMs: STOP_DEADLINE_MS,

@@ -53,7 +53,7 @@ async function liveLaunch(adapter: AgentAdapter, cwd: string, model: string) {
     throw new Error('TENDB_LIVE_API_KEY=1 needs ANTHROPIC_API_KEY');
   const keyHome = key === undefined ? null : homeOutsideTemp('live-api-key');
   const launcher = createLauncher({
-    base: login.vars,
+    base: () => login.vars,
     clientApp: '10db/live-test',
     keychain: key === undefined ? devKeychain : createMemoryKeychain({ [KEY_REF]: key }),
   });
