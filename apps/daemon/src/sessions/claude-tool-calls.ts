@@ -665,6 +665,16 @@ export interface ClaudeToolCalls {
    * since the call may have returned and its turn ended long ago. Nothing for a run of no call.
    */
   run(news: ClaudeRunReport): SessionEvent[];
+  /**
+   * An interrupt is going out. It ends the subagents running now, and Claude Code may report nothing
+   * for them.
+   */
+  interrupting(): void;
+  /**
+   * The tasks Claude Code now lists as running in the background: a run the interrupt found going that
+   * is no longer listed was stopped by it.
+   */
+  listed(taskIds: ReadonlySet<string>): SessionEvent[];
   /** The session is ending, and takes every run still going with it. */
   stopRuns(): SessionEvent[];
   /** The session ended: nothing is kept. */
@@ -778,6 +788,8 @@ export function createClaudeToolCalls(deps: {
   const subagents = new Map<string, SubagentView>();
   /** The call of each run seen to start, by task id. */
   const runs = new Map<string, string>();
+  /** The task ids of the runs an interrupt found going. */
+  const interrupted = new Set<string>();
   /** Whether the call was made under the agent call `id`, at any depth. */
   const under = (call: ToolCallView, id: string): boolean => {
     for (let up = call.parentId; up !== null; up = subagents.get(up)?.parentId ?? null)
@@ -813,6 +825,8 @@ export function createClaudeToolCalls(deps: {
         : runs.get(news.taskId);
     const call = id === undefined ? undefined : subagents.get(id);
     if (id === undefined || call === undefined) return [];
+    // A resumed run is a new one, which no earlier interrupt found going.
+    if (news.started === true) interrupted.delete(news.taskId);
     const next = nextRun(call, news, deps.now());
     if (next === null || JSON.stringify(next) === JSON.stringify(call.run)) return [];
     const view: SubagentView = { ...call, run: next };
@@ -828,10 +842,14 @@ export function createClaudeToolCalls(deps: {
     if (call.kind !== 'subagent') return call;
     let held = subagents.get(call.id)?.run ?? null;
     if (held !== null && !held.background) {
-      const failed = isError ? SubagentRunStatus.Failed : SubagentRunStatus.Completed;
+      // The error an interrupt leaves on a call the turn waited for is no failure of the subagent.
+      const errored = interrupted.has(held.taskId)
+        ? SubagentRunStatus.Stopped
+        : SubagentRunStatus.Failed;
+      const ended = isError ? errored : SubagentRunStatus.Completed;
       held = {
         ...held,
-        status: held.status === SubagentRunStatus.Running ? failed : held.status,
+        status: held.status === SubagentRunStatus.Running ? ended : held.status,
         durationMs: held.durationMs ?? call.durationMs,
         report: held.report ?? (isError ? null : reportOf(output)),
       };
@@ -1027,6 +1045,21 @@ export function createClaudeToolCalls(deps: {
       return abandoned;
     },
     run,
+    interrupting() {
+      for (const call of subagents.values())
+        if (call.run?.status === SubagentRunStatus.Running) interrupted.add(call.run.taskId);
+    },
+    listed(taskIds) {
+      return [...interrupted].flatMap((taskId) => {
+        if (taskIds.has(taskId)) return [];
+        const call = subagents.get(runs.get(taskId) ?? '');
+        // A run the turn waits for is never listed: its call's result ends it. One that reported its own
+        // end since has said how it ended.
+        return call?.run?.background === true && call.run.status === SubagentRunStatus.Running
+          ? run({ taskId, status: SubagentRunStatus.Stopped })
+          : [];
+      });
+    },
     stopRuns() {
       return [...subagents.values()].flatMap((call) => {
         if (call.run?.status !== SubagentRunStatus.Running) return [];
@@ -1043,6 +1076,7 @@ export function createClaudeToolCalls(deps: {
     clear() {
       subagents.clear();
       runs.clear();
+      interrupted.clear();
       provisional.clear();
       running.clear();
       patches.clear();

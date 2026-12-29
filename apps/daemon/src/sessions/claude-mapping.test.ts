@@ -297,6 +297,53 @@ describe('mapSdkMessage', () => {
     ]);
   });
 
+  it('records the runs an interrupt ends as stopped, since Claude Code reports nothing for them', () => {
+    let at = Date.parse('2026-01-01T00:00:00.000Z');
+    const state: ReturnType<typeof mapping> = {
+      ...mapping(),
+      calls: createClaudeToolCalls({ now: () => new Date(at), read: () => ({ kind: 'unread' }) }),
+    };
+    const runs = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
+    for (const [id, task, background] of [
+      ['agent_bg', 'task_bg', true],
+      ['agent_fg', 'task_fg', false],
+    ] as const) {
+      mapSdkMessage(
+        assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, id)]),
+        state,
+      );
+      mapSdkMessage(
+        taskMessage('task_started', {
+          task_id: task,
+          tool_use_id: id,
+          is_backgrounded: background,
+        }),
+        state,
+      );
+    }
+    mapSdkMessage(toolResultMessage('agent_bg', 'launched'), state);
+    const listed = backgroundTasksChanged([
+      { task_id: 'task_bg', task_type: 'local_agent', description: 'd' },
+    ]);
+    const none = backgroundTasksChanged([]);
+    // With no interrupt, a task that leaves the list finished, and its own report says how.
+    expect(runs(mapSdkMessage(none, state))).toEqual([]);
+
+    at += 7_000;
+    state.calls.interrupting();
+    // Still listed, so nothing has ended yet.
+    expect(runs(mapSdkMessage(listed, state))).toEqual([]);
+    // A call the turn waited for gets the interrupt's error as its result.
+    expect(
+      runs(mapSdkMessage(toolResultMessage('agent_fg', 'interrupted', true), state)),
+    ).toMatchObject([{ run: { status: 'stopped' } }]);
+    expect(runs(mapSdkMessage(none, state))).toMatchObject([
+      { id: 'agent_bg', run: { status: 'stopped', durationMs: 7_000 } },
+    ]);
+    expect(runs(mapSdkMessage(none, state))).toEqual([]);
+  });
+
   it("a subagent's assistant text gives no message, and its tool use names its parent", () => {
     const events = mapSdkMessage(
       assistantMessage(

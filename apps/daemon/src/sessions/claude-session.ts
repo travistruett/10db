@@ -1596,6 +1596,8 @@ function startSession(
     },
     async interrupt() {
       if (halted() || (!rules.interruptsBeforePrompt && !promptSent)) return null;
+      // Read before it goes out: the report of what it ended may come before it settles.
+      toolCalls.interrupting();
       return interruptReceipt(await settleWithin(clock, q.interrupt(), graceMs));
     },
     async stopTask(taskId) {

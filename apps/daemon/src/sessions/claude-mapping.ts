@@ -275,6 +275,8 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
       const report = BackgroundTasksReport.safeParse(msg);
       if (!report.success) return [];
       return [
+        // First, so a run that left the list is stored as ended before anything reads the list.
+        ...ctx.calls.listed(new Set(report.data.tasks.map((t) => t.task_id))),
         {
           type: 'background_tasks',
           tasks: report.data.tasks
