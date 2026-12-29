@@ -4,7 +4,7 @@ import { readJson, refuse } from './client';
 import { chatKeys } from './chat-queries';
 import { useDaemon } from './provider';
 
-// Where a session works and what its title row and bar read about it (sessions spec §3, §4.6). The state is
+// Where a session works and what its strip and bar read about it (sessions spec §3, §4.6). The state is
 // computed on demand from the session's root, so it is read again after the events that change it: the
 // chat's, a turn's end and a hold on the checkout (`project`).
 

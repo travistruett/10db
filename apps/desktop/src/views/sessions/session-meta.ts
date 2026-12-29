@@ -8,24 +8,79 @@ export interface SessionMetaInput {
   readonly movingTo: string | null;
   /** What the daemon read from the session's root; absent until read. */
   readonly state: ChatWorkStateDto | undefined;
+  /** The branch the project's folder has out, which a session that only reads reads. */
+  readonly checkoutBranch: string | null;
   /** When the session went to the builder's terminal, as the builder reads it ("09:41"); null otherwise. */
   readonly terminalSince: string | null;
   readonly inTerminal: boolean;
 }
 
-/** A pull request's checks in a few words, which the title row and the Merge button share. */
+/** A pull request's checks in a few words, which the strip's whole line and the Merge button share. */
 export function checksWords(checks: { passed: number; total: number; failing: number }): string {
   if (checks.failing > 0) return `${counted(checks.failing, 'check', 'checks')} failing`;
   if (checks.total > 0 && checks.passed < checks.total)
-    return `checks running · ${String(checks.passed)}/${String(checks.total)}`;
+    return `checks ${String(checks.passed)} of ${String(checks.total)}`;
   return 'checks passing';
 }
 
+/** Where the change has got to, for what the step button beside it doesn't say. */
+export interface SessionStage {
+  readonly tone: 'open' | 'conflict' | 'merged';
+  readonly text: string;
+  /** The pull request it speaks of. */
+  readonly url: string;
+}
+
+export interface SessionPlace {
+  /** The branch the session works on or reads, or what it waits for. */
+  readonly where: string;
+  /** `where` names a branch. */
+  readonly onBranch: boolean;
+  readonly stage: SessionStage | null;
+  /** The whole of it in git's words, for the line's tooltip. */
+  readonly whole: string;
+}
+
+function sessionStage(state: ChatWorkStateDto | undefined): SessionStage | null {
+  const pr = state?.pullRequest ?? null;
+  if (state === undefined || pr === null) return null;
+  const { url } = pr;
+  if (pr.merged) return { tone: 'merged', text: `Merged into ${baseOf(state)}`, url };
+  if (pr.mergeable === false)
+    return { tone: 'conflict', text: `Conflicts with ${baseOf(state)}`, url };
+  return { tone: 'open', text: `#${String(pr.number)}`, url };
+}
+
+const baseOf = (state: ChatWorkStateDto): string => state.baseBranch ?? 'the base branch';
+
 /**
- * The strip's line under the composer (sessions spec §6.5), in git's words: the project, where the session
- * works and where its change has got to. How much changed is the strip's count, so the line leaves it out.
+ * The strip under the composer (sessions spec §6.5): the branch and where its change has got to. What comes next is
+ * the button beside it and how much changed is the count, so the line leaves both out; its tooltip says it all.
  */
-export function sessionMeta(input: SessionMetaInput): string {
+export function sessionPlace(input: SessionMetaInput): SessionPlace {
+  const { place, state, movingTo } = input;
+  const whole = sessionMeta(input);
+  const waits = (where: string): SessionPlace => ({ where, onBranch: false, stage: null, whole });
+  if (input.inTerminal)
+    return waits(
+      input.terminalSince === null
+        ? 'In your terminal'
+        : `In your terminal since ${input.terminalSince}`,
+    );
+  if (place === WorkPlace.Moving)
+    return waits(movingTo === null ? 'Moving to a new branch' : `Moving to ${movingTo}`);
+  if (place === WorkPlace.Choosing) return waits('Waiting for your choice');
+  const branch = state?.branch ?? input.checkoutBranch ?? state?.baseBranch ?? null;
+  return {
+    where: branch ?? input.projectName,
+    onBranch: branch !== null,
+    stage: sessionStage(state),
+    whole,
+  };
+}
+
+/** The whole line, in git's words: the project, where the session works and where its change has got to. */
+function sessionMeta(input: SessionMetaInput): string {
   const { projectName, place, state, movingTo } = input;
   const parts: string[] = projectName === '' ? [] : [projectName];
   const line = (...more: string[]): string => [...parts, ...more].join(' · ');

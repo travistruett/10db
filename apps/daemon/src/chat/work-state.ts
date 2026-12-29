@@ -21,9 +21,9 @@ import { nextGitStep } from './next-git-step';
 import { touchedPaths } from './touched-paths';
 import { chatRoot } from './work-root';
 
-// The facts behind the title row and the bar (`GET /chats/:id/work`), computed on demand from the session's root:
+// The facts behind the strip and the bar (`GET /chats/:id/work`), computed on demand from the session's root:
 // what it changed, what is ahead, who has the checkout, and its pull request. GitHub is asked once per branch for a
-// while, since the title row reads often and nothing here may poll.
+// while, since the strip reads often and nothing here may poll.
 
 /** How long a branch's pull request is trusted before GitHub is asked again; the pull-request watcher's pace. */
 export const PULL_REQUEST_READ_MS = 2 * 60_000;
