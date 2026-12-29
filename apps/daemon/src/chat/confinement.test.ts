@@ -1,6 +1,6 @@
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { JudgeKind, type WorkPlace } from '@10db/contracts';
+import { CHAT_MOVING, JudgeKind, WAITING_FOR_CHOICE, type WorkPlace } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { fileAccessJudge } from '../sandbox';
@@ -8,12 +8,10 @@ import { judgeReviewerCall, judgeShapeCall, type ShapeAccess } from '../shape';
 import { CHAT_GIT_REFUSAL } from './git-rule';
 import {
   BRANCH_RUNS_INSIDE,
-  CHAT_MOVING,
   CHAT_ONLY_RUNS_OUTSIDE,
   CHAT_TURN_ENDED,
   chatFolderInUse,
   judgeChatCall,
-  WAITING_FOR_CHOICE,
   type ChatPlace,
 } from './confinement';
 

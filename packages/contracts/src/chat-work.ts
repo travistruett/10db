@@ -38,6 +38,12 @@ export type ChatWork = z.infer<typeof ChatWork>;
 export const FirstChangeKind = { Edit: 'edit', Command: 'command' } as const;
 export type FirstChangeKind = ValueOf<typeof FirstChangeKind>;
 
+/** What a session's agent reads when its first change is refused while the builder chooses where it goes. */
+export const WAITING_FOR_CHOICE = 'Waiting for the builder to choose where this work happens.';
+
+/** What a session's agent reads when it changes files while its new branch is being made. */
+export const CHAT_MOVING = 'This session is moving to its own branch. Wait for the move to finish.';
+
 /** The two places the builder can answer a first change with. */
 export const ChosenPlace = z.enum([WorkPlace.Here, WorkPlace.Branch]);
 export type ChosenPlace = z.infer<typeof ChosenPlace>;

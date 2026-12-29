@@ -10,7 +10,9 @@ in Settings › Planning (Log 10db Friction, the app setting `friction.log.<proj
 
 **What goes in.** A finished call of a lane or a chat that was refused by anyone but the builder, or a failed
 command whose output says the sandbox stopped it; and a session's own one-line note (`note_friction`, in lanes
-and chats), which returns at once and opens no card. A repeat counts up on the same entry.
+and chats), which returns at once and opens no card. A repeat counts up on the same entry. A chat's change held
+while the builder chooses where it goes, or while the chat moves there, is 10db working as meant and is not
+logged.
 
 **What is never recorded.** No command line, path, tool input or output, and no refusal's reason or summary. An
 entry 10db writes by itself is fixed words around the tool's name, or a command's program and, for a few

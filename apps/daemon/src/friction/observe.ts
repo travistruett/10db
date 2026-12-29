@@ -1,10 +1,12 @@
 import { basename } from 'node:path';
 import {
+  CHAT_MOVING,
   DeniedBy,
   FRICTION_NOTE_MAX_CHARS,
   FrictionKind,
   ToolCallKind,
   ToolCallStatus,
+  WAITING_FOR_CHOICE,
   type ToolCallView,
 } from '@10db/contracts';
 import { unwrapShell } from '../guard';
@@ -69,6 +71,12 @@ function subject(call: ToolCallView): string {
   return TOOL_NAME.test(call.harnessTool) ? `a call to ${call.harnessTool}` : 'a call';
 }
 
+/**
+ * Why a chat's change is held while the builder chooses where it goes, or while the chat moves there: 10db
+ * working as meant. The reason is only compared, never kept.
+ */
+const HELD_BY_DESIGN: ReadonlySet<string> = new Set([WAITING_FOR_CHOICE, CHAT_MOVING]);
+
 /** What a shell or the sandbox says when the sandbox stopped a command. */
 const SANDBOX_STOPPED = /Operation not permitted|<sandbox_violations>/;
 
@@ -80,6 +88,7 @@ export interface Friction {
 /** The entry a finished call leaves, or null: a refusal that was not the builder's, or a sandbox failure. */
 export function observedFriction(call: ToolCallView): Friction | null {
   if (call.harnessTool === ASK_TOOL) return null;
+  if (call.refusal !== null && HELD_BY_DESIGN.has(call.refusal)) return null;
   let found: Friction | null = null;
   if (call.status === ToolCallStatus.Denied && call.deniedBy !== DeniedBy.Builder) {
     const who =

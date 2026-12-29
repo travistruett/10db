@@ -2,10 +2,12 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   BrowserToolName,
+  CHAT_MOVING,
   ChatToolName,
   FirstChangeKind,
   JudgeKind,
   ShapeToolName,
+  WAITING_FOR_CHOICE,
   WorkPlace,
 } from '@10db/contracts';
 import {
@@ -94,12 +96,6 @@ export const CHAT_WRITES_LATER =
 /** What a chat on an account with no judge reads when it reaches for the web. */
 export const CHAT_NO_WEB =
   "The web needs a judge that sees each call, and this project's account has none yet, so this chat reads the project only.";
-
-/** What a session's agent reads when its first change is refused while the builder chooses where it goes. */
-export const WAITING_FOR_CHOICE = 'Waiting for the builder to choose where this work happens.';
-
-/** What a session's agent reads when it changes files while its new branch is being made. */
-export const CHAT_MOVING = 'This session is moving to its own branch. Wait for the move to finish.';
 
 /**
  * What a session's guard reads of where it works at each call: the place can change between calls, so each

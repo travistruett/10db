@@ -1,4 +1,10 @@
-import { DeniedBy, ToolCallStatus, type ToolCallView } from '@10db/contracts';
+import {
+  CHAT_MOVING,
+  DeniedBy,
+  ToolCallStatus,
+  WAITING_FOR_CHOICE,
+  type ToolCallView,
+} from '@10db/contracts';
 import { expect, test } from 'vitest';
 import { checkedNote, observedFriction } from './observe';
 
@@ -63,6 +69,11 @@ test("the builder's own no, and an ordinary failure, are not friction", () => {
       }),
     ),
   ).toBeNull();
+});
+
+test('a call held while a chat waits for its place, or moves to it, is not friction', () => {
+  for (const refusal of [WAITING_FOR_CHOICE, CHAT_MOVING])
+    expect(observedFriction(command('pnpm test', { refusal }))).toBeNull();
 });
 
 test('a note that holds a secret, or more than one line, is refused without repeating it', () => {
