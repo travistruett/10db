@@ -798,6 +798,23 @@ export function useCloseTask() {
   });
 }
 
+/** Marks an open task done by the merged pull request that did it; the daemon stops a run it has going. */
+export function useMarkTaskDone() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ taskId, prUrl }: { readonly taskId: TaskId; readonly prUrl: string }) =>
+      readJson(
+        await client.tasks[':taskId'].done.$post({ param: { taskId }, json: { prUrl } }),
+        TaskDto,
+      ),
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
+      refetchInBackground(queryClient, [['tasks'], ['candidates']]);
+    },
+  });
+}
+
 /** Opens a task again after its pull request closed without merging; it returns to Ready or Backlog. */
 export function useReopenTask() {
   const { client } = useDaemon();

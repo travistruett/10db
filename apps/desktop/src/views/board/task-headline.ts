@@ -18,6 +18,7 @@ import { autoStartLine } from './auto-started';
 import { CardLineKind, cardLine, firstHold, WAITING_FOR, type CardLineInput } from './card-line';
 import { ciLine, passFailure } from './ci-line';
 import { goesOnByItself } from './column-of';
+import { doneBySentence, MAYBE_DONE_LINE, maybeDoneBy, maybeDoneReason } from './merged-elsewhere';
 import { canRetryRun, failureLine, pullRequestState, taskNotices } from './task-state';
 
 /** What the top of a task's drawer says: where it stands in a few words, then one plain sentence. */
@@ -142,6 +143,13 @@ function restingHeadline(input: CardLineInput): TaskHeadline {
     head,
     text: null,
   });
+  if (task.status === TaskStatus.Done && task.doneByPr !== undefined)
+    return {
+      kind: CardLineKind.Passed,
+      color: 'green',
+      head: 'Finished',
+      text: doneBySentence(task.doneByPr),
+    };
   if (task.status === TaskStatus.Done || task.boardStatus === BoardStatus.Done)
     return batch?.pr?.state === PullRequestState.Merged
       ? {
@@ -161,9 +169,17 @@ function restingHeadline(input: CardLineInput): TaskHeadline {
  * sentence the card has no room for.
  */
 export function taskHeadline(input: CardLineInput): TaskHeadline {
-  const { run, batch, batches } = input;
+  const { task, run, batch, batches } = input;
   const line = cardLine(input);
   if (line === null) return restingHeadline(input);
+  const maybe = maybeDoneBy(task, run);
+  if (maybe !== null && line.text === MAYBE_DONE_LINE)
+    return {
+      kind: line.kind,
+      color: line.color,
+      head: line.text,
+      text: `${maybeDoneReason(maybe)}. If it didn't, press Start.`,
+    };
   // A warning that took the line explains itself: its own first paragraph, whole in Activity.
   const warning = taskNotices(run, batch).find((notice) => notice.line === line.text);
   const passStopped = passFailure(batch, batches)?.text === line.text;

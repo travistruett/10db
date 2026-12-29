@@ -3584,12 +3584,16 @@ export function createApp(deps: ApiDeps) {
       const by = answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
       return c.json(deps.taskRemoval.closeTask(taskId, await releaseInput(c.req), by));
     })
-    .post('/tasks/:taskId/done', async (c) => {
-      const { prUrl } = TaskDoneInput.parse(await c.req.json());
-      return c.json(
-        await deps.taskRemoval.markTaskDone(TaskId.parse(c.req.param('taskId')), prUrl),
-      );
-    })
+    .post(
+      '/tasks/:taskId/done',
+      validator('json', (value): TaskDoneInput => TaskDoneInput.parse(value)),
+      async (c) => {
+        const { prUrl } = c.req.valid('json');
+        return c.json(
+          await deps.taskRemoval.markTaskDone(TaskId.parse(c.req.param('taskId')), prUrl),
+        );
+      },
+    )
     .post('/tasks/:taskId/reopen', (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       return c.json(deps.taskRemoval.reopenTask(taskId));

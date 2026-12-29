@@ -15,6 +15,7 @@ import { boardAreaLabel } from './area-label';
 import { AUTO_STARTED_LINE, autoStartLine } from './auto-started';
 import { CardLineKind, cardLine, type CardLine } from './card-line';
 import { CARD_LINE_ICON } from './card-line-icon';
+import { maybeDoneBy, maybeDoneReason } from './merged-elsewhere';
 import { RunSteps } from './run-steps-bar';
 import type { StartNote } from './start-note';
 import classes from './task-card.module.css';
@@ -87,6 +88,16 @@ function waitsOn(task: TaskDto): string[] {
   return (task.unmetDependencies ?? []).map(({ title, hold }) => `${title}${HOLD_NOTES[hold]}`);
 }
 
+/** Why 10db passes over a task that has never run: merged work it appears to repeat, else Auto-start's reason. */
+function passedOverLine(
+  autoStart: boolean,
+  task: TaskDto,
+  run: RunWithSteps | undefined,
+): string | null {
+  const maybe = maybeDoneBy(task, run);
+  return maybe === null ? autoStartLine(autoStart, task) : maybeDoneReason(maybe);
+}
+
 /** What the card shows besides its title, as a sentence a screen reader can speak. */
 export function cardSummary(
   task: TaskDto,
@@ -103,7 +114,7 @@ export function cardSummary(
   autoStart = false,
 ): string {
   const waits = waitsOn(task);
-  const skipped = startNote === null ? autoStartLine(autoStart, task) : null;
+  const skipped = startNote === null ? passedOverLine(autoStart, task, workstream) : null;
   const criteria = task.criteriaCount ?? task.acceptanceCriteria.length;
   const state = startNote
     ? noteState(startNote)
@@ -250,7 +261,7 @@ export function TaskCard({
   const whole = startNote
     ? startNote.line
     : (taskState(workstream, batch, gateCommand, place, batches, task)?.line ??
-      autoStartLine(autoStart, task));
+      passedOverLine(autoStart, task, workstream));
   const running = workstream !== undefined && LANE_STATES.includes(workstream.state);
   return (
     <Paper

@@ -595,6 +595,16 @@ const close: Command = async ([raw, ...flags], deps) => {
   printReleased(deps, task.released);
 };
 
+/** Marks an open task done by a pull request that merged outside 10db; the daemon checks the merge. */
+const markDone: Command = async ([raw, prUrl], deps) => {
+  const usage = usageOf('done');
+  const id = taskId(raw, usage);
+  if (!prUrl) throw new TendbError(`usage: ${usage}`);
+  const task = await send(deps, 'POST', `/tasks/${id}/done`, ActedOn, { prUrl });
+  if (task === undefined) return sentUnread(deps, `mark ${id} done`, CHECK_CONTEXT);
+  deps.out(`Marked ${task.id} "${task.title}" done by ${prUrl} (${task.status ?? ''}).`);
+};
+
 /** Stops a queued or running run, as the window's Cancel does. */
 const cancel: Command = async ([raw], deps) => {
   const id = workstreamId(raw, usageOf('cancel'));
@@ -855,6 +865,7 @@ const COMMANDS: Record<CommandName, Command> = {
   ship,
   abandon,
   close,
+  done: markDone,
   cancel,
   join: joinBatch,
   next: runNext,

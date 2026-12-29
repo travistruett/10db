@@ -26,6 +26,7 @@ import type { RunWithSteps } from '../../daemon/run-steps';
 import { comingTime } from '../../shell/relative';
 import { autoStartLine } from './auto-started';
 import { ciWords, passFailure } from './ci-line';
+import { MAYBE_DONE_LINE, maybeDoneBy } from './merged-elsewhere';
 import { ordinal } from './queue-place';
 import type { StartNote } from './start-note';
 import { taskNotices } from './task-state';
@@ -322,6 +323,9 @@ export function cardLine(input: CardLineInput): CardLine | null {
   const { task, run, batch, startNote } = input;
   if (startNote !== null) return NOTE_LINE[startNote.kind](startNote.line.replace(/…$/, ''));
   if (task.status === TaskStatus.Cancelled) return waits('Cancelled');
+  // Another pull request did it, so what became of its own run and batch no longer matters.
+  if (task.status === TaskStatus.Done && task.doneByPr !== undefined) return null;
+  if (maybeDoneBy(task, run) !== null) return waits(MAYBE_DONE_LINE, 'orange');
   const line = run === undefined ? null : runLine(input, run);
   if (line === null || (CALM.has(line.color) && line.handled !== true)) {
     const warning = taskNotices(run, batch).find((notice) => notice.tone === 'warning');
