@@ -22,7 +22,7 @@ import {
 import { Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
-import { Fragment, type ReactNode, type RefObject } from 'react';
+import { Fragment, useState, type ReactNode, type RefObject } from 'react';
 import { z } from 'zod';
 import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
@@ -46,7 +46,14 @@ import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
-import { CardActions, KeyHint, type NoteHandle } from './card-actions';
+import { AskSomeonePopover } from './ask-someone';
+import {
+  CardActions,
+  CardLinkButton,
+  KeyHint,
+  type BarMore,
+  type NoteHandle,
+} from './card-actions';
 import { startingNote } from './card-answer';
 import { marks } from './card-brief';
 import { CardDetails, YoursLine } from './card-details';
@@ -59,28 +66,24 @@ import classes from './inbox-card.module.css';
 import { KIND_ICONS } from './kind-icons';
 import { optionLabel } from './permission-labels';
 import { landedCard, usePrincipleOf } from './principle-card';
-import { RecordDecision } from './record-decision';
+import { PROJECT_DECISION, RecordDecision } from './record-decision';
 import { whyYou } from './why-you';
 import { PRINCIPLE_KIND_LABELS } from '../knowledge/knowledge-labels';
 import { SettingsSectionKey } from '../settings/sections';
 import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
-import { OpenTaskLink } from '../sessions/open-task-link';
+import { useOpenSessionNotice, useOpenTask } from '../sessions/open-session';
 import { useTaskSession } from '../../daemon/task-session-queries';
-import {
-  OpenSessionLink,
-  SessionSource,
-  useSessionOfCard,
-  useTaskOfCard,
-} from './session-card-link';
+import { SessionSource, useSessionOfCard, useTaskOfCard } from './session-card-link';
 import { SlackPreview } from './slack-preview';
 import {
-  AskSomeoneFooter,
+  AskSuggested,
   ComposedMessage,
   RouteLineRow,
   SendInsteadLink,
   SentNotice,
+  suggestedPerson,
 } from './stakeholder-extras';
 import { copyRecipients, StakeholderMode, stakeholderMode } from './route-line';
 import { SettingsLink } from '../settings/settings-link';
@@ -321,9 +324,12 @@ export function InboxCard({
   const rejection = reviewRejection(item);
   const session = useSessionOfCard(item);
   const taskOfCard = useTaskOfCard(item);
-  // OpenTaskLink draws nothing for a task no chat made; asked here too, so the bar knows it has nothing there.
+  // Only a task a chat made has a session to open, and in its own drawer the task is open already.
   const fromChat = useTaskSession(taskOfCard).data?.fromChat ?? null;
   const batch = useBatchActions(item, onDismiss);
+  const openSession = useOpenSessionNotice();
+  const openTask = useOpenTask();
+  const [asking, setAsking] = useState(false);
   const header = (
     extra: ReactNode = null,
     sentence: { readonly text: string; readonly testId: string } | null = null,
@@ -430,6 +436,50 @@ export function InboxCard({
   // Parking the task stops the run and records nothing, so the control goes while that is chosen.
   const recordable =
     item.kind === InboxKind.Question && hasOptions && !(choice !== null && isParkChoice(choice));
+
+  const askable =
+    (mode === StakeholderMode.Unrouted || mode === StakeholderMode.Pending) && hasOptions;
+  const suggested = suggestedPerson(item, people);
+  // What is not the answer goes in the bar's ⋯ menu, so the card asks one thing. A card with no answer keeps its
+  // way to the session as a button.
+  const more: readonly BarMore[] = [
+    ...(recordable && recording === null
+      ? [
+          {
+            label: 'Record as a Decision',
+            onClick: () => {
+              onRecord(PROJECT_DECISION);
+            },
+          },
+        ]
+      : []),
+    ...(askable && suggested === undefined
+      ? [
+          {
+            label: 'Ask Someone',
+            onClick: () => {
+              setAsking(true);
+            },
+          },
+        ]
+      : []),
+  ];
+  const sessionWay: BarMore | null =
+    session !== null
+      ? {
+          label: 'Open Session',
+          onClick: () => {
+            openSession.open(session.id);
+          },
+        }
+      : taskOfCard !== null && fromChat !== null && !inTask
+        ? {
+            label: 'Open Session',
+            onClick: () => {
+              void openTask({ taskId: taskOfCard, projectId: item.projectId });
+            },
+          }
+        : null;
 
   // A card's own listing takes the body's place, so it has none to fold.
   const replacesBody = review !== null || hooks !== null;
@@ -585,7 +635,9 @@ export function InboxCard({
             }}
           />
         )}
-        {recordable ? <RecordDecision item={item} value={recording} onChange={onRecord} /> : null}
+        {recordable && recording !== null ? (
+          <RecordDecision item={item} value={recording} onChange={onRecord} />
+        ) : null}
         {needsAccountModels(item) ? (
           // The account's drawer has no route of its own, so this opens the section that lists its accounts.
           <SettingsLink section={SettingsSectionKey.Accounts}>
@@ -665,14 +717,12 @@ export function InboxCard({
           {laneContext === null ? null : <CardBody item={laneContext} />}
           {context}
         </CardDetails>
+        {openSession.notice}
       </Stack>
       <CardActions
         framed={framed}
         start={[
-          session === null ? null : <OpenSessionLink chat={session} />,
-          taskOfCard === null || fromChat === null ? null : (
-            <OpenTaskLink taskId={taskOfCard} projectId={item.projectId} asButton />
-          ),
+          sessionWay === null || hasOptions ? null : <CardLinkButton {...sessionWay} />,
           link === null ? null : <ExternalLink url={link} label="Open on GitHub" asButton />,
           report === null ? null : (
             <Button
@@ -705,9 +755,19 @@ export function InboxCard({
             : null
         }
         extra={
-          (mode === StakeholderMode.Unrouted || mode === StakeholderMode.Pending) && hasOptions ? (
-            <AskSomeoneFooter item={item} people={people} />
+          askable && suggested !== undefined ? (
+            <AskSuggested item={item} people={people} suggested={suggested} />
           ) : null
+        }
+        more={sessionWay !== null && hasOptions ? [...more, sessionWay] : more}
+        aroundMore={(menu) =>
+          askable && suggested === undefined ? (
+            <AskSomeonePopover item={item} people={people} opened={asking} onChange={setAsking}>
+              <span>{menu}</span>
+            </AskSomeonePopover>
+          ) : (
+            menu
+          )
         }
         secondary={batch.buttons}
         primary={

@@ -13,6 +13,7 @@ import { useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Composer } from '../../conversation/composer';
 import { addFiles } from '../../conversation/dropped-files';
+import { focusAtEnd } from '../../conversation/focus-at-end';
 import { ContentWidth } from '../../shell/content-width';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { composerPhase } from '../../conversation/composer-phase';
@@ -122,7 +123,7 @@ export function FreshTab({
 
   // On the phone that would open the keyboard over the project and the ways in.
   useEffect(() => {
-    if (!listFirst) input.current?.focus();
+    if (!listFirst) focusAtEnd(input.current);
   }, [tab.id, listFirst]);
 
   // A second send, pick or `@` while the session is being made joins it, so there is only ever one session.

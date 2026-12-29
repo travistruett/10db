@@ -31,6 +31,7 @@ import { ContextRing } from '../../conversation/context-ring';
 import { composerPhase } from '../../conversation/composer-phase';
 import { afterFailedSend, EMPTY_DRAFT, hasContent, type Draft } from '../../conversation/drafts';
 import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
+import { focusAtEnd } from '../../conversation/focus-at-end';
 import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
@@ -426,14 +427,12 @@ export function ChatTab({
   };
 
   // The composer takes the cursor when the tab is shown (a chat made from a fresh tab keeps typing).
-  // The caret goes to the end of what was typed before the tab was a chat, which WebKit leaves at the start.
   useEffect(() => {
     const field = input.current;
     // A chat in the terminal puts the focus on Hand Back, the likely next act; a bar asking where the work
     // happens takes it, so 1, 2 and Esc work at once.
     if (field === null || inTerminal || asking || listFirst) return;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
+    focusAtEnd(field);
     // The focus moves when the tab is shown, not each time the chat changes state.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [chat.id]);

@@ -35,8 +35,6 @@ export interface BoardColumnProps {
   readonly rail?: boolean;
   /** Collapses an open column, or opens a rail; absent where the builder can't collapse the column. */
   readonly onToggle?: () => void;
-  /** The column's cards are plain rows, set close together. */
-  readonly rows?: boolean;
 }
 
 /**
@@ -53,7 +51,6 @@ export function BoardColumn({
   targeted = false,
   rail = false,
   onToggle,
-  rows = false,
 }: BoardColumnProps) {
   // A column with cards is a recessed tray under them; an empty one is an unfilled dashed slot.
   const empty = count === 0;
@@ -186,7 +183,7 @@ export function BoardColumn({
               <Stack
                 component="ul"
                 ref={listRef}
-                gap={rows ? 0 : 'xs'}
+                gap="xs"
                 m={0}
                 p={0}
                 mih="100%"
