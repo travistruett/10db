@@ -230,8 +230,10 @@
     var(--tendb-shadow-edge);
 }
 
-/* Inside the column, what a view fills: it holds the scroll, so the window never scrolls. */
+/* Inside the column, what a view fills: it holds the scroll, so the window never scrolls. Its own stacking context,
+   so nothing in a view (Mantine puts an Indicator's dot at 200) rises over a drawer opened beside it. */
 .main {
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   display: flex;

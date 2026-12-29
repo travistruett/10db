@@ -21,8 +21,8 @@ function same(a: HiddenEdges, b: HiddenEdges): boolean {
 
 /**
  * Tracks which edges of a scroll container have content hidden past them. Attach `ref` to the
- * container and `onScroll` to its scroll event. The container and its first child are observed, so
- * content that appears or grows updates the edges without any scrolling.
+ * container and `onScroll` to its scroll event. The container and its children are observed, so content
+ * that appears, grows or is swapped for other content updates the edges without any scrolling.
  */
 export function useHiddenEdges(): {
   ref: (el: HTMLElement | null) => void;
@@ -49,9 +49,16 @@ export function useHiddenEdges(): {
     refresh();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(refresh);
-    observer.observe(element);
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    const watch = () => {
+      observer.disconnect();
+      observer.observe(element);
+      for (const child of element.children) observer.observe(child);
+    };
+    watch();
+    const swaps = new MutationObserver(watch);
+    swaps.observe(element, { childList: true });
     return () => {
+      swaps.disconnect();
       observer.disconnect();
     };
   }, [element]);

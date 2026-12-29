@@ -6,6 +6,7 @@ import {
   type TaskLinkDto,
 } from '@10db/contracts';
 import { Button, Group, Stack, Text } from '@mantine/core';
+import { IconPaperclip, IconPlus } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   AttachChip,
@@ -28,13 +29,13 @@ import {
 } from '../../daemon/task-attachment-queries';
 import { canChooseFolder } from '../../desktop/choose-folder';
 import { pickFilesOrFolders, readPickedFile } from '../../desktop/pick-files';
-import { BriefRow } from './brief-row';
 import { tooBig, useTaskAttachAdapter } from './task-attach';
+import { EmptyState } from '../../shell/empty-state';
 import { useFrameSlots } from '../../shell/frame-slots';
 
 // A task's Files: what the builder handed it. A file is copied, so every session reads it at `.10db/attachments/`;
-// a folder is linked and read where it is. 10db picks by what it is given, and never asks which. While the drawer
-// is open the whole window takes a drop or a paste, and Add Files opens one panel for both.
+// a folder is linked and read where it is. 10db picks by what it is given, and never asks which. While they can be
+// added the whole window takes a drop or a paste, and Add Files opens one panel for both.
 
 function AttachedChip({
   taskId,
@@ -60,9 +61,12 @@ function AttachedChip({
   );
 }
 
-/** How files get here without the button, said where there are none yet; a phone has nothing to drop. */
-const DROP_WORDS = 'Drop or paste them anywhere';
-const NO_FILES = 'None yet';
+/** What a drop over the window says it will do. */
+const DROP_AREA = {
+  title: 'Drop Files to Attach',
+  detail: 'Every session of this task can read them.',
+};
+const PICKER_LABEL = 'Choose files to attach';
 
 const LINK_KIND = {
   [TaskLinkKind.File]: AttachKind.Other,
@@ -93,22 +97,9 @@ function LinkedChip({
   );
 }
 
-/**
- * A task's files. With a `label` they are drawn under it; without one they are a row of the task's Brief, which
- * takes a drop or a paste while it is closed too.
- */
-export function TaskAttachments({
-  taskId,
-  label,
-  onAttached,
-}: {
-  readonly taskId: TaskId;
-  readonly label?: ReactNode;
-  /** Told each time a file lands on the task (a card whose answer is the files). */
-  readonly onAttached?: () => void;
-}) {
+/** What a task holds and is being sent, as chips, with the ways to add to it and what went wrong. */
+function useTaskFiles(taskId: TaskId, onAttached?: () => void) {
   const files = useTaskAttachments(taskId);
-  const noFiles = useFrameSlots().listFirst ? NO_FILES : DROP_WORDS;
   const links = useTaskLinks(taskId);
   const adapterFor = useTaskAttachAdapter();
   const attach = useAttach(adapterFor(taskId), onAttached);
@@ -161,104 +152,143 @@ export function TaskAttachments({
       )}
     </>
   );
-  const addButton = (
-    <Button
-      variant="default"
-      size="compact-sm"
-      style={{ flex: 'none' }}
-      onClick={() => {
-        void add();
-      }}
-    >
-      Add Files
-    </Button>
+  const chips = (
+    <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
+      {attached.map((file) => (
+        <AttachedChip
+          key={file.id}
+          taskId={taskId}
+          file={file}
+          onOpen={() => {
+            open.mutate(file.id);
+          }}
+          onRemove={() => {
+            remove.mutate(file.id);
+          }}
+        />
+      ))}
+      {linked.map((link) => (
+        <LinkedChip
+          key={link.id}
+          link={link}
+          onRemove={() => {
+            unlink.mutate(link.id);
+          }}
+        />
+      ))}
+      {attach.items.map((item) => (
+        <FileChip
+          key={item.id}
+          file={item.file}
+          progress={item.progress}
+          onRemove={() => {
+            attach.remove(item.id);
+          }}
+        />
+      ))}
+    </Group>
   );
-  const body = (
-    <>
-      {empty ? (
-        <Text size="sm" c="dimmed">
-          {noFiles}
-        </Text>
-      ) : (
-        <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
-          {attached.map((file) => (
-            <AttachedChip
-              key={file.id}
-              taskId={taskId}
-              file={file}
-              onOpen={() => {
-                open.mutate(file.id);
-              }}
-              onRemove={() => {
-                remove.mutate(file.id);
-              }}
-            />
-          ))}
-          {linked.map((link) => (
-            <LinkedChip
-              key={link.id}
-              link={link}
-              onRemove={() => {
-                unlink.mutate(link.id);
-              }}
-            />
-          ))}
-          {attach.items.map((item) => (
-            <FileChip
-              key={item.id}
-              file={item.file}
-              progress={item.progress}
-              onRemove={() => {
-                attach.remove(item.id);
-              }}
-            />
-          ))}
-        </Group>
-      )}
-      {label === undefined ? null : problems}
-      <Group>{addButton}</Group>
-    </>
+  const pick = (): void => {
+    void add();
+  };
+  return { empty, chips, problems, pick, openPicker, take: attach.add };
+}
+
+/** Adds to files that are there already, or to a card with little room. */
+function AddFiles({ onClick }: { readonly onClick: () => void }) {
+  return (
+    <Group>
+      <Button variant="default" size="compact-sm" onClick={onClick}>
+        Add Files
+      </Button>
+    </Group>
   );
-  const names = [
-    ...attached.map((file) => file.name),
-    ...linked.map((link) => lastPart(link.path)),
-    ...attach.items.map((item) => item.file.name),
-  ].join(', ');
+}
+
+/** A task's files under a heading of the caller's, for a card whose answer is the files. */
+export function TaskAttachments({
+  taskId,
+  label,
+  onAttached,
+}: {
+  readonly taskId: TaskId;
+  readonly label: ReactNode;
+  /** Told each time a file lands on the task. */
+  readonly onAttached: () => void;
+}) {
+  const files = useTaskFiles(taskId, onAttached);
+  const phone = useFrameSlots().listFirst;
   return (
     <AttachTarget
-      area={{ title: 'Drop Files to Attach', detail: 'Every session of this task can read them.' }}
-      inputLabel="Choose files to attach"
-      openRef={openPicker}
-      onFiles={(dropped) => {
-        attach.add(dropped);
+      area={DROP_AREA}
+      inputLabel={PICKER_LABEL}
+      openRef={files.openPicker}
+      onFiles={files.take}
+    >
+      <Stack gap="xs" data-testid="task-attachments">
+        {label}
+        {files.empty ? (
+          <Text size="sm" c="dimmed">
+            {phone ? 'None yet' : 'Drop or paste them anywhere'}
+          </Text>
+        ) : (
+          files.chips
+        )}
+        {files.problems}
+        <AddFiles onClick={files.pick} />
+      </Stack>
+    </AttachTarget>
+  );
+}
+
+/**
+ * The Files tab of a task's drawer. It takes a drop or a paste while another tab is shown too, and says so through
+ * `onGiven`, so the drawer can turn to where the files are arriving.
+ */
+export function TaskFiles({
+  taskId,
+  shown,
+  onGiven,
+}: {
+  readonly taskId: TaskId;
+  readonly shown: boolean;
+  readonly onGiven: () => void;
+}) {
+  const files = useTaskFiles(taskId);
+  // A phone has nothing to drop.
+  const phone = useFrameSlots().listFirst;
+  return (
+    <AttachTarget
+      area={DROP_AREA}
+      inputLabel={PICKER_LABEL}
+      openRef={files.openPicker}
+      onFiles={(given) => {
+        onGiven();
+        files.take(given);
       }}
     >
-      {label === undefined ? (
-        <>
-          <BriefRow
-            label="Files"
-            value={
-              empty ? (
-                <Text span inherit c="dimmed">
-                  {noFiles}
-                </Text>
-              ) : (
-                names
-              )
-            }
-            opening
-            aside={empty ? addButton : null}
-            testId="task-attachments"
-          >
-            {empty ? undefined : <Stack gap="sm">{body}</Stack>}
-          </BriefRow>
-          {problems}
-        </>
-      ) : (
-        <Stack gap="xs" data-testid="task-attachments">
-          {label}
-          {body}
+      {shown ? (
+        <Stack gap="md" data-testid="task-attachments">
+          {files.empty ? (
+            <EmptyState
+              icon={IconPaperclip}
+              title="No files yet"
+              action={{ label: 'Add Files', icon: IconPlus, onClick: files.pick }}
+            >
+              {phone
+                ? 'Every session of this task can read what you add.'
+                : 'Drop or paste them anywhere here. Every session of this task can read them.'}
+            </EmptyState>
+          ) : (
+            <>
+              {files.chips}
+              <AddFiles onClick={files.pick} />
+            </>
+          )}
+          {files.problems}
         </Stack>
+      ) : (
+        files.problems
       )}
     </AttachTarget>
   );

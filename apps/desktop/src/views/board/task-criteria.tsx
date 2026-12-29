@@ -9,9 +9,10 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import { Button, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconCircleCheck, IconCircleX } from '@tabler/icons-react';
+import { IconCircle, IconCircleCheck, IconCircleX } from '@tabler/icons-react';
 import { useOpenChecks } from '../../daemon/open-check-queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { criterionLead } from './criterion-lead';
 import { criterionMarkLabel } from './criterion-mark-label';
 import { SuggestedCriteriaList } from './suggested-criteria';
 import classes from './task-drawer.module.css';
@@ -36,7 +37,10 @@ function openLine(check: OpenCheckDto): string {
   return `${what}: ${check.found}`;
 }
 
-/** What must be true when the task is done, one line each, with whether its last review accepted them. */
+/**
+ * What must be true when the task is done, as a list to tick off: an open ring until a review accepts it. Each is
+ * read by its claim, with the detail after it dimmed.
+ */
 function Criteria({
   task,
   run,
@@ -81,23 +85,14 @@ function Criteria({
           </Text>
         )}
       </Group>
-      <Stack
-        component="ul"
-        gap={8}
-        p={0}
-        m={0}
-        aria-label="Acceptance criteria"
-        className={classes['promises']}
-        {...(openCount > 0 || (review === 'passed' && checks.includes(null))
-          ? { 'data-checked': true }
-          : {})}
-      >
+      <Stack component="ul" gap={0} p={0} m={0} aria-label="Acceptance criteria">
         {task.acceptanceCriteria.map((line, index) => {
           const mark = task.criterionMarks.find((m) => m.criterion === line);
           const who = checks[index] ?? null;
           // A review accepts what it could check; what waits on the builder stays open.
           const check = open[index];
           const accepted = review === 'passed' && who === null && check === undefined;
+          const { claim, detail } = criterionLead(line);
           return (
             <li key={`${String(index)}:${line}`} className={classes['promise']}>
               <Tooltip
@@ -117,12 +112,17 @@ function Criteria({
                       color="var(--mantine-color-green-text)"
                     />
                   ) : (
-                    <span className={classes['dot']} />
+                    <IconCircle size={16} stroke={1.75} color="var(--mantine-color-dimmed)" />
                   )}
                 </span>
               </Tooltip>
               <Text size="sm" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                {line}
+                {claim}
+                {detail === '' ? null : (
+                  <Text span inherit c="dimmed">
+                    {detail}
+                  </Text>
+                )}
                 {who === null || all !== null ? null : (
                   <Text span size="xs" c="dimmed" ml={8}>
                     {who}

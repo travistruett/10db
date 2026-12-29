@@ -72,6 +72,15 @@
   --surface-drawer-inset: 24px;
 }
 
+/* The scrolling body and, over its edges, the shade that says there is more past them. */
+.scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .body {
   flex: 1;
   min-height: 0;
@@ -80,7 +89,7 @@
 }
 
 /* Under a pinned heading the body's first line stands clear of the line the heading ends in. */
-.pinned + .body {
+.pinned + .scroll > .body:not([data-fill]) {
   padding-top: 28px;
 }
 

@@ -73,7 +73,7 @@ import { SettingsSectionKey } from '../settings/sections';
 import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
-import { useOpenSessionNotice, useOpenTask } from '../sessions/open-session';
+import { useOpenSessionNotice } from '../sessions/open-session';
 import { useTaskSession } from '../../daemon/task-session-queries';
 import { SessionSource, useSessionOfCard, useTaskOfCard } from './session-card-link';
 import { SlackPreview } from './slack-preview';
@@ -250,7 +250,7 @@ function integrationsFocusOf(item: InboxItemDto): string | null {
 }
 
 /** The task a proposal's Attach Files answer attaches to (`detail.attachToTaskId`), or null for any other card. */
-function attachTaskOf(item: InboxItemDto): TaskId | null {
+export function attachTaskOf(item: InboxItemDto): TaskId | null {
   if (!item.options.some((option) => option.label === PROPOSAL_ATTACH_FILES)) return null;
   const task = TaskId.safeParse(item.detail?.[PROPOSAL_ATTACH_TASK_DETAIL]);
   return task.success ? task.data : null;
@@ -324,11 +324,10 @@ export function InboxCard({
   const rejection = reviewRejection(item);
   const session = useSessionOfCard(item);
   const taskOfCard = useTaskOfCard(item);
-  // Only a task a chat made has a session to open, and in its own drawer the task is open already.
+  // Only a task a chat made has a session to open, and its own drawer has a button for it.
   const fromChat = useTaskSession(taskOfCard).data?.fromChat ?? null;
   const batch = useBatchActions(item, onDismiss);
   const openSession = useOpenSessionNotice();
-  const openTask = useOpenTask();
   const [asking, setAsking] = useState(false);
   const header = (
     extra: ReactNode = null,
@@ -472,11 +471,11 @@ export function InboxCard({
             openSession.open(session.id);
           },
         }
-      : taskOfCard !== null && fromChat !== null && !inTask
+      : fromChat !== null && !inTask
         ? {
             label: 'Open Session',
             onClick: () => {
-              void openTask({ taskId: taskOfCard, projectId: item.projectId });
+              openSession.open(fromChat.chatId);
             },
           }
         : null;
