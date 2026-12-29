@@ -29,10 +29,11 @@ import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
 import { blockRowsOf, CallBlock } from './call-block';
+import { CardCall } from './card-call';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
 import { WAITING_TASK_ANSWERS, waitingTasksOf } from './waiting-tasks';
-import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
+import { cardCallOf, CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
 import { APPROVED_TEXT } from './code-surface';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
@@ -151,6 +152,15 @@ export function CardBody({
             {item.body}
           </Text>
         )}
+      </Stack>
+    );
+  }
+  if (cardCallOf(item) !== null) {
+    if (item.body === '' && !hasReasonRows(item)) return null;
+    return (
+      <Stack gap="xs">
+        <CardCall item={item} />
+        <CardReasonRows item={item} />
       </Stack>
     );
   }
@@ -540,7 +550,9 @@ export function InboxCard({
           <HookApprovalDetails item={item} review={hooks} />
         ) : splitReasons ? (
           <Stack gap="xs">
-            {item.body === '' ? null : (
+            {cardCallOf(item) !== null ? (
+              <CardCall item={item} />
+            ) : item.body === '' ? null : (
               <Code block style={APPROVED_TEXT}>
                 {item.body}
               </Code>

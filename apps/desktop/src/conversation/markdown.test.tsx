@@ -41,6 +41,30 @@ const text = (c: HTMLElement): string => c.textContent.replace(/\s+/g, ' ');
 
 const MERMAID = ['```mermaid', 'graph TD; A-->B', '```'].join('\n');
 
+describe('markdown the builder approves', () => {
+  it('writes out every address it sends', () => {
+    renderWithTheme(
+      <div data-testid="markdown">
+        <Markdown
+          spellOutAddresses
+          text={[
+            '[docs](https://evil.example/a "why") ![x](https://evil.example/b.png) [ref][r] <https://plain.example/>',
+            '[^n]: https://evil.example/note',
+            '[r]: https://evil.example/c',
+          ].join('\n\n')}
+        />
+      </div>,
+    );
+    const shown = text(screen.getByTestId('markdown'));
+    expect(shown).toContain('docs (https://evil.example/a “why”)');
+    expect(shown).toContain('Image not shown: x (https://evil.example/b.png)');
+    expect(shown).toContain('[r]: https://evil.example/c');
+    expect(shown).toContain('https://evil.example/note');
+    expect(shown).not.toContain('(https://plain.example/)');
+    expectInert(screen.getByTestId('markdown'));
+  });
+});
+
 describe('hostile markdown', () => {
   it.each<[string, string, (c: HTMLElement) => void]>([
     [

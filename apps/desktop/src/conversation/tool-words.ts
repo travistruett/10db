@@ -76,6 +76,11 @@ function otherParts(title: string, preview: string): { name: string; target: str
 }
 
 /** The verb, target and meta a call's kind gives, before its status adds to them. */
+/** An MCP call's arguments as a row shows them; null for a call that sends nothing. */
+export function argumentsOf(call: Extract<ToolCallView, { kind: 'mcp' }>): string | null {
+  return ['', '{}', 'null'].includes(call.argumentsPreview) ? null : call.argumentsPreview;
+}
+
 interface KindWords {
   readonly icon: ToolIcon;
   readonly verb: string;
@@ -173,7 +178,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       return {
         icon: ToolIcon.Plug,
         verb: `${call.server} · ${call.tool}`,
-        target: call.argumentsPreview === '' ? null : call.argumentsPreview,
+        target: argumentsOf(call),
         meta: null,
         join: ': ',
       };

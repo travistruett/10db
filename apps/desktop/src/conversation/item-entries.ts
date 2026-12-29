@@ -13,6 +13,7 @@ import {
   counted,
 } from '@10db/contracts';
 import { createElement } from 'react';
+import { cardCallOf } from '../views/inbox/card-reason';
 import { BrowserPicture } from './browser-picture';
 import { formatElapsed } from './elapsed';
 import { type ConversationEntry, MessageSender } from './entry';
@@ -50,14 +51,19 @@ export interface ItemEntryOptions {
   readonly own?: (item: ConversationItemDto) => ConversationEntry | null | undefined;
 }
 
-/** What a permission card asked about: the call when it has one, else its title without the question mark. */
+/**
+ * What a permission card asked about: the call when it has one, else its title without the question mark. A card
+ * that says its whole call in words is named by them, never by its input as JSON.
+ */
 function askedOf(card: InboxItemDto): string {
   const summary = card.detail?.['summary'];
-  return typeof summary === 'string' && summary !== '' ? summary : card.title.replace(/\?$/, '');
+  return cardCallOf(card) === null && typeof summary === 'string' && summary !== ''
+    ? summary
+    : card.title.replace(/\?$/, '');
 }
 
 /** What the builder, or an agent, answered on a card: words, the call it was about, and what follows it. */
-function answeredLine(card: InboxItemDto): {
+export function answeredLine(card: InboxItemDto): {
   text: string;
   call?: string;
   tail?: string;

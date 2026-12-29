@@ -164,7 +164,8 @@ const SAY: ReadonlyMap<string, Say> = new Map<string, Say>([
       const said = around('Answer the card: ', card);
       return words(
         said,
-        sentence(`answer “${card}” with “${call.choice}”`),
+        // The answer is the body's to say, so the card never says it twice.
+        sentence(`answer the card “${card}”`),
         paragraphs(
           said.whole,
           `Answer: ${call.choice}`,

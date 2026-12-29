@@ -497,10 +497,12 @@ const chatCallKey = (toolName: string, summary: string, cwd: string | undefined)
 
 /**
  * What an MCP tool's card shows of the call: each input as a line of its name and value, not the JSON the
- * rule matches on, and nothing for a call with no input. Null for any other call, which its summary shows.
+ * rule matches on. A call of any tool with no input shows nothing. Null for any other call, which its summary
+ * shows.
  */
 function callLines(req: ToolRequest): string | null {
-  return req.toolName.startsWith('mcp__') ? inputLines(req.input).join('\n') : null;
+  if (req.toolName.startsWith('mcp__')) return inputLines(req.input).join('\n');
+  return Object.keys(req.input).length === 0 ? '' : null;
 }
 
 /** What a title of 10db's own reads of a row the call names; null when it is no longer here. */
