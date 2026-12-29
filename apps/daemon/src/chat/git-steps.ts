@@ -42,14 +42,14 @@ function insideFolder(repo: string, path: string): string {
   return rel;
 }
 
-export function gitSteps(deps: GitStepsDeps) {
-  /** The GitHub repository the folder's pinned origin names. */
-  async function pinnedRepo(repo: string): Promise<string> {
-    const slug = githubRepoOf(await deps.git.pinnedPushUrl(repo));
-    if (slug === null) throw new InvalidError("Your checkout's origin is not a GitHub repository");
-    return slug;
-  }
+/** The GitHub repository the folder's pinned origin names. */
+export async function pinnedRepo(git: Pick<Git, 'pinnedPushUrl'>, repo: string): Promise<string> {
+  const slug = githubRepoOf(await git.pinnedPushUrl(repo));
+  if (slug === null) throw new InvalidError("Your checkout's origin is not a GitHub repository");
+  return slug;
+}
 
+export function gitSteps(deps: GitStepsDeps) {
   return {
     /** Commits `paths`, or every change when none are named; a secret file is refused. */
     async commit(
@@ -100,7 +100,7 @@ export function gitSteps(deps: GitStepsDeps) {
         throw new ConflictError(
           `${input.branch} is not pushed at its current commit; call push_branch first.`,
         );
-      const slug = await pinnedRepo(site.repo);
+      const slug = await pinnedRepo(deps.git, site.repo);
       const dir = deps.filesDir(input.conversationId);
       mkdirSync(dir, { recursive: true });
       const bodyFile = join(dir, `pr-body-${randomUUID()}.md`);
@@ -123,7 +123,7 @@ export function gitSteps(deps: GitStepsDeps) {
 
     /** Merges pull request `number` of the pinned repository, unless either end is 10db's own branch. */
     async mergePullRequest(site: StepSite, number: number): Promise<string> {
-      const slug = await pinnedRepo(site.repo);
+      const slug = await pinnedRepo(deps.git, site.repo);
       // The address comes from the pinned repository and the number alone, so another repository's pull
       // request cannot be named.
       const url = `https://github.com/${slug}/pull/${String(number)}`;

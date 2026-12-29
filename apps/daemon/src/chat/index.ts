@@ -12,6 +12,7 @@ export {
 export { createConversationFiles } from './conversation-files';
 export { chatFolder, chatHooks, type ChatHooksDeps } from './hooks';
 export { createChatLiveSessions } from './live-sessions';
+export { readPullRequestChecks } from './pull-request-checks';
 export {
   CHAT_ARCHIVED,
   ChatArchiveWarning,
