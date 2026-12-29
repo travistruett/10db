@@ -174,9 +174,10 @@ export interface ExploreEngine {
   /** Resolves once the conversation runs no turn and has no effect left to apply. */
   settled(id: ConversationId): Promise<void>;
   /**
-   * Waits, after the turn under way, until the open session's subagents have finished and the turn on their
-   * reports has ended, for ten minutes at most, so a restart that follows stops none. False when the engine
-   * closed meanwhile.
+   * Waits until the open session's subagents have finished and the turn on their reports has ended, for ten
+   * minutes at most and with any turn still running inside that limit, so a restart that follows stops none. A
+   * session with none pending is not waited for: its turn is the caller's to stop. False when the engine closed
+   * meanwhile.
    */
   awaitAgents(id: ConversationId): Promise<boolean>;
   /**
@@ -1125,15 +1126,13 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     parked: (id) => runtimeOf(id).parked,
     settled,
     async awaitAgents(id) {
-      await settled(id);
       const rt = runtimeOf(id);
       const session = rt.session;
-      // The warm cap passes over it while it waits.
-      rt.idleSince = null;
       const until = clock.now().getTime() + AGENTS_WAIT_MS;
       const limit = clock.setTimeout(() => {
         wake(rt);
       }, AGENTS_WAIT_MS);
+      // A turn the session still runs is inside the same limit: stopping it would end the subagents too.
       while (
         !closed &&
         clock.now().getTime() < until &&
@@ -1141,6 +1140,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         session !== null
       ) {
         if (!session.open.subagentsPending()) break;
+        // The warm cap passes over it while it waits.
+        rt.idleSince = null;
         await new Promise<void>((resolve) => {
           rt.waiters.push(resolve);
         });

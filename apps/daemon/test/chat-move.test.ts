@@ -45,7 +45,7 @@ async function askedWhileReading(
   checkout: string,
 ): Promise<{ chat: ChatDto; emit: (event: SessionEvent) => void }> {
   let emit: (event: SessionEvent) => void = () => undefined;
-  w.adapter.shapeBehaviour = (turn) => {
+  w.adapter.shapeBehaviour = async (turn) => {
     w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
     emit = (event) => {
       turn.emit(event);
@@ -58,7 +58,10 @@ async function askedWhileReading(
       toolName: 'Edit',
       input: { file_path: join(checkout, 'notes.md'), old_string: 'one', new_string: 'two' },
     });
-    return Promise.resolve({ text: 'Waiting.' });
+    // The turn goes on past the refused edit, as an agent's does: a stop for the question would land in it, and
+    // an interrupt ends the subagent.
+    for (let hop = 0; hop < 2; hop += 1) await new Promise((resolve) => setImmediate(resolve));
+    return turn.signal.aborted ? {} : { text: 'Waiting.' };
   };
   const chat = w.open();
   w.chat.send(

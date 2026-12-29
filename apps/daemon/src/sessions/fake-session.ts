@@ -705,7 +705,10 @@ export function runFakeExploreSession(
 ): SessionHandle {
   const core = createFakeSessionCore();
   core.onEnd(onEnded);
+  /** How many background tasks the session last reported as running. */
+  let inBackground = 0;
   const emit = (event: SessionEvent): void => {
+    if (event.type === 'background_tasks') inBackground = event.tasks.length;
     core.emit(event);
   };
   const queue: { text: string; images: readonly ShapeImage[]; uuid: string | null }[] = [];
@@ -826,6 +829,8 @@ export function runFakeExploreSession(
     },
     interrupt() {
       current?.abort();
+      // Claude Code's interrupt kills what runs in the background, since 10db draws no stop for each task.
+      if (inBackground > 0) emit({ type: 'background_tasks', tasks: [] });
       return Promise.resolve(null);
     },
     stop() {

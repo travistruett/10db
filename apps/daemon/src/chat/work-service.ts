@@ -237,6 +237,11 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
   const failures = new Map<ChatId, string>();
   const moves = new Map<ChatId, Promise<void>>();
   const workOf = (chatId: ChatId): ChatWork | null => chatView(state.db, chatId).work;
+  /** The subagents the chat's open session reports as running. */
+  const agentsOf = (chat: Pick<ChatRow, 'conversationId'>) =>
+    engine
+      .backgroundTasks(chat.conversationId)
+      .filter((task) => task.kind === BackgroundTaskKind.Agent);
 
   async function chooseHere(chatId: ChatId, by: Answerer): Promise<ChatWork> {
     const chat = getChat(state.db, chatId);
@@ -315,8 +320,10 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
             throw error;
         }
       }
-      // A turn still running is stopped here, not waited for: the move's own step closes the warm session.
-      if (BUSY.has(engine.view(chat.conversationId).state)) await engine.stop(chat.conversationId);
+      // A turn still running is stopped here, not waited for: the move's own step closes the warm session. One
+      // whose subagents still run is left to end by itself, since an interrupt ends them: the move waits for both.
+      if (BUSY.has(engine.view(chat.conversationId).state) && agentsOf(chat).length === 0)
+        await engine.stop(chat.conversationId);
     } catch (error) {
       if (!recorded) engine.releaseStarts(chat.conversationId);
       throw error;
@@ -360,9 +367,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       // A stopping daemon leaves the move for its restart: the row stays moving and the starts stay held.
       if (made === null) return;
       // The restart below stops what the old session runs, so its subagents finish and report first.
-      const agents = engine
-        .view(chat.conversationId)
-        .backgroundTasks.filter((task) => task.kind === BackgroundTaskKind.Agent);
+      const agents = agentsOf(chat);
       if (agents.length > 0)
         state.write((ctx) => {
           const who = agents.length === 1 ? 'a subagent' : `${String(agents.length)} subagents`;
@@ -600,6 +605,9 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         // A store closed since (a daemon stopping) has nothing left to stop.
         const stopping = (async () => {
           if (!BUSY.has(engine.view(chat.conversationId).state)) return;
+          // An interrupt ends the session's subagents with the turn, so a turn that has one running, or whose
+          // subagent made the call, is left to end by itself: the refused call already says to wait.
+          if (call.agentId !== undefined || agentsOf(chat).length > 0) return;
           await engine.stop(chat.conversationId);
         })();
         stopping.catch((error: unknown) => {
