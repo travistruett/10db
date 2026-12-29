@@ -48,6 +48,8 @@ export function captureLoginEnv(opts: {
   readonly shell?: string;
   readonly timeoutMs?: number;
   readonly clock?: Clock;
+  /** Kills the shell and falls back, when the daemon stops during a read. */
+  readonly signal?: AbortSignal;
 }): Promise<LoginEnv> {
   // A daemon started from a git hook inherits GIT_DIR and friends: a profile's git prompt or plugin
   // would run against that repository, and the captured environment would carry them on.
@@ -75,7 +77,12 @@ export function captureLoginEnv(opts: {
       settled = true;
       timer.cancel();
       drain?.cancel();
+      opts.signal?.removeEventListener('abort', stopped);
       resolve(result);
+    };
+    const stopped = (): void => {
+      killGroup(child.pid);
+      finish(fallback(`The login shell (${shell}) was stopped`));
     };
     const parse = (code: number | null): void => {
       const vars = parseEnvBlock(output);
@@ -94,6 +101,7 @@ export function captureLoginEnv(opts: {
       );
     }, timeoutMs);
 
+    opts.signal?.addEventListener('abort', stopped, { once: true });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       if (output.length < MAX_OUTPUT_CHARS) output += chunk;

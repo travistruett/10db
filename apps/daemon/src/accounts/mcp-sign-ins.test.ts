@@ -66,7 +66,7 @@ let codexId: AccountId;
 
 const launcher = () =>
   createLauncher({
-    base: { PATH: '/bin' },
+    base: () => ({ PATH: '/bin' }),
     clientApp: 'test',
     keychain: createMemoryKeychain(),
   });

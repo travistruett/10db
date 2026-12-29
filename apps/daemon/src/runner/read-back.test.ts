@@ -149,7 +149,11 @@ const notices = (): string[] =>
     .filter((m) => m.author === 'system')
     .map((m) => m.body);
 
-const launcher = createLauncher({ base: {}, clientApp: 'test', keychain: createMemoryKeychain() });
+const launcher = createLauncher({
+  base: () => ({}),
+  clientApp: 'test',
+  keychain: createMemoryKeychain(),
+});
 
 const RESUMED: NextAction = {
   kind: 'resume',

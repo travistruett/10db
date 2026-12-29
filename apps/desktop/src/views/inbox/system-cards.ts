@@ -32,6 +32,7 @@ export type SystemCard =
       readonly kind: typeof SystemCardKind.LoginShell;
       readonly key: string;
       readonly warning: string;
+      readonly needsRestart: boolean;
     }
   | {
       readonly kind: typeof SystemCardKind.BenchmarkKey;
@@ -78,6 +79,7 @@ export function systemCards(
       kind: SystemCardKind.LoginShell,
       key: 'login-shell',
       warning: check.loginEnv.warning,
+      needsRestart: check.loginEnv.needsRestart === true,
     });
   if (check.benchmarkSync && syncNeedsBuilder(check.benchmarkSync))
     cards.push({

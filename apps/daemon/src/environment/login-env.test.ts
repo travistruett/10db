@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { alive } from '../../test/orphan-gate';
 import { tempDir, waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
-import { captureLoginEnv, LOGIN_ENV_MARKER, parseEnvBlock } from './index';
+import {
+  captureLoginEnv,
+  LOGIN_ENV_MARKER,
+  parseEnvBlock,
+  startLoginEnvReader,
+  type LoginEnv,
+} from './index';
 
 let dir: { path: string; cleanup(): void };
 beforeEach(() => {
@@ -164,4 +170,64 @@ describe.each([
       expect(Object.values(login.vars).join('\n')).not.toContain('Good morning');
     },
   );
+});
+
+describe('startLoginEnvReader', () => {
+  const slow: LoginEnv = {
+    vars: { PATH: '/usr/bin' },
+    source: 'inherited',
+    warning: 'The login shell did not finish within 10 s',
+  };
+  const shell = (vars: Readonly<Record<string, string>> = {}): LoginEnv => ({
+    vars: { PATH: '/opt/homebrew/bin:/usr/bin', ...vars },
+    source: 'login_shell',
+    warning: null,
+  });
+
+  /** A reader whose reads answer `reads` in turn, the last one again and again. */
+  async function reading(reads: readonly LoginEnv[]) {
+    const clock = new ManualClock();
+    let asked = 0;
+    const reader = await startLoginEnvReader({
+      clock,
+      read: () => {
+        const read = reads[Math.min(asked++, reads.length - 1)] ?? slow;
+        return Promise.resolve(read);
+      },
+    });
+    return {
+      reader,
+      /** Lets the next read come due and settle. */
+      next: async () => {
+        clock.advance(10 * 60_000);
+        await new Promise((resolve) => setImmediate(resolve));
+      },
+    };
+  }
+
+  it('takes the environment from a later read when the shell was too slow at the start', async () => {
+    const { reader, next } = await reading([slow, slow, shell()]);
+    expect([reader.vars(), reader.status().warning]).toEqual([{ PATH: '/usr/bin' }, null]);
+    await next();
+    await next();
+    expect([reader.vars(), reader.status().warning]).toEqual([shell().vars, null]);
+  });
+
+  it('tells the builder once it keeps failing, and their Try Again clears it', async () => {
+    const { reader, next } = await reading([slow, slow, slow, slow, shell()]);
+    await next();
+    await next();
+    expect(reader.status().warning).toBeNull();
+    await next();
+    expect(reader.status().warning).toBe(slow.warning);
+    await reader.tryAgain();
+    expect([reader.vars(), reader.status().warning]).toEqual([shell().vars, null]);
+  });
+
+  it('keeps the sign-in folder it started with, the only one the sandboxes close', async () => {
+    const { reader, next } = await reading([slow, shell({ CLAUDE_CONFIG_DIR: '/h/other' })]);
+    await next();
+    expect(reader.vars()).toEqual(shell().vars);
+    expect(reader.status().warning).toMatch(/CLAUDE_CONFIG_DIR.*Quit 10db and open it again/);
+  });
 });

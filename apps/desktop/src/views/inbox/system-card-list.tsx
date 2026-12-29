@@ -2,7 +2,7 @@ import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { AgentCopyState, type AgentCopy } from '@10db/contracts';
-import { useFetchAgentAgain } from '../../daemon/queries';
+import { useFetchAgentAgain, useRecheckSystem } from '../../daemon/queries';
 import { SettingsSectionKey } from '../settings/sections';
 import { SystemCardKind, type SystemCard } from './system-cards';
 import { CardSurface } from './card-surface';
@@ -33,9 +33,11 @@ export function cardText(card: SystemCard): { readonly title: string; readonly b
     case SystemCardKind.RefusedCopy:
       return refusedCopyText(card.agent);
     case SystemCardKind.LoginShell:
+      if (card.needsRestart)
+        return { title: "Restart 10db to use your login shell's sign-in", body: card.warning };
       return {
         title: "10db couldn't read your login shell's environment",
-        body: card.warning,
+        body: `${card.warning}. New sessions may miss tools and settings your terminal has. If a new terminal window opens slowly or with an error, fix what it names in your shell's startup files, then try again here.`,
       };
     case SystemCardKind.BenchmarkKey:
       return {
@@ -77,6 +79,7 @@ export function SystemCardView({
   readonly framed?: boolean;
 }) {
   const fetchAgain = useFetchAgentAgain();
+  const recheck = useRecheckSystem();
   const { title, body } = cardText(card);
   let action: ReactNode = null;
   if (card.kind === SystemCardKind.RefusedCopy)
@@ -90,6 +93,19 @@ export function SystemCardView({
         }}
       >
         Fetch It Again
+      </Button>
+    );
+  if (card.kind === SystemCardKind.LoginShell && !card.needsRestart)
+    action = (
+      <Button
+        size="xs"
+        variant="default"
+        loading={recheck.isPending}
+        onClick={() => {
+          recheck.mutate();
+        }}
+      >
+        Try Again
       </Button>
     );
   const integrations = integrationsFocus(card);

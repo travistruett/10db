@@ -138,7 +138,7 @@ const registration = (login: Readonly<Record<string, string>> = {}) =>
     home,
     closedRoots: () => [join(root.path, 'closed')],
     launcher: createLauncher({
-      base: { ...login, PATH: `${login['PATH'] ?? bin}:${dirname(process.execPath)}` },
+      base: () => ({ ...login, PATH: `${login['PATH'] ?? bin}:${dirname(process.execPath)}` }),
       clientApp: 'test/0',
       keychain: unavailableKeychain,
     }),

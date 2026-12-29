@@ -405,6 +405,7 @@ import {
   type GhLoginProbe,
   type ResolvedTools,
   type AccountAgent,
+  type LoginEnvReader,
   toolReadyOn,
 } from '../environment';
 import { outboundFetch } from '../outbound';
@@ -952,8 +953,8 @@ export interface DaemonOptions {
   readonly networkEnv?: () => Readonly<Record<string, string>>;
   /** How often shipped pull requests are read; defaults to 2 minutes. */
   readonly prWatchIntervalMs?: number;
-  /** The environment sessions and gates start from: the captured login shell in production. */
-  readonly loginEnv?: Readonly<Record<string, string>>;
+  /** The environment sessions and gates start from: the login shell's in production, as last read. */
+  readonly loginEnv?: Omit<LoginEnvReader, 'stop'>;
   /** Where account secrets are read and written: the login Keychain in production. */
   readonly keychain?: Keychain;
   readonly migrationsDir?: string;
@@ -1263,7 +1264,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     addStockHazardCommands(ctx);
   });
   const launcher = createLauncher({
-    base: opts.loginEnv ?? { PATH: DEFAULT_SESSION_PATH },
+    base: () => opts.loginEnv?.vars() ?? { PATH: DEFAULT_SESSION_PATH },
     clientApp: CLIENT_APP,
     keychain: opts.keychain ?? unavailableKeychain,
   });
@@ -4804,6 +4805,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       opts.systemCheck
         ? opts.systemCheck({ git: gitBin, gh: ghBin }, () => delivery.gh.authLogin(network()))
         : noSystemCheck(),
+    loginEnv: opts.loginEnv ?? null,
     codexFeatures:
       opts.codexFeatures ??
       (() => Promise.resolve({ features: [], problem: 'This daemon runs no Codex.' })),
