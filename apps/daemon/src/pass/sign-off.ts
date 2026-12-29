@@ -193,9 +193,9 @@ export function signOffRefusal(db: DbReader, passId: PassId, taskId: TaskId): st
   const pass = getPass(db, passId);
   const task = getTask(db, taskId);
   if (pass.state !== PassState.Open)
-    return `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page is signed off only while it is open`;
+    return `"${pass.name}" is ${pass.state.toLowerCase()}: a page is signed off only while it is open`;
   if (passHoldingTask(db, task)?.id !== passId)
-    return `${task.title} is not a page of pass "${pass.name}"`;
+    return `${task.title} is not one of the pages of "${pass.name}"`;
   if (task.workstreamId === null || !isReady(db, task.workstreamId))
     return `${task.title} is not Ready: a page is signed off once its turn has ended`;
   return null;
@@ -267,7 +267,7 @@ function signOffFailed(deps: SignOffDeps, taskId: TaskId, error: unknown): void 
 export function startSignOff(deps: SignOffDeps, taskId: TaskId): void {
   const task = getTask(deps.state.db, taskId);
   if (listSignOffWaits(deps.state.db).some((w) => w.taskId === taskId)) return;
-  if (task.passId == null) throw new ConflictError(`${task.title} is in no pass`);
+  if (task.passId == null) throw new ConflictError(`${task.title} is not open in the UI Workbench`);
   // The page reads Signing off, and a second Sign Off is refused, until this one lands or does not.
   const ws = task.workstreamId;
   if (ws !== null)
@@ -469,7 +469,7 @@ export function finishSignOff(
     insertSystemNotice(
       ctx,
       input.taskId,
-      "Another git held Your folder's index as the page landed, so `git status` may show its files as changed until that git is done. Don't commit them by hand: they are on the pass's branch.",
+      "Another git held Your folder's index as the page landed, so `git status` may show its files as changed until that git is done. Don't commit them by hand: they are on the Workbench branch.",
     );
   ctx.emit({
     type: EventType.PassPageSignedOff,
@@ -514,14 +514,15 @@ export async function signOffSteps(
     });
     return { kind: 'not_now', reason };
   };
-  if (pass === undefined || ws === null) return notNow(`${task.title} is in no pass`);
+  if (pass === undefined || ws === null)
+    return notNow(`${task.title} is not open in the UI Workbench`);
   // Whatever ended a wait (Cancel Commit, a message, a close) has said so: nothing more is written.
   const noLongerWaits: SignOffOutcome = { kind: 'not_now', reason: 'the sign-off no longer waits' };
   const waitEnded = (): boolean =>
     input.from === SignOffFrom.Wait && !listSignOffWaits(db).some((w) => w.taskId === task.id);
   if (waitEnded()) return noLongerWaits;
   const wanted = input.from === SignOffFrom.Close ? PassState.Closing : PassState.Open;
-  if (pass.state !== wanted) return notNow(`the pass is ${pass.state.toLowerCase()}`);
+  if (pass.state !== wanted) return notNow(`"${pass.name}" is ${pass.state.toLowerCase()}`);
   if (getWorkstreamRow(db, ws).state === S.Done)
     return { kind: 'signed_off', landedSha: null, files: [], sharedLanded: [] };
   if (input.from !== SignOffFrom.Close && !isReady(db, ws, true))
@@ -570,7 +571,7 @@ export async function signOffSteps(
     return noLongerWaits;
   // A message or an Abandon that came meanwhile still lands nothing.
   const now = getPass(db, pass.id).state;
-  if (now !== wanted) return notNow(`the pass is ${now.toLowerCase()}`);
+  if (now !== wanted) return notNow(`"${pass.name}" is ${now.toLowerCase()}`);
   if (input.from !== SignOffFrom.Close && (!isReady(db, ws, true) || messageWaits(db, task.id)))
     return notNow('the page took a message as it was signing off');
   const shared = await landSharedChanges(deps, {
@@ -611,7 +612,7 @@ export async function signOffSteps(
     // no run, and a close's Sign Off Now stops there.
     const now = getPass(ctx.tx, pass.id).state;
     if (now !== wanted) {
-      const reason = `the pass is ${now.toLowerCase()}`;
+      const reason = `"${pass.name}" is ${now.toLowerCase()}`;
       if (input.from === SignOffFrom.Close) throw new ConflictError(`Not signed off: ${reason}`);
       deleteSignOffWait(ctx, task.id);
       insertSystemNotice(ctx, task.id, `Not signed off: ${reason}.`);
@@ -625,7 +626,7 @@ export async function signOffSteps(
       (!isReady(ctx.tx, ws, true) || messageWaits(ctx.tx, task.id))
     ) {
       const landedAs =
-        at === null ? '' : ` Its files are on the pass's branch as \`${at.slice(0, 7)}\`.`;
+        at === null ? '' : ` Its files are on the Workbench branch as \`${at.slice(0, 7)}\`.`;
       const reason = 'the page took a message as it landed';
       deleteSignOffWait(ctx, task.id);
       insertSystemNotice(

@@ -90,7 +90,7 @@ const WHY_REFUSED: Readonly<Record<string, string>> = {
   '-d': 'it removes a branch on the remote',
   '--prune': 'it removes branches on the remote',
   '--delete-branch':
-    'it removes the branch and checks out the default one, and a pass stays on its branch',
+    'it removes the branch and checks out the default one, and the UI Workbench stays on its branch',
   '--amend': 'it rewrites a commit that is already made',
   '--admin': 'it passes over the branch rules',
   '-R': 'it names another repository',
@@ -103,14 +103,14 @@ const WHY_REFUSED: Readonly<Record<string, string>> = {
 const refuse = (reason: string): PassGitCall => ({ kind: 'refuse', reason });
 
 const SPELL_IT_OUT =
-  'In a pass the builder can allow a commit, a push or a merge as one plain call: `git commit …`, `git push <remote> <branch>`, `git merge <branch>` or `gh pr merge <number>`, alone on its line, with no variable, substitution, redirection or wrapper. Spell it that way and the builder is asked.';
+  'In the UI Workbench the builder can allow a commit, a push or a merge as one plain call: `git commit …`, `git push <remote> <branch>`, `git merge <branch>` or `gh pr merge <number>`, alone on its line, with no variable, substitution, redirection or wrapper. Spell it that way and the builder is asked.';
 
 function refuseOption(what: string, option: string): PassGitCall {
   const why = Object.hasOwn(WHY_REFUSED, option) ? WHY_REFUSED[option] : undefined;
   return refuse(
     why === undefined
-      ? `${what} ${option} is not offered in a pass: a call 10db runs for the builder carries only options that read nothing outside the checkout.`
-      : `${what} ${option} stays refused in a pass: ${why}.`,
+      ? `${what} ${option} is not offered in the UI Workbench: a call 10db runs for the builder carries only options that read nothing outside the checkout.`
+      : `${what} ${option} stays refused in the UI Workbench: ${why}.`,
   );
 }
 
@@ -202,27 +202,27 @@ function pushCall(argv: readonly string[], defaultBranch: string): PassGitCall {
   const [remote, ...refspecs] = positional;
   if (remote === undefined || refspecs.length === 0)
     return refuse(
-      'Name the remote and what to push in a pass: `git push origin <branch>`, or `git push origin HEAD` for the current branch.',
+      'Name the remote and what to push in the UI Workbench: `git push origin <branch>`, or `git push origin HEAD` for the current branch.',
     );
   if (!REMOTE_NAME.test(remote))
     return refuse(
-      `git push ${remote} stays refused in a pass: push to a remote the checkout lists, by its name, such as origin.`,
+      `git push ${remote} stays refused in the UI Workbench: push to a remote the checkout lists, by its name, such as origin.`,
     );
   let current = false;
   for (const refspec of refspecs) {
     if (refspec.startsWith('+') || refspec.startsWith(':'))
       return refuse(
-        `git push ${refspec} stays refused in a pass: it forces or removes a branch on the remote.`,
+        `git push ${refspec} stays refused in the UI Workbench: it forces or removes a branch on the remote.`,
       );
     const dst = destination(refspec);
     if (dst === null)
       return refuse(
-        `git push ${refspec} is not offered in a pass: name a branch (\`<branch>\`, \`<branch>:<branch>\`, \`refs/heads/<branch>\`) or HEAD.`,
+        `git push ${refspec} is not offered in the UI Workbench: name a branch (\`<branch>\`, \`<branch>:<branch>\`, \`refs/heads/<branch>\`) or HEAD.`,
       );
     if (dst.current) current = true;
     else if (isProtected(dst.branch, defaultBranch))
       return refuse(
-        `A push to ${dst.branch} stays refused in a pass: 10db lands the work there when it ships.`,
+        `A push to ${dst.branch} stays refused in the UI Workbench: 10db lands the work there when it ships.`,
       );
   }
   return { kind: 'run', argv, push: { remote, currentBranch: current } };
@@ -240,7 +240,7 @@ function mergeCall(argv: readonly string[]): PassGitCall {
   const bad = positional.find((word) => !BRANCH_NAME.test(word));
   return bad === undefined
     ? { kind: 'run', argv, push: null }
-    : refuse(`git merge ${bad} is not offered in a pass: merge a branch by its name.`);
+    : refuse(`git merge ${bad} is not offered in the UI Workbench: merge a branch by its name.`);
 }
 
 function ghCall(argv: readonly string[]): PassGitCall | null {
@@ -255,7 +255,7 @@ function ghCall(argv: readonly string[]): PassGitCall | null {
   // A URL or `owner/repo#n` names a pull request in another repository.
   if (positional.length > 1 || positional.some((word) => !/^[1-9]\d*$/.test(word)))
     return refuse(
-      'gh pr merge is offered in a pass only for a pull request of this repository, by its number: `gh pr merge 12`.',
+      'gh pr merge is offered in the UI Workbench only for a pull request of this repository, by its number: `gh pr merge 12`.',
     );
   return { kind: 'run', argv, push: null };
 }

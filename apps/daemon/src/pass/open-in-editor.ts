@@ -255,7 +255,7 @@ export async function openPassInEditor(
     pass.copy.folder === null ||
     (pass.copy.state === PassCopyState.Failed && !existsSync(pass.copy.folder))
   ) {
-    throw new ConflictError("The pass's copy isn't there to open.");
+    throw new ConflictError("The Workbench copy isn't there to open.");
   }
   // Taken before the lookup waits: a copy retired meanwhile must not turn this into Your folder.
   const folder = passCheckout(deps.db, pass);
@@ -284,7 +284,7 @@ export async function openTaskFolderInEditor(
  * below the folder, with no `..` step. Anything else is refused (400).
  */
 export function pathInFolder(folder: string, path: string): string {
-  const outside = () => new InvalidError("The file must be a path inside the pass's copy.");
+  const outside = () => new InvalidError('The file must be a path inside the Workbench copy.');
   const steps = path.split(/[\\/]/);
   if (path === '' || isAbsolute(path) || steps.includes('..')) throw outside();
   const root = resolve(folder);
@@ -306,6 +306,6 @@ export function fileInCopy(folder: string, path: string): string {
     throw new ConflictError("That file isn't in the copy anymore.");
   }
   if (!real.startsWith(`${realpathSync(resolve(folder))}${sep}`))
-    throw new InvalidError("The file must be a path inside the pass's copy.");
+    throw new InvalidError('The file must be a path inside the Workbench copy.');
   return file;
 }

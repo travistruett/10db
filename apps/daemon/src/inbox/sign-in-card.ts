@@ -586,7 +586,7 @@ export function unprovenSignInCard(deps: CardDeps, projectId: ProjectId, why: st
     body: [
       "10db saved the dev login: it signed the picture browser in at your folder's app.",
       `It is not proven in a copy of the project, because ${why}.`,
-      'Pictures of a pass are taken in its own copy, so they may still fail to sign in. Test in a Copy in Settings › App Preview proves it.',
+      'Pictures of Workbench pages are taken in the Workbench copy, so they may still fail to sign in. Test in a Copy in Settings › App Preview proves it.',
     ].join('\n'),
     detail: { ...OPEN_APP_PREVIEW },
     refresh: true,

@@ -122,7 +122,7 @@ function reasonOf(kind: AskKind, toolName: string, path: string | null, asked: s
     case AskKind.UnreadHazard:
       return "10db can't read whether this changes a dependency or a migration this task hasn't claimed. Write the command out plainly, or claim the hazard first.";
     case AskKind.PassGit:
-      return 'A commit, push or merge waits for the builder in a pass; nobody is here to allow it.';
+      return 'A commit, push or merge waits for the builder in the UI Workbench; nobody is here to allow it.';
     case AskKind.WebOrMcp:
     case AskKind.MonitorSocket:
     case AskKind.SecretRead:

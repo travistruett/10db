@@ -2425,7 +2425,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function refusePassBatch(batch: BatchDto): void {
     if (batch.passId != null)
       throw new ConflictError(
-        `Batch "${batch.title}" is a UI Workbench pass's; it ships when the pass closes and is abandoned with the pass`,
+        `Batch "${batch.title}" belongs to the UI Workbench; it ships when its pages are finished and ends when they are discarded`,
       );
   }
 

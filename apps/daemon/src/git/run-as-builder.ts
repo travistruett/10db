@@ -168,7 +168,7 @@ export function createPassGitSession(
     const before = readHead(gitDir);
     if (expected !== null && before !== expected)
       return refused(
-        `HEAD moved while 10db ran an earlier call for you in this pass (it named ${shownHead(expected)} and now names ${shownHead(before)}), so 10db runs no other commit, push or merge until it is back. Switch back to ${shownHead(expected)} yourself, then ask again.`,
+        `HEAD moved while 10db ran an earlier call for you in the UI Workbench (it named${shownHead(expected)} and now names ${shownHead(before)}), so 10db runs no other commit, push or merge until it is back. Switch back to ${shownHead(expected)} yourself, then ask again.`,
       );
     expected = null;
     const ran = await runPassGit(call, opts);
@@ -272,13 +272,13 @@ export async function runPassGit(
   const place = ownGitDir(opts.checkout);
   if (place === null)
     return refused(
-      "10db runs a pass's commit, push or merge only in a checkout whose .git is its own folder.",
+      '10db runs a UI Workbench commit, push or merge only in a checkout whose .git is its own folder.',
     );
   const [program, ...args] = call.argv;
   const contained = program === 'git' && args[0] !== 'push';
   if (contained && opts.sandbox === null)
     return refused(
-      "10db runs a pass's commit or merge only inside the sandbox, where the repository's hooks are contained, and this daemon runs none.",
+      "10db runs a UI Workbench commit or merge only inside the sandbox, where the repository's hooks are contained, and this daemon runs none.",
     );
   // The daemon's own git hardening, as git config gh's git reads too: no attributes file and no
   // fsmonitor, beside `GIT_ATTR_SOURCE` at the empty tree below. Outside the sandbox no hook runs.
@@ -341,7 +341,7 @@ export async function runPassGit(
       const branch = head.exitCode === 0 ? head.stdout.trim() : '';
       if (branch === '' || isProtected(branch, opts.baseBranch))
         return refused(
-          `This push sends the current branch, ${branch === '' ? 'a detached HEAD' : branch}, and a push of ${branch === '' ? 'it' : branch} stays refused in a pass: 10db lands the work on main and the base branch when it ships. Push a branch of your own by name.`,
+          `This push sends the current branch, ${branch === '' ? 'a detached HEAD' : branch}, and a push of ${branch === '' ? 'it' : branch} stays refused in the UI Workbench: 10db lands the work on main and the base branch when it ships. Push a branch of your own by name.`,
         );
     }
   }
@@ -365,7 +365,7 @@ export async function runPassGit(
     const current = branchOfHead(readHead(place.gitDir));
     if (current === null)
       return refused(
-        "This checkout's HEAD names no branch, and 10db runs a pass's commit or merge only on one. Switch to a branch first.",
+        "This checkout's HEAD names no branch, and 10db runs a UI Workbench commit or merge only on one. Switch to a branch first.",
       );
     const { home } = opts.sandbox;
     const signs = (await config(['--type=bool', '--get', 'commit.gpgsign'], home))?.trim();

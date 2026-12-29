@@ -208,8 +208,8 @@ export function askShared(
     detail: withBrief(
       detail,
       {
-        happened: fitSentence('A page needs to change code that every page of the pass shares.'),
-        yours: 'Shared code changes every page of the pass, so only you can allow it.',
+        happened: fitSentence('A page needs to change code that every open page shares.'),
+        yours: 'Shared code changes every open page, so only you can allow it.',
         did: ['Held the change until you answer.'],
         ifLeft: 'The page waits for your answer.',
       },
@@ -246,7 +246,7 @@ function answerOf(
       insertSystemNotice(
         ctx,
         input.taskId,
-        `The question about shared ${input.area} was answered with Park the task, which in a pass keeps the change to this page: the page stays in the pass.`,
+        `The question about shared ${input.area} was answered with Park the task, which in the UI Workbench keeps the change to this page: the page stays open.`,
       );
     });
     return { allowed: false, instruction: keepInstruction(input.area, given) };
@@ -273,7 +273,7 @@ function answerOf(
         insertSystemNotice(
           ctx,
           input.taskId,
-          `${agent === null ? 'Your' : "An agent's"} reply about shared ${input.area} came after the page's turn ended, when its pass no longer took messages for it, so it was not sent: "${agentWordsOf(words)}"`,
+          `${agent === null ? 'Your' : "An agent's"} reply about shared ${input.area} came after the page's turn ended, when the page no longer took messages, so it was not sent: "${agentWordsOf(words)}"`,
         );
         return null;
       }

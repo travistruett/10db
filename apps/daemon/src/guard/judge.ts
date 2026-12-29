@@ -233,7 +233,7 @@ function judgeRelative(input: GuardInput, rel: string): GuardVerdict {
   const page = unheldPage(input, hit.areas);
   if (page !== null)
     return deny(
-      `${rel} belongs to page "${page === WHOLE_PROJECT_PAGE.name ? WHOLE_PROJECT_PAGE.label : page}", which this task does not hold in the pass. Leave it to the task that holds that page.`,
+      `${rel} belongs to page "${page === WHOLE_PROJECT_PAGE.name ? WHOLE_PROJECT_PAGE.label : page}", which this task does not hold in the UI Workbench. Leave it to the task that holds that page.`,
     );
   const missingHazard = hit.hazards.find((h) => !claimed(input, ClaimKind.Hazard, h));
   if (missingHazard) {
@@ -849,7 +849,7 @@ const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'ReadMcpResourceTool',
 ]);
 const PASS_GIT_ASK =
-  'A commit, a push or a merge in a pass runs once the builder allows it: 10db runs it outside the sandbox, with their git.';
+  'A commit, a push or a merge in the UI Workbench runs once the builder allows it: 10db runs it outside the sandbox, with their git.';
 const READ_ONLY_REFUSAL =
   'This step is read-only. Describe the change in mcp__10db__complete_step; the implement step makes it.';
 
