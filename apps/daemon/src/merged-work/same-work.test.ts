@@ -1,5 +1,5 @@
 import { mintId, TaskStatus } from '@10db/contracts';
-import { getTask } from '@10db/db';
+import { getTask, insertWorkstream } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
@@ -63,7 +63,7 @@ describe('the same-work check before 10db starts a task', () => {
     const h = createDeliveryHarness();
     const task = h.addTask(TITLE);
     mergedAfter(task.createdAt, h);
-    const { gate, seen } = gateOf(h, 0.95);
+    const { gate, seen, clock } = gateOf(h, 0.95);
     const started: string[] = [];
 
     gate.whenClear(task, () => started.push(task.title));
@@ -77,6 +77,19 @@ describe('the same-work check before 10db starts a task', () => {
     expect(gate.answer(held)).toBe('held');
     expect(started).toEqual([]);
     expect(h.notices().map((notice) => notice.taskId)).toEqual([task.id]);
+
+    // One the builder starts while it is checked is running, so nothing says it was not started.
+    const taken = h.addTask(TITLE);
+    gate.whenClear(taken, () => started.push(taken.title));
+    h.state.write((ctx) =>
+      insertWorkstream(ctx, taken.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
+    );
+    await waitFor(() => seen.wakes > 1);
+    const running = getTask(h.store.db, taken.id);
+    expect(running.maybeDoneBy).toBeUndefined();
+    expect(h.notices().map((notice) => notice.taskId)).toEqual([task.id]);
+    clock.advance(10 * 60_000);
+    expect(gate.answer(running)).toBe('clear');
   });
 
   it('starts a task the pull request did not do, and does not ask about it again', async () => {

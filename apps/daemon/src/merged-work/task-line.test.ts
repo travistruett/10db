@@ -11,6 +11,8 @@ describe('which tasks a pull request body names', () => {
     ['a list on one line', `10db task: ${first}, \`${second}\``, [first, second]],
     ['closing words', `- Closes ${first}.\r\nFixes ${second}`, [first, second]],
     ['the same task twice', `10db task: ${first}\nResolves ${first}`, [first]],
+    ['a line in backticks', `\`10db task: ${first}\``, [first]],
+    ['a line after a longer fence', `\`\`\`\`\n\`\`\`\n\`\`\`\`\n10db task: ${first}`, [first]],
   ])('reads %s', (_, body, expected) => {
     expect(tasksNamedBy(body)).toEqual(expected);
   });
@@ -21,6 +23,8 @@ describe('which tasks a pull request body names', () => {
     ['a partial fix', `Fixes ${first} only partly`],
     ['a comment left in a template', `<!--\n10db task: ${first}\n-->`],
     ['an example in a code block', `\`\`\`\n10db task: ${first}\n\`\`\``],
+    ['a fence inside a longer one', `\`\`\`\`\n\`\`\`\n10db task: ${first}\n\`\`\`\n\`\`\`\``],
+    ['an indented code block', `An example:\n\n    10db task: ${first}`],
     ['a quoted line', `> 10db task: ${first}`],
     ['an id that is not a task', '10db task: tsk_nothing'],
   ])('reads nothing from %s', (_, body) => {

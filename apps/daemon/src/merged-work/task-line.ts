@@ -6,10 +6,11 @@
  */
 import { TaskId } from '@10db/contracts';
 
+/** Four spaces or a tab before it make a line a code block in Markdown. */
 const DECLARATION =
-  /^\s*(?:[-*]\s+)?(?:10db task:|(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s)(.*)$/i;
+  /^ {0,3}(?:[-*]\s+)?`?(?:10db task:|(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s)(.*)$/i;
 const SEPARATORS = /(?:[\s,`.]|\band\b)+/;
-const FENCE = /^\s*(```|~~~)/;
+const FENCE = /^\s*(`{3,}|~{3,})/;
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
 
 export function tasksNamedBy(body: string): TaskId[] {
@@ -19,7 +20,8 @@ export function tasksNamedBy(body: string): TaskId[] {
     const marker = FENCE.exec(line)?.[1];
     if (marker !== undefined) {
       if (fence === null) fence = marker;
-      else if (marker === fence) fence = null;
+      // Only as many of the same mark, or more, close a fence; a shorter one inside it is its text.
+      else if (marker.startsWith(fence)) fence = null;
       continue;
     }
     const declared = fence === null ? DECLARATION.exec(line)?.[1] : undefined;

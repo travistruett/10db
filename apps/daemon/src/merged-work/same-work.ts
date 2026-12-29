@@ -61,6 +61,10 @@ const question = (id: string): NoulQuestion => ({
   },
 });
 
+/** Whether the task is open and has no run, so a hold can still keep it from starting. */
+const unstarted = (task: TaskDto): boolean =>
+  task.status === TaskStatus.Open && task.workstreamId === null;
+
 export function createSameWorkGate(deps: SameWorkGateDeps): SameWorkGate {
   const { state, logger } = deps.ctx;
   const { db } = state;
@@ -73,8 +77,6 @@ export function createSameWorkGate(deps: SameWorkGateDeps): SameWorkGate {
     const answered = new Set([
       ...appliedPullRequests(db, task.id),
       ...readAppSetting(db, notItKey(task.id), NotIt, []),
-      // The builder started it anyway, which says this one did not do it.
-      ...(task.workstreamId !== null && task.maybeDoneBy ? [task.maybeDoneBy.url] : []),
     ]);
     const text = `${task.title}\n${task.description}`;
     return pulls
@@ -136,8 +138,7 @@ export function createSameWorkGate(deps: SameWorkGateDeps): SameWorkGate {
       ]);
       const now = getTask(ctx.tx, task.id);
       // Started, finished or removed while the model was asked: there is nothing to hold.
-      if (did === null || now.status !== TaskStatus.Open || now.workstreamId !== task.workstreamId)
-        return;
+      if (did === null || !unstarted(now)) return;
       setMaybeDoneBy(ctx, task.id, { url: did.url, title: did.title });
       postNotice(ctx, {
         projectId,
@@ -157,7 +158,7 @@ export function createSameWorkGate(deps: SameWorkGateDeps): SameWorkGate {
     // What a merged body declares is settled now, not at the next round of the watch.
     await markDeclared(deps, [task], pulls);
     const now = getTask(db, task.id);
-    if (now.status !== TaskStatus.Open) return;
+    if (!unstarted(now)) return;
     await judge(now, candidatesFor(now, pulls));
   }
 
@@ -179,8 +180,9 @@ export function createSameWorkGate(deps: SameWorkGateDeps): SameWorkGate {
 
   function answer(task: TaskDto): StartGateAnswer {
     if (task.status !== TaskStatus.Open) return StartGateAnswer.Held;
-    // A run means the builder, or a start before the check, has already taken it.
-    if (task.maybeDoneBy !== undefined && task.workstreamId === null) return StartGateAnswer.Held;
+    // A run means it was started all the same, so there is nothing left to ask.
+    if (!unstarted(task)) return StartGateAnswer.Clear;
+    if (task.maybeDoneBy !== undefined) return StartGateAnswer.Held;
     if (deps.judge.off) return StartGateAnswer.Clear;
     if (inFlight.has(task.id)) return StartGateAnswer.Checking;
     const at = clearedAt.get(task.id);
