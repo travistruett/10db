@@ -9,7 +9,8 @@ export type ExploreEvent =
   | { readonly type: 'started' }
   | { readonly type: 'card_raised' }
   | { readonly type: 'card_settled' }
-  | { readonly type: 'stop' }
+  /** `own` where 10db stops the turn for a reason of its own, not on the builder's Stop: the cells are the same. */
+  | { readonly type: 'stop'; readonly own?: true }
   | { readonly type: 'stop_settled' }
   | { readonly type: 'stop_grace_passed' }
   | { readonly type: 'turn_complete' }

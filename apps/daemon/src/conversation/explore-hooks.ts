@@ -133,8 +133,8 @@ export interface ExploreOwnerHooks {
   ): Outgoing;
   onTurnEnded(conv: ConversationRow, end: TurnEnd): Promise<void>;
   /**
-   * Told the background jobs a closing session stopped before they finished; `byBuilder` where the builder's
-   * Stop closed it.
+   * Told the background jobs that ended before they finished: those a closing session still ran, and the
+   * subagents a stop of 10db's own ended with their turn. `byBuilder` where the builder's Stop closed the session.
    */
   onBackgroundStopped?(
     conv: ConversationRow,

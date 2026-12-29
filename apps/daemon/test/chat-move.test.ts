@@ -124,20 +124,32 @@ describe('a session that moves while its subagent reads', () => {
     expect(startedWith(1)).not.toContain(STOPPED);
   });
 
-  it('names a subagent its restart stops, and tells the next session once it may start it again', async () => {
+  it('names a subagent its stop or its close ends, and tells the next session once it may start it again', async () => {
     const { checkout } = world();
-    const { chat } = await askedWhileReading(checkout);
+    const { chat } = await askedWhileReading(checkout, true);
+    // The session that follows starts a subagent of its own, which still reads when that session closes.
+    w.adapter.shapeBehaviour = (turn) => {
+      w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
+      turn.emit({
+        type: 'background_tasks',
+        tasks: [{ id: 'sub-2', description: 'Research again', kind: 'local_agent' }],
+      });
+      return Promise.resolve({ text: 'Started it again.' });
+    };
 
-    // Your checkout restarts the session at once, on the profile that can write.
+    // Your checkout stops the turn, which ends its subagent, and restarts the session on the profile that can write.
     await w.work.choose(chat.id, 'here', Answerer.Builder);
     await w.engine.settled(chat.conversationId);
     expect(notices(chat)).toContain(
-      'which stopped a background job: Research the docs. The agent may start a subagent again.',
+      '10db stopped the turn, which stopped a background job: Research the docs. The agent may start a subagent again.',
     );
     expect(startedWith(1)).toContain(STOPPED);
 
-    // Said once: a later restart has nothing to repeat.
+    // A close names what it stops too, and each is said once: a later start repeats none.
     await w.engine.relocate(chat.conversationId);
+    expect(notices(chat)).toContain(
+      'The session closed, which stopped a background job: Research again.',
+    );
     w.chat.send(
       chat.conversationId,
       { text: 'And then?', mentions: [], pictures: [] },
@@ -145,6 +157,9 @@ describe('a session that moves while its subagent reads', () => {
     );
     await w.engine.settled(chat.conversationId);
     expect(w.adapter.shapeSessions).toHaveLength(3);
+    expect(startedWith(2)).toContain(
+      'stopped these subagents before they finished: Research again',
+    );
     expect(startedWith(2)).not.toContain(STOPPED);
   });
 });

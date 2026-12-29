@@ -252,8 +252,10 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         log.warn({ err: error, chatId }, 'how far the checkout is behind origin could not be read');
         return 0;
       });
+      // The session restarts on the profile that can write, so a turn still running is stopped. Its subagents end
+      // with it, which the engine says of a stop of 10db's own.
       if (BUSY.has(engine.view(chat.conversationId).state)) {
-        await engine.stop(chat.conversationId);
+        await engine.stopOwn(chat.conversationId);
         await engine.settled(chat.conversationId);
       }
       const behind = await measured;
@@ -321,9 +323,13 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         }
       }
       // A turn still running is stopped here, not waited for: the move's own step closes the warm session. One
-      // whose subagents still run is left to end by itself, since an interrupt ends them: the move waits for both.
-      if (BUSY.has(engine.view(chat.conversationId).state) && agentsOf(chat).length === 0)
-        await engine.stop(chat.conversationId);
+      // whose subagents still run, or that reads a report of theirs, is left to end by itself, since an interrupt
+      // ends them: the move waits for both.
+      if (
+        BUSY.has(engine.view(chat.conversationId).state) &&
+        !engine.subagentsPending(chat.conversationId)
+      )
+        await engine.stopOwn(chat.conversationId);
     } catch (error) {
       if (!recorded) engine.releaseStarts(chat.conversationId);
       throw error;
@@ -608,7 +614,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           // An interrupt ends the session's subagents with the turn, so a turn that has one running, or whose
           // subagent made the call, is left to end by itself: the refused call already says to wait.
           if (call.agentId !== undefined || agentsOf(chat).length > 0) return;
-          await engine.stop(chat.conversationId);
+          await engine.stopOwn(chat.conversationId);
         })();
         stopping.catch((error: unknown) => {
           log.warn({ err: error, chatId }, 'a session could not be stopped for its first change');
