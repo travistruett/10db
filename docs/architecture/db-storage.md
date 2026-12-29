@@ -397,7 +397,7 @@ Built (migration 0195, generated, additive: one new table and its index; `decisi
 
 ## A project's notes folder
 
-Built, no migration.
+Built, no migration (`decisions/2026-12-29-a-session-writes-the-projects-notes-folder.md`).
 
 - The app setting `project.notesFolder.<projectId>` holds the folder as the builder typed it (`~` kept); no row
   means none (`store/notes-folder.ts`).

@@ -1,0 +1,44 @@
+# A session writes the project's notes folder
+
+- **Date:** 2026-12-29
+
+## Decision
+
+A project may name one folder outside its repository for its plans and notes (Settings › General, Notes
+Folder; empty by default). A chat's session without Full access creates and edits files there, by its edit
+tools and by its commands, on Claude and on Codex. Every other folder outside its checkout stays refused, and
+the refusal names the folders it may write.
+
+- **Only the builder names it.** It is an app setting whose route takes the builder's word alone, not a key of
+  `10db.json`.
+- **It is checked when saved and as each session starts** (`projects/notes-folder.ts`), and fixed for that
+  session. The folder must exist, and may not be or hold the home folder, lie in a `.git` folder, or overlap a
+  project's folder, 10db's own files or files a session may never read. One that no longer passes opens nothing.
+- **An edit there needs no place and no hold** (`chat/confinement.ts`). It must come from the chat's current
+  session, and a turn that may write the checkout must still hold it.
+- **The allow is settled**, so neither auto mode nor 10db's judge rules on it again. Git state, links out and
+  Claude's configuration are refused there as in a checkout.
+- **Its top `.git` is closed to commands** in the sandbox profile, whether or not it exists.
+- **It counts as ground a session writes** (`sandbox/lane-writable.ts`): none of the builder's MCP servers,
+  skills or setup files load from any project's notes folder.
+
+A lane, a reviewer and a second opinion get none of this.
+
+## Why
+
+A project can keep its plans outside the repository, as 10db does, and a session could follow that rule only
+with Full access, which opens everything else too.
+
+A session can edit `10db.json`, so a folder named there would let a session choose what its next one may
+write. A setting only the builder changes can't be moved that way.
+
+The where-to-work question and the hold protect the checkout from two writers. A note changes nothing in the
+checkout, so asking would stop a session that is only planning.
+
+What a session writes must not run later outside its sandbox. A git hook and a server or skill loaded from the
+folder are the ways it could, so both are closed. The cost is that a builder who keeps skills or servers in
+the notes folder no longer gets them in sessions.
+
+Turned down: a plain allow (auto mode or the judge may refuse a write outside the checkout, so the same edit
+would pass on one account and fail on another), reading the folder from a project's `AGENTS.md` (prose a
+session can edit), and several folders (nothing needs a second one yet).
