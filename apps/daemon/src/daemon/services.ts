@@ -103,6 +103,8 @@ import {
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
+  isFrictionLogOn,
+  setFrictionLogOn,
   getPass,
   getPassProgress,
   getTask,
@@ -2200,6 +2202,17 @@ export function createServices(deps: {
         setSmallProposalLimit(ctx, projectId, input.limit);
       });
       return { limit: input.limit };
+    },
+    getFrictionLog(projectId) {
+      getProject(db, projectId);
+      return { on: isFrictionLogOn(db, projectId) };
+    },
+    setFrictionLog(projectId, input) {
+      deps.state.write((ctx) => {
+        getProject(ctx.tx, projectId);
+        setFrictionLogOn(ctx, projectId, input.on);
+      });
+      return { on: input.on };
     },
     removeTask(id, input) {
       const held = heldRunOf(id);

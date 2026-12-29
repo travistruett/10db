@@ -1,6 +1,5 @@
-import { FirstChangeKind, WorkPlace } from '@10db/contracts';
+import { FirstChangeKind, WAITING_FOR_CHOICE, WorkPlace } from '@10db/contracts';
 import type { ChatRow } from '@10db/db';
-import { WAITING_FOR_CHOICE } from './confinement';
 
 /** What a session on its own branch is told at every start, built from its row so a restart keeps it. */
 export function workNote(

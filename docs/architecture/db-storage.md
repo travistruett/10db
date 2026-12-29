@@ -381,6 +381,20 @@ Built (migration 0155, generated); nothing writes either table yet. The design i
   placement passes). Designed, not built: the writers that record verdicts from the gates, the copy landing and
   two runs agreeing, and the call from `verify()` (F1b); the `base_red` hold, its card, timer and recovery (F2).
 
+## Friction log
+
+Built (migration 0195, generated, additive: one new table and its index; `decisions/2026-12-29-10db-logs-its-own-friction.md`).
+
+- `friction_entries` holds what got in a project's way, one row per problem, unique on (`project_id`,
+  `fingerprint`): `kind` (`FrictionKind`), `text`, `count`, `created_at` (first seen), `last_seen_at`,
+  `reviewed_at` (null while it waits for the nightly review), `verdict` (`FrictionVerdict` or null) and
+  `task_id` (the task filed for it). The project cascades; the task reference has no delete action, since a
+  task is never deleted. `store/friction.ts`:
+  `recordFriction` inserts or counts up, sending a passed-over, fixed or done-task entry back to the review;
+  `pendingFriction` reads the waiting ones, most repeated first, and `setFrictionVerdict` marks them read.
+- The switch is the app setting `friction.log.<projectId>`, on with no row (`store/friction-log.ts`).
+- Neither write appends an event: no screen lists entries, and the review's card is an Inbox item.
+
 ## Self-update's switch
 
 Built (migration 0176, custom; `decisions/2026-12-08-an-update-waits-behind-a-button.md`).

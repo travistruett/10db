@@ -54,6 +54,7 @@ export * from './watchpoint-coverage';
 export * from './watchpoint-hit';
 export * from './watchpoints';
 export * from './folders';
+export * from './friction';
 export * from './git-names';
 export * from './git-quoted-path';
 export * from './goals';

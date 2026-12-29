@@ -423,6 +423,7 @@ import { outboundFetch } from '../outbound';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../events';
 import { createGit, memoryPinStore, resolveGit, runGit } from '../git';
 import { oneLine, readCommitted, readComposeServices } from '../folders';
+import { applyFrictionAnswer, reviewFriction } from '../friction';
 import { createHazardAssessor, subscribeHazardAssessment } from '../hazards';
 import {
   announceCoverage,
@@ -1662,6 +1663,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       applyPrecedentConflictAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
       applyIceboxRetireAnswer(ctx, item, answer);
+      applyFrictionAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
@@ -5857,6 +5859,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         builder: createBuilderTools(services),
         services,
         getTask: (id) => services.getTask(id),
+        logger: logger.child({ component: 'chat-tools' }),
         gitTools: {
           git,
           folderHold,
@@ -6004,6 +6007,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     );
   };
 
+  const frictionReviewAbort = new AbortController();
   const nightly = scheduleNightlyBackup(
     clock,
     async () => {
@@ -6011,6 +6015,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       pruneBackups(backupsDir, 'nightly', DEFAULTS.nightlyBackupsKept);
       // Only once tonight's backup holds what it removes: a backup that failed threw above.
       retireUntouchedFiled({ state, logger });
+      // Not awaited: a slow account must not hold what follows. It never rejects.
+      void reviewFriction({
+        state,
+        logger,
+        question: (projectId) => prepareProjectQuestion(projectQuestions, projectId),
+        signal: frictionReviewAbort.signal,
+      });
       // After the local copy, so a Drive that is offline or full costs nothing but its own copy; it never throws.
       await offsite.run(local);
       await pruneSessionEvents();
@@ -6091,6 +6102,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
 
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
+    frictionReviewAbort.abort();
     openReadsAbort.abort();
     unsubscribeOpenReads();
     // It waits only for an agent tool writing its own settings, so the rest stops beside it.

@@ -143,6 +143,10 @@ export function baseHandlers(
     http.get(daemonUrl('/projects/:projectId/small-proposal-limit', base), () =>
       HttpResponse.json({ limit: 1200 }),
     ),
+    // and whether 10db logs the project's friction; on, as for every project.
+    http.get(daemonUrl('/projects/:projectId/friction-log', base), () =>
+      HttpResponse.json({ on: true }),
+    ),
     // Settings › Areas and hazards lists what 10db added to the hazards by itself; nothing yet.
     http.get(daemonUrl('/projects/:projectId/hazard-assessment', base), () =>
       HttpResponse.json({ additions: [], assessedAt: null, pendingRemovals: 0 }),

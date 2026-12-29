@@ -2,6 +2,7 @@ import {
   AcceptanceFiguresQuery,
   AreaProposalInput,
   FolderInspectInput,
+  FrictionLogDto,
   OneWayPathsDto,
   ProjectInput,
   RepoPathInput,
@@ -169,6 +170,18 @@ export const PROJECTS_ACTIONS = {
     who: Who.Builder,
     because: Because.Limit,
     body: { kind: 'json', schema: SmallProposalLimitDto },
+  },
+  'GET /projects/:projectId/friction-log': {
+    name: 'projects.get-friction-log',
+    says: "See whether 10db logs a project's friction",
+    who: Who.Agent,
+  },
+  'PUT /projects/:projectId/friction-log': {
+    name: 'projects.set-friction-log',
+    says: "Turn the logging of a project's friction on or off",
+    who: Who.Builder,
+    because: Because.Limit,
+    body: { kind: 'json', schema: FrictionLogDto },
   },
   'GET /projects/:projectId/shape-jev': {
     name: 'projects.get-fast-model-sharing',
