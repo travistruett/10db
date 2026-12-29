@@ -606,6 +606,8 @@ export type SessionEvent =
         readonly kind?: string;
         /** A subagent's type, such as `general-purpose` or a custom agent's name. */
         readonly agent?: string;
+        /** 10db moved it there so a message was read; the turn had been waiting for it. */
+        readonly moved?: true;
       }[];
     }
   | {

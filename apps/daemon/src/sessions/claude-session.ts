@@ -1552,6 +1552,13 @@ function startSession(
             emit(
               event.resetsAt || !rules.fillsResetsAt ? event : { ...event, resetsAt: lastResetsAt },
             );
+          } else if (event.type === 'background_tasks') {
+            emit({
+              ...event,
+              tasks: event.tasks.map((task) =>
+                midTurn.movedTask(task.id) ? { ...task, moved: true as const } : task,
+              ),
+            });
           } else {
             emit(event);
           }

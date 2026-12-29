@@ -27,6 +27,8 @@ export interface MidTurnMessages {
   sent(awaited: boolean): void;
   /** Each message Claude Code sends. */
   heard(msg: SDKMessage): void;
+  /** Whether a background task of Claude Code's is a call that was moved there. */
+  movedTask(taskId: string): boolean;
   /** The turn is being interrupted: nothing is moved for the messages waiting on it. */
   interrupted(): void;
   /** The session ended: nothing more is moved. */
@@ -52,6 +54,10 @@ export function createMidTurnMessages(deps: {
   /** The session's own commands and subagents that have no result yet. */
   const calls = new Map<string, Call>();
   const asked = new Set<string>();
+  /** The tool use of each call moved to the background. */
+  const movedCalls = new Set<string>();
+  /** The tool use behind each of Claude Code's tasks. */
+  const tasks = new Map<string, string>();
   /** A turn is under way, so a message sent now waits for its next tool round. */
   let turning = false;
   /** Set while a sent message is unread; `after` is the reply a tool result has since closed. */
@@ -66,17 +72,24 @@ export function createMidTurnMessages(deps: {
     timer = null;
   };
 
+  const moving = (id: string, moved: boolean): void => {
+    if (moved) movedCalls.add(id);
+    else movedCalls.delete(id);
+    deps.moving(id, moved);
+  };
+
   const move = (id: string): void => {
     asked.add(id);
-    deps.moving(id, true);
+    // Before the answer: the call's result and its task report may come first.
+    moving(id, true);
     deps.background(id).then(
       (moved) => {
         asked.delete(id);
         if (moved) calls.delete(id);
-        else deps.moving(id, false);
+        else moving(id, false);
       },
       (error: unknown) => {
-        deps.moving(id, false);
+        moving(id, false);
         off = true;
         read();
         deps.failed(error);
@@ -124,7 +137,16 @@ export function createMidTurnMessages(deps: {
       unread = { after: undefined };
       timer ??= deps.clock.setTimeout(look, MID_TURN_GRACE_MS);
     },
+    movedTask(taskId) {
+      const toolUseId = tasks.get(taskId);
+      return toolUseId !== undefined && movedCalls.has(toolUseId);
+    },
     heard(msg) {
+      if (msg.type === 'system') {
+        if (msg.subtype === 'task_started' && msg.tool_use_id !== undefined)
+          tasks.set(msg.task_id, msg.tool_use_id);
+        return;
+      }
       if (msg.type === 'result') {
         turning = false;
         calls.clear();
