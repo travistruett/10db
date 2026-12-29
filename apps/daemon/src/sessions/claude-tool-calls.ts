@@ -50,6 +50,8 @@ export interface ClaudeToolResult {
   readonly denial: ClaudeDenial | null;
   /** A string, or content blocks of which only text blocks are read. */
   readonly content: unknown;
+  /** The call goes on in the background: a command has no exit code yet. */
+  readonly unfinished?: boolean;
 }
 
 const UNREAD: BeforeText = { kind: 'unread' };
@@ -499,7 +501,8 @@ export function claudeToolResult(
         outputTail: tail(text),
         outputBytes: Buffer.byteLength(text, 'utf8'),
         // A denied call never ran.
-        exitCode: denial === null ? bashExitCode(result.isError, text) : null,
+        exitCode:
+          denial === null && result.unfinished !== true ? bashExitCode(result.isError, text) : null,
       };
     case 'mcp':
       return result.isError
@@ -584,6 +587,8 @@ export interface ClaudeToolCalls {
    * running view when its use was already waiting for this.
    */
   capture(toolUseId: string, toolName: string, input: unknown, cwd: string): SessionEvent[];
+  /** A running call 10db is moving to the background, or (`moved` false) did not move after all. */
+  backgrounded(toolUseId: string, moved: boolean): void;
   /** A kept call's final view; nothing for an id never seen or already final. */
   result(toolUseId: string, result: Omit<ClaudeToolResult, 'denial'>): SessionEvent[];
   /**
@@ -808,6 +813,16 @@ export function createClaudeToolCalls(deps: {
       waiting.delete(toolUseId);
       return start(held.use, held.startedAt);
     },
+    backgrounded(toolUseId, moved) {
+      if (!moved) {
+        background.delete(toolUseId);
+        return;
+      }
+      background.add(toolUseId);
+      // Its subagent's calls outlive the turn, as a subagent started in the background's do.
+      if (AGENT_CALLS.has(running.get(toolUseId)?.harnessTool ?? ''))
+        backgroundAgents.add(toolUseId);
+    },
     result(toolUseId, result) {
       plans.delete(toolUseId);
       const held = waiting.get(toolUseId);
@@ -819,7 +834,7 @@ export function createClaudeToolCalls(deps: {
       denials.delete(toolUseId);
       if (call === undefined) return [];
       running.delete(toolUseId);
-      background.delete(toolUseId);
+      const inBackground = background.delete(toolUseId);
       const patch = patches.get(toolUseId);
       patches.delete(toolUseId);
       const endedAt = deps.now();
@@ -834,7 +849,11 @@ export function createClaudeToolCalls(deps: {
       return [
         {
           type: 'tool_call',
-          call: claudeToolResult(call, { ...result, denial }, endedAt),
+          call: claudeToolResult(
+            call,
+            { ...result, denial, unfinished: inBackground && !result.isError },
+            endedAt,
+          ),
           ...(Object.keys(full).length === 0 ? {} : { full }),
         },
       ];
