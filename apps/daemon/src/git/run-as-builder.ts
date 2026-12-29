@@ -168,7 +168,7 @@ export function createPassGitSession(
     const before = readHead(gitDir);
     if (expected !== null && before !== expected)
       return refused(
-        `HEAD moved while 10db ran an earlier call for you in the UI Workbench (it named${shownHead(expected)} and now names ${shownHead(before)}), so 10db runs no other commit, push or merge until it is back. Switch back to ${shownHead(expected)} yourself, then ask again.`,
+        `HEAD moved while 10db ran an earlier call for you in the UI Workbench (it named ${shownHead(expected)} and now names ${shownHead(before)}), so 10db runs no other commit, push or merge until it is back. Switch back to ${shownHead(expected)} yourself, then ask again.`,
       );
     expected = null;
     const ran = await runPassGit(call, opts);

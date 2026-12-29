@@ -1367,7 +1367,7 @@ describe('UI Workbench passes', () => {
     expect(await s.tick()).toBe(0);
     expect(await s.tick()).toBe(0);
     expect(folderCards().map((c) => c.body)).toEqual([
-      expect.stringContaining("The project's folder is on main, not on the pass's branch"),
+      expect.stringContaining("The project's folder is on main, not on the Workbench branch"),
     ]);
 
     onPassBranch(opened, project);

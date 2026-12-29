@@ -2010,7 +2010,7 @@ export function createToolHandlers(
         throw new InvalidError('This step is read-only; only an implement step merges the base.');
       if (passHoldingTask(db, getTask(db, row.taskId)))
         throw new InvalidError(
-          "A Workbench page works in the Workbench copy, which one page can't merge the base into.Carry on without it, and say in your handoff what you need from the base.",
+          "A Workbench page works in the Workbench copy, which one page can't merge the base into. Carry on without it, and say in your handoff what you need from the base.",
         );
       const merges = deps.laneBaseMerges;
       const result: Out<'merge_base'> | null =
