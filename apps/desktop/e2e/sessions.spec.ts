@@ -101,7 +101,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText(/Read 1 file/)).toHaveCount(0);
   // The context ring's card says what the context holds; this agent reports no split, so it says that.
   await expect(
-    page.getByRole('img', {
+    page.getByRole('button', {
       name: /of the context used\. Claude Code doesn’t say how much is tools/,
     }),
   ).toBeVisible();
