@@ -1,9 +1,10 @@
 import { counted } from '@10db/contracts';
-import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconLayoutSidebarRight, IconMessages } from '@tabler/icons-react';
+import { Anchor, Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { IconGitBranch, IconLayoutSidebarRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { PLAN_PANEL_NAME } from './plan/plan-words';
+import type { SessionPlace, SessionStage } from './session-meta';
 import classes from './session-strip.module.css';
 
 export interface StripChanges {
@@ -52,78 +53,68 @@ export function PlanChip({ open, onToggle, pending }: StripPlan) {
   );
 }
 
-export interface StripSecondOpinion {
-  readonly onOpen: () => void;
-  readonly pending: boolean;
+/** Where the change has got to, which opens its pull request. */
+function Stage({ stage }: { readonly stage: SessionStage }) {
+  return (
+    <Anchor
+      href={stage.url}
+      target="_blank"
+      rel="noreferrer"
+      size="xs"
+      truncate
+      className={classes['stage']}
+      data-tone={stage.tone}
+      title="Open on GitHub"
+    >
+      {stage.text}
+    </Anchor>
+  );
 }
 
 /**
- * The thin line under a session's composer: where the session works on the left, then the agent running it,
- * the context ring, the Plan toggle and what changed, which opens the Changes drawer.
+ * The line under a session's composer, the one home of its change: the branch, where the change has got to, how much
+ * changed (which opens the Changes drawer) and the next git step.
  */
 export function SessionStrip({
   place,
-  agent,
-  context,
   changes,
   plan,
-  secondOpinion,
   step,
 }: {
-  /** The project and its git state, in git's words (`sessionMeta`). */
-  readonly place: string;
-  /** The agent's name ("Claude Code", "Codex"). */
-  readonly agent: string;
-  readonly context: ReactNode;
+  readonly place: SessionPlace;
   /** Null when nothing has changed: the count shows only once there is something to open. */
   readonly changes: StripChanges | null;
-  /** The Plan panel's toggle; absent where the session can't have a plan. */
+  /** The phone's Planning switch; the window has it in the ⋯ menu and shows the plan beside the chat. */
   readonly plan?: StripPlan;
-  /** Asks another model; absent where the session can't (sealed, project removed). */
-  readonly secondOpinion?: StripSecondOpinion;
-  /** The phone's git step, which the window has in its title row. */
-  readonly step?: ReactNode;
+  /** The next git step's button. */
+  readonly step: ReactNode;
 }) {
   const { listFirst } = useFrameSlots();
   const { totals } = changes ?? { totals: null };
+  const { stage } = place;
+  const where = (
+    <Group gap={6} wrap="nowrap" className={classes['place']} title={place.whole}>
+      {place.onBranch ? <IconGitBranch size={14} stroke={1.5} className={classes['icon']} /> : null}
+      <Text size="xs" c="dimmed" truncate>
+        {place.where}
+      </Text>
+    </Group>
+  );
   if (listFirst)
     return (
-      // The plan and the changes are pages of their own there, the agent shows in the model's name, and a second
-      // opinion is in the ⋯ menu, so what is left has room for a finger.
+      // The plan and the changes are pages of their own there, and the step says what an open pull request waits for,
+      // so what is left has room for a finger.
       <Group gap={8} wrap="nowrap" className={classes['strip']} data-phone="">
-        <Text size="xs" c="dimmed" truncate title={place} className={classes['place']}>
-          {place}
-        </Text>
-        {context}
+        {where}
+        {stage?.tone === 'merged' ? <Stage stage={stage} /> : null}
         {plan === undefined ? null : <PlanChip {...plan} />}
         {step}
       </Group>
     );
   return (
     <Group gap={12} wrap="nowrap" className={classes['strip']}>
-      <Text size="xs" c="dimmed" truncate title={place} className={classes['place']}>
-        {place}
-      </Text>
-      <Tooltip label={`${agent} runs this session`}>
-        <Text size="xs" c="dimmed" component="span" tabIndex={0} className={classes['agent']}>
-          {agent}
-        </Text>
-      </Tooltip>
-      {context}
-      {plan === undefined ? null : <PlanChip {...plan} />}
-      {secondOpinion === undefined ? null : (
-        <Tooltip label="Ask another model to review this session">
-          <UnstyledButton
-            className={classes['toggle']}
-            aria-label="Second Opinion"
-            disabled={secondOpinion.pending}
-            onClick={secondOpinion.onOpen}
-          >
-            {secondOpinion.pending ? <Loader size={10} /> : <IconMessages size={12} stroke={1.5} />}
-            <span className={classes['label']}>Second Opinion</span>
-          </UnstyledButton>
-        </Tooltip>
-      )}
+      {where}
+      {stage === null ? null : <Stage stage={stage} />}
       {changes === null ? null : (
         <Tooltip label={`${changes.open ? 'Hide' : 'Show'} the changes · ⌘⇧D`}>
           <UnstyledButton
@@ -147,6 +138,7 @@ export function SessionStrip({
           </UnstyledButton>
         </Tooltip>
       )}
+      {step}
     </Group>
   );
 }

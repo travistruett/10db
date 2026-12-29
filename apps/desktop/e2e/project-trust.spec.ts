@@ -420,9 +420,9 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
 
   // The chat holds no card: its access card says the hooks are off, and Review Hooks opens the card.
   const docked = page.getByRole('region', { name: 'Waiting for your answer' });
-  const access = page.getByRole('button', { name: 'Full access' });
+  const access = page.getByRole('button', { name: 'Access: Sandboxed' });
   const review = page.getByRole('button', { name: 'Review Hooks' });
-  await access.hover();
+  await access.click();
   await expect(page.getByText('This repo’s hooks are off until you review them.')).toBeVisible();
   await expect(docked).toHaveCount(0);
   await expect(page.getByRole('radio', { name: /Allow All/ })).toHaveCount(0);
@@ -448,8 +448,8 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
 
   // The answer takes the line out of the chat's access card.
   await page.goto(`/sessions?chat=${chatId}`);
-  await access.hover();
-  await expect(page.getByText('Sandboxed', { exact: true })).toBeVisible();
+  await access.click();
+  await expect(page.getByRole('button', { name: 'Turn On Full Access' })).toBeVisible();
   await expect(review).toHaveCount(0);
 
   // This Project › Trust lists the approved hook with what it runs, and Remove takes the approval back.

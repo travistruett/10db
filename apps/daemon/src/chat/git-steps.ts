@@ -6,7 +6,7 @@ import type { Git, NetworkCall } from '../git';
 import { githubRepoOf, refusedForMovedHead, type Gh } from '../github';
 import { isTenDbBranch } from './git-names';
 
-// The git a chat changes, as the agent's tools and the title row's buttons both do it: one body each, so a commit
+// The git a chat changes, as the agent's tools and the strip's buttons both do it: one body each, so a commit
 // from either takes the same paths and refuses the same files. Whether the caller may change anything, and in which
 // folder, is the caller's to decide; these run where they are told.
 

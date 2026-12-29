@@ -110,9 +110,10 @@ import {
 import { AttachedChips } from './attached-chips';
 import { attachedFiles, useWaitingFiles } from './attached-files';
 import { changesTotals, withQuote } from './changes-files';
+import { ChatAccessControl } from './full-access';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
-import { sessionMeta } from './session-meta';
+import { sessionPlace } from './session-meta';
 import { SessionPage, SessionPages } from './session-pages';
 import { SessionStrip } from './session-strip';
 import type { SessionActions } from './session-menu';
@@ -237,8 +238,8 @@ export function ChatTab({
   const [uncopied, setUncopied] = useState<string | null>(null);
   const [lastCommand, setLastCommand] = useState<string | null>(null);
   const [modelRefusal, setModelRefusal] = useState<string | null>(null);
-  // A git step or Show Plan Tasks the daemon refused or that failed, until the builder dismisses it.
-  const [gitError, setGitError] = useState<string | null>(null);
+  // A git step, an access change or Show Plan Tasks the daemon refused or that failed, until the builder dismisses it.
+  const [refused, setRefused] = useState<string | null>(null);
   const models = useChatModels(chat.projectId);
   const folder = useProjectFolder(chat.projectId);
   const work = useChatWork(chat.id);
@@ -280,7 +281,7 @@ export function ChatTab({
           planChoice.set(chat.id, open);
         },
         onError: (error: unknown) => {
-          setGitError(
+          setRefused(
             `Couldn't switch Planning ${open ? 'on' : 'off'}: ${error instanceof Error ? error.message : String(error)}`,
           );
         },
@@ -299,7 +300,7 @@ export function ChatTab({
         planChoice.set(chat.id, true);
       },
       onError: (error: unknown) => {
-        setGitError(
+        setRefused(
           `Couldn't show the Plan: ${error instanceof Error ? error.message : String(error)}`,
         );
       },
@@ -692,40 +693,27 @@ export function ChatTab({
           post({ ...EMPTY_DRAFT, text }).then(
             () => undefined,
             (error: unknown) => {
-              setGitError(error instanceof Error ? error.message : String(error));
+              setRefused(error instanceof Error ? error.message : String(error));
             },
           )
         }
-        onError={setGitError}
+        onError={setRefused}
       />
     );
 
   // Under the composer, or under the line that stands in for it, so a sealed or removed session keeps it too.
   const strip = (
     <SessionStrip
-      place={sessionMeta({
+      place={sessionPlace({
         projectName: project?.name ?? '',
         place,
         movingTo,
         state: work.data,
+        checkoutBranch,
         terminalSince:
           takeover.data === undefined ? null : dayjs(takeover.data.since).format('HH:mm'),
         inTerminal,
       })}
-      agent={caps.label}
-      context={
-        <ContextRing
-          percent={conversation.contextPct}
-          makeup={conversation.contextMakeup}
-          agent={caps.label}
-          more={[
-            CONTEXT_TIP,
-            ...(conversation.costUsd === null
-              ? []
-              : [`$${conversation.costUsd.toFixed(2)} so far`]),
-          ]}
-        />
-      }
       changes={
         offersChanges || changesOpen
           ? {
@@ -738,10 +726,7 @@ export function ChatTab({
       {...(offersPlan
         ? { plan: { open: planOpen, onToggle: togglePlan, pending: showPlan.isPending } }
         : {})}
-      {...(canAskOpinion
-        ? { secondOpinion: { onOpen: askSecondOpinion, pending: openOpinion.isPending } }
-        : {})}
-      {...(listFirst ? { step: gitStep } : {})}
+      step={gitStep}
     />
   );
 
@@ -790,7 +775,6 @@ export function ChatTab({
       <SessionTitle
         chat={chat}
         conversation={conversation}
-        steps={listFirst ? null : gitStep}
         switcherFor={switcherFor}
         projectPath={project?.repoPath ?? null}
         actions={{
@@ -805,22 +789,6 @@ export function ChatTab({
         {...(onTerminalAsked === undefined ? {} : { onTerminalAsked })}
         onTerminalUncopied={setUncopied}
       />
-      {gitError === null ? null : (
-        <Alert
-          role="alert"
-          color="red"
-          mx="md"
-          mt="md"
-          py={6}
-          withCloseButton
-          closeButtonLabel="Dismiss"
-          onClose={() => {
-            setGitError(null);
-          }}
-        >
-          {gitError}
-        </Alert>
-      )}
       <ConversationLayout
         label="Conversation"
         header={
@@ -918,6 +886,21 @@ export function ChatTab({
                 {settledWords(shownSettled)}
               </Text>
             ) : null}
+            {refused === null ? null : (
+              <Alert
+                role="alert"
+                color="red"
+                mx="md"
+                py={6}
+                withCloseButton
+                closeButtonLabel="Dismiss"
+                onClose={() => {
+                  setRefused(null);
+                }}
+              >
+                {refused}
+              </Alert>
+            )}
             {conversation.state === 'sealed' ? (
               <>
                 <HandedOffLine chat={chat} />
@@ -956,7 +939,7 @@ export function ChatTab({
                 inputRef={input}
                 history={sentHistory(items)}
                 modelControl={
-                  <Group gap={4} wrap="nowrap">
+                  <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
                     {caps.modelSwitch === 'none' || offered.length === 0 ? (
                       named === null ? null : (
                         <Text size="xs" c="dimmed">
@@ -975,7 +958,25 @@ export function ChatTab({
                         onPick={changeModel}
                       />
                     )}
+                    <ChatAccessControl
+                      chat={chat}
+                      conversation={conversation}
+                      onFailed={setRefused}
+                    />
                   </Group>
+                }
+                reading={
+                  <ContextRing
+                    percent={conversation.contextPct}
+                    makeup={conversation.contextMakeup}
+                    agent={caps.label}
+                    more={[
+                      CONTEXT_TIP,
+                      ...(conversation.costUsd === null
+                        ? []
+                        : [`$${conversation.costUsd.toFixed(2)} so far`]),
+                    ]}
+                  />
                 }
                 {...(!offersPlan
                   ? {}

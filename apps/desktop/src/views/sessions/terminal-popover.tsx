@@ -1,9 +1,9 @@
 import { TerminalApp } from '@10db/contracts';
 import { Button, Group, List, Popover, Stack, Text } from '@mantine/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 
-// Sessions UI spec §10.1: Open in Terminal warns every time, in one short popover anchored to its button.
+// Sessions UI spec §10.1: Open in Terminal warns every time, in one short popover anchored to the menu it is in.
 
 const APP_NAMES: Readonly<Record<TerminalApp, string>> = {
   [TerminalApp.Terminal]: 'Terminal',
@@ -14,7 +14,7 @@ const APP_NAMES: Readonly<Record<TerminalApp, string>> = {
 export interface TerminalPopoverProps {
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** The button the popover hangs from. */
+  /** What the popover hangs from. */
   readonly children: ReactNode;
   readonly app: TerminalApp;
   /** The Mac the window shows when it is not this one: the command is run in a terminal there. */
@@ -49,11 +49,17 @@ export function TerminalPopover({
 }: TerminalPopoverProps) {
   const copy = app === TerminalApp.Copy;
   const confirm = useRef<HTMLButtonElement>(null);
-  // Enter confirms, so the warning costs one key: the button takes the focus once it can be pressed.
+  const titleId = useId();
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Enter confirms, so the warning costs one key: the button takes the focus once it can be pressed. When it can't,
+  // Cancel does, so Esc and Enter close it.
   const ready = refusal === null;
+  const refused = typeof refusal === 'string';
   useEffect(() => {
-    if (opened && ready) confirm.current?.focus();
-  }, [opened, ready]);
+    if (!opened) return;
+    if (ready) confirm.current?.focus();
+    else if (refused) cancel.current?.focus();
+  }, [opened, ready, refused]);
   return (
     <Popover
       opened={opened}
@@ -68,9 +74,10 @@ export function TerminalPopover({
       hideDetached={false}
     >
       <Popover.Target>{children}</Popover.Target>
-      <Popover.Dropdown aria-label={host === null ? 'Open in Terminal' : 'Copy Command'}>
+      {/* Its own title names it: Mantine would name it after the menu it hangs from. */}
+      <Popover.Dropdown aria-labelledby={titleId}>
         <Stack gap="xs">
-          <Text fw={600} size="sm">
+          <Text id={titleId} fw={600} size="sm">
             {host === null ? 'Open in Terminal' : 'Copy Command'}
           </Text>
           <Text size="sm">
@@ -100,7 +107,7 @@ export function TerminalPopover({
             </Text>
           )}
           <Group justify="flex-end" gap="xs">
-            <Button size="xs" variant="subtle" onClick={onClose}>
+            <Button ref={cancel} size="xs" variant="subtle" onClick={onClose}>
               Cancel
             </Button>
             <Button ref={confirm} size="xs" disabled={!ready} loading={pending} onClick={onConfirm}>

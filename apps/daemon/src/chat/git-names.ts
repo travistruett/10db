@@ -14,7 +14,7 @@ export function isTenDbBranch(name: string): boolean {
 }
 
 /**
- * Refuses when `folder` has one of 10db's own branches checked out. Every git step a chat or the title row runs
+ * Refuses when `folder` has one of 10db's own branches checked out. Every git step a chat or the strip runs
  * calls this before it starts and again under the repo lock before it writes, since the agent can switch its
  * folder's branch between the two. A detached HEAD is not 10db's: the steps that need a branch say so themselves.
  */
