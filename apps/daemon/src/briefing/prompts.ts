@@ -1457,7 +1457,10 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
     ].join(' ');
   }
   const [running, ending] = runtimeApp.pass
-    ? ["This pass's app is running", 'the pass runs it, and the builder watches it too']
+    ? [
+        'The app for the open pages is running',
+        'the UI Workbench runs it, and the builder watches it too',
+      ]
     : ["10db has started this copy's app", '10db stops it when you finish'];
   // A pass's copy is shared by its pages, so its browser never comes signed in.
   const signIn = runtimeApp.pass
@@ -1684,7 +1687,7 @@ export function passReviewPrompt(input: {
   readonly sinceLastReview: boolean;
 }): string {
   return [
-    `You are reviewing the pull request of a Workbench pass, "${input.passName}": pages the builder worked through with agents and signed off by eye.`,
+    `You are reviewing a pull request from the UI Workbench, "${input.passName}": pages the builder worked through with agents and signed off by eye.`,
     `Pages: ${input.pages.length > 0 ? input.pages.join('; ') : '(none named)'}.`,
     input.sinceLastReview
       ? 'This diff is only what changed since the last review of this pull request.'

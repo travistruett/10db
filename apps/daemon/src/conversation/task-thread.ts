@@ -74,14 +74,14 @@ export interface TaskThread {
  */
 export function refusedByPass(db: DbReader, task: TaskDto): void {
   const pass = passHoldingTask(db, getTask(db, task.id));
-  if (!pass) throw new ConflictError(`${task.title} is no longer in a UI Workbench pass`);
+  if (!pass) throw new ConflictError(`${task.title} is no longer open in the UI Workbench`);
   if (pass.state !== PassState.Open)
     throw new ConflictError(
-      `UI Workbench pass "${pass.name}" is ${pass.state.toLowerCase()}; its pages take no message`,
+      `"${pass.name}" is ${pass.state.toLowerCase()} in the UI Workbench; its pages take no message`,
     );
   const takeOut = lastTakeOut(db, task.id);
   if (takeOut?.passId === pass.id && takeOut.step < TakeOutStep.Done)
-    throw new ConflictError(`${task.title} is being taken out of its pass`);
+    throw new ConflictError(`${task.title} is being removed from the UI Workbench`);
 }
 
 export function createTaskThread(deps: {
@@ -107,8 +107,11 @@ export function createTaskThread(deps: {
       const pass = passHoldingTask(state.db, task);
       if (pass) refusedByPass(state.db, task);
       else if (reviewNoteIds.length > 0)
-        throw new ConflictError('This page is no longer in a UI Workbench pass.');
-      else if (redo) throw new ConflictError(`${task.title} is in no UI Workbench pass to redo`);
+        throw new ConflictError('This page is no longer open in the UI Workbench.');
+      else if (redo)
+        throw new ConflictError(
+          `${task.title} is not open in the UI Workbench, so there is nothing to redo`,
+        );
       const closed = new Map<ReviewLinkId, InboxItemId>();
       const feedback = (ctx: WriteContext, action: 'send' | 'restore') => {
         if (!pass || reviewNoteIds.length === 0) return;

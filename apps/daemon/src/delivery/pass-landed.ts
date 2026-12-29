@@ -40,8 +40,8 @@ export async function afterPassLanding(
       taskId: null,
       key: `pass-deps:${passId}`,
       tone: 'warning',
-      line: `UI Workbench pass "${pass.name}" changed ${project.name}'s dependencies`,
-      body: `The pass landed changes to ${deps.slice(0, 6).join(', ')}${deps.length > 6 ? ` and ${String(deps.length - 6)} more` : ''}. Your folder's installed packages do not match them yet: install them before you run ${project.name}.`,
+      line: `"${pass.name}" in the UI Workbench changed ${project.name}'s dependencies`,
+      body: `The landed work changed ${deps.slice(0, 6).join(', ')}${deps.length > 6 ? ` and ${String(deps.length - 6)} more` : ''}. Your folder's installed packages do not match them yet: install them before you run ${project.name}.`,
     });
   });
 }

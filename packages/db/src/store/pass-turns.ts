@@ -58,7 +58,8 @@ export function getPassTurn(db: DbReader, id: PassTurnId): PassTurnDto {
 function passOfTurn(db: DbReader, workstreamId: WorkstreamId): PassId {
   const { batchId } = getWorkstreamRow(db, workstreamId);
   const passId = batchId === null ? null : getBatch(db, batchId).passId;
-  if (passId == null) throw new ConflictError(`Workstream ${workstreamId} runs in no pass`);
+  if (passId == null)
+    throw new ConflictError(`Workstream ${workstreamId} is not open in the UI Workbench`);
   return passId;
 }
 

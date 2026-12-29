@@ -387,7 +387,7 @@ export interface MergedCommitInput {
 export class PassFolderOffBranchError extends Error {
   override readonly name = 'PassFolderOffBranchError';
   constructor(repo: string, branch: string, found: string | null) {
-    super(`${repo} is on ${found ?? 'a detached HEAD'}, not on the pass's branch ${branch}`);
+    super(`${repo} is on ${found ?? 'a detached HEAD'}, not on the Workbench branch ${branch}`);
   }
 }
 

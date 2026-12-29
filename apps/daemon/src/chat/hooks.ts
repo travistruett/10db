@@ -102,6 +102,7 @@ import {
   type FullAccessSettings,
   type SessionHandle,
   type ShapeToolRequest,
+  type ShapeVerdict,
   type ToolRequest,
 } from '../sessions';
 import {
@@ -1303,6 +1304,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         }
         return reads;
       };
+      // What the chat's rules say of one call, by its own judge: a native session's call outside auto mode
+      // has no classifier behind it.
+      const confine = (req: ShapeToolRequest): ShapeVerdict =>
+        full !== null || fullOwn
+          ? judgeFullAccessCall(chatCallOf(req), root, folder)
+          : judgeChatCall(
+              chatCallOf(req),
+              { ...access, judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady) },
+              folder,
+            );
       if (plan !== undefined && planRules !== null) {
         owed = owedPlanningRules(plan.systemPrompt(launch.agentModels, subagents, web));
         owedRules.set(conv.id, { sessionId: start.sessionId, ...planRules });
@@ -1428,7 +1439,18 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               ...(checks === undefined ? {} : { checks }),
             });
           },
-          // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
+          // A running call is moved to the background, for a message sent behind it, only where the agent could
+          // have started it there.
+          mayBackground: (req) => {
+            const asked =
+              typeof req.input === 'object' && req.input !== null
+                ? { ...req, input: { ...req.input, run_in_background: true } }
+                : req;
+            if (confine(asked).decision === 'deny') return false;
+            // As for a background start the agent asks for: what runs on can change things unseen.
+            if (req.toolName === 'Bash') backgrounded = true;
+            return true;
+          },
           preToolUse: (req) => {
             if (
               req.agentId === undefined &&
@@ -1437,7 +1459,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             )
               ownPushes.add(req.toolUseId);
             if (full !== null || fullOwn) {
-              const verdict = judgeFullAccessCall(chatCallOf(req), root, folder);
+              const verdict = confine(req);
               return readsNow()?.preToolUse(req, verdict) ?? verdict;
             }
             // The first command marks what the session runs, so the jobs its commands start can be told apart.
@@ -1452,14 +1474,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               !switches.web &&
               (req.toolName === 'WebFetch' || req.toolName === 'WebSearch')
                 ? ({ decision: 'deny', reason: WEB_SWITCH_OFF } as const)
-                : judgeChatCall(
-                    chatCallOf(req),
-                    {
-                      ...access,
-                      judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady),
-                    },
-                    folder,
-                  );
+                : confine(req);
             const settled = readsNow()?.preToolUse(req, verdict) ?? verdict;
             if (settled.decision !== 'deny') {
               if (couldChange(chatCallOf(req))) {

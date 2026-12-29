@@ -78,7 +78,8 @@ import { readServePackages } from './serve-inputs';
 /** The header's one notice about the app; a later one replaces it. */
 const NOTICE_ID = 'preview-server';
 /** The pass's notice while 10db restarts for an update; the app's start clears it once it answers. */
-const UPDATING = "10db is updating, which restarts the pass's app; it is back in about a minute.";
+const UPDATING =
+  "10db is updating, which restarts the Workbench copy's app; it is back in about a minute.";
 /** The output lines a stopped app's notice keeps. */
 const TAIL_LINES = 20;
 /** How many looks at a 500 make a served app a stack that needs its setup. */
@@ -487,7 +488,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         key: `preview-command-set:${project.id}`,
         tone: 'info',
         line: '10db set the preview command so each copy serves on its own port',
-        body: `${project.name}'s preview command now takes its port from PORT, so every pass's copy can serve its own app.\n${before}`,
+        body: `${project.name}'s preview command now takes its port from PORT, so every Workbench copy can serve its own app.\n${before}`,
       });
     });
   }
@@ -552,8 +553,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         taskId: null,
         key: `pass-no-app:${passId}`,
         tone: 'info',
-        line: `10db couldn't tell how to run ${project.name}'s app in a copy, so this pass has no preview or pictures`,
-        body: `${project.name} has an app address, but no preview command and no web package with a dev script, so 10db started no app in the pass's copy.`,
+        line: `10db couldn't tell how to run ${project.name}'s app in a copy, so the open pages have no preview or pictures`,
+        body: `${project.name} has an app address, but no preview command and no web package with a dev script, so 10db started no app in the Workbench copy.`,
       });
     });
   }
@@ -1045,7 +1046,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     return {
       up: false,
       why: AppStartWhy.Error,
-      problem: failed?.problem ?? 'The pass has no app to check',
+      problem: failed?.problem ?? 'The Workbench copy has no app to check',
       tail: failed?.tail ?? '',
     };
   }
@@ -1087,7 +1088,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       const folder = pass.copy.folder;
       const { copyId } = passCopyFacts(db, passId);
       if (folder === null || copyId === null)
-        return settle(stoppedAt('This pass has no copy to check.'));
+        return settle(stoppedAt('There is no Workbench copy to check.'));
       route = firstRoutedPage({ areas: passAreas(passId, project) });
       const sha = await deps.git.head(folder).catch(() => null);
       // A project with no app to show has nothing after the app to check.

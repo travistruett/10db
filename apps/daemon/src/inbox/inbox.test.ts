@@ -2704,7 +2704,7 @@ describe('permission broker in a pass', () => {
       inbox.answer(card().id, { choice: 'allow_once' });
       const result = await decision;
       expect(result).toMatchObject({ behavior: 'deny', by: '10db' });
-      expect(replayed(result)).toContain('a push of main stays refused in a pass');
+      expect(replayed(result)).toContain('a push of main stays refused in the UI Workbench');
       expect(git('rev-parse', 'origin/main')).not.toBe(git('rev-parse', 'HEAD'));
     } finally {
       remote.cleanup();

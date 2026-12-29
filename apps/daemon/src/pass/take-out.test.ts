@@ -164,7 +164,7 @@ describe('takeOut', () => {
         expectTakenOut(w, label);
         expect
           .soft(notices(w).at(-1), label)
-          .toBe('Taken out of the pass "Polish": its work is kept with the task (3 files).');
+          .toBe('Removed from "Polish": its changes wait on its Board task (3 files).');
 
         await joinPass(
           w.h.ctx,
@@ -337,7 +337,7 @@ describe('takeOut', () => {
         await expect(
           takeOut(takeOutDeps(w), { taskId: w.settings.id, within: TakeOutWithin.Alone }),
           label,
-        ).rejects.toThrow(/not on the pass's branch/);
+        ).rejects.toThrow(/not on the Workbench branch/);
         expect.soft(lastTakeOut(w.h.store.db, w.settings.id), label).toBeUndefined();
         expect.soft(getTask(w.h.store.db, w.settings.id).passId, label).toBe(w.opened.pass.id);
         expect
@@ -463,7 +463,7 @@ describe('takeOut', () => {
       WorkstreamState.Cancelled,
     );
     expect(notices(w).at(-1)).toBe(
-      "The page's files kept changing while it was being taken out, so it stays in the pass:\n" +
+      "The page's files kept changing while it was being removed, so it stays open:\n" +
         '- src/settings/page.tsx',
     );
 

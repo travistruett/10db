@@ -999,7 +999,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     // A pass's app may be served by the project's preview, with no command a copy starts one with.
     if (copyStartCommand(project) === null && (inPass === null || standing === null))
       return unplaced(NO_APP);
-    if (inPass !== null && standing === null) return unplaced("The pass's app is not up yet");
+    if (inPass !== null && standing === null)
+      return unplaced('The app for the open pages is not up yet');
     const existing = byKey.get(key);
     if (standing !== null) {
       const owner = batchOwner(target);
@@ -1165,7 +1166,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const run = (async (): Promise<Placed | Unplaced> => {
       switch (target.kind) {
         case AppTargetKind.Pass:
-          return unplaced("A pass's app is its pass's to run");
+          return unplaced('The app for the open pages is run by the UI Workbench');
         case AppTargetKind.Task:
           return await placeTask(target, key, signal, onPhase);
         case AppTargetKind.Scratch:

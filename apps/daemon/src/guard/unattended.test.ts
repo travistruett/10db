@@ -79,7 +79,7 @@ const TABLE: readonly Row[] = [
     O.Skip,
     O.Skip,
     null,
-    'A commit, push or merge waits for the builder in a pass; nobody is here to allow it.',
+    'A commit, push or merge waits for the builder in the UI Workbench; nobody is here to allow it.',
   ],
 ];
 

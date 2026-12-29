@@ -66,9 +66,7 @@ const builderMessages = (taskId: TaskDto['id']) =>
 describe('Add Page to a pass of one', () => {
   it('is refused, naming why, and joins nothing', async () => {
     w = await openWholeProjectWorld({ project: PROJECT });
-    await expect(join({ pages: ['billing'] })).rejects.toThrow(
-      /pass of one holds the whole project/,
-    );
+    await expect(join({ pages: ['billing'] })).rejects.toThrow(/The whole project is open already/);
     expect(w.h.store.db.select().from(schema.tasks).all()).toHaveLength(1);
   });
 });
@@ -147,7 +145,7 @@ describe('Add Page', () => {
 
     await expect(
       join({ pages: ['billing'], taskIds: [home.id] }, (input) => putBackKeptWork(w.deps, input)),
-    ).rejects.toThrow(/is on elsewhere, not the branch of pass "Polish"/);
+    ).rejects.toThrow(/is on elsewhere, not the branch of "Polish"/);
 
     expect(existsSync(inRepo(w.copy, 'src/home/page.tsx'))).toBe(false);
     expect(getTaskKeptWork(w.h.store.db, home.id)?.keptSha).toBe(kept);

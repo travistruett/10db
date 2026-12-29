@@ -79,7 +79,7 @@ export async function restoreCommitted(
   const task = getTask(db, row.taskId);
   if (passHoldingTask(db, task))
     throw new InvalidError(
-      `A page of a Workbench pass keeps its work at its own ref, so ${McpToolName.RestoreCommitted} cannot tell what it last committed. Ask the builder with ask_human to put the file back.`,
+      `A page open in the UI Workbench keeps its work at its own ref, so ${McpToolName.RestoreCommitted} cannot tell what it last committed. Ask the builder with ask_human to put the file back.`,
     );
   const project = getProject(db, row.projectId);
   const checkout = checkoutOf(db, row);

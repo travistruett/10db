@@ -456,7 +456,7 @@ function unattendedReason(kind: SkipKind, path: string | null): string {
     case SkipKind.EditorConfigWrite:
       return `${path ?? 'This path'} is editor config, which runs outside the sandbox when the builder opens the folder.`;
     case SkipKind.PassGit:
-      return 'A commit, push or merge waits for the builder in a pass; nobody is here to allow it.';
+      return 'A commit, push or merge waits for the builder in the UI Workbench; nobody is here to allow it.';
     case SkipKind.DefaultModeCard:
     case SkipKind.Classifier:
     case SkipKind.CantRunInLane:

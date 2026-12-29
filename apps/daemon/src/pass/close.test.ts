@@ -221,7 +221,7 @@ describe('Finish', () => {
         },
         takenOut: true,
         notice:
-          /^The gate failed in the pass's copy, after People: UI work was taken out, so the pass is open again without it:/,
+          /^The gate failed in the Workbench copy, after People: UI work was removed, so the pages are open again without it:/,
         fixes: true,
       },
     ];
@@ -262,7 +262,7 @@ describe('Finish', () => {
           {
             tone: 'warning',
             taskId: null,
-            line: 'The gate failed as UI Workbench pass "Polish" closed',
+            line: 'The gate failed while "Polish" was finishing in the UI Workbench',
           },
         ]);
       // Step 2 stands: Settings is signed off; nothing was pushed or fast-forwarded.

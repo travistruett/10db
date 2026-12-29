@@ -166,7 +166,7 @@ function settleTurn(
     const row = getWorkstreamRow(ctx.tx, id);
     const task = getTask(ctx.tx, row.taskId);
     const pass = passHoldingTask(ctx.tx, task);
-    if (!pass) throw new ConflictError(`${task.title} is in no open pass`);
+    if (!pass) throw new ConflictError(`${task.title} is not open in the UI Workbench`);
     switch (ending) {
       case PassTurnEnding.Ready: {
         if (kept === null) throw new ConflictError(`Turn ${String(turn.seq)} has no kept work`);

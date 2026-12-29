@@ -29,7 +29,7 @@ export function markTaskDoneByPullRequest(ctx: WriteContext, id: TaskId, prUrl: 
     );
   if (task.passId != null)
     throw new ConflictError(
-      `Task ${task.title} is a page of a Workbench pass; take it out of the pass first`,
+      `Task ${task.title} is open in the UI Workbench; remove it there first`,
     );
   // A parked card sits in its own column whatever its status.
   ctx.tx

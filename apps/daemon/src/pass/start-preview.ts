@@ -55,7 +55,7 @@ function rowRefusal(db: DbReader, project: ProjectDto): PassStartDto['refusal'] 
   if (open)
     return {
       code: PassStartRefusal.PassOpen,
-      message: `Pass "${open.name}" is still ${open.state.toLowerCase()} in ${project.name}`,
+      message: `"${open.name}" is still ${open.state.toLowerCase()} in the UI Workbench for ${project.name}`,
     };
   return null;
 }

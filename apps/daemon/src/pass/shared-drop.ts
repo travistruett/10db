@@ -119,7 +119,7 @@ export async function dropShared(
     // A hold that changed nothing has no change to drop.
     if (listHolds(db, pass.id).some((h) => h.seq === input.seq && h.closedAt !== null))
       return { seq: input.seq, dropSeq: null, paths: [], left: [], refused: null };
-    throw new ConflictError(`Pass "${pass.name}" has no shared change ${String(input.seq)}`);
+    throw new ConflictError(`"${pass.name}" has no shared change ${String(input.seq)}`);
   }
   const done = (patch: Partial<DropDone>): DropDone => ({
     seq: change.seq,

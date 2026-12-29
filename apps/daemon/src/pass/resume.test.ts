@@ -183,7 +183,7 @@ describe('resumePassWork', () => {
     });
     await w.h.jobs.idle();
     expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('elsewhere');
-    expect(folderCards(w)[0]?.body).toContain("the pass's branch is gone");
+    expect(folderCards(w)[0]?.body).toContain('the Workbench branch is gone');
 
     w.git$('branch', w.branch, w.opened.pass.startSha);
     w.h.state.write((ctx) => {

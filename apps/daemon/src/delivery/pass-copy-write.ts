@@ -33,8 +33,8 @@ function failedCopyCard(pass: PassDto): Card {
   const step = failedStep === null ? 'a step' : `the ${STEP_LABELS[failedStep]} step`;
   const output = tail === null || tail.trim() === '' ? '' : `\n\nWhat it printed:\n${tail}`;
   return {
-    title: `A pass's copy stopped at ${step}`,
-    body: `${problem ?? 'It stopped.'} Press Try Again on the pass once it is fixed.${output}`,
+    title: `The Workbench copy stopped at ${step}`,
+    body: `${problem ?? 'It stopped.'} Press Try Again in the UI Workbench once it is fixed.${output}`,
     foldKey: failedCopyFoldKey(pass.id),
     refresh: true,
     detail: { batchId: pass.batchId },
@@ -43,13 +43,15 @@ function failedCopyCard(pass: PassDto): Card {
     closesWhen: { by: 'withdrawn', when: 'the copy moves on from failed, or goes' },
     decision: decidedByBuilder(BuilderOwns.YourHands),
     brief: {
-      happened: clip(`The pass's copy stopped at ${step}, so its app and pictures are not ready.`),
+      happened: clip(
+        `The Workbench copy stopped at ${step}, so its app and pictures are not ready.`,
+      ),
       yours:
         failedStep === PassCopyStep.PutBack
           ? 'Your saved edits are still kept. Try Again restores them in this copy before page work starts.'
           : 'The step runs a command from your project, so the fix is in your repository or its Settings, which only you can change.',
       did: [clip(problem ?? `Ran ${step} in the copy, and it stopped.`)],
-      ifLeft: 'Stays here, and the pass stays without a running copy until you press Try Again.',
+      ifLeft: 'Stays here, and the pages have no running copy until you press Try Again.',
     },
   };
 }

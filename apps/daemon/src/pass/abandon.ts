@@ -198,7 +198,7 @@ export async function moveBackWhenHeld(
       taskId: null,
       key: `pass-abandon:${pass.id}`,
       tone: 'info',
-      line: `UI Workbench pass "${pass.name}" was abandoned`,
+      line: `The pages of "${pass.name}" were discarded`,
       body,
     });
   });

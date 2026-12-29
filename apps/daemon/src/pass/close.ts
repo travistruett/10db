@@ -145,7 +145,7 @@ async function folderBack(deps: CloseDeps, passId: PassId, signal: AbortSignal):
 export class CloseStoppedError extends DomainError {
   override readonly name = 'CloseStoppedError';
   constructor(passId: PassId) {
-    super('conflict', `Pass ${passId} is no longer closing`);
+    super('conflict', `${passId} is no longer closing`);
   }
 }
 
@@ -206,7 +206,7 @@ function startPageFixes(
     const message = insertBuilderMessage(ctx, page.taskId, {
       // Its lines are what the page's own code printed, so they never read as the builder's.
       body: fromTenDb(
-        `The gate failed on this page's files as the pass closed. Fix what it reports; Close Pass runs the gate again.\n\n${tail}`,
+        `The gate failed on this page's files as the pages were being finished. Fix what it reports; finishing again runs the gate again.\n\n${tail}`,
       ),
       files: [],
     });
@@ -241,12 +241,12 @@ async function failGate(
   const one = takenOut.length === 1;
   const inCopy =
     takenOut.length === 0
-      ? "in the pass's copy, so the pass is open again"
-      : `in the pass's copy, after ${takenOut.join(', ')} ${one ? 'was' : 'were'} taken out, so the pass is open again without ${one ? 'it' : 'them'}`;
+      ? 'in the Workbench copy, so the pages are open again'
+      : `in the Workbench copy, after ${takenOut.join(', ')} ${one ? 'was' : 'were'} removed, so the pages are open again without ${one ? 'it' : 'them'}`;
   const place =
     where === 'scratch'
-      ? 'in a scratch worktree of the tip, before any page was taken out, so the pass is open again as it was'
-      : `${inCopy}${takenOut.length === 0 ? '' : `; ${one ? 'its' : 'their'} work is kept with ${one ? 'its task' : 'their tasks'}`}`;
+      ? 'in a scratch worktree of the tip, before any page was removed, so the pages are open again as they were'
+      : `${inCopy}${takenOut.length === 0 ? '' : `; ${one ? 'its changes wait on its Board task' : 'their changes wait on their Board tasks'}`}`;
   deps.state.write((ctx) => {
     reopenClosing(ctx, pass, () => {
       const fixing = startPageFixes(ctx, tasks, ran.tail);
@@ -269,7 +269,7 @@ async function failGate(
         taskId: null,
         key: gateFailedKey(pass.id),
         tone: 'warning',
-        line: `The gate failed as UI Workbench pass "${pass.name}" closed`,
+        line: `The gate failed while "${pass.name}" was finishing in the UI Workbench`,
         body: `The gate ran ${place}.${named}${fixes} Its log: ${ran.logPath}. Finish runs it again.`,
       });
     });
@@ -321,7 +321,7 @@ export async function closeSteps(
   };
   let pass = closing();
   const plan = getPassProgress(db, passId).closePlan;
-  if (plan === null) throw new ConflictError(`Pass "${pass.name}" is closing with no plan`);
+  if (plan === null) throw new ConflictError(`"${pass.name}" is closing with no plan`);
   const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const tip = (): Promise<string> => deps.git.commitAt(repo, branch);
@@ -333,7 +333,7 @@ export async function closeSteps(
   const lands = await landsAtClose(deps, pass);
   if (lands && passCopyFacts(db, passId).copyId === null)
     throw new ConflictError(
-      `Pass "${pass.name}" was opened before passes had their own copy, so it cannot close here: Discard it (its committed pages stay on its branch) and start a new pass`,
+      `"${pass.name}" was opened before the Workbench had its own copy, so it cannot finish here: discard it (its committed pages stay on its branch) and open the pages again`,
     );
   const landing: LandingDeps = deps;
   const gateOnTip = async (): Promise<'passed' | 'reopened'> => {
@@ -456,7 +456,7 @@ export async function closeSteps(
           setPassNotice(ctx, passId, {
             id: PR_READY_NOTICE,
             kind: PassNoticeKind.PrNotOpened,
-            text: `The pass's branch is pushed, but its pull request could not be made ready for review: ${errorText(error)}. Open or mark it on GitHub.`,
+            text: `The Workbench branch is pushed, but its pull request could not be made ready for review: ${errorText(error)}. Open or mark it on GitHub.`,
             sendable: false,
             cardId: null,
             at: ctx.now,
@@ -697,30 +697,30 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
       }
       if (pass.state !== PassState.Open)
         throw new ConflictError(
-          `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open pass is closed`,
+          `"${pass.name}" is ${pass.state.toLowerCase()}: only open pages can be finished`,
         );
       // A pass opened before passes had a copy lives in Your folder; where its close would land in that same
       // folder it has no place to land from, so only Discard is offered, before any job is queued.
       if (passCopyFacts(db, passId).copyId === null && (await landsAtClose(deps, pass)))
         throw new ConflictError(
-          `Pass "${pass.name}" was opened before passes had their own copy, so it cannot close here. Discard it (its committed pages stay on its branch) and start a new pass`,
+          `"${pass.name}" was opened before the Workbench had its own copy, so it cannot finish here. Discard it (its committed pages stay on its branch) and open the pages again`,
         );
       // A copy that never reached `ready` holds no commit and no pull request: only Discard is offered.
       if (pass.copy.state !== PassCopyState.Gone && !passCopyFacts(db, passId).everReady)
         throw new ConflictError(
-          `Pass "${pass.name}" has nothing to close yet: its copy is not ready. Discard it instead`,
+          `"${pass.name}" has nothing to finish yet: its copy is not ready. Discard it instead`,
         );
       if (mergedWhileOpen(db, passId)) {
         closeMerged(passId);
         throw new ConflictError(
-          `The pull request of pass "${pass.name}" has merged: 10db closes the pass by itself, carrying its unfinished pages over`,
+          `The pull request of "${pass.name}" has merged: 10db finishes it by itself, carrying its unfinished pages over`,
         );
       }
       const copy = passCheckout(db, pass);
       const on = await deps.git.currentBranch(copy);
       if (on !== passBranch(db, pass))
         throw new ConflictError(
-          `${copy === getProject(db, pass.projectId).repoPath ? 'Your folder' : "The pass's copy"} is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
+          `${copy === getProject(db, pass.projectId).repoPath ? 'Your folder' : 'The Workbench copy'} is on ${on ?? 'a detached HEAD'}, not the Workbench branch: switch back before finishing`,
         );
       checkCloseRequest(await closePreview(deps, passId), request, closePages(db, passId));
       // D25: the agents stop only now, and the close goes on only on the lists they leave.
@@ -743,7 +743,7 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
       const pass = getPass(db, passId);
       if (pass.state !== PassState.Closing)
         throw new ConflictError(
-          `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only a closing pass's close goes on`,
+          `"${pass.name}" is ${pass.state.toLowerCase()}: only finishing that stopped can continue`,
         );
       run(passId);
       return { outcome: 'closing', pass };
@@ -788,10 +788,10 @@ function stoppedWhile(step: number, where: CloseGateWhere): string {
     return 'running the gate in a separate copy';
   if (step < CloseStep.TakenOut) return 'taking out pages';
   if (step < CloseStep.FolderGated && where === 'copy')
-    return "running the gate in the pass's copy";
-  if (step < CloseStep.Pushed) return "pushing the pass's branch";
-  if (step < CloseStep.FastForwarded) return "landing the pass's work in Your folder";
-  return 'closing the pass';
+    return 'running the gate in the Workbench copy';
+  if (step < CloseStep.Pushed) return 'pushing the Workbench branch';
+  if (step < CloseStep.FastForwarded) return 'landing the Workbench changes in Your folder';
+  return 'finishing up';
 }
 
 /**

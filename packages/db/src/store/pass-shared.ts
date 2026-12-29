@@ -380,7 +380,7 @@ export function markLanded(
   if (landed === undefined) throw new NotFoundError('pass', input.passId);
   if (input.seq < landed)
     throw new ConflictError(
-      `Pass "${pass.name}" has landed its shared changes up to ${String(landed)}, past ${String(input.seq)}`,
+      `"${pass.name}" has landed its shared changes up to ${String(landed)}, past ${String(input.seq)}`,
     );
   if (input.landedSha !== null)
     ctx.tx

@@ -49,7 +49,8 @@ function checkBody(check: PassCheck): string {
 const SIGN_OFF_OPTIONS: readonly InboxOption[] = [
   {
     label: PASS_SIGN_OFF_CHOICE,
-    description: "Commits the page's changes to the pass. Nothing ships until the pass closes.",
+    description:
+      "Commits the page's changes to the Workbench branch. Nothing ships until you finish.",
   },
 ];
 

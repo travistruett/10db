@@ -248,6 +248,11 @@ export interface AgentSessionCore {
    * Its answer replaces the guard's; one that throws denies. Absent, the guard's answer stands.
    */
   readonly judgeCall?: (req: JudgedCallRequest) => Promise<GuardVerdict>;
+  /**
+   * Whether a running command or subagent may be moved to the background, so a message sent behind it is
+   * read; asked right before the move. Absent, a lane's may and any other session's may not. Claude only.
+   */
+  readonly mayBackground?: (req: ShapeToolRequest) => boolean;
   /** Called for questions and for tool calls no allow rule covers. */
   canUseTool(req: ToolRequest): Promise<ToolDecision>;
   /** Runs after a call has returned, with its result: how the daemon measures what a Read added. */
@@ -607,6 +612,8 @@ export type SessionEvent =
         readonly kind?: string;
         /** A subagent's type, such as `general-purpose` or a custom agent's name. */
         readonly agent?: string;
+        /** 10db moved it there so a message was read; the turn had been waiting for it. */
+        readonly moved?: true;
       }[];
     }
   | {

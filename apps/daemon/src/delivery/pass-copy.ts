@@ -68,7 +68,7 @@ export class PassCopyMissingError extends Error {
   override readonly name = 'PassCopyMissingError';
   constructor(passId: PassId) {
     super(
-      `The copy of pass ${passId} has no folder, so nothing runs for it in Your folder instead.`,
+      `The Workbench copy of ${passId} has no folder, so nothing runs for it in Your folder instead.`,
     );
   }
 }
@@ -97,7 +97,7 @@ export function passCheckout(db: DbReader, pass: Pick<PassDto, 'batchId'>): stri
 export function refuseBeforeReady(db: DbReader, pass: Pick<PassDto, 'id' | 'name'>): void {
   const facts = passCopyFacts(db, pass.id);
   if (facts.copyId !== null && !facts.everReady)
-    throw new ConflictError(`Pass "${pass.name}" has no copy ready yet; discard it instead`);
+    throw new ConflictError(`"${pass.name}" has no copy ready yet; discard it instead`);
 }
 
 export type PassCopyCut =
@@ -133,7 +133,7 @@ export async function cutPassCopy(
   const path = batch.worktreePath;
   const branch = batch.branch;
   if (path === null || branch === null)
-    throw new InvalidError(`Pass "${pass.name}" has no folder or branch to cut its copy on`);
+    throw new InvalidError(`"${pass.name}" has no folder or branch to cut its copy on`);
   const facts = passCopyFacts(db, passId);
   const pinned = facts.teardownCommand !== null;
   const made: WorktreeMade = { worktree: false, branch: false, teardownRef: false, base: null };
@@ -323,7 +323,7 @@ function inCutQueue<T>(
 function passAppIdentity(db: DbReader, passId: PassId) {
   const pass = getPass(db, passId);
   const copyId = passCopyFacts(db, passId).copyId;
-  if (copyId === null) throw new InvalidError(`Pass "${pass.name}" has no copy to configure`);
+  if (copyId === null) throw new InvalidError(`"${pass.name}" has no copy to configure`);
   return {
     version: 1 as const,
     passId,
@@ -878,14 +878,14 @@ export function retryPassCopy(
   answer?: AppAnswer,
 ): void {
   const pass = getPass(ctx.state.db, passId);
-  if (pass.state !== PassState.Open) throw new ConflictError("This pass's copy is not open");
+  if (pass.state !== PassState.Open) throw new ConflictError('The Workbench copy is not open');
   const { state, wait, verdict } = pass.copy;
   // A start waiting for memory is answered: the run that waits ends and goes on with the answer.
   if (runs.active(passId) && wait?.kind === PassCopyWaitKind.Memory && answer !== undefined) {
     runs.answer(passId, answer);
     return;
   }
-  if (runs.active(passId)) throw new ConflictError("This pass's copy is being checked");
+  if (runs.active(passId)) throw new ConflictError('The Workbench copy is being checked');
   const unsafeConfiguration = (() => {
     try {
       return (
@@ -938,9 +938,9 @@ export function retryPassCopy(
   }
   const waiting = state === PassCopyState.NeedsLocalhost;
   if (state !== PassCopyState.Failed && !waiting)
-    throw new ConflictError("This pass's copy is not waiting for Try Again");
+    throw new ConflictError('The Workbench copy is not waiting for Try Again');
   if (waiting && !getProject(ctx.state.db, pass.projectId).sandboxLoopback)
-    throw new ConflictError("Allow localhost is still off for this pass's project");
+    throw new ConflictError('Allow localhost is still off for this project');
   // The 10db.json setup action runs as the app's start does, so a copy that failed at it starts there
   // again; so does one that failed at a setup session of an earlier release, whose app now waits on
   // Work It Out instead.

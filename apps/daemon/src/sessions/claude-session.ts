@@ -51,6 +51,7 @@ import {
   type ConnectorDirectory,
 } from './claude-connectors';
 import { createClaudeStreamState } from './claude-stream';
+import { createMidTurnMessages } from './claude-mid-turn';
 import { createClaudeToolCalls, type ClaudeDenial } from './claude-tool-calls';
 import { judgeDenial } from './judge-denial';
 import {
@@ -843,7 +844,20 @@ function startSession(
     read: (cwd, path) => readCheckoutText(spec.cwd, resolve(cwd, path)),
     cwd: spec.cwd,
   });
+  // A message sent behind a long command or a subagent: the call is moved to the background so it is read.
+  const midTurn = createMidTurnMessages({
+    clock,
+    background: (toolUseId) => q.backgroundTasks(toolUseId),
+    mayMove: (request) => spec.mayBackground?.(request) ?? session.profile === 'lane',
+    moving: (toolUseId, moved) => {
+      toolCalls.backgrounded(toolUseId, moved);
+    },
+    failed: (error) => {
+      log.warn({ err: String(error) }, 'claude session could not move a call to the background');
+    },
+  });
   const beforeCall = (hookInput: PreToolUseHookInput): void => {
+    midTurn.calling(hookInput);
     for (const event of toolCalls.capture(
       hookInput.tool_use_id,
       hookInput.tool_name,
@@ -913,6 +927,7 @@ function startSession(
     if (ended) return;
     ended = true;
     toolCalls.clear();
+    midTurn.stop();
     resolvePreflight(false);
     resolveVerified(false);
     input.end();
@@ -1349,6 +1364,7 @@ function startSession(
       ),
     );
     promptSent = true;
+    midTurn.sent(false);
     spec.onStartStep?.(StartStep.Prompt);
     resolvePreflight(true);
   };
@@ -1445,6 +1461,7 @@ function startSession(
     try {
       for await (const msg of q) {
         if (failure) continue;
+        midTurn.heard(msg);
         if (msg.type === 'assistant') {
           const firstReply = !repliedYet;
           repliedYet = true;
@@ -1535,6 +1552,13 @@ function startSession(
             emit(
               event.resetsAt || !rules.fillsResetsAt ? event : { ...event, resetsAt: lastResetsAt },
             );
+          } else if (event.type === 'background_tasks') {
+            emit({
+              ...event,
+              tasks: event.tasks.map((task) =>
+                midTurn.movedTask(task.id) ? { ...task, moved: true as const } : task,
+              ),
+            });
           } else {
             emit(event);
           }
@@ -1571,27 +1595,36 @@ function startSession(
   };
   void pump();
 
+  const push = (text: string, images: readonly ShapeImage[], uuid: string | undefined): void => {
+    input.push(userMessage(text, 'next', images, uuid));
+    // Only a message somebody sent carries a uuid; 10db's own nudges wait for the turn's next round.
+    midTurn.sent(uuid !== undefined);
+  };
+
   return {
     events,
     send(text, images = [], uuid) {
       if (halted()) return;
       // Never ahead of the prompt: a message sent during the preflight waits for it, and is dropped if it fails.
       if (promptSent) {
-        input.push(userMessage(text, 'next', images, uuid));
+        push(text, images, uuid);
         return;
       }
       unsent.push({ text, images, uuid });
       void preflightOk.then((ok) => {
-        if (ok && !halted()) input.push(userMessage(text, 'next', images, uuid));
+        if (ok && !halted()) push(text, images, uuid);
       });
     },
     async interrupt() {
       if (halted() || (!rules.interruptsBeforePrompt && !promptSent)) return null;
+      // The turn ends now, so nothing is moved to the background for it.
+      midTurn.interrupted();
       return interruptReceipt(await settleWithin(clock, q.interrupt(), graceMs));
     },
     async stop() {
       if (ended) return;
       stopRequested = true;
+      midTurn.stop();
       // A stop wants no retry or refusal: release the event pump if it waits for the account check.
       settleAccountStep();
       input.end();

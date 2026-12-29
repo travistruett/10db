@@ -97,7 +97,7 @@ export interface PassTaskPlace {
 /** The pass's branch, which its batch names from the pass's opening on. */
 export function passBranch(db: DbReader, pass: PassDto): string {
   const { branch } = getBatch(db, pass.batchId);
-  if (branch === null) throw new ConflictError(`Pass "${pass.name}" has no branch`);
+  if (branch === null) throw new ConflictError(`"${pass.name}" has no Workbench branch`);
   return branch;
 }
 
@@ -105,7 +105,7 @@ export function passBranch(db: DbReader, pass: PassDto): string {
 export function passTaskPlace(db: DbReader, taskId: TaskId): PassTaskPlace {
   const task = getTask(db, taskId);
   const pass = passHoldingTask(db, task);
-  if (!pass) throw new ConflictError(`${task.title} is in no open pass`);
+  if (!pass) throw new ConflictError(`${task.title} is not open in the UI Workbench`);
   const project = getProject(db, pass.projectId);
   return {
     pass,

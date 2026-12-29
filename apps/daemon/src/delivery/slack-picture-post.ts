@@ -414,9 +414,9 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       ...whoSettles(error),
       urgency: Urgency.Low,
       closesWhen: { by: 'withdrawn', when: 'the post lands (slack-picture-post)' },
-      title: "A pass's pictures did not reach Slack",
+      title: 'The Workbench pictures did not reach Slack',
       detail: { batchId: pass.batchId },
-      body: `The pull request is open and unaffected. Slack's reason: ${reasonOf(error)}. 10db tries again at the pass's next push to the pull request.`,
+      body: `The pull request is open and unaffected. Slack's reason: ${reasonOf(error)}. 10db tries again at the next push to the pull request.`,
       foldKey: foldKeyOf(passId),
       refresh: true,
     });

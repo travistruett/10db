@@ -145,13 +145,13 @@ export function passPagesProblem(
     areas.some((a) => a.name === name && a.role === AreaRole.Page);
   for (const task of tasks)
     if (!task.areas.some(isPage))
-      return `${task.title} names no page area; a task in a pass works on at least one page`;
+      return `${task.title} names no page area; a task open in the UI Workbench works on at least one page`;
   for (const [n, first] of tasks.entries()) {
     for (const second of tasks.slice(n + 1)) {
       const held = passHeldAreas(areas, second);
       const same = passHeldAreas(areas, first).find((name) => held.includes(name));
       if (same !== undefined)
-        return `"${first.title}" and "${second.title}" both hold ${same}; a file belongs to one task in a pass`;
+        return `"${first.title}" and "${second.title}" both hold ${same}; a file belongs to one task open in the UI Workbench`;
       const heldOf = (task: PassTask) => {
         const names = passHeldAreas(areas, task);
         return areas.filter((a) => names.includes(a.name));
