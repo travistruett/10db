@@ -206,6 +206,9 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               place: row.chat.work?.place ?? null,
               pullRequest: mine === null ? null : mine.merged ? 'merged' : 'open',
               planWaiting: row.chat.planWaiting,
+              subagents: row.chat.conversation.backgroundTasks.filter(
+                (task) => task.kind === 'agent',
+              ).length,
             },
             info.detail,
           ),

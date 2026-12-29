@@ -89,6 +89,7 @@ import {
   mergeHooks,
   preToolUseHook,
   settingsRecheckHooks,
+  subagentReportHooks,
   type HookCall,
   type HookCalls,
   type SettingsSource,
@@ -435,6 +436,7 @@ function exploreQueryOptions(
     readonly onDenied: (toolUseId: string, denial: ClaudeDenial) => void;
     /** A Full access session's settings files are read again after a tool changed one. */
     readonly recheckSettings: (what: string) => HookJSONOutput;
+    readonly onSubagentReport: (agentId: string, text: string) => void;
   },
 ): Options {
   const { spawn, gate } = deps;
@@ -510,6 +512,7 @@ function exploreQueryOptions(
         // A tool or a background command can rewrite a settings file this session loads mid-session.
         full === undefined ? {} : settingsRecheckHooks(deps.recheckSettings, FULL_ACCESS_SOURCES),
       ),
+      ...subagentReportHooks(deps.onSubagentReport),
     },
     abortController: deps.abortController,
     ...(spawn === undefined
@@ -866,6 +869,10 @@ function startSession(
     ))
       emit(event);
   };
+  // Claude Code names a subagent's run by its agent id.
+  const onSubagentReport = (agentId: string, report: string): void => {
+    for (const event of toolCalls.run({ taskId: agentId, report })) emit(event);
+  };
   const abortController = new AbortController();
   const totals = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0 };
   let account: AccountInfo | undefined;
@@ -925,6 +932,7 @@ function startSession(
   };
   const end = (reason: SessionEndReason, message: string | null, transientStart = false): void => {
     if (ended) return;
+    for (const event of toolCalls.stopRuns()) emit(event);
     ended = true;
     toolCalls.clear();
     midTurn.stop();
@@ -1033,6 +1041,7 @@ function startSession(
             beforeCall,
             onDenied,
             recheckSettings,
+            onSubagentReport,
           }),
   });
 
@@ -1617,9 +1626,15 @@ function startSession(
     },
     async interrupt() {
       if (halted() || (!rules.interruptsBeforePrompt && !promptSent)) return null;
+      // Read before it goes out: the report of what it ended may come before it settles.
+      toolCalls.interrupting();
       // The turn ends now, so nothing is moved to the background for it.
       midTurn.interrupted();
       return interruptReceipt(await settleWithin(clock, q.interrupt(), graceMs));
+    },
+    async stopTask(taskId) {
+      if (halted()) return;
+      await settleWithin(clock, q.stopTask(taskId), graceMs);
     },
     async stop() {
       if (ended) return;
@@ -1782,6 +1797,9 @@ export function startClaudeSession(
     },
     // Between two starts no turn runs, so there is nothing to interrupt.
     interrupt: () => (closedStart() || !current ? Promise.resolve(null) : current.interrupt()),
+    // Between two starts nothing runs, so there is no run to stop.
+    stopTask: (taskId) =>
+      closedStart() ? Promise.resolve() : (current?.stopTask?.(taskId) ?? Promise.resolve()),
     async stop() {
       stopRequested = true;
       wake();

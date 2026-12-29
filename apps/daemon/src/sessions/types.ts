@@ -480,6 +480,11 @@ export type SessionEvent =
       readonly call: ToolCallView;
       readonly appended?: string;
       /**
+       * News of a call that may have returned long ago, in a turn since ended: a subagent's run. It
+       * is stored over the call's item, and is no output of the running turn.
+       */
+      readonly later?: boolean;
+      /**
        * A call shown while its input still streams, or ended before its use came: the runner records
        * it but never counts it as the call's first sighting.
        */
@@ -668,6 +673,11 @@ export interface SessionHandle {
   ): void;
   /** Interrupts the turn that is running; the session stays open for the next message. */
   interrupt(): Promise<InterruptReceipt>;
+  /**
+   * Stops one running subagent, named by its run's task id, and nothing else; its end comes as events.
+   * Absent where the agent can't stop one.
+   */
+  stopTask?(taskId: string): Promise<void>;
   /** Ends the session cleanly; resolves once `ended` has been emitted. */
   stop(): Promise<void>;
   /**

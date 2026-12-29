@@ -142,8 +142,12 @@ export function createLiveBuffers(deps: {
       };
       buffers.set(view.id, buffer);
       // A running call whose title or kind changed is sent again: its input streamed in and named its target.
+      // So is a subagent's whose run changed.
       const statusChanged =
         known?.view.status !== view.status ||
+        (known.view.kind === 'subagent' &&
+          view.kind === 'subagent' &&
+          known.view.run !== view.run) ||
         known.view.kind !== view.kind ||
         known.view.title !== view.title ||
         // The call's real view replaces a provisional one: its input, which the provisional lacked, is sent.

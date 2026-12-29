@@ -311,7 +311,8 @@ const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.
 
 /**
  * A session's report of its background jobs or its slash commands: it changes the conversation's own state
- * and nothing stored, so no items, chats or streams are read again for it.
+ * and nothing stored, so no items or streams are read again for it. The chats are read again for background
+ * jobs alone, which a session's row shows when a subagent outlives its turn.
  */
 function isStateReport(event: DaemonEvent): boolean {
   return (
@@ -331,7 +332,7 @@ export function exactInvalidationsFor(event: DaemonEvent): readonly QueryKey[] {
 }
 
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
-  if (isStateReport(event)) return [];
+  if (isStateReport(event)) return event.data['backgroundTasks'] === true ? [chatKeys.all] : [];
   // Evaluation progress and icon changes also use project.changed. Neither affects a setup scan.
   const changedProject =
     event.type === 'commit.recorded'
