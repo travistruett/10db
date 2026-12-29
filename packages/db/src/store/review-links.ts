@@ -545,7 +545,7 @@ export function changeMessageNotes(
   return [...new Set(changed.map((n) => n.linkId))].map((id) => {
     const link = getReviewLink(w.tx, id);
     if (link === null || link.passId !== page.passId || link.taskId !== page.taskId)
-      throw new ConflictError('These notes belong to a different Workbench page or pass.');
+      throw new ConflictError('These notes belong to a different Workbench page.');
     emitChanged(w, id, link.projectId);
     return link;
   });

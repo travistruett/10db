@@ -109,7 +109,7 @@ function usualReadyMs(recent: unknown): number | null {
 export class PassCopyRowError extends Error {
   override readonly name = 'PassCopyRowError';
   constructor(passId: PassId, detail: string) {
-    super(`The copy facts of pass ${passId} are unreadable (${detail}).`);
+    super(`The Workbench copy facts of ${passId} are unreadable (${detail}).`);
   }
 }
 
@@ -287,10 +287,16 @@ export function insertPass(
     if (task.projectId !== input.projectId)
       throw new ConflictError(`Task ${task.title} belongs to another project`);
     const holding = passHoldingTask(ctx.tx, task);
-    if (holding) throw new ConflictError(`Task ${task.title} is already in pass "${holding.name}"`);
+    if (holding)
+      throw new ConflictError(
+        `Task ${task.title} is already open in the UI Workbench under "${holding.name}"`,
+      );
   }
   const open = findOpenPass(ctx.tx, input.projectId);
-  if (open) throw new ConflictError(`Pass "${open.name}" is still ${open.state.toLowerCase()}`);
+  if (open)
+    throw new ConflictError(
+      `"${open.name}" is still ${open.state.toLowerCase()} in the UI Workbench`,
+    );
   ctx.tx
     .insert(schema.passes)
     .values({
@@ -419,14 +425,17 @@ export function joinPass(ctx: WriteContext, passId: PassId, taskIds: readonly Ta
   const pass = getPass(ctx.tx, passId);
   if (pass.state !== PassState.Open)
     throw new ConflictError(
-      `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page joins only an open pass`,
+      `"${pass.name}" is ${pass.state.toLowerCase()} in the UI Workbench: a page joins only while it is open`,
     );
   for (const taskId of taskIds) {
     const task = getTask(ctx.tx, taskId);
     if (task.projectId !== pass.projectId)
       throw new ConflictError(`Task ${task.title} belongs to another project`);
     const holding = passHoldingTask(ctx.tx, task);
-    if (holding) throw new ConflictError(`Task ${task.title} is already in pass "${holding.name}"`);
+    if (holding)
+      throw new ConflictError(
+        `Task ${task.title} is already open in the UI Workbench under "${holding.name}"`,
+      );
     ctx.tx
       .update(schema.tasks)
       .set({ passId, updatedAt: ctx.now })
@@ -531,7 +540,7 @@ export function setAbandonStep(ctx: WriteContext, passId: PassId, step: AbandonS
         : [PassState.Abandoning];
   const state = step === AbandonStep.IndexRefreshed ? PassState.Abandoned : PassState.Abandoning;
   if (!from.includes(pass.state))
-    throw new ConflictError(`Pass "${pass.name}" is ${pass.state.toLowerCase()}`);
+    throw new ConflictError(`"${pass.name}" is ${pass.state.toLowerCase()} in the UI Workbench`);
   // A landing in a wait writes nothing in Your folder, so Discard ends it; one at `promoting` may be
   // writing there now.
   const landing = getPassLanding(ctx.tx, passId);
@@ -541,11 +550,11 @@ export function setAbandonStep(ctx: WriteContext, passId: PassId, step: AbandonS
     landing.wait === null
   )
     throw new ConflictError(
-      `Pass "${pass.name}" is landing: its close is moving the base branch in Your folder`,
+      `"${pass.name}" is landing: Finish is moving the base branch in Your folder`,
     );
   if (last !== null && step < last)
     throw new ConflictError(
-      `Pass "${pass.name}" has finished step ${String(last)} of its Abandon, past step ${String(step)}`,
+      `The Abandon of "${pass.name}" has finished step ${String(last)}, past step ${String(step)}`,
     );
   ctx.tx
     .update(schema.passes)
@@ -587,7 +596,7 @@ export function listUnfinishedAbandons(db: DbReader): PassDto[] {
 export function abandonPassAndBatch(ctx: WriteContext, passId: PassId): void {
   const pass = getPass(ctx.tx, passId);
   if (pass.state !== PassState.Abandoning)
-    throw new ConflictError(`Pass "${pass.name}" is ${pass.state.toLowerCase()}, not abandoning`);
+    throw new ConflictError(`"${pass.name}" is ${pass.state.toLowerCase()}, not abandoning`);
   ctx.tx
     .update(schema.passes)
     .set({ state: PassState.Abandoned, abandonStep: AbandonStep.Abandoned, updatedAt: ctx.now })
@@ -671,7 +680,7 @@ function whileClosing(
 export function setClosePlan(ctx: WriteContext, passId: PassId, plan: PassCloseRequest): void {
   const pass = getPass(ctx.tx, passId);
   if (pass.state !== PassState.Open)
-    throw new ConflictError(`Pass "${pass.name}" is ${pass.state.toLowerCase()}, not open`);
+    throw new ConflictError(`"${pass.name}" is ${pass.state.toLowerCase()}, not open`);
   ctx.tx
     .update(schema.passes)
     .set({
@@ -694,7 +703,7 @@ export function setCloseStep(ctx: WriteContext, passId: PassId, step: CloseStep)
   const last = getPassProgress(ctx.tx, passId).closeStep;
   if (pass.state === PassState.Closing && last !== null && step < last)
     throw new ConflictError(
-      `Pass "${pass.name}" has finished step ${String(last)} of its close, past step ${String(step)}`,
+      `Finishing "${pass.name}" has done step ${String(last)}, past step ${String(step)}`,
     );
   if (!whileClosing(ctx, passId, { closeStep: step })) return false;
   emitPass(ctx, pass, { closeStep: step });

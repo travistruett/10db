@@ -780,7 +780,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     if (pass?.state !== PassState.Open || task.workstreamId === null)
       return refuse(
         ShareRefusalCode.NotInPass,
-        `${task.title} isn't a page of an open pass. Start a pass with it to share it.`,
+        `${task.title} isn't open in the UI Workbench. Start it there to share it.`,
       );
     const project = getProject(state.db, task.projectId);
     if (copyStartCommand(project) === null)

@@ -2963,7 +2963,7 @@ function stayReason(
     return 'its work is in the folder';
   if (run?.batchState != null && UNFINISHED_BATCH_STATES.includes(run.batchState))
     return 'its work is in a batch that has not finished';
-  if (passHolds(db, task.passId ?? null)) return 'it is a page of a pass that is still open';
+  if (passHolds(db, task.passId ?? null)) return 'it is open in the UI Workbench';
   const refusal =
     placementRefusal(db, task) ??
     (project.workspaceMode === WorkspaceMode.Worktree && project.delivery !== Delivery.PullRequest
@@ -3048,7 +3048,7 @@ function checkAreasCanChange(db: DbReader, task: TaskDto, areas: readonly string
     );
   if (passHolds(db, task.passId ?? null))
     throw new ConflictError(
-      `${task.title} is a page of a pass, which keeps its areas until the pass ends`,
+      `${task.title} is open in the UI Workbench, which keeps its areas until you finish or remove it`,
     );
   refuseUnknownAreas(getProject(db, task.projectId), areas);
 }

@@ -28,7 +28,7 @@ function runningInProject(db: DbReader, projectId: ProjectId): string[] {
   const running: string[] = [];
   const workstreams = listWorkstreams(db, { projectId, states: ACTIVE_STATES }).length;
   if (workstreams > 0) running.push(counted(workstreams, 'task in progress', 'tasks in progress'));
-  if (findOpenPass(db, projectId) !== undefined) running.push('an open pass');
+  if (findOpenPass(db, projectId) !== undefined) running.push('pages open in the UI Workbench');
   const batches = listUnfinishedBatches(db, projectId).filter((b) =>
     RUNNING_BATCH_STATES.includes(b.state),
   ).length;

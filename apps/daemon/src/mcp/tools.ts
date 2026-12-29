@@ -491,7 +491,7 @@ function leavesIn(
   if (passHoldingTask(db, task))
     return {
       leaves: false,
-      why: "Nothing was left uncommitted: a Workbench page answers for every change in its pass's areas.",
+      why: "Nothing was left uncommitted: a Workbench page answers for every change in the open pages' areas.",
     };
   if (checkoutOf(db, row) === repoPath) return { leaves: true };
   if (
@@ -2010,7 +2010,7 @@ export function createToolHandlers(
         throw new InvalidError('This step is read-only; only an implement step merges the base.');
       if (passHoldingTask(db, getTask(db, row.taskId)))
         throw new InvalidError(
-          "A Workbench page works in its pass's copy, which one page can't merge the base into. Carry on without it, and say in your handoff what you need from the base.",
+          "A Workbench page works in the Workbench copy, which one page can't merge the base into.Carry on without it, and say in your handoff what you need from the base.",
         );
       const merges = deps.laneBaseMerges;
       const result: Out<'merge_base'> | null =

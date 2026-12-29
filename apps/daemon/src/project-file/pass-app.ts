@@ -101,7 +101,7 @@ function validateIdentity(db: DbReader, passId: PassId, record: PassAppRecord): 
   const copyId = passCopyFacts(db, passId).copyId;
   if (record.passId !== passId || record.copyId !== copyId || record.startSha !== pass.startSha)
     throw new InvalidError(
-      `The saved app for pass "${pass.name}" does not match its copy. Try Again to configure this copy safely.`,
+      `The saved app for "${pass.name}" does not match its copy. Try Again to configure this copy safely.`,
     );
 }
 
@@ -112,7 +112,7 @@ export function readPassApp(db: DbReader, passId: PassId): PassAppRecord | null 
   const parsed = PassAppRecord.safeParse(raw);
   if (!parsed.success)
     throw new InvalidError(
-      `The saved app for this pass is damaged. Try Again to configure this copy safely.`,
+      `The saved app for this Workbench copy is damaged. Try Again to configure this copy safely.`,
     );
   validateIdentity(db, passId, parsed.data);
   return parsed.data;
@@ -136,7 +136,7 @@ export function passAppProject(db: DbReader, passId: PassId, project: ProjectDto
   if (record === null) {
     if (passCopyFacts(db, passId).ranDraft === true)
       throw new InvalidError(
-        `This pass ran a draft this version cannot recover safely. Try Again to configure its copy.`,
+        `This Workbench copy ran a draft this version cannot recover safely. Try Again to configure it.`,
       );
     return project;
   }

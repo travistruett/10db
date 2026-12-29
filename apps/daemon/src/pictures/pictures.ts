@@ -1725,7 +1725,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** Why the before rule refuses the task's before, for the log; null when the task is not one that takes one. */
   function beforeRefusal(facts: BeforeFacts): string | null {
     if (facts.need === PicturesNeed.None) return PICTURES_NEED_SENTENCE[PicturesNeed.None];
-    if (facts.inPass) return 'a page of its pass has started its work';
+    if (facts.inPass) return 'another open page has started its work';
     return facts.ruleSaysPictures || facts.inCopy ? 'the task has started its work' : null;
   }
 
@@ -3882,7 +3882,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const copy = open === undefined ? null : copyOfPass(db, open.id);
     // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
     if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)
-      return { kind: 'problem', problem: "The pass's app is starting" };
+      return { kind: 'problem', problem: "The Workbench copy's app is starting" };
     const verdict = open?.copy.verdict ?? null;
     if (verdict?.failed != null && failsSignIn(verdict.failed) && copy?.appUrl != null)
       return { kind: 'signedOut', copyId: copy.copyId, because: verdictSentence(verdict) };
@@ -4227,7 +4227,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           kind: 'skipped',
           cause: OutlookCause.CopyNotPictured,
           reason:
-            'The task ran in a separate copy of the project, and 10db takes pictures only of tasks in Your folder, in a local copy, in a copy with its own app or on a page of a pass',
+            'The task ran in a separate copy of the project, and 10db takes pictures only of tasks in Your folder, in a local copy, in a copy with its own app or on a page open in the UI Workbench',
         };
       // A local copy's after is taken once its change is in the project.
       const batchId = inLocalCopy(task) ? (latestWorkstreamOf(db, taskId)?.batchId ?? null) : null;

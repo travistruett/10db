@@ -583,7 +583,7 @@ export function insertWorkstream(
   const pass = passHoldingTask(ctx.tx, task);
   if (pass && pass.batchId !== (opts.batchId ?? null))
     throw new ConflictError(
-      `Task ${task.title} is in the Workbench pass "${pass.name}"; it runs there until the pass takes it out or ends`,
+      `Task ${task.title} is open in the UI Workbench under "${pass.name}"; it runs there until you finish or remove it`,
     );
   const project = getProject(ctx.tx, task.projectId);
   const row: WorkstreamRow = {
@@ -802,7 +802,7 @@ export function runNext(
   const pass = passHoldingTask(ctx.tx, task);
   if (pass)
     throw new ConflictError(
-      `${task.title} is a page of the UI Workbench pass "${pass.name}": it runs when you write to it there`,
+      `${task.title} is open in the UI Workbench under "${pass.name}": it runs when you write to it there`,
     );
   ctx.tx
     .update(schema.workstreams)

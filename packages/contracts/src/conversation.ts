@@ -140,7 +140,7 @@ export function noticeText(body: { text: string } | ModelChangeNotice | HandedTo
   if ('text' in body) return body.text;
   if (body.kind === 'handed_to')
     return body.place === 'here'
-      ? `Handed to the pass ‘${body.title}’ in Your folder`
+      ? `Handed to ‘${body.title}’ in the UI Workbench in Your folder`
       : `Handed to the task ‘${body.title}’ in its own copy`;
   return `Now on ${body.label} · ${body.model}`;
 }
