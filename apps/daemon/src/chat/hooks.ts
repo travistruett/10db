@@ -235,6 +235,11 @@ const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'] as const;
 /** Named so that a built-in that watches without end never reaches a chat. */
 const WATCH_TOOLS = ['Monitor'] as const;
 
+/** Whether a call is one of 10db's that sends the session's branch to GitHub. */
+const leavesFromABranch = (toolName: string): boolean =>
+  toolName === `mcp__10db__${ChatToolName.PushBranch}` ||
+  toolName === `mcp__10db__${ChatToolName.OpenPullRequest}`;
+
 /** Every chat tool as the session names it on 10db's own server. */
 export const CHAT_MCP_TOOLS: readonly string[] = Object.values(ChatToolName).map(
   (name) => `mcp__10db__${name}`,
@@ -1377,7 +1382,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               (await askedPush.allows(req))
             )
               return { behavior: 'allow' };
-            return ready.canUseTool(req);
+            // A card for a push or a pull request names the branch it leaves from, which the call doesn't.
+            const branch = leavesFromABranch(req.toolName) ? await deps.currentBranch(root) : null;
+            return ready.canUseTool(branch === null ? req : { ...req, branch });
           },
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {

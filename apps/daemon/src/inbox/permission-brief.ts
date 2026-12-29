@@ -1,5 +1,5 @@
 import { clipText, visibleLine, type CardBrief } from '@10db/contracts';
-import { fitTitle, lastParts } from './card-words';
+import { fitSentence, fitTitle, lastParts } from './card-words';
 
 // What a permission broker's card opens with. The broker's call waits on its card, so these words differ from
 // `request_read`'s, whose session is answered at once (`read-request.ts`).
@@ -32,6 +32,8 @@ export type PermissionSubject =
   /** A command outside the sandbox. */
   | { readonly kind: 'outside' }
   | { readonly kind: 'tool'; readonly name: string }
+  /** One of 10db's own tools, in the words written for its call (`own-tool-words.ts`). */
+  | { readonly kind: 'own'; readonly title: string; readonly happened: string }
   /**
    * A host the project doesn't list. `held` is what waits on the card: a command that has not run, or one that
    * runs and waits to connect. Absent, the connection was refused at once.
@@ -86,6 +88,8 @@ function permissionQuestion(subject: PermissionSubject): string {
         : 'Let tasks reach a new host?';
     case 'git':
       return `Let the agent run ${subject.call} as you?`;
+    case 'own':
+      return subject.title;
     case 'tool':
       if (subject.name === 'WebFetch') return 'Let the agent open a web page?';
       if (subject.name === 'WebSearch') return 'Let the agent search the web?';
@@ -113,6 +117,8 @@ function happenedLine(subject: PermissionSubject): string {
       return 'The agent wants to run the command below outside its sandbox.';
     case 'tool':
       return `The agent wants to use ${named(toolWords(subject.name))}, and none of your rules covers it.`;
+    case 'own':
+      return fitSentence(subject.happened);
     case 'host':
       return subject.held === 'command'
         ? `The agent wants to run a command that needs ${named(subject.host)}, which isn't on this project's list.`
@@ -147,6 +153,7 @@ function yoursLine(subject: PermissionSubject, judged: boolean): string {
         : 'The session may not make this change without asking, so only you can allow it.';
     case 'command':
     case 'tool':
+    case 'own':
       return judged ? JUDGED : 'No rule of yours lets this run by itself, so 10db asks you first.';
   }
 }

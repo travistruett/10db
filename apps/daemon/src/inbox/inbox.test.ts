@@ -286,6 +286,8 @@ describe('permission broker', () => {
       const ws = seedWorkstream(base);
       void mcpBroker(ws)(call(COST)).catch(() => undefined);
       const card = openCards()[0];
+      // A call with no input shows nothing for it, not "{}".
+      expect([card?.body, card?.detail?.['card_call']]).toEqual(['', 'text']);
       expect(card?.options.map((o) => o.label)).toEqual([
         'allow_once',
         'allow_workstream',
