@@ -263,6 +263,7 @@ import type {
   SelfUpdateStatusDto,
   OneWayPathsDto,
   SmallProposalLimitDto,
+  FrictionLogDto,
   ShapeAttachmentId,
   ShapeConvertInput,
   ShapeConvertResult,
@@ -1010,6 +1011,9 @@ export interface ApiServices extends PlanRecordServices {
    */
   getSmallProposalLimit(projectId: ProjectId): SmallProposalLimitDto;
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;
+  /** Settings › Planning: whether 10db logs the project's friction and reviews it each night. */
+  getFrictionLog(projectId: ProjectId): FrictionLogDto;
+  setFrictionLog(projectId: ProjectId, input: FrictionLogDto): FrictionLogDto;
   /** Rehearse, and opening the Convert modal with an unrehearsed task (spec §7). */
   rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** The picture of a mock-up image of the plan. */
