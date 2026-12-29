@@ -40,7 +40,7 @@ describe('two Ready tasks the judge says ship together', () => {
       notices: createAutoStartNotices({ state: h.state }),
       joiningProblem: (id) => h.starter.joiningProblem(id),
       copyUnfit: (project, task) => h.starter.copyUnfit(project, task),
-      linearGate: { answer: () => StartGateAnswer.Clear },
+      gate: { answer: () => StartGateAnswer.Clear },
       start: () => {
         throw new Error('neither task starts alone');
       },

@@ -81,6 +81,11 @@ export const JudgeDecision = {
   CapabilityGap: 'capability_gap',
   /** Sessions: did the builder ask for the push or the pull request the session is about to make? */
   AskedPush: 'asked_push',
+  /**
+   * Auto-start: has a pull request merged since the task was filed already done its work? One yes/no question per
+   * pull request.
+   */
+  AlreadyMerged: 'already_merged',
 } as const;
 export type JudgeDecision = (typeof JudgeDecision)[keyof typeof JudgeDecision];
 
@@ -201,6 +206,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.ProposalMatch]: shapeDecision(),
     [JudgeDecision.CapabilityGap]: shapeDecision(),
     [JudgeDecision.AskedPush]: shapeDecision(),
+    [JudgeDecision.AlreadyMerged]: shapeDecision(),
   }),
 });
 export type JudgeConfig = z.infer<typeof JudgeConfig>;

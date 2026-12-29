@@ -11,6 +11,8 @@ export async function mergedPullsOf(
   project: Pick<ProjectDto, 'repoPath' | 'baseBranch'>,
   signal: AbortSignal,
 ): Promise<readonly MergedPullRequest[]> {
+  // A checkout with no origin has no pull requests, and asking it for a push URL raises a trust card.
+  if ((await ctx.git.remoteUrl(project.repoPath, 'origin')) === null) return [];
   const repo = githubRepoOf(await ctx.git.pinnedPushUrl(project.repoPath));
   if (repo === null) return [];
   return ctx.gh.mergedPullRequests({ repo, base: project.baseBranch }, networkCall(ctx, signal));

@@ -76,8 +76,11 @@ export interface LanePullDeps {
   readonly joiningProblem: (taskId: TaskId) => string | null;
   /** Why a local project's task can't be a separate copy; null when it can. */
   readonly copyUnfit: (project: ProjectDto, task: TaskDto) => string | null;
-  /** Whether a task's own Linear issue lets Auto-start take it: clear, being read, or held. */
-  readonly linearGate: Pick<LinearStartGate, 'answer'>;
+  /**
+   * Whether Auto-start may take the task: clear, being checked, or held. The task's Linear issue holds
+   * it, and so does a merged pull request that appears to have done its work.
+   */
+  readonly gate: Pick<LinearStartGate, 'answer'>;
   /** Starts the task as the Board's Start does, marked as pulled. Throws when the start is refused. */
   readonly start: (task: TaskDto) => void;
   /** The judge's grouping of two Ready tasks into one pull request; without it each starts alone. */
@@ -291,10 +294,10 @@ export function createLanePull(deps: LanePullDeps): LanePull {
   }
 
   /**
-   * The project's next task to start of those `mayTake` lets through. A task whose Linear issue says to
-   * plan first or is blocked there is passed over, and is not tried, so it is pulled once its issue
-   * changes. While the first task that could start has its issue read, the answer is `Checking` and
-   * nothing below it is taken: the order holds until the read answers.
+   * The project's next task to start of those `mayTake` lets through. A task the gate holds is passed
+   * over, and is not tried, so it is pulled once what holds it changes. While the first task that could
+   * start is being checked, the answer is `Checking` and nothing below it is taken: the order holds
+   * until the check answers.
    */
   function nextTask(
     project: ProjectDto,
@@ -317,9 +320,9 @@ export function createLanePull(deps: LanePullDeps): LanePull {
       const task = tasks.get(id);
       if (task === undefined) return true;
       if (!mayTake(task)) return true;
-      const linear = deps.linearGate.answer(task);
-      if (linear === StartGateAnswer.Checking) read.checking = true;
-      return linear !== StartGateAnswer.Clear;
+      const gate = deps.gate.answer(task);
+      if (gate === StartGateAnswer.Checking) read.checking = true;
+      return gate !== StartGateAnswer.Clear;
     });
     return read.checking ? StartGateAnswer.Checking : (next?.task ?? null);
   }
@@ -395,7 +398,7 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const { together } = deps;
     if (asked === undefined && room && together !== undefined && !together.judge.off) {
       const partner = partnerFor(project, candidates, task);
-      // The pick waits while the partner's Linear issue is read.
+      // The pick waits while the partner is checked.
       if (partner === StartGateAnswer.Checking) return false;
       if (partner !== null) {
         ask(together, task, partner);

@@ -32,6 +32,7 @@ export {
 export { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, createMcpHandler } from './server';
 export { KEEP_NOT_OFFERED, TOOL_DESCRIPTIONS } from './tools';
 export { mintSessionToken } from './tokens';
+export { wordOverlap } from './word-overlap';
 export { ToolImages, TOOL_PICTURES_CAPTION } from './tool-images';
 export type { ShapeToolHandlers, ShapeToolsFor } from './shape-tools';
 export type { ChatSessionIds, ChatToolHandlers, ChatToolsFor } from './chat-tools';
