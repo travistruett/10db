@@ -383,7 +383,7 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
     await popover.getByRole('button', { name: 'Copy the Command' }).click();
     const banner = page.getByRole('region', { name: 'In Your Terminal' });
     await expect(banner).toBeVisible();
-    await expect(page.getByText(/^In your terminal since \d\d:\d\d$/)).toBeVisible();
+    await expect(page.getByTitle(/ · in your terminal since \d\d:\d\d$/)).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Hand Back' })).toBeFocused();
 
     // A message typed meanwhile is held.

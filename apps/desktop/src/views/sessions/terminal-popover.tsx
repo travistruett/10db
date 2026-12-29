@@ -62,6 +62,7 @@ export function TerminalPopover({
   }, [opened, ready, refused]);
   return (
     <Popover
+      withRoles={false}
       opened={opened}
       onChange={(next) => {
         if (!next) onClose();
@@ -73,9 +74,9 @@ export function TerminalPopover({
       // The bar never scrolls away; jsdom has no layout, which would read as a detached target.
       hideDetached={false}
     >
+      {/* A place to hang from, not the button that opens it (an item of the menu in it is), so it takes no roles. */}
       <Popover.Target>{children}</Popover.Target>
-      {/* Its own title names it: Mantine would name it after the menu it hangs from. */}
-      <Popover.Dropdown aria-labelledby={titleId}>
+      <Popover.Dropdown role="dialog" tabIndex={-1} aria-labelledby={titleId}>
         <Stack gap="xs">
           <Text id={titleId} fw={600} size="sm">
             {host === null ? 'Open in Terminal' : 'Copy Command'}
