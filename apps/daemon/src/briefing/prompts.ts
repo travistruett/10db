@@ -616,7 +616,7 @@ const CLAIMS_RULE =
 
 /** The guard refuses git commit, push and every git write, naming the 10db commit tool (guard/git-rules.ts). */
 const COMMIT_ONLY_RULE =
-  'Commit only through the 10db commit tool, naming every path. Never run git commit, add, checkout, reset, stash or push: 10db pushes the work when it ships, and the git dir is read-only to you.';
+  'Commit only through the 10db commit tool, naming every path. Never run git commit, add, checkout, reset, stash or push: 10db pushes the work when it ships, and the git dir is read-only to you. A throwaway repository in your temp folder is the exception: name it on each call, as in git -C "$TMPDIR/name" commit.';
 
 /**
  * Kept in every brief: a lane holding the deps hazard that runs pnpm install meets a card an attended

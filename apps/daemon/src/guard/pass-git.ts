@@ -1,4 +1,5 @@
 import { commandName, parseShell, stripCommandPrefixes, type ShellSegment } from './shell-words';
+import { throwawayGit } from './throwaway-git';
 
 /**
  * A commit, a push or a merge a pass may run once the builder allows it on a card, as in Claude Code.
@@ -371,10 +372,18 @@ function runsCommitPushOrMerge(segments: readonly ShellSegment[]): boolean {
 /**
  * What a pass does with a Bash command that commits, pushes or merges: a call the builder may allow,
  * a refusal saying why, or null for a command that does none of them (the guard's other rules judge
- * it). `defaultBranch` is the project's base branch; a push to it or to `main` stays refused.
+ * it). `defaultBranch` is the project's base branch; a push to it or to `main` stays refused. A call
+ * in a throwaway repository under `tempDir` is none of them, so it never runs in the checkout.
  */
-export function passGitCall(command: string, defaultBranch: string): PassGitCall | null {
+export function passGitCall(
+  command: string,
+  defaultBranch: string,
+  tempDir?: string,
+): PassGitCall | null {
   const parse = parseShell(command);
+  const throwaway = tempDir === undefined ? null : throwawayGit(command, tempDir);
+  const own = parse.segments.filter((_, at) => throwaway?.has(at) !== true);
+  if (own.length === 0) return null;
   const [segment, ...more] = parse.segments;
   const head = segment?.words[0];
   const plain =
@@ -389,7 +398,7 @@ export function passGitCall(command: string, defaultBranch: string): PassGitCall
     !segment.dynamicWords.some(Boolean) &&
     !/[<>|&;]/.test(segment.raw.replaceAll(/'[^']*'|"[^"]*"/g, ''));
   if (!plain || (head !== 'git' && head !== 'gh')) {
-    return runsCommitPushOrMerge(parse.segments) ? refuse(SPELL_IT_OUT) : null;
+    return runsCommitPushOrMerge(own) ? refuse(SPELL_IT_OUT) : null;
   }
   const argv = segment.words;
   if (head === 'gh') return ghCall(argv);

@@ -6138,6 +6138,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         toolInput: req.input,
         repoPath: checkout,
         ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
+        ...(laneSession === null ? {} : { tempDir: laneSession.tmpDir }),
         areas: pass ? passAreasOf(db, pass.id) : live.areas,
         ...(repairs ? { editsUnowned: true } : {}),
         // A repair works in a copy of 10db's own, so a hazard scoped to the copy protects nothing and only
@@ -6339,6 +6340,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? {
                   passGit: {
                     baseBranch: project.baseBranch,
+                    ...(laneSession === null ? {} : { tempDir: laneSession.tmpDir }),
                     // One per session: a call that moved HEAD holds the next until it is back.
                     run: createPassGitSession(() => {
                       // The project env: the login shell's, never the account's credentials.

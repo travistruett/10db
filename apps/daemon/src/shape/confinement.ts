@@ -241,6 +241,7 @@ function judgeCommand(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   const command = stringField(call.toolInput, 'command');
   if (background && command !== null && startsBackgroundJob(command))
     return deny(backgroundRefusal);
+  const tempDir = access.ownSession?.tempDir;
   const verdict = judgePreToolUse({
     judge: JudgeKind.Rules,
     coveredByAllowRule: false,
@@ -248,6 +249,8 @@ function judgeCommand(call: ShapeCall, access: ShapeAccess): GuardVerdict {
     toolInput: outside ? withoutFlag(call.toolInput) : call.toolInput,
     repoPath: access.checkout,
     ...(call.cwd === undefined ? {} : { cwd: call.cwd }),
+    // Outside the sandbox nothing keeps git to the temp folder, so every git write stays refused there.
+    ...(outside || tempDir === undefined ? {} : { tempDir }),
     // A conversation claims nothing and holds no hazard; every command that is not read-only asks.
     areas: [],
     hazards: [],

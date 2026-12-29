@@ -220,6 +220,8 @@ type BrokerContext = AskOwner & {
    */
   readonly passGit?: {
     readonly baseBranch: string;
+    /** The session's temp folder: a call in a throwaway repository there is not one of these. */
+    readonly tempDir?: string;
     /** Runs the allowed call as the builder (`runPassGit`), or says why 10db still won't. */
     run(call: Extract<PassGitCall, { kind: 'run' }>): Promise<BuilderRun | BuilderRefusal>;
   };
@@ -1452,7 +1454,8 @@ export function createPermissionBroker(
     const noted = req.toolUseId === null ? undefined : ctx.limits?.take(req.toolUseId);
     if (req.toolName === 'Bash' && ctx.passGit !== undefined) {
       const command = stringField(req.input, 'command');
-      const call = command === null ? null : passGitCall(command, ctx.passGit.baseBranch);
+      const { baseBranch, tempDir } = ctx.passGit;
+      const call = command === null ? null : passGitCall(command, baseBranch, tempDir);
       if (call?.kind === 'run') return runPassGit(req, command ?? '', call, ctx.passGit);
       if (call?.kind === 'refuse')
         return { behavior: 'deny', message: call.reason, by: DeniedBy.TenDb };

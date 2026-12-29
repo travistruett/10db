@@ -37,6 +37,7 @@ import {
   resolveInRepoReadings,
 } from './paths';
 import { readOnlyShellRefusal } from './read-only';
+import { throwawayGit } from './throwaway-git';
 import { stringField, ToolInput } from './tool-input';
 import type { AskKind } from './unattended';
 import {
@@ -62,6 +63,11 @@ export interface GuardInput {
    * (tests), meaning `repoPath`.
    */
   readonly cwd?: string;
+  /**
+   * The session's temp folder, where a plain git command that names its repository there may write
+   * (`throwawayGit`). Absent, every git write is refused.
+   */
+  readonly tempDir?: string;
   /** What a git or gh command that writes is refused with, in place of the lane's words; a chat's names its tools. */
   readonly gitWriteRefusal?: string;
   readonly areas: readonly AreaDef[];
@@ -496,13 +502,18 @@ export function redirectionReadings(words: readonly string[]): string[][] {
   return redirectionViews(words).flatMap((view) => [view, ...executableTails(view)]);
 }
 
+/** What a refused git write is told where the session has a temp folder. */
+const THROWAWAY_HINT =
+  ' A throwaway repository in the temp folder takes git writes when each command names it: git -C "$TMPDIR/name" commit …';
+
 /** What the git and gh rules refuse about a command line that starts with either program. */
-function wrappedVerdict(line: readonly string[], writeWords?: string): string | null {
+function wrappedVerdict(line: readonly string[], writeWords?: string, gitHint = ''): string | null {
   const [program = ''] = line;
   const verdict = program === 'git' ? gitVerdict(line) : program === 'gh' ? ghVerdict(line) : null;
   if (verdict === null) return null;
+  if (verdict.write !== true) return verdict.deny;
   // A session whose writes go through tools says so in its own words; a refusal about running a program keeps its own.
-  return verdict.write === true && writeWords !== undefined ? writeWords : verdict.deny;
+  return `${writeWords ?? verdict.deny}${program === 'git' ? gitHint : ''}`;
 }
 
 /**
@@ -665,6 +676,11 @@ interface NestedScript {
    * card is never lost to one.
    */
   readonly background?: boolean;
+  /**
+   * The segments that are git calls in a throwaway repository (`throwawayGit`), which the git rules
+   * leave alone. Set for the command line itself, never for a script inside it.
+   */
+  readonly throwaway?: ReadonlySet<number>;
 }
 
 /** Whether a segment of the line starts a job that runs beside it: an `&` or a coprocess. */
@@ -694,7 +710,7 @@ function judgeShell(
   let afterCd = !ordered && changesDirectory(parse.segments);
   let coveredDeploy = false;
   let previousSeparator = '';
-  for (const { segment, words, hiddenByEnv, hiddenByRedirection } of segments) {
+  for (const [at, { segment, words, hiddenByEnv, hiddenByRedirection }] of segments.entries()) {
     const head = words[0] ?? '';
     const piped = previousSeparator === '|';
     previousSeparator = segment.separator;
@@ -778,8 +794,10 @@ function judgeShell(
       // eval runs in this shell, so a `cd` in it moves this shell.
       if (changesDirectory(parseShell(script).segments)) afterCd = true;
     }
-    for (const line of [words, ...executableTails(words)]) {
-      const verdict = wrappedVerdict(line, input.gitWriteRefusal);
+    const lines = nested.throwaway?.has(at) === true ? [] : [words, ...executableTails(words)];
+    const gitHint = input.tempDir === undefined ? '' : THROWAWAY_HINT;
+    for (const line of lines) {
+      const verdict = wrappedVerdict(line, input.gitWriteRefusal, gitHint);
       if (verdict) return deny(verdict);
     }
     const refused = fedRefusal(leadingWords(segment).command);
@@ -908,7 +926,7 @@ export function judgeToolUse(input: GuardInput): GuardVerdict {
     }
     // In a pass the builder may let a plain commit, push or merge run, on a card, as in Claude Code.
     if (input.toolName === 'Bash' && input.inPass !== undefined) {
-      const call = passGitCall(command, input.inPass.baseBranch);
+      const call = passGitCall(command, input.inPass.baseBranch, input.tempDir);
       if (call?.kind === 'run') return { decision: 'ask', reason: PASS_GIT_ASK, kind: 'pass_git' };
       if (call?.kind === 'refuse') return deny(call.reason);
     }
@@ -921,7 +939,9 @@ export function judgeToolUse(input: GuardInput): GuardVerdict {
     const background =
       input.toolName === 'Monitor' ||
       runsInBackground(ToolInput.safeParse(input.toolInput).data ?? {});
-    return judgeShell(input, ctx, command, 0, { background });
+    const throwaway =
+      input.tempDir === undefined ? {} : { throwaway: throwawayGit(command, input.tempDir) };
+    return judgeShell(input, ctx, command, 0, { background, ...throwaway });
   }
   if (
     input.readOnly &&
