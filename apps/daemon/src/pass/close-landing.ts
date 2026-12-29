@@ -56,7 +56,7 @@ const MAX_ROUNDS = 8;
 export class PassLandingNotSettledError extends DomainError {
   override readonly name = 'PassLandingNotSettledError';
   constructor(passId: PassId) {
-    super('conflict', `The landing of pass ${passId} did not settle`);
+    super('conflict', `The landing of ${passId} did not settle`);
   }
 }
 
@@ -136,7 +136,10 @@ export async function mergeBaseIn(
     from: t,
     message: `Merge ${base} into ${branch}`,
     // A generated directory can't be regenerated while a pass closes, so its conflicts stop the merge.
-    resolve: { generated, generatedHeld: 'a pass cannot regenerate files while it closes' },
+    resolve: {
+      generated,
+      generatedHeld: 'generated files cannot be regenerated while the Workbench is finishing',
+    },
   });
   switch (merged.kind) {
     case 'up_to_date':
@@ -144,7 +147,7 @@ export async function mergeBaseIn(
       return 'in';
     case 'blocked':
       throw new PassLandingStoppedError(
-        `The pass's copy has uncommitted changes where ${base} is merged in: ${list([...merged.changed, ...merged.kept])}`,
+        `The Workbench copy has uncommitted changes where ${base} is merged in: ${list([...merged.changed, ...merged.kept])}`,
       );
     case 'conflict': {
       const files = merged.paths;
@@ -160,7 +163,7 @@ export async function mergeBaseIn(
           setPassNotice(ctx, pass.id, {
             id: 'close-conflict',
             kind: PassNoticeKind.GateFailed,
-            text: `${base} changed files this pass changed too, and they do not merge: ${list(files)}.${owner} The pass is open again; ask an agent to bring ${base} in and fix them, then close it again.`,
+            text: `${base} changed files these pages changed too, and they do not merge: ${list(files)}.${owner} The pages are open again; ask an agent to bring ${base} in and fix them, then finish again.`,
             sendable: true,
             cardId: null,
             at: ctx.now,
@@ -288,7 +291,7 @@ export async function landLocally(
   const interrupted = (paths: readonly string[], ref: string | null): never => {
     const base = getProject(db, getPass(db, passId).projectId).baseBranch;
     throw new PassLandingStoppedError(
-      `10db was writing ${base} into Your folder when something stopped it, and Your folder is not in a state 10db can finish or undo by itself${paths.length > 0 ? ` (${list(paths)})` : ''}${ref === null ? '' : `; ${base} is at ${ref}`}. The pass's copy still has the work. Put Your folder in a clean state on ${base}, then Continue Close`,
+      `10db was writing ${base} into Your folder when something stopped it, and Your folder is not in a state 10db can finish or undo by itself${paths.length > 0 ? ` (${list(paths)})` : ''}${ref === null ? '' : `; ${base} is at ${ref}`}. The Workbench copy still has the work. Put Your folder in a clean state on ${base}, then Continue Close`,
     );
   };
 
@@ -408,7 +411,7 @@ export async function landLocally(
         // Nothing was written: the landing is not live, and the close stops until the paths change.
         write(live(PassLandStep.Gating, landing.base, landing.candidate, landing.attempt));
         throw new PassLandingStoppedError(
-          `The landing would write paths whose git filters 10db never runs in Your folder: ${list(outcome.paths)}. Take those paths out of the pass, then Continue Close`,
+          `The landing would write paths whose git filters 10db never runs in Your folder: ${list(outcome.paths)}. Remove those paths from the Workbench changes, then Continue Close`,
         );
       case 'unclear': {
         const row = await classified(pass, landing, retried);

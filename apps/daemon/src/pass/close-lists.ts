@@ -68,8 +68,8 @@ async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   const onGithub = hasOrigin && getBatch(db, pass.batchId).repo !== null;
   // Where nothing can merge, the close itself lands the pass, by fast-forward only.
   if (project.delivery === Delivery.Local || !onGithub)
-    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${onGithub ? '; opens a pull request as a record of the pass' : ''}.`;
-  return `${what} on the pass's branch; opens a pull request for review.`;
+    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${onGithub ? '; opens a pull request as a record of the changes' : ''}.`;
+  return `${what} on the Workbench branch; opens a pull request for review.`;
 }
 
 function gateOf(where: CloseGateWhere): PassCloseGate {
@@ -77,7 +77,7 @@ function gateOf(where: CloseGateWhere): PassCloseGate {
     where,
     consequence:
       where === 'copy'
-        ? "The gate runs in the pass's copy after the pages set to Remove are removed: if it fails, the pass reopens with those pages already out, their work kept with their tasks."
+        ? 'The gate runs in the Workbench copy after the pages set to Remove are removed: if it fails, the pages reopen with those already removed, and their changes wait on their Board tasks.'
         : null,
   };
 }
@@ -221,7 +221,7 @@ export function checkCloseRequest(
   const pages = new Map(preview.unfinished.map((p) => [p.taskId, p]));
   for (const page of request.pages) {
     if (!pages.has(page.taskId))
-      throw new ConflictError(`Task ${page.taskId} is not an unfinished page of the pass`);
+      throw new ConflictError(`Task ${page.taskId} is not one of the unfinished pages`);
     const blocked = closing.cannotSignOff.get(page.taskId);
     if (page.choice === PassClosePageChoice.SignOff && blocked !== undefined)
       throw new ConflictError(

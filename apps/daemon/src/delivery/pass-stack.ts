@@ -201,7 +201,7 @@ export async function followStackedMerge(
         setPassNotice(w, above.id, {
           id: STACK_NOTICE,
           kind: PassNoticeKind.StackMerged,
-          text: `Pass "${below.name}", which this pass is built on, merged into ${batch.baseBranch} with other changes, so this pull request lists that pass's commits beside its own.`,
+          text: `"${below.name}", which these pages are built on, merged into ${batch.baseBranch} with other changes, so this pull request lists its commits beside theirs.`,
           sendable: false,
           cardId: null,
           at: w.now,
@@ -229,7 +229,7 @@ async function takeBase(
     repo: project.repoPath,
     branch,
     theirs: base,
-    message: `Merge ${batch.baseBranch}, which holds pass "${below.name}", into ${branch}`,
+    message: `Merge ${batch.baseBranch}, which holds "${below.name}", into ${branch}`,
   });
   const pushed = await ctx.git.trackingTip(project.repoPath, branch);
   if (pushed !== null && pushed !== merged.sha)
@@ -283,13 +283,13 @@ function retargetCard(above: PassDto, below: PassDto, base: string, prUrl: strin
     },
     decision: decidedByBuilder(BuilderOwns.Promise),
     brief: askBrief(
-      'The pass this one is built on was closed without merging, so this pull request still targets its branch.',
-      "Retargeting puts both passes' work in this pull request, so only you can decide it.",
-      "Nothing is retargeted by itself. The pull request stays on the closed pass's branch.",
+      'The work this pull request is built on was closed without merging, so it still targets that branch.',
+      'Retargeting puts the work of both in this pull request, so only you can decide it.',
+      'Nothing is retargeted by itself. The pull request stays on the closed branch.',
     ),
-    title: "Retarget a stacked pass's pull request?",
+    title: 'Retarget a stacked pull request?',
     body: [
-      `Pass "${below.name}", which pass "${above.name}" is built on, closed without merging${prUrl === null ? '' : ` (${prUrl})`}.`,
+      `"${below.name}", which "${above.name}" is built on, closed without merging${prUrl === null ? '' : ` (${prUrl})`}.`,
       '',
       `Retarget bases the pull request of "${above.name}" on ${base}; it then carries the work of "${below.name}" as well as its own. Nothing is retargeted by itself.`,
     ].join('\n'),
@@ -298,7 +298,7 @@ function retargetCard(above: PassDto, below: PassDto, base: string, prUrl: strin
     options: [
       {
         label: PASS_RETARGET_CHOICE,
-        description: `Moves the pull request onto ${base}, with both passes' work in it.`,
+        description: `Moves the pull request onto ${base}, with the work of both in it.`,
       },
     ],
   };
@@ -373,7 +373,7 @@ export async function offerRetarget(
     setPassNotice(w, above.id, {
       id: STACK_NOTICE,
       kind: PassNoticeKind.StackUnmerged,
-      text: `Pass "${below.name}", which this pass is built on, did not merge.`,
+      text: `"${below.name}", which these pages are built on, did not merge.`,
       sendable: false,
       cardId: card?.id ?? null,
       at: w.now,

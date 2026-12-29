@@ -492,7 +492,8 @@ const CARD_CONTEXT_MESSAGES = 3;
 
 /** Why a running app is not stopped now, in the words the builder reads. */
 const STOP_REFUSAL = {
-  [StopRefusal.Pass]: "This is a pass's app: end the pass to stop it.",
+  [StopRefusal.Pass]:
+    'This app serves the pages open in the UI Workbench: finish or discard them to stop it.',
   [StopRefusal.Preview]: 'A Preview window is showing it now. Close the Preview first.',
   [StopRefusal.LiveRun]: "A task's run is using this copy. Stop the run first.",
   [StopRefusal.Share]: 'A review link is showing it. End the link to stop it.',
@@ -1325,10 +1326,10 @@ export function createServices(deps: {
       const task = getTask(db, taskId);
       if (pass.state !== PassState.Open)
         throw new ConflictError(
-          `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page is taken out only while it is open`,
+          `"${pass.name}" is ${pass.state.toLowerCase()}: a page is removed only while it is open`,
         );
       if (passHoldingTask(db, task)?.id !== passId)
-        throw new ConflictError(`${task.title} is not a page of pass "${pass.name}"`);
+        throw new ConflictError(`${task.title} is not one of the pages of "${pass.name}"`);
       // A Drop is taken only for a change of the page the preview offers it for.
       const offered = new Map(
         (await sharedUnlanded(deps, { passId, taskId })).map((c) => [c.seq, c.dropRefusal]),
@@ -1356,14 +1357,14 @@ export function createServices(deps: {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
       if (passHoldingTask(db, task)?.id !== passId)
-        throw new ConflictError(`${task.title} is not a page of pass "${pass.name}"`);
+        throw new ConflictError(`${task.title} is not one of the pages of "${pass.name}"`);
       return { shared: await sharedUnlanded(deps, { passId, taskId }) };
     },
     abandonPass(passId) {
       const pass = getPass(db, passId);
       if (!OPEN_PASS_STATES.includes(pass.state))
         throw new ConflictError(
-          `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open or closing pass is abandoned`,
+          `"${pass.name}" is ${pass.state.toLowerCase()}: pages can be discarded only while they are open or closing`,
         );
       return deps.abandonPass(passId);
     },
@@ -1505,7 +1506,7 @@ export function createServices(deps: {
       const allowThis = offered !== null && isAllowThisOffer(db, offered);
       if (allowThis) refuseApproval(by);
       if (allowThis && pass?.state !== PassState.Open)
-        throw new ConflictError('That go-ahead can only go to a page of an open pass');
+        throw new ConflictError('That go-ahead can only go to a page open in the UI Workbench');
       if (offered !== null && deps.state.write((ctx) => takeOffer(ctx, offered)) === null)
         throw new ConflictError('That notice was sent to the agent already');
       try {
@@ -1526,7 +1527,7 @@ export function createServices(deps: {
       const task = getTask(db, taskId);
       const pass = passHoldingTask(db, task);
       if (pass?.state !== PassState.Open)
-        throw new ConflictError(`${task.title} is not a page of an open UI Workbench pass`);
+        throw new ConflictError(`${task.title} is not a page open in the UI Workbench`);
       if (task.workstreamId === null) return;
       // A turn running, or a lane starting one: a page waiting for the builder is left as it is.
       const working =

@@ -290,7 +290,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     const { batch, project } = placeOf(passId);
     if ((await deps.git.remoteUrl(project.repoPath, 'origin')) === null) return 'no_origin';
     const branch = batch.branch;
-    if (branch === null) throw new ConflictError(`Pass batch "${batch.title}" has no branch`);
+    if (branch === null) throw new ConflictError(`"${batch.title}" has no branch`);
     await pushBranch(deps, batch, project, branch, signal);
     return 'pushed';
   }
@@ -374,7 +374,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     if (repo === null || branch === null) return null;
     const call = ghCall(deps, signal);
     const sha = await deps.git.branchTip(project.repoPath, branch);
-    if (sha === null) throw new ConflictError(`The branch of pass "${pass.name}" is gone`);
+    if (sha === null) throw new ConflictError(`The Workbench branch of "${pass.name}" is gone`);
     const bodyFile = await writeBody(pass.id, sha, repo, signal);
     let found = getPassPullRequest(db, pass.id);
     if (found === null) {
@@ -474,7 +474,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         repo: passCheckout(db, pass),
         branch,
         theirs: base,
-        message: `Merge ${batch.baseBranch}, which holds the merged pull request of pass "${pass.name}", into ${branch}`,
+        message: `Merge ${batch.baseBranch}, which holds the merged pull request of "${pass.name}", into ${branch}`,
       });
     // The merged pull request is history: the follow-on takes its place on the batch. Forgotten
     // before the push, so a restart between them still opens the follow-on.
@@ -558,10 +558,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
             .then((shas) => shas.length)
             .catch(() => null);
     if (pass.state !== PassState.Open)
-      return refuse(`The pass is ${pass.state.toLowerCase()}`, ahead);
+      return refuse(`"${pass.name}" is ${pass.state.toLowerCase()}`, ahead);
     // Its work is in the base: the pass closes by itself (call 6).
     if (pr?.state === PullRequestState.Merged)
-      return refuse("The pass's pull request has merged; 10db closes the pass", ahead);
+      return refuse('The pull request has merged; 10db finishes these pages by itself', ahead);
     if (tip === null || tip === pass.startSha) {
       // A page signed off with no change of its own lands no commit, so the branch can stay where it
       // started with pages signed off.
@@ -574,12 +574,12 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     }
     if (origin === null)
       return refuse(
-        `${project.name} has no GitHub remote: Merge to ${pass.returnBranch} lands the pass`,
+        `${project.name} has no GitHub remote: Merge to ${pass.returnBranch} lands the pages`,
         ahead,
       );
     if (batch.repo === null)
       return refuse(
-        `${project.name}'s origin is not on GitHub: Merge to ${pass.returnBranch} lands the pass`,
+        `${project.name}'s origin is not on GitHub: Merge to ${pass.returnBranch} lands the pages`,
         ahead,
       );
     try {
