@@ -387,6 +387,13 @@
       },
       {
         "do": "await_message",
+        "contains": "Add the date"
+      },
+      {
+        "do": "consume"
+      },
+      {
+        "do": "await_message",
         "contains": "Match this picture"
       },
       {
