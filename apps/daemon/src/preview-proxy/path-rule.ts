@@ -6,9 +6,11 @@ export type PathVerdict = (typeof PathVerdict)[keyof typeof PathVerdict];
  * everything else, so a dev server's own odd paths (Vite's `/node_modules/.vite`, `.pnpm` and `/@fs/` urls) load.
  * Refused: a `..` segment, a NUL, a backslash, a `.git` segment and a segment that names an env file (`.env`,
  * `.env.local`, `.envrc`), each judged on the path as sent and after percent-decoding (the dev server decodes it
- * too) and case-insensitively (the project's folder may be on a case-insensitive volume).
+ * too) and case-insensitively (the project's folder may be on a case-insensitive volume). `%c0` and `%c1` are refused
+ * as well: they only ever begin an overlong spelling of a character such as `.`, which a lax server would read.
  */
 export function previewPathVerdict(rawPath: string): PathVerdict {
+  if (/%c[01]/i.test(rawPath)) return PathVerdict.Refuse;
   for (const text of [rawPath, decodedPath(rawPath)]) {
     if (text.includes('\0') || text.includes('\\')) return PathVerdict.Refuse;
     for (const segment of text.split('/')) {

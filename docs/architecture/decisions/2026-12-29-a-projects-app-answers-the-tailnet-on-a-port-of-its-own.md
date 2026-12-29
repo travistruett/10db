@@ -19,7 +19,8 @@
   The cost: cookies belong to the Mac's name, not to a port, so this also signs that browser out of anything else the
   builder serves on the same name. 10db's own device token is in the share port's storage, which stays.
 - The clearing parts one project from the next, not two that are open at once: while a tab of one is open, its page can
-  read the other's app in the same browser. No service worker is let in, so nothing of a project stays behind its tab.
+  read the other's app in the same browser. No service worker is let in and no answer is cached, so nothing of a
+  project stays behind its tab.
 
 ## Why
 

@@ -135,7 +135,9 @@ export function proxyHttp(
       res.destroy();
     });
   };
+  let answered = false;
   upstream.once('response', (answer) => {
+    answered = true;
     try {
       pass(answer);
     } catch {
@@ -143,13 +145,18 @@ export function proxyHttp(
       plain(res, 502, 'The app sent an answer that is not valid HTTP');
     }
   });
-  upstream.once('error', () => {
+  const unanswered = (): void => {
     if (input.noAnswer !== undefined && !res.headersSent) {
       res.writeHead(502, input.noAnswer.headers);
       res.end(input.noAnswer.body);
       return;
     }
     plain(res, 502, 'The app did not answer');
+  };
+  upstream.once('error', unanswered);
+  // An answer Node gives up on, such as an upgrade nobody asked for, closes the request without an error.
+  upstream.once('close', () => {
+    if (!answered && !res.headersSent && !res.destroyed) unanswered();
   });
   res.once('close', () => {
     upstream.destroy();

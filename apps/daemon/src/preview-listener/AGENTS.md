@@ -23,6 +23,10 @@ from the share listener's. `sharing/pages-share.ts` opens and closes it.
   whole origin before the network does. The usual app-shell one would answer the next `open` with its cached page, so no
   link would work again on that browser, for any project; a hostile one would take the ticket. The cost: an app that
   waits for its worker before it draws (some set up MSW that way) stays blank here.
+- **Nothing the browser keeps for an origin may pass from one project to the next.** `open` clears cookies and storage;
+  the rest is stopped on the way out (`preview-proxy/rewrite-headers.ts`): no answer of an app is stored, and the headers
+  a browser remembers for a host are dropped. A cached `/app.js` of one project would otherwise run in the next one's
+  page. The cost: each load asks for every file again.
 - **A project's page can reach the next project's** if its tab is still open when the next one opens in the same browser:
   one origin, one cookie jar, and `Clear-Site-Data` does not stop a page that is running. Only a port per project would
   part them (the decision says why there is none). For the same reason the first tab shows the second project's app

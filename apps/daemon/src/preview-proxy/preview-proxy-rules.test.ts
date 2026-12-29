@@ -26,6 +26,7 @@ describe('the preview proxy rules', () => {
       '/%2eenv',
       '/%2eenv.local%zz',
       '/.envrc',
+      '/%c0%aeenv',
     ];
     const passed = [
       '/',
@@ -101,6 +102,8 @@ describe('the preview proxy rules', () => {
           '=__Host-tendb-x=2; Path=/',
         ],
         'clear-site-data': '"cookies", "storage"',
+        'cache-control': 'public, max-age=31536000, immutable',
+        'strict-transport-security': 'max-age=31536000; includeSubDomains',
         'transfer-encoding': 'chunked',
         'content-type': 'text/html',
       },
@@ -110,6 +113,7 @@ describe('the preview proxy rules', () => {
       location: '/login?next=%2F',
       'set-cookie': ['sid=1; Path=/; HttpOnly'],
       'clear-site-data': '"storage"',
+      'cache-control': 'no-store',
       'content-type': 'text/html',
     });
     expect(

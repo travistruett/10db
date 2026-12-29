@@ -56,12 +56,16 @@ describe('the preview proxy’s streams', () => {
   });
 
   // Thrown out of an event, Node's refusal would stop the daemon, and with it every running task.
-  it.each(['099', '101'])(
-    'answers for an app whose status, %s, Node would not send on',
-    async (s) => {
+  it.each([
+    ['099 x', 'content-length: 0'],
+    ['101 x', 'content-length: 0'],
+    ['101 Switching Protocols', 'connection: upgrade\r\nupgrade: websocket'],
+  ])(
+    'answers for an app whose answer, %s with %j, Node would not send on',
+    async (line, header) => {
       const app = await listen(
         createTcpServer((socket) => {
-          socket.once('data', () => socket.end(`HTTP/1.1 ${s} x\r\ncontent-length: 0\r\n\r\n`));
+          socket.once('data', () => socket.write(`HTTP/1.1 ${line}\r\n${header}\r\n\r\n`));
         }),
       );
       const appUrl = `http://127.0.0.1:${String(app)}`;

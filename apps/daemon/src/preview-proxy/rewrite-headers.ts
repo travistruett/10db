@@ -17,6 +17,12 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
+/**
+ * What a browser keeps for an origin, or for the whole host, long after the page is gone and past what the next
+ * project's `open` can clear: HTTPS forced on every port, another server to ask, and where to report failures.
+ */
+const REMEMBERED = new Set(['strict-transport-security', 'alt-svc', 'nel', 'report-to']);
+
 /** The dev server a preview proxies to: its loopback address, parsed once. */
 export interface AppTarget {
   readonly origin: string;
@@ -81,7 +87,10 @@ function refererOn(referer: string, target: AppTarget): string {
 }
 
 /**
- * The response headers sent back to the browser: hop-by-hop headers removed, a Location on the app's own origin
+ * The response headers sent back to the browser. Every project is shown on the one origin, so nothing of this one may
+ * be left for the next: no answer is stored (a cached script would run in the next project's page, and
+ * `Clear-Site-Data` does not reliably drop it), and what a browser remembers for an origin is removed. Hop-by-hop
+ * headers are removed too, a Location on the app's own origin
  * made relative so it stays on the preview's host, and each Set-Cookie made host-only (no Domain, which would
  * name the app's loopback host) with an app's own `__Host-tendb-*` cookie dropped. An app may clear its site data,
  * as a logout does, but not the cookies: the preview session is one of them.
@@ -92,7 +101,7 @@ export function proxyResponseHeaders(
 ): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [name, raw] of Object.entries(upstream)) {
-    if (raw === undefined || HOP_BY_HOP.has(name)) continue;
+    if (raw === undefined || HOP_BY_HOP.has(name) || REMEMBERED.has(name)) continue;
     if (name === 'set-cookie') {
       const cookies = (typeof raw === 'string' ? [raw] : [...raw])
         // A cookie with no name (`=__Host-…`) is sent back as its value alone, which would read as one of 10db's.
@@ -110,6 +119,7 @@ export function proxyResponseHeaders(
     }
     out[name] = name === 'location' ? relativeLocation(value, target) : value;
   }
+  out['cache-control'] = 'no-store';
   return out;
 }
 
