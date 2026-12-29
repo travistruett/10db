@@ -1,4 +1,9 @@
-import { counted, type LimitName, type ToolCallView } from '@10db/contracts';
+import {
+  counted,
+  type LimitName,
+  type SubagentRunStatus,
+  type ToolCallView,
+} from '@10db/contracts';
 import type { ToolEntry } from './entry';
 import { ownToolRow } from './own-tool-row';
 
@@ -85,6 +90,16 @@ export function argumentsOf(call: Extract<ToolCallView, { kind: 'mcp' }>): strin
   if (own !== null) return own.rest;
   return ['', '{}', 'null'].includes(call.argumentsPreview) ? null : call.argumentsPreview;
 }
+
+const RUN_WORDS: Readonly<Record<SubagentRunStatus, string>> = {
+  running: 'running',
+  completed: 'finished',
+  failed: 'failed',
+  stopped: 'stopped',
+};
+
+/** Codex says it started a subagent and nothing after: not its steps, not its end, and no stop of one. */
+export const startsOnly = (call: ToolCallView): boolean => call.harnessTool === 'spawnAgent';
 
 /** The verb, target and meta a call's kind gives, before its status adds to them. */
 interface KindWords {
@@ -191,12 +206,22 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       };
     }
     case 'subagent': {
-      const parts = [counted(nested, 'call', 'calls'), formatDuration(call.durationMs), call.model];
+      // Where the agent reports only that it started one, the call's end is the start's, not the work's.
+      const started = now ? 'starting' : call.status === 'done' ? 'started' : null;
+      const run = call.run;
+      const parts = startsOnly(call)
+        ? [started, call.model]
+        : [
+            run === null ? null : RUN_WORDS[run.status],
+            counted(nested, 'call', 'calls'),
+            formatDuration(run === null ? call.durationMs : run.durationMs),
+            call.model,
+          ];
       return {
         icon: ToolIcon.Hierarchy,
         verb: 'Subagent:',
         target: call.description ?? call.promptPreview,
-        meta: parts.filter((p) => p !== null).join(' · '),
+        meta: parts.filter((p) => p !== null).join(' · ') || null,
         join: ' ',
       };
     }
@@ -264,7 +289,10 @@ export function toolRowWords(call: ToolCallView, nested = 0): ToolRowWords {
     const why = [meta ?? 'denied', reason].filter((p) => p !== null && p !== '');
     return { ...kind, meta, name: [said, ...why].join(', ') };
   }
-  const failed = call.status === 'failed' || (call.kind === 'mcp' && call.error !== null);
+  // A subagent with a run of its own already says how it stands.
+  const failed =
+    (call.status === 'failed' && !(call.kind === 'subagent' && call.run !== null)) ||
+    (call.kind === 'mcp' && call.error !== null);
   const spoken = kind.spoken === undefined ? kind.meta : kind.spoken;
   const status = failed ? `${said}, failed` : said;
   // A call the agent tried that did not work is routine (a file that is not there): a quiet word on a dimmed

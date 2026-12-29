@@ -3,6 +3,9 @@ import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { groupKey } from './conversation-rows';
 import type { ToolEntry } from './entry';
+import { Markdown } from './markdown';
+import { useSubagentControls } from './subagent-controls';
+import { isRunning, standingCall } from './subagent-run';
 import {
   CommandBody,
   EditBody,
@@ -15,7 +18,14 @@ import {
 } from './tool-bodies';
 import { useAllowed, useRowOpen } from './row-state';
 import { ToolRow } from './tool-row';
-import { argumentsOf, editGroupWords, groupWords, toolRowWords, ToolIcon } from './tool-words';
+import {
+  argumentsOf,
+  editGroupWords,
+  groupWords,
+  startsOnly,
+  toolRowWords,
+  ToolIcon,
+} from './tool-words';
 
 // Tool calls as one-line rows that open on demand (sessions UI spec §7.3): a row per call, a row
 // per folded run of reads or edits, and a subagent's calls nested under it.
@@ -37,6 +47,13 @@ function Nested({ label, children }: { readonly label: string; readonly children
     </Stack>
   );
 }
+
+const STARTS_ONLY_WORDS =
+  "Codex reports only that it started this subagent: its steps, when it ends and a stop of it alone aren't available.";
+
+/** What a subagent answered with, or null while it has said nothing. */
+const reportOf = (call: ToolCallView): string | null =>
+  call.kind === 'subagent' ? (call.run?.report ?? null) : null;
 
 /** What an opened row holds, by kind. */
 function Body({
@@ -71,21 +88,35 @@ function Body({
         return <McpBody call={call} />;
       case 'subagent':
         return (
-          <Nested label="Calls of this subagent">
-            {nested.map((child) => (
-              <div key={child.id} {...{ [ENTRY_ATTRIBUTE]: child.id }}>
-                <CallRow
-                  entry={child}
-                  nested={[]}
-                  peek
-                  // A nested subagent's calls are its siblings here, all under the outermost one.
-                  callCount={nested.filter((n) => n.call.parentId === child.call.id).length}
-                  {...(loadFull === undefined ? {} : { loadFull })}
-                  {...(onAllow === undefined ? {} : { onAllow })}
-                />
-              </div>
-            ))}
-          </Nested>
+          <>
+            {nested.length > 0 && (
+              <Nested label="Calls of this subagent">
+                {nested.map((child) => (
+                  <div key={child.id} {...{ [ENTRY_ATTRIBUTE]: child.id }}>
+                    <CallRow
+                      entry={child}
+                      nested={[]}
+                      peek
+                      // A nested subagent's calls are its siblings here, all under the outermost one.
+                      callCount={nested.filter((n) => n.call.parentId === child.call.id).length}
+                      {...(loadFull === undefined ? {} : { loadFull })}
+                      {...(onAllow === undefined ? {} : { onAllow })}
+                    />
+                  </div>
+                ))}
+              </Nested>
+            )}
+            {reportOf(call) === null ? null : (
+              <Box role="group" aria-label="Its report">
+                <Markdown text={reportOf(call) ?? ''} />
+              </Box>
+            )}
+            {startsOnly(call) && (
+              <Text size="xs" c="dimmed">
+                {STARTS_ONLY_WORDS}
+              </Text>
+            )}
+          </>
         );
       case 'web':
         return <PreviewBody text={call.url ?? call.query} />;
@@ -123,7 +154,7 @@ function hasBody(call: ToolCallView, nested: readonly ToolEntry[]): boolean {
     case 'mcp':
       return argumentsOf(call) !== null || call.error !== null || call.resultTail !== null;
     case 'subagent':
-      return nested.length > 0;
+      return nested.length > 0 || reportOf(call) !== null || startsOnly(call);
     case 'web':
       return (call.url ?? call.query ?? '') !== '';
     case 'other':
@@ -159,13 +190,19 @@ function CallRow({
   /** How many calls a subagent made, when they are not in `nested`. */
   readonly callCount?: number;
 }) {
-  const { call } = entry;
+  const controls = useSubagentControls();
+  const call = standingCall(entry.call, controls?.live ?? null);
   // Every row starts closed, a failed command's too: its "failed" says enough until it is opened.
   const [open, setOpen] = useRowOpen(call.id, 'closed');
   const openable = hasBody(call, nested);
   const [allowed, allow] = useAllowed(call.id);
-  const running = call.status === 'running';
+  const running = isRunning(call);
   const words = toolRowWords(call, callCount ?? nested.length);
+  /** The run a stop would name, while there is one and this screen can stop it. */
+  const stoppable =
+    controls !== null && call.kind === 'subagent' && call.run?.status === 'running'
+      ? call.run.taskId
+      : null;
   const canAllow =
     call.status === 'denied' &&
     call.deniedBy === 'judge' &&
@@ -188,6 +225,19 @@ function CallRow({
             }}
           />
         </Box>
+        {stoppable !== null && controls !== null && (
+          <Button
+            size="compact-xs"
+            variant="default"
+            aria-label="Stop this subagent"
+            loading={controls.stopping === stoppable}
+            onClick={() => {
+              controls.stop(stoppable);
+            }}
+          >
+            Stop
+          </Button>
+        )}
         {canAllow && !allowed && (
           <Button
             size="compact-xs"
