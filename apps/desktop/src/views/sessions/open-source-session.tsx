@@ -13,11 +13,12 @@ const LABEL = 'Open the Session It Came From';
  * in. It comes back first if it was closed or archived. A task filed by hand came from none and shows nothing.
  */
 export function OpenSourceSession({ taskId }: { readonly taskId: TaskId }) {
-  const made = useTaskSession(taskId).data?.fromChat?.chatId;
+  const session = useTaskSession(taskId);
   const planned = useShapeOf({ taskId }).data?.chatId;
   const openSession = useOpenSession();
-  const chatId = made ?? planned ?? null;
-  if (chatId === null) return null;
+  const chatId = session.data?.fromChat?.chatId ?? planned ?? null;
+  // Until the chat is read, the Plan could stand in its place and then change under a press.
+  if (session.isLoading || chatId === null) return null;
   const open = (): void => {
     openSession(chatId).catch((error: unknown) => {
       notifications.show({

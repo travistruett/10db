@@ -287,7 +287,9 @@ export function TaskFiles({
           )}
           {files.problems}
         </Stack>
-      ) : null}
+      ) : (
+        files.problems
+      )}
     </AttachTarget>
   );
 }

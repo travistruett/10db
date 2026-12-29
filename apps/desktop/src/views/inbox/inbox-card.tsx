@@ -250,7 +250,7 @@ function integrationsFocusOf(item: InboxItemDto): string | null {
 }
 
 /** The task a proposal's Attach Files answer attaches to (`detail.attachToTaskId`), or null for any other card. */
-function attachTaskOf(item: InboxItemDto): TaskId | null {
+export function attachTaskOf(item: InboxItemDto): TaskId | null {
   if (!item.options.some((option) => option.label === PROPOSAL_ATTACH_FILES)) return null;
   const task = TaskId.safeParse(item.detail?.[PROPOSAL_ATTACH_TASK_DETAIL]);
   return task.success ? task.data : null;

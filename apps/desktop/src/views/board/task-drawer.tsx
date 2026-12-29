@@ -41,6 +41,7 @@ import { useInbox, usePatchTask } from '../../daemon/queries';
 import { useRunSteps, withSteps } from '../../daemon/run-steps';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useReportUnsaved } from '../../shell/unsaved-guard';
+import { attachTaskOf } from '../inbox/inbox-card';
 import { cardOfRun } from '../inbox/task-card-answer';
 import { OpenSourceSession } from '../sessions/open-source-session';
 import { CARD_LINE_ICON } from './card-line-icon';
@@ -243,6 +244,8 @@ export function TaskDrawer({
     (useTaskAttachments(task.id).data?.length ?? 0) + (useTaskLinks(task.id).data?.length ?? 0);
   const live = run !== undefined && !isTerminal(run.state);
   const editing = draft !== null;
+  // A card on the Brief that asks for files takes a drop itself, and its answer comes from it.
+  const cardTakesFiles = tab === DrawerTab.Brief && card !== null && attachTaskOf(card) !== null;
   const chat = useTaskDiscussion(task.id);
   const suggested = useSuggestedCriteria(task, chat, () => {
     setTab(DrawerTab.Brief);
@@ -421,12 +424,13 @@ export function TaskDrawer({
         />
       )}
       {/* Over every tab but Chat, whose box takes a paste of its own: a file dropped on the Brief lands here too. */}
-      {editing || tab === DrawerTab.Chat ? null : (
+      {editing || tab === DrawerTab.Chat || cardTakesFiles ? null : (
         <TaskFiles
           taskId={task.id}
           shown={tab === DrawerTab.Files}
           onGiven={() => {
-            setTab(DrawerTab.Files);
+            // Leaving the Brief would lose what is typed on its card.
+            if (tab !== DrawerTab.Brief || card === null) setTab(DrawerTab.Files);
           }}
         />
       )}
