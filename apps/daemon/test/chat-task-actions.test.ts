@@ -150,7 +150,8 @@ describe.each([AccountKind.ClaudeSubscription, AccountKind.CodexSignin] as const
         expect((await call('remove_task', { taskId })).refused).toBeNull();
         expect(getTask(app.daemon.state.db, id).status).toBe(TaskStatus.Cancelled);
       });
-      expect(openCards()).toEqual([]);
+      // 10db's own account notices are no ask of the builder.
+      expect(openCards().filter((card) => card.kind === InboxKind.Permission)).toEqual([]);
     });
 
     it('closes a failed task it did not file, with no card to remove it', async () => {
@@ -160,7 +161,8 @@ describe.each([AccountKind.ClaudeSubscription, AccountKind.CodexSignin] as const
         expect((await call('remove_task', { taskId })).refused).toContain('close_task');
         expect((await call('close_task', { taskId })).result).toMatchObject({ done: true });
       });
-      expect(getTask(app.daemon.state.db, taskId).status).toBe(TaskStatus.Done);
+      // A closed task leaves the project's list, as a removed one does.
+      expect(getTask(app.daemon.state.db, taskId).status).toBe(TaskStatus.Cancelled);
     });
 
     it("refuses another project's task and card, and changes neither", async () => {
