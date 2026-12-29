@@ -1,5 +1,5 @@
 import type { Effort, ShapeModelOption } from '@10db/contracts';
-import { Button, Group, Menu, Text, Tooltip } from '@mantine/core';
+import { Box, Button, Group, Menu, Text, Tooltip } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useModels } from '../daemon/model-queries';
@@ -191,10 +191,11 @@ export function ModelMenu({
   const off = busy || pending;
 
   return (
-    <Group gap="xs" wrap="nowrap">
+    // In a narrow bar the model's name is what shortens, to an ellipsis.
+    <Group gap="xs" wrap="nowrap" miw={0}>
       {/* A disabled button hears no pointer, so the tooltip hangs on the span around the menu. */}
       <Tooltip label="Change the model between turns" disabled={!busy}>
-        <span>
+        <Box component="span" miw={0}>
           <Menu
             opened={opened && !off}
             onChange={setOpened}
@@ -211,6 +212,7 @@ export function ModelMenu({
                 size="compact-sm"
                 aria-label="Model and effort"
                 disabled={off}
+                maw="100%"
                 rightSection={<IconChevronDown size={12} stroke={1.5} />}
               >
                 {chipLabel(inUse, effort, rows)}
@@ -226,7 +228,7 @@ export function ModelMenu({
               />
             </Menu.Dropdown>
           </Menu>
-        </span>
+        </Box>
       </Tooltip>
       {error === null ? null : (
         <Tooltip label={error} multiline maw={320}>

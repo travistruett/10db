@@ -4,14 +4,13 @@ import { IconDots } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { usePatchChat } from '../../daemon/chat-queries';
-import { useFrameSlots } from '../../shell/frame-slots';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
-import { AccessRefusal, ChatAccessControl } from './full-access';
+import { HeaderRefusal } from './full-access';
+import { OpenInTerminal } from './open-in-terminal';
 import { openOriginLabel, useOpenOrigin } from './origin';
 import { ParentLink } from './parent-link';
 import { SessionMenuItems, type SessionActions } from './session-menu';
-import { TerminalButton } from './terminal-button';
 
 export interface SessionTitleProps {
   readonly chat: ChatDto;
@@ -30,8 +29,6 @@ export interface SessionTitleProps {
   readonly onTerminalAsked?: () => void;
   /** The clipboard refused the open's command; the banner shows it. */
   readonly onTerminalUncopied?: (line: string) => void;
-  /** Controls before the terminal button: the git step. */
-  readonly steps?: ReactNode;
 }
 
 /** The title, edited in place: Enter saves through `usePatchChat`, Esc puts the old one back. */
@@ -91,9 +88,9 @@ function TitleEditor({
 }
 
 /**
- * A session's title row (sessions spec §6.5): the title as the switcher, taking the row up to the git step,
- * the terminal button and ⋯. Where the session works, its agent, context and changes are the strip under the
- * composer (`session-strip.tsx`).
+ * A session's title row (sessions spec §6.5): the title as the switcher, and ⋯. What the builder acts on while the
+ * session works is by the composer: its access and context in the composer's bar, its change and the next git step
+ * in the strip under it (`session-strip.tsx`).
  */
 export function SessionTitle({
   chat,
@@ -106,20 +103,62 @@ export function SessionTitle({
   openingTerminal = false,
   onTerminalAsked,
   onTerminalUncopied,
-  steps,
 }: SessionTitleProps) {
   const [typing, setEditing] = useState(false);
   const [askedHere, setAskedHere] = useState(false);
-  // Why a change made from this row was refused: an access change or a rename.
+  // Why a rename was refused.
   const [refusal, setRefusal] = useState<string | null>(null);
   const editing = typing || renaming;
   const openOrigin = useOpenOrigin();
   const { from } = chat;
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
-  // A phone's bar has room for the title and one or two controls, so there the terminal starts from the ⋯ menu.
-  const { listFirst } = useFrameSlots();
   const terminalOpen = offersTerminal && (askedHere || openingTerminal);
+  const closeTerminal = (): void => {
+    setAskedHere(false);
+    onTerminalAsked?.();
+  };
+  const menu = (
+    <Menu
+      position="bottom-end"
+      withinPortal
+      // The terminal question hangs from the same button, so the menu takes its place.
+      onOpen={closeTerminal}
+    >
+      <Menu.Target>
+        <ActionIcon variant="subtle" aria-label="More session actions">
+          <IconDots size={16} stroke={1.5} />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <SessionMenuItems
+          actions={{
+            ...actions,
+            onRename: () => {
+              setEditing(true);
+            },
+            ...(from === null
+              ? {}
+              : {
+                  origin: {
+                    label: openOriginLabel(from),
+                    onOpen: () => {
+                      openOrigin(from, chat.projectId);
+                    },
+                  },
+                }),
+            ...(offersTerminal
+              ? {
+                  onOpenInTerminal: () => {
+                    setAskedHere(true);
+                  },
+                }
+              : {}),
+          }}
+        />
+      </Menu.Dropdown>
+    </Menu>
+  );
   return (
     <TitleRow
       title={
@@ -143,62 +182,26 @@ export function SessionTitle({
       }
       actions={
         <>
-          <AccessRefusal
+          <HeaderRefusal
             message={refusal}
             onClose={() => {
               setRefusal(null);
             }}
           />
-          <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefusal} />
-          {steps}
-          {offersTerminal && (!listFirst || terminalOpen) ? (
-            <TerminalButton
+          {projectPath !== null && offersTerminal ? (
+            <OpenInTerminal
               chat={chat}
               conversation={conversation}
               path={projectPath}
               opened={terminalOpen}
-              onOpened={(opened) => {
-                setAskedHere(opened);
-                if (!opened) onTerminalAsked?.();
-              }}
+              onClose={closeTerminal}
               onUncopied={(line) => onTerminalUncopied?.(line)}
-            />
-          ) : null}
-          <Menu position="bottom-end" withinPortal>
-            <Menu.Target>
-              <ActionIcon variant="subtle" aria-label="More session actions">
-                <IconDots size={16} stroke={1.5} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <SessionMenuItems
-                actions={{
-                  ...actions,
-                  onRename: () => {
-                    setEditing(true);
-                  },
-                  ...(from === null
-                    ? {}
-                    : {
-                        origin: {
-                          label: openOriginLabel(from),
-                          onOpen: () => {
-                            openOrigin(from, chat.projectId);
-                          },
-                        },
-                      }),
-                  // In the window Open in Terminal is the button beside this menu, so the menu leaves it out.
-                  ...(listFirst && offersTerminal
-                    ? {
-                        onOpenInTerminal: () => {
-                          setAskedHere(true);
-                        },
-                      }
-                    : {}),
-                }}
-              />
-            </Menu.Dropdown>
-          </Menu>
+            >
+              {menu}
+            </OpenInTerminal>
+          ) : (
+            menu
+          )}
         </>
       }
     />

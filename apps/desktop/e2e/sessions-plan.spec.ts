@@ -599,7 +599,8 @@ test.describe.serial('New Plan', () => {
     await expect(drawer).toBeVisible();
     await drawer.getByRole('button', { name: 'Close Plan Tasks' }).first().click();
     await expect(drawer).toBeHidden();
-    await page.getByRole('button', { name: 'Plan Tasks', exact: true }).click();
+    await page.getByRole('button', { name: 'More session actions' }).click();
+    await page.getByRole('menuitem', { name: /^Show Plan Tasks/ }).click();
     await expect(drawer).toBeVisible();
 
     // A reload reopens the session with its panel open.
@@ -678,10 +679,6 @@ test.describe.serial('New Plan', () => {
     // (the plan is kept), on again shows it.
     const message = page.getByRole('textbox', { name: 'Message' });
     await message.press('Shift+Tab');
-    await expect(page.getByRole('button', { name: 'Plan Tasks', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
     await expect(page.getByPlaceholder('What should this plan cover?')).toBeVisible();
     const plain = page.getByRole('complementary', { name: 'Plan Tasks' });
     await expect(plain).toBeVisible();
@@ -714,10 +711,11 @@ test.describe.serial('New Plan', () => {
     await expect(plain.getByText('Board polish')).toBeVisible();
     await expect(plain.locator('[data-mark="new"]')).toHaveCount(0);
 
-    // Second Opinion: the button opens a dialog on a Draft at once, the session writes the brief into it, Ask runs a
+    // Second Opinion: ⋯ opens a dialog on a Draft at once, the session writes the brief into it, Ask runs a
     // read-only reviewer on the picked account, and its card says what it found and which plan row got the finding;
     // the session is then asked to weigh it.
-    await page.getByRole('button', { name: 'Second Opinion', exact: true }).click();
+    await page.getByRole('button', { name: 'More session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Second Opinion' }).click();
     const opinion = page.getByRole('dialog', { name: 'Second Opinion' });
     await expect(opinion.getByRole('textbox', { name: 'Brief' })).toHaveValue(/board polish plan/, {
       timeout: 60_000,
