@@ -40,9 +40,13 @@ function world(): { checkout: string; worktree: string } {
   return { checkout, worktree };
 }
 
-/** A first turn that starts a subagent and tries an edit, which 10db refuses to ask where the work happens. */
+/**
+ * A first turn that starts a subagent and tries an edit, which 10db refuses to ask where the work happens. The
+ * turn then ends by itself, or with `inFlight` goes on until it is stopped.
+ */
 async function askedWhileReading(
   checkout: string,
+  inFlight = false,
 ): Promise<{ chat: ChatDto; emit: (event: SessionEvent) => void }> {
   let emit: (event: SessionEvent) => void = () => undefined;
   w.adapter.shapeBehaviour = async (turn) => {
@@ -61,6 +65,10 @@ async function askedWhileReading(
     // The turn goes on past the refused edit, as an agent's does: a stop for the question would land in it, and
     // an interrupt ends the subagent.
     for (let hop = 0; hop < 2; hop += 1) await new Promise((resolve) => setImmediate(resolve));
+    if (inFlight)
+      await new Promise((resolve) => {
+        turn.signal.addEventListener('abort', resolve);
+      });
     return turn.signal.aborted ? {} : { text: 'Waiting.' };
   };
   const chat = w.open();
@@ -69,8 +77,8 @@ async function askedWhileReading(
     { text: 'Rewrite the notes', mentions: [], pictures: [] },
     Answerer.Builder,
   );
-  await w.engine.settled(chat.conversationId);
-  expect(getChat(w.state.db, chat.id).workPlace).toBe(WorkPlace.Choosing);
+  if (!inFlight) await w.engine.settled(chat.conversationId);
+  await expect.poll(() => getChat(w.state.db, chat.id).workPlace).toBe(WorkPlace.Choosing);
   return { chat, emit };
 }
 
