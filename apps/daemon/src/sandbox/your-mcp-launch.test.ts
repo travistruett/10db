@@ -57,6 +57,7 @@ beforeEach(() => {
   laneWritable = laneWritableRoots({
     checkouts: [checkout, spaced],
     worktreeBase: worktrees,
+    notesFolders: [],
     sandboxTempRoots: [lanes],
     systemTempRoots: ['/private/tmp', '/private/var/tmp'],
   });

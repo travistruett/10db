@@ -29,6 +29,7 @@ const roots = () =>
   laneWritableRoots({
     checkouts: [checkout],
     worktreeBase: worktrees,
+    notesFolders: [join(home, 'notes')],
     sandboxTempRoots: [lanes],
     systemTempRoots: ['/private/tmp', '/private/var/tmp'],
   });
@@ -102,6 +103,12 @@ describe('underLaneWritable', () => {
         LaneWritableKind.Project,
       ],
       ['/tmp is a temp folder', () => '/tmp/x', () => home, LaneWritableKind.Temp],
+      [
+        'a server kept in a project’s notes folder is under it',
+        () => join(home, 'notes', 'server.js'),
+        () => home,
+        LaneWritableKind.Notes,
+      ],
       ['a path in the home is under none', () => join(home, 'bin', 'tool'), () => home, null],
     ];
     const list = roots();

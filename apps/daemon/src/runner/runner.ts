@@ -414,6 +414,7 @@ import {
   type GateBlame,
   type MigrationsBase,
 } from '../delivery';
+import { notesFolderPaths } from '../projects';
 import { createLiveFrames, type LiveFrames, type StateStore } from '../events';
 import { recordToolFriction } from '../friction';
 import { guardrailHits } from '../guardrails';
@@ -5009,6 +5010,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const writableRoots = laneWritableRoots({
       checkouts: allCheckouts(db),
       worktreeBase: opts.worktreeRoot,
+      notesFolders: notesFolderPaths(db, opts.builderHome),
       sandboxTempRoots: opts.laneWritableRoots,
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     }).map((root) => root.path);

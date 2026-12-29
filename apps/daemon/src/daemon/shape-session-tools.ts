@@ -11,6 +11,7 @@ import {
 } from '@10db/contracts';
 import { getProject, listPermissionRules, listProjects } from '@10db/db';
 import { allCheckouts, projectAtCheckout } from '../delivery';
+import { notesFolderPaths } from '../projects';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { HARNESS_TRAITS, sessionConfigDir, type AwsCredentialsExporter } from '../environment';
 import type { StateStore } from '../events';
@@ -218,6 +219,7 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
     const writableRoots = laneWritableRoots({
       checkouts: allCheckouts(state.db),
       worktreeBase: deps.worktreeBase,
+      notesFolders: notesFolderPaths(state.db, deps.builderHome),
       sandboxTempRoots: deps.laneWritableRoots,
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     }).map((root) => root.path);

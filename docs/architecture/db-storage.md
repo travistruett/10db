@@ -395,6 +395,14 @@ Built (migration 0195, generated, additive: one new table and its index; `decisi
 - The switch is the app setting `friction.log.<projectId>`, on with no row (`store/friction-log.ts`).
 - Neither write appends an event: no screen lists entries, and the review's card is an Inbox item.
 
+## A project's notes folder
+
+Built, no migration.
+
+- The app setting `project.notesFolder.<projectId>` holds the folder as the builder typed it (`~` kept); no row
+  means none (`store/notes-folder.ts`).
+- `listNotesFolders` answers every project's, an archived one's included, for the list of ground a session writes.
+
 ## Self-update's switch
 
 Built (migration 0176, custom; `decisions/2026-12-08-an-update-waits-behind-a-button.md`).

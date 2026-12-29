@@ -390,6 +390,11 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    */
   readonly worktreeRoot: string;
   /**
+   * Every folder a project names for its notes, read as each session starts: a chat's session writes them, so
+   * none of the builder's servers runs from one. None by default.
+   */
+  readonly notesFolders?: () => readonly string[];
+  /**
    * The engine behind a session's Docker sockets as the end of its marked `docker compose exec` and
    * `run` commands reaches it (`stopGateContainerWork`); the engine's own sockets by default. Tests
    * pass a fake.
@@ -939,6 +944,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           laneWritable: laneWritableRoots({
             checkouts: [...input.checkouts, input.project.repoPath, checkout],
             worktreeBase: deps.worktreeRoot,
+            notesFolders: deps.notesFolders?.() ?? [],
             sandboxTempRoots: laneRoots,
             systemTempRoots: SYSTEM_TEMP_ROOTS,
           }),
@@ -1191,6 +1197,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           laneWritable: laneWritableRoots({
             checkouts: [...input.checkouts, input.project.repoPath],
             worktreeBase: deps.worktreeRoot,
+            notesFolders: deps.notesFolders?.() ?? [],
             sandboxTempRoots: laneRoots,
             systemTempRoots: SYSTEM_TEMP_ROOTS,
           }),

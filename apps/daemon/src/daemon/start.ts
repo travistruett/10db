@@ -637,7 +637,7 @@ import {
   startPreview,
   type Preview,
 } from '../preview';
-import { createProjectIcons } from '../projects';
+import { createProjectIcons, notesFolderPaths } from '../projects';
 import { CLEAN_SHUTDOWN_KEY, recoverOnStartup, systemProcesses } from '../recovery';
 import { offeredModels } from '../routing';
 import {
@@ -1309,6 +1309,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               ...laneWritableRoots({
                 checkouts: allCheckouts(state.db),
                 worktreeBase: worktreeRoot,
+                notesFolders: notesFolderPaths(state.db, builderHome),
                 sandboxTempRoots: allSandboxRoots,
                 systemTempRoots: SYSTEM_TEMP_ROOTS,
               }).map((root) => root.path),
@@ -2139,6 +2140,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               log: logger.child({ component: 'sandbox' }),
               runtime,
               worktreeRoot,
+              notesFolders: () => notesFolderPaths(state.db, builderHome),
               coreBudget,
               copyName,
               listDirectory: directoryListings,
