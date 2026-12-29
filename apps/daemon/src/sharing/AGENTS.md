@@ -30,6 +30,13 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   (`blocked`); a start that fails for Tailscale or certificate reasons (`retry`) is tried again by the monitor, a held
   port is not, and the monitor only removes 10db's mapping while the listener is down. `set` refuses with
   `SharingRefusedError`, whose message is shown to the builder (task 10 maps it to 409).
+- `pages-share.ts` is the share's second port, where `preview-listener/` shows a project's own app. It is a follower:
+  `followPages` runs after every start, Share and monitor tick, so the pages port is up while the share is, and
+  answers only while the share does (`pagesAllowlists` is null while it is paused), and
+  nothing about it enters `steps`, `state` or `pausedReason`. A reader that asks "is phone access broken" must keep
+  getting the share's answer alone. The port turned itself on for Macs that already shared, so it takes nothing over:
+  `sharing.pagesMapped` records the mapping 10db made (written before it is made), and any other mapping on the port,
+  one shaped exactly like 10db's included, is a problem to show, never one to remove.
 - While sharing is on, the 60 s monitor publishes `sharing.changed` whenever the status it reads changes (its state
   or its steps), so a tick that finds the CLI gone publishes even when the state label stays `paused`. The bar's
   sharing icon refetches only on that event, or on Remote Access's 10 s poll, which fills the same query; a removed
@@ -54,7 +61,7 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
 - A daemon that is not sharing (no listener, not enabled) neither unserves its port on Stop or shutdown nor records an owed
   unserve: the port's mapping may be another daemon's (`notSharing` in `sharing-service.ts`). An unserve an earlier Stop
   owed is still retried by the monitor and at start.
-- Both listeners leave an idle kept-alive socket open until the client closes it (`IDLE_SOCKETS_STAY_OPEN` in
+- Both listeners leave an idle kept-alive socket open until the client closes it (`SERVER_OPTIONS` in
   `listeners/index.ts`): Node's default closes one after about six seconds, and a client that reuses it just then
   loses its request.
 - `share-listener.ts` is the second `serve()` on `127.0.0.1:<port>` with its own `WebSocketServer({ noServer: true })`

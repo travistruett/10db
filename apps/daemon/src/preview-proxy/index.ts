@@ -1,4 +1,3 @@
 export { proxyHttp } from './proxy-http';
-export type { PreviewHttpInput } from './proxy-http';
-export { proxyUpgrade } from './proxy-upgrade';
-export type { PreviewUpgradeInput } from './proxy-upgrade';
+export { decodedPath } from './path-rule';
+export { proxyUpgrade, refuseUpgrade } from './proxy-upgrade';

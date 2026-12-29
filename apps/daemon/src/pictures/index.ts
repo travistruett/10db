@@ -9,7 +9,7 @@ export type {
 } from './camera';
 export { refusedCamera, ShotOutcome } from './camera';
 export type { LaneCopySite, LaneSignIn, Pictures, PicturesOutlook } from './pictures';
-export { cutToApp, type StorageState } from './storage-state';
+export { cutToApp, readStorageState, type StorageState } from './storage-state';
 export {
   MISSED_AFTER_MS,
   pictureCoverage,

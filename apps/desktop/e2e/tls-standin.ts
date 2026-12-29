@@ -156,11 +156,14 @@ export async function startTlsStandIn(target: {
   };
 }
 
-/** A port nothing holds right now, for the share listener (the daemon binds it when sharing starts). */
-export async function freeLoopbackPort(): Promise<number> {
-  const probe = createTcpServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const port = portOf(probe.address());
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
+/** Ports nothing holds right now, for the daemon to bind when sharing starts. */
+export async function freeLoopbackPorts(count: number): Promise<number[]> {
+  const probes = Array.from({ length: count }, () => createTcpServer());
+  // All held at once and let go together, so no two are the same and none waits on the search for the next.
+  for (const probe of probes) {
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  }
+  const ports = probes.map((probe) => portOf(probe.address()));
+  await Promise.all(probes.map((probe) => new Promise((resolve) => probe.close(resolve))));
+  return ports;
 }

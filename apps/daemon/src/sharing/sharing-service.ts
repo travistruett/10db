@@ -4,6 +4,7 @@ import type { Clock, Timer } from '../clock';
 import type { SocketRegistry } from '../devices';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
+import { createPagesShare } from './pages-share';
 import type { ShareListener, ShareListenResult } from './share-listener';
 import { createCertificateProbe, type CertificateProbe } from './certificate-probe';
 import { createPowerFacts } from './power-facts';
@@ -12,6 +13,7 @@ import {
   describeProblem,
   isTendbMapping,
   mappingProblem,
+  pagesRefusal,
   shareRefusal,
   type ServeStatus,
 } from './serve-mapping';
@@ -38,6 +40,8 @@ export function createSharingService(deps: {
   readonly cli: () => string | null;
   readonly run: (cli: string) => TailscaleRun;
   readonly listen: (port: number) => Promise<ShareListenResult>;
+  /** Opens the preview listener, which the pages port maps to. */
+  readonly listenPages: (port: number) => Promise<ShareListenResult>;
   readonly sockets: SocketRegistry;
   readonly mainPort: () => number;
 }): SharingService {
@@ -50,6 +54,14 @@ export function createSharingService(deps: {
     run: deps.run,
     log: deps.log,
     fqdn: () => self?.fqdn ?? null,
+  });
+  const pages = createPagesShare({
+    serveControl,
+    settings,
+    listen: deps.listenPages,
+    sockets: deps.sockets,
+    mainPort: deps.mainPort,
+    log: deps.log,
   });
   let probe: CertificateProbe | null = null;
   let probeName: string | null = null;
@@ -127,6 +139,11 @@ export function createSharingService(deps: {
       pausedReason,
       portHolder,
       stayReachable: settings.stayReachable(),
+      pages: {
+        port: settings.pagesPort(),
+        listening: pages.origin() !== null,
+        problem: pages.problem(),
+      },
     });
   }
 
@@ -157,8 +174,15 @@ export function createSharingService(deps: {
     refreshedAt = deps.clock.now().getTime();
   }
 
+  /** A mapping of 10db's is left with nothing sharing: the monitor runs until it is gone. */
+  function owesUnserve(): boolean {
+    return settings.unserveOwed().length > 0 || (notSharing() && settings.pagesMapped() !== null);
+  }
+
   /** Retries a removal an earlier Stop could not finish, enabled or not. */
   async function settleOwed(): Promise<void> {
+    // A Stop whose own record could not be written leaves the pages port mapped with nothing sharing.
+    if (notSharing()) await pages.stop();
     const owed = settings.unserveOwed();
     if (owed.length === 0) return;
     const left: number[] = [];
@@ -183,6 +207,7 @@ export function createSharingService(deps: {
 
   /** Unserve first, then the sockets, then the listener, so a later process on the port gets no traffic. */
   async function unshare(port: number): Promise<boolean> {
+    await pages.stop();
     const settled = await serveControl.removeOwnMapping(port);
     await closeListener();
     return settled;
@@ -202,8 +227,7 @@ export function createSharingService(deps: {
           deps.log.warn({ error: String(error) }, 'sharing: monitor tick failed');
         })
         .finally(() => {
-          if (!closed && (settings.enabled() || settings.unserveOwed().length > 0))
-            scheduleMonitor();
+          if (!closed && (settings.enabled() || owesUnserve())) scheduleMonitor();
         });
     }, MONITOR_MS);
   }
@@ -213,8 +237,22 @@ export function createSharingService(deps: {
     pauseKind = kind;
   }
 
-  /** The start sequence: check the mapping, listen, restore it. Never throws. */
+  /** Starts the share, and with it the pages port; a share that stays down takes the pages port down. Never throws. */
   async function startSharing(): Promise<void> {
+    await startShare();
+    await followPages();
+  }
+
+  /** Keeps the pages port as the share is: up on the name it answers to, or down. Never throws. */
+  async function followPages(): Promise<void> {
+    const cli = deps.cli();
+    if (listener !== null && listenerFqdn !== null) {
+      if (cli !== null) await pages.follow(cli, listenerFqdn);
+    } else await pages.stop();
+  }
+
+  /** The start sequence: check the mapping, listen, restore it. Never throws. */
+  async function startShare(): Promise<void> {
     const port = settings.port();
     try {
       await refresh();
@@ -278,7 +316,10 @@ export function createSharingService(deps: {
     await refresh();
     if (listener === null) {
       if (pauseKind === 'retry') await startSharing();
-      else await serveControl.removeOwnMapping(port);
+      else {
+        await serveControl.removeOwnMapping(port);
+        await pages.stop();
+      }
       publish();
       return;
     }
@@ -315,6 +356,7 @@ export function createSharingService(deps: {
       else pausedReason = null;
       await serveControl.read(cli).catch(() => null);
     }
+    await followPages();
     publish();
   }
 
@@ -334,7 +376,7 @@ export function createSharingService(deps: {
     pausedReason = null;
     portHolder = null;
     // stopMonitor above cancelled any pending run, so schedule one again while an unserve is owed.
-    if (settings.unserveOwed().length > 0) scheduleMonitor();
+    if (owesUnserve()) scheduleMonitor();
   }
 
   async function share(port: number): Promise<void> {
@@ -378,6 +420,7 @@ export function createSharingService(deps: {
       throw error;
     }
     await serveControl.read(cli).catch(() => null);
+    await followPages();
     pausedReason = null;
     pauseKind = 'retry';
     scheduleMonitor();
@@ -410,8 +453,22 @@ export function createSharingService(deps: {
           return compute();
         }
         const port = body.port ?? settings.port();
-        const refusal = shareRefusal(port, deps.mainPort());
+        const refusal =
+          shareRefusal(port, deps.mainPort()) ??
+          (body.pagesPort === undefined
+            ? null
+            : pagesRefusal(body.pagesPort, port, deps.mainPort()));
         if (refusal !== null) throw new SharingRefusedError(refusal);
+        if (body.pagesPort !== undefined && body.pagesPort !== settings.pagesPort()) {
+          await pages.stop();
+          settings.setPagesPort(body.pagesPort);
+        }
+        // A share that was on the port before pages existed keeps it; one that moves onto it is refused.
+        if (port !== settings.port() && port === settings.pagesPort()) {
+          throw new SharingRefusedError(
+            `Port ${String(port)} is the one project pages use. Pick another.`,
+          );
+        }
         if (settings.enabled() && port === settings.port()) {
           // Share on a shared port restores what is missing; it never clears `enabled`.
           if (listener !== null) await monitorTick();
@@ -493,11 +550,17 @@ export function createSharingService(deps: {
       const host = `${fqdn}:${String(settings.port())}`;
       return { hosts: [host], origins: [`https://${host}`, ...TAURI_ORIGINS] };
     },
+    pagesAllowlists() {
+      // Pages answer when the share does: not while it is paused on a check, though its listener is still open.
+      const origin = compute().state === SharingState.Ready ? pages.origin() : null;
+      return origin === null ? null : { hosts: [new URL(origin).host], origins: [origin] };
+    },
+    pagesUrl: () => (compute().pages.status === SharingStepStatus.Ok ? pages.origin() : null),
     hostLogin: () => self?.login ?? null,
     start() {
       return enqueue(async () => {
         await settleOwed();
-        if (settings.unserveOwed().length > 0) scheduleMonitor();
+        if (owesUnserve()) scheduleMonitor();
         if (!settings.enabled()) return;
         await startSharing();
         scheduleMonitor();

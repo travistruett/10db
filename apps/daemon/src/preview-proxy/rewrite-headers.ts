@@ -17,6 +17,12 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
+/**
+ * What a browser keeps for an origin, or for the whole host, long after the page is gone and past what the next
+ * project's `open` can clear: HTTPS forced on every port, another server to ask, and where to report failures.
+ */
+const REMEMBERED = new Set(['strict-transport-security', 'alt-svc', 'nel', 'report-to']);
+
 /** The dev server a preview proxies to: its loopback address, parsed once. */
 export interface AppTarget {
   readonly origin: string;
@@ -81,9 +87,13 @@ function refererOn(referer: string, target: AppTarget): string {
 }
 
 /**
- * The response headers sent back to the browser: hop-by-hop headers removed, a Location on the app's own origin
+ * The response headers sent back to the browser. Every project is shown on the one origin, so nothing of this one may
+ * be left for the next: no answer is stored (a cached script would run in the next project's page, and
+ * `Clear-Site-Data` does not reliably drop it), and what a browser remembers for an origin is removed. Hop-by-hop
+ * headers are removed too, a Location on the app's own origin
  * made relative so it stays on the preview's host, and each Set-Cookie made host-only (no Domain, which would
- * name the app's loopback host) with an app's own `__Host-tendb-*` cookie dropped.
+ * name the app's loopback host) with an app's own `__Host-tendb-*` cookie dropped. An app may clear its site data,
+ * as a logout does, but not the cookies: the preview session is one of them.
  */
 export function proxyResponseHeaders(
   upstream: HeaderMap,
@@ -91,30 +101,60 @@ export function proxyResponseHeaders(
 ): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [name, raw] of Object.entries(upstream)) {
-    if (raw === undefined || HOP_BY_HOP.has(name)) continue;
+    if (raw === undefined || HOP_BY_HOP.has(name) || REMEMBERED.has(name)) continue;
     if (name === 'set-cookie') {
       const cookies = (typeof raw === 'string' ? [raw] : [...raw])
-        .filter((cookie) => !cookie.trimStart().startsWith(TENDB_COOKIE_PREFIX))
+        // A cookie with no name (`=__Host-…`) is sent back as its value alone, which would read as one of 10db's.
+        .filter((cookie) => !cookie.replace(/^[\s=]+/, '').startsWith(TENDB_COOKIE_PREFIX))
         .map(hostOnlyCookie);
       if (cookies.length > 0) out[name] = cookies;
       continue;
     }
     const value = one(raw);
     if (value === undefined) continue;
+    if (name === 'clear-site-data') {
+      const kept = withoutCookies(value);
+      if (kept !== '') out[name] = kept;
+      continue;
+    }
     out[name] = name === 'location' ? relativeLocation(value, target) : value;
   }
+  out['cache-control'] = 'no-store';
   return out;
 }
 
-/** A redirect to the app's own origin becomes a path, so the browser stays on the preview's host. */
+function withoutCookies(clearSiteData: string): string {
+  const directives = clearSiteData.split(',').map((directive) => directive.trim());
+  return directives.includes('"*"')
+    ? '"cache", "storage"'
+    : directives.filter((directive) => directive !== '"cookies"').join(', ');
+}
+
+/** The names of this Mac an app answers to alike: a framework may redirect to one the builder did not set. */
+const LOOPBACK_NAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function isTheApp(url: URL, target: AppTarget): boolean {
+  if (url.origin === target.origin) return true;
+  const app = new URL(target.origin);
+  return (
+    url.protocol === app.protocol &&
+    url.port === app.port &&
+    LOOPBACK_NAMES.has(url.hostname) &&
+    LOOPBACK_NAMES.has(app.hostname)
+  );
+}
+
+/** A redirect to the app itself becomes a path, so the browser stays on the preview's host. */
 export function relativeLocation(location: string, target: AppTarget): string {
+  // A path or a relative reference is right as it is; `//host/path` names a host as a whole URL does.
+  if (!/^([a-z][a-z\d+.-]*:|\/\/)/i.test(location)) return location;
   let url: URL;
   try {
-    url = new URL(location);
+    url = new URL(location, target.origin);
   } catch {
     return location;
   }
-  if (url.origin !== target.origin) return location;
+  if (!isTheApp(url, target)) return location;
   // A leading `//` in a redirect names another host, so the path keeps one slash.
   return `${url.pathname.replace(/^\/+/, '/')}${url.search}${url.hash}`;
 }

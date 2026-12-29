@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 export const SHARE_PORT_DEFAULT = 4319;
 
+/** The port a project's own app answers on over the tailnet, beside the share port. */
+export const PAGES_PORT_DEFAULT = 4320;
+
 /** Tailscale Funnel's ports; 443 also holds the builder's own serve config. Share refuses them. */
 export const FUNNEL_PORTS = [443, 8443, 10000] as const;
 
@@ -41,6 +44,18 @@ export const SharingStepDto = z.object({
 });
 export type SharingStepDto = z.infer<typeof SharingStepDto>;
 
+/**
+ * The second port, which shows a project's own app. It comes and goes with sharing and never holds it back: what is
+ * wrong with it is said here, not in `steps`.
+ */
+export const SharingPagesDto = z.object({
+  port: z.int().min(1024).max(65535),
+  /** `todo` until sharing is Ready. */
+  status: z.enum(SharingStepStatus),
+  error: z.string().nullable(),
+});
+export type SharingPagesDto = z.infer<typeof SharingPagesDto>;
+
 export const SharingStatusDto = z.object({
   state: z.enum(SharingState),
   /** `sharing.enabled`. */
@@ -59,6 +74,11 @@ export const SharingStatusDto = z.object({
   portHolder: z.string().nullable(),
   /** In `SharingStep` order; empty while the CLI isn't found. */
   steps: z.array(SharingStepDto),
+  pages: SharingPagesDto.default({
+    port: PAGES_PORT_DEFAULT,
+    status: SharingStepStatus.Todo,
+    error: null,
+  }),
   /** `sharing.stayReachable`: keep-awake holds the Mac awake while sharing is enabled. */
   stayReachable: z.boolean().default(false),
 });
@@ -67,8 +87,28 @@ export type SharingStatusDto = z.infer<typeof SharingStatusDto>;
 export const PutSharingBody = z.object({
   enabled: z.boolean(),
   port: z.int().min(1024).max(65535).optional(),
+  /** Moves the pages port alone; the share stays up. */
+  pagesPort: z.int().min(1024).max(65535).optional(),
 });
 export type PutSharingBody = z.infer<typeof PutSharingBody>;
+
+/**
+ * `POST /projects/:projectId/preview/session`: where in the app the session opens. One leading slash, so the answer
+ * is a path on the preview's host and never another site (`//host` and `/\host` are both refused).
+ */
+export const PreviewSessionBody = z.object({
+  route: z
+    .string()
+    .max(2048)
+    .regex(/^\/(?![/\\])[^\\]*$/, 'a path with one leading slash')
+    .refine((route) => !/[\p{Cc}]/u.test(route), 'a path with no control characters')
+    .default('/'),
+});
+export type PreviewSessionBody = z.infer<typeof PreviewSessionBody>;
+
+/** The address that opens the session: good for 30 seconds and one use. */
+export const PreviewSessionDto = z.object({ url: z.string(), expiresAt: z.string() });
+export type PreviewSessionDto = z.infer<typeof PreviewSessionDto>;
 
 /** `PUT /sharing/stay-reachable`. */
 export const StayReachableBody = z.object({ enabled: z.boolean() });

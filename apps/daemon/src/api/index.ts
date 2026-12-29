@@ -26,3 +26,12 @@ export type {
   TaskStarted,
 } from './services';
 export type { RadarRoutes } from './radar-routes';
+export {
+  AuthVerdict,
+  Credential,
+  PREVIEW_ENTER_PATH,
+  PREVIEW_OPEN_PATH,
+  RouteClass,
+  authorize,
+  previewRouteClassOf,
+} from './auth-matrix';

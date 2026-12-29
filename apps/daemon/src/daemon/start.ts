@@ -66,6 +66,8 @@ import {
   OnboardingState,
   TITLE_MAX,
   OnboardingStopReason,
+  SharingState,
+  orNull,
   BrowserState,
   TERMINAL_STATES,
   WorkPlace,
@@ -145,8 +147,8 @@ import {
   type AccountLimits,
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
-import { createApp, type SelfUpdateServices } from '../api';
-import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
+import { PREVIEW_OPEN_PATH, createApp, type SelfUpdateServices } from '../api';
+import { SERVER_OPTIONS, Listener } from '../listeners';
 import { createBenchmarkSync, createOpenRouterSync, type OpenRouterSync } from '../benchmarks';
 import {
   createAccountLists,
@@ -269,6 +271,14 @@ import {
   type ReviewLinks,
 } from '../review-links';
 import { createSharedApps } from '../review-preview';
+import {
+  PREVIEW_COOKIE,
+  createKeepUp,
+  createPreviewSessions,
+  previewCookieKey,
+  loginCookieLines,
+  startPreviewListener,
+} from '../preview-listener';
 import { createTunnel } from '../review-tunnel';
 import {
   allCheckouts,
@@ -583,6 +593,8 @@ import {
 } from '../pass';
 import {
   copyOfTask,
+  cutToApp,
+  readStorageState,
   BROWSER_PIN,
   createBrowserHost,
   createBrowserLaunches,
@@ -5435,6 +5447,30 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const sharingLog = logger.child({ component: 'sharing' });
   const tailscaleCli = () =>
     opts.tailscaleOff ? null : (opts.tailscaleCli ?? findTailscaleCli(existsSync));
+  // What the preview listener shows: the project's app in Your folder, at its app address.
+  const previewSessions = createPreviewSessions({
+    clock,
+    sockets: deviceSockets,
+    cookieKey: previewCookieKey(state),
+  });
+  // A project can be removed while a browser still shows it.
+  const pageAppUrl = (projectId: ProjectId) =>
+    orNull(() => getProject(state.db, projectId))?.appUrl ?? null;
+  const keepPageUp = createKeepUp({
+    clock,
+    log: logger.child({ component: 'preview-listener' }),
+    hold: (projectId) => previewNow.hold(projectId),
+  });
+  // An unreadable holder is logged and shown as "another process": the port is still held, so it stays blocked
+  // rather than turning into a retry or a non-refusal error.
+  const portHolder = (port: number): Promise<string | null> =>
+    lsofHolderOf(port).catch((error: unknown) => {
+      sharingLog.warn(
+        { error: String(error) },
+        'sharing: could not read the port holder from lsof',
+      );
+      return null;
+    });
   const sharing = createSharingService({
     state,
     clock,
@@ -5453,16 +5489,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
         port: sharePort,
         sockets: deviceSockets,
-        // An unreadable holder is logged and shown as "another process": the port is still held, so the share
-        // stays blocked rather than turning into a retry or a non-refusal error.
-        holderOf: (port) =>
-          lsofHolderOf(port).catch((error: unknown) => {
-            sharingLog.warn(
-              { error: String(error) },
-              'sharing: could not read the port holder from lsof',
-            );
-            return null;
-          }),
+        holderOf: portHolder,
+      }),
+    listenPages: (pagesPort) =>
+      startPreviewListener({
+        port: pagesPort,
+        clock,
+        log: logger.child({ component: 'preview-listener' }),
+        sockets: deviceSockets,
+        holderOf: portHolder,
+        sessions: previewSessions,
+        allowlists: () => sharing.pagesAllowlists(),
+        hostLogin: () => sharing.hostLogin(),
+        appUrlOf: pageAppUrl,
+        keepUp: keepPageUp,
+        loginCookies: (projectId) => {
+          const appUrl = pageAppUrl(projectId);
+          const kept = readStorageState(opts.dataDir, projectId);
+          // Cut to the app's own host: a kept sign-in also holds the cookies of the sites it signed in through.
+          return appUrl === null || kept === null
+            ? []
+            : loginCookieLines(cutToApp(kept, appUrl), clock.now().getTime(), PREVIEW_COOKIE);
+        },
       }),
     sockets: deviceSockets,
     mainPort: () => listenPort ?? opts.port,
@@ -5641,6 +5689,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
+    previewSessions: {
+      open: ({ projectId, route, deviceId }) => {
+        if (getProject(state.db, projectId).appUrl === null) {
+          throw new ConflictError('This project shows no app: set its app address first');
+        }
+        const base = sharing.pagesUrl();
+        if (base === null) {
+          const { state: shared, pages } = sharing.status();
+          throw new ConflictError(
+            shared === SharingState.Ready
+              ? `Pages aren’t shared: ${pages.error ?? 'not yet'}`
+              : 'Turn on Remote Access first: pages open through it',
+          );
+        }
+        const { ticket, expiresAt } = previewSessions.issue({ projectId, route, deviceId });
+        return { url: `${base}${PREVIEW_OPEN_PATH}?ticket=${ticket}`, expiresAt };
+      },
+    },
     ...(reviewRoad
       ? {
           reviewRouter: reviewRoad.connection,
@@ -5843,7 +5909,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     fetch: (req, env) => app.fetch(req, Object.assign(env, { listener: Listener.Main })),
     hostname: '127.0.0.1',
     port: opts.port,
-    serverOptions: IDLE_SOCKETS_STAY_OPEN,
+    serverOptions: SERVER_OPTIONS,
     // ws declares `options.noServer?: boolean`, which WebSocketServerLike rejects under
     // exactOptionalPropertyTypes; the runtime shape is what @hono/node-server expects.
     websocket: { server: wss as WebSocketServerLike },
