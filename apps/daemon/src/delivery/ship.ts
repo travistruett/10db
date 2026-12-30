@@ -33,7 +33,9 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
   type TaskId,
+  RiskKindKey,
   RUNNING_BATCH_STATES,
+  withKindsNamed,
 } from '@10db/contracts';
 import {
   getLocalCopy,
@@ -52,6 +54,7 @@ import {
   getWorkstreamRow,
   listBatches,
   listEvidence,
+  listKinds,
   listPermissionRules,
   listToolOpResults,
   listWorkstreams,
@@ -179,6 +182,13 @@ import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from '
 import { withLoggedCrash } from './gate-crash-logs';
 import { infraLineOf } from './gate-infra-lines';
 import type { ReviewDeps } from './review-question';
+import { blockerLines, securityFixText } from './security-fix-text';
+import { runSecurityPass, SecurityPassError } from './security-pass';
+import {
+  coverInSecurityPass,
+  recordSecurityPass,
+  releaseSecurityFix,
+} from './security-pass-record';
 import { createShipGateReleases } from './ship-gate-release';
 import { filesOfRanges, runCommits } from './run-commits';
 import { GATE_FILES_POLL_MS, INFRA_RERUN_MS } from './unowned-fix';
@@ -228,6 +238,7 @@ import {
   mergeNotices,
   migrationNotices,
   NOTICE_KEY,
+  securityNotices,
   supersededNotices,
   updateNotices,
   worktreeNotices,
@@ -400,6 +411,14 @@ export interface Shipper extends PullRequestLanding {
 }
 
 type ConflictedUpdate = Extract<BaseUpdate, { readonly kind: 'conflicted' }>;
+
+/** What a fix task 10db adds to a batch says, and the kinds it carries. */
+interface FixTaskText {
+  readonly title: string;
+  readonly description: string;
+  readonly criteria: readonly string[];
+  readonly kinds?: readonly string[];
+}
 
 /** How many times 10db pushes again by itself after GitHub's server fails a push, before a card. */
 const PUSH_SERVER_RETRIES = 2;
@@ -822,7 +841,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     batch: BatchDto,
     first: TaskDto,
     tasks: readonly TaskDto[],
-    text: { readonly title: string; readonly description: string; readonly check: ShipCheckName },
+    text: FixTaskText,
   ): TaskId {
     const task = insertTask(
       w,
@@ -830,8 +849,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
       {
         title: text.title,
         description: text.description,
-        acceptanceCriteria: [gateFixCriterion(text.check)],
+        acceptanceCriteria: [...text.criteria],
         areas: [...new Set(tasks.flatMap((t) => t.areas))],
+        kinds: withKindsNamed(text.kinds ?? [], listKinds(w.tx)),
         landing: first.landing,
       },
       {
@@ -846,15 +866,127 @@ export function createShipper(deps: ShipperDeps): Shipper {
       throw new InvalidError(COPY_NEEDS_REVIEW);
     // 10db filed this task and starts it itself: every session of it counts against the daily ceiling.
     insertPlannedWorkstream(w, task.id, plan, batch.id, { selfStarted: true });
+    coverInSecurityPass(w, batch.id, task.id);
     return task.id;
   }
 
   /**
-   * The ship check failed and the batch is the one to fix it (its own change, or files nobody owns):
-   * in one write the batch goes SHIPPING → FAILED →
-   * OPEN, one fix task joins it with a queued workstream, the fix is counted against the batch's
-   * budget under `signature`, and the batch's ship card is withdrawn. The batch ships itself once the
-   * fix task is done. When no task can be filed, the gate's card is raised as before.
+   * In one write the batch goes SHIPPING → FAILED → OPEN, one fix task joins it with a queued workstream,
+   * `record` writes what the caller keeps of it, and the batch's ship card is withdrawn. The batch ships
+   * itself once the fix task is done. `why` says no task could be filed: the batch is still SHIPPING.
+   */
+  function reopenForFix(
+    batch: BatchDto,
+    reason: string,
+    textFor: (tasks: readonly TaskDto[]) => FixTaskText,
+    record: (w: WriteContext, fix: TaskId) => void,
+  ): { readonly why: string } | 'moved' | { readonly sent: TaskId } {
+    try {
+      return deps.state.write((w) => {
+        if (getBatch(w.tx, batch.id).state !== BatchState.Shipping) return 'moved';
+        const tasks = members(w.tx, batch.id).map((m) => getTask(w.tx, m.taskId));
+        const [first] = tasks;
+        if (!first) return { why: 'this work has no task to work beside' };
+        transitionBatch(w, batch.id, {
+          to: BatchState.Failed,
+          patch: { failure: BatchFailure.GateFailed },
+          reason,
+        });
+        settleLeftOutCards(
+          w,
+          transitionBatch(w, batch.id, {
+            to: BatchState.Open,
+            patch: { failure: null },
+            reason: 'a fix task works on the failure',
+          }),
+        );
+        resetCopyJournal(w, batch.id);
+        const sent = insertFixTask(w, batch, first, tasks, textFor(tasks));
+        record(w, sent);
+        withdrawIn(w, batch.projectId, [shipFailureFoldKey(batch.id)]);
+        return { sent };
+      });
+    } catch (error) {
+      // The write rolled back, so the caller's card still finds the batch SHIPPING.
+      if (!(error instanceof InvalidError || error instanceof ConflictError)) throw error;
+      return { why: error.message };
+    }
+  }
+
+  /**
+   * The batch's one security review, once its check has passed and before anything is pushed or landed. True
+   * when the batch goes on to ship: it calls for none, it had one, or this one found nothing that blocks.
+   * False when it was stopped, its blockers were sent to one fix task, or the ship failed with a card.
+   */
+  async function securityReview(
+    batch: BatchDto,
+    project: ProjectDto,
+    checkout: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    try {
+      const pass = await runSecurityPass(deps, { batch, project, checkout, signal });
+      if (signal.aborted) return false;
+      if (pass === null) return true;
+      const record = (w: WriteContext, fixTaskId: TaskId | null): void => {
+        recordSecurityPass(w, batch.id, {
+          sha: pass.sha,
+          // A run left out is not in what was read: tried again, it calls for a review of its own.
+          taskIds: members(w.tx, batch.id)
+            .filter((m) => !leftOut(m))
+            .map((m) => m.taskId),
+          fixTaskId,
+        });
+        if (pass.unread.length + pass.partial.length === 0)
+          clearBatchNotice(w, batch.id, NOTICE_KEY.securityUnread);
+        else setBatchNotice(w, batch.id, securityNotices.unread(pass.unread, pass.partial));
+      };
+      const blockers = pass.findings.filter((finding) => finding.blocking);
+      deps.logger.info(
+        {
+          batchId: batch.id,
+          sha: pass.sha,
+          blockers: blockers.length,
+          notBlocking: pass.findings.filter((finding) => !finding.blocking),
+          unread: [...pass.unread, ...pass.partial],
+        },
+        'batch reviewed for security',
+      );
+      if (blockers.length === 0)
+        return deps.state.write((w) => {
+          if (getBatch(w.tx, batch.id).state !== BatchState.Shipping) return false;
+          record(w, null);
+          return true;
+        });
+      const outcome = reopenForFix(
+        batch,
+        'the security review found blockers; a fix task joins the batch',
+        () => ({ ...securityFixText(blockers, batch.title), kinds: [RiskKindKey.Security] }),
+        record,
+      );
+      if (outcome === 'moved') return false;
+      if ('why' in outcome)
+        throw new SecurityPassError(
+          `It found blockers and 10db could not file their fix (${outcome.why}):\n\n${blockerLines(blockers)}`,
+        );
+      deps.logger.info(
+        { batchId: batch.id, taskId: outcome.sent },
+        'a fix task for the security review joins the batch',
+      );
+      deps.onWorkQueued();
+      return false;
+    } catch (error) {
+      // Shutdown: leave SHIPPING; recovery ships again and asks again.
+      if (!signal.aborted)
+        fail(batch, stepFailure(batch, 'the security review', error, deps.limits));
+      return false;
+    }
+  }
+
+  /**
+   * The ship check failed and the batch is the one to fix it (its own change, or files nobody owns): the
+   * batch reopens with one fix task (`reopenForFix`), counted against the batch's budget under `signature`.
+   * When no task can be filed, the gate's card is raised as before.
    */
   async function sendToFix(
     batch: BatchDto,
@@ -871,53 +1003,27 @@ export function createShipper(deps: ShipperDeps): Shipper {
       for (const [key, reason] of failureReasons(log))
         if (!reasons.has(key)) reasons.set(key, reason);
     }
-    const write = (): { readonly why: string } | 'moved' | { readonly sent: TaskId } =>
-      deps.state.write((w) => {
-        if (getBatch(w.tx, batch.id).state !== BatchState.Shipping) return 'moved';
-        const tasks = members(w.tx, batch.id).map((m) => getTask(w.tx, m.taskId));
-        const [first] = tasks;
-        if (!first) return { why: 'this work has no task to work beside' };
-        const reason = `the ${check} failed; a fix task joins the batch`;
-        transitionBatch(w, batch.id, {
-          to: BatchState.Failed,
-          patch: { failure: BatchFailure.GateFailed },
-          reason,
-        });
-        settleLeftOutCards(
-          w,
-          transitionBatch(w, batch.id, {
-            to: BatchState.Open,
-            patch: { failure: null },
-            reason: 'a fix task works on the failure',
-          }),
-        );
-        resetCopyJournal(w, batch.id);
-        const task = insertFixTask(w, batch, first, tasks, {
-          title: gateFixTitle(check, steps, batch.title),
-          description: gateFixDescription({
-            check,
-            note,
-            steps,
-            reasons,
-            gate,
-            earlier: tasks
-              .filter((t) => t.title.startsWith(GATE_FIX_TITLE_PREFIX))
-              .map((t) => ({ title: t.title, status: t.status })),
-          }),
+    const outcome = reopenForFix(
+      batch,
+      `the ${check} failed; a fix task joins the batch`,
+      (tasks) => ({
+        title: gateFixTitle(check, steps, batch.title),
+        description: gateFixDescription({
           check,
-        });
+          note,
+          steps,
+          reasons,
+          gate,
+          earlier: tasks
+            .filter((t) => t.title.startsWith(GATE_FIX_TITLE_PREFIX))
+            .map((t) => ({ title: t.title, status: t.status })),
+        }),
+        criteria: [gateFixCriterion(check)],
+      }),
+      (w) => {
         recordFix(w, batch.id, signature, deps.limits.maxFixAttempts);
-        withdrawIn(w, batch.projectId, [shipFailureFoldKey(batch.id)]);
-        return { sent: task };
-      });
-    let outcome: ReturnType<typeof write>;
-    try {
-      outcome = write();
-    } catch (error) {
-      // The write rolled back, so the batch is still SHIPPING and the card below fails it.
-      if (!(error instanceof InvalidError || error instanceof ConflictError)) throw error;
-      outcome = { why: error.message };
-    }
+      },
+    );
     if (outcome === 'moved') return;
     if ('sent' in outcome) {
       deps.logger.info(
@@ -2164,6 +2270,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
           return;
         }
       }
+      // 2b. The security review of the whole batch, which raises its own card.
+      if (!(await securityReview(batch, project, checkout, signal))) return;
       // Any PR for the branch, in any state, read before the push: a push never creates one, and a
       // pull request that exists may be armed already, which a held one must not be when it is pushed to.
       step = 'gh pr view';
@@ -3003,6 +3111,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
         // The notices hold the revert now. Left open, this card would outlive them until the batch
         // shipped, naming an older revert than the one a later answer writes.
         withdrawIn(w, batch.projectId, [leftOutFoldKey(batchId)]);
+        // The builder's own answer stands when it leaves out the security review's fix; 10db's leave-out does not.
+        if (!silent) releaseSecurityFix(w, batchId);
         transitionBatch(w, batchId, {
           to: BatchState.Shipping,
           patch: { failure: null },
@@ -3773,8 +3883,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
   const landing = createCopyLanding({
     ctx: deps,
     ...(deps.holdShips ? { holdShips: deps.holdShips } : {}),
-    check: (batch, project, checkout, check, signal, afterBase) =>
-      runShipCheck(batch, project, checkout, check, signal, afterBase),
+    check: async (batch, project, checkout, check, signal, afterBase) =>
+      (await runShipCheck(batch, project, checkout, check, signal, afterBase)) &&
+      (await securityReview(batch, project, checkout, signal)),
     fail,
     resume,
   });
@@ -3872,7 +3983,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         insertFixTask(w, batch, first, tasks, {
           title: gateFixTitle('gate', [], batch.title),
           description: `${note}\n\n${failure}`,
-          check: 'gate',
+          criteria: [gateFixCriterion('gate')],
         });
         // The card this answers closes with the answer, so it is not withdrawn here.
       });

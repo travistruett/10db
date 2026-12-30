@@ -50,6 +50,8 @@ export const NOTICE_KEY = {
   /** The shipping gate failed only in tests that passed when 10db ran just their files again. */
   gateFlaky: 'gate-flaky',
   gateHeld: 'gate-held',
+  /** The batch's change was longer than its security review reads, so part of it was not reviewed. */
+  securityUnread: 'security-review-unread',
   /** 10db merged the base into the open pull request's branch. */
   update: 'pull-request-update',
   /** The landing line could not move the pull request onto its base. Its record is the head it stopped at. */
@@ -663,7 +665,24 @@ export const gateNotices = {
   }),
 };
 
-/** "pull request #12" for a pull request's URL, "the pull request" for none or one with no number. */
+/** How many unreviewed files the security notice names before it counts the rest. */
+const UNREAD_SHOWN = 10;
+
+/** What a batch's tasks are told when its security review had no room for all of the change. */
+export const securityNotices = {
+  unread: (unread: readonly string[], partial: readonly string[]): Notice => {
+    const files = [...unread, ...partial];
+    const count = `${String(files.length)} file${files.length === 1 ? '' : 's'}`;
+    return {
+      key: NOTICE_KEY.securityUnread,
+      tone: 'warning',
+      line: `The security review did not read all of ${count}`,
+      body: `This work's change is longer than its security review reads, so ${count} got no review or only the first part of one:\n${firstLines(files, UNREAD_SHOWN).join('\n')}\n\nThe rest was reviewed. Read these yourself before you merge.`,
+    };
+  },
+};
+
+/** "pull request #12" for a pull request's URL,"the pull request" for none or one with no number. */
 function namedPr(prUrl: string | null): string {
   const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
   return number === undefined || number === null ? 'the pull request' : `pull request #${number}`;

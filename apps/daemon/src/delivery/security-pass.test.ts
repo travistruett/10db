@@ -114,7 +114,9 @@ describe("a batch's security pass", () => {
       const batch = await openBatch();
       const first = runs(batch.id);
 
-      expect(await finish(batch.id)).toMatchObject({ state: BatchState.Open, failure: null });
+      const ended = await finish(batch.id);
+      expect(h.cards()).toEqual([]);
+      expect(ended).toMatchObject({ state: BatchState.Open, failure: null });
 
       const ask = h.only(asks);
       expect(ask.prompt).toContain('+alpha change');
