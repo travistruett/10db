@@ -1,4 +1,4 @@
-import type { ChatDto, ProjectId, ProjectViewDto } from '@10db/contracts';
+import { IN_TURN_STATES, type ChatDto, type ProjectId, type ProjectViewDto } from '@10db/contracts';
 import {
   closestCenter,
   DndContext,
@@ -261,6 +261,13 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
         onClose={() => {
           props.onClose(row);
         }}
+        onArchive={
+          IN_TURN_STATES.has(row.chat.conversation.state)
+            ? null
+            : () => {
+                props.onArchive(row);
+              }
+        }
         onRename={() => {
           props.onRename(row);
         }}

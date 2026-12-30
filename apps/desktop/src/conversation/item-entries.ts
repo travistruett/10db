@@ -28,7 +28,7 @@ import { MentionChips } from './mention-chips';
 type Item<K extends ConversationItemDto['kind']> = Extract<ConversationItemDto, { kind: K }>;
 
 export interface ItemEntryOptions {
-  /** Sends what waited under the Send now line. */
+  /** Sends what waits: under the Send Now line after a stop, or behind the running step, which it stops. */
   readonly sendNow: () => void;
   /** The agent's name as its capabilities give it. */
   readonly label: string;
@@ -36,6 +36,8 @@ export interface ItemEntryOptions {
   readonly receipts: boolean;
   /** A turn is under way. */
   readonly working: boolean;
+  /** The turn is one a message can stop: it runs, rather than starts, stops or waits on a card. */
+  readonly stoppable?: boolean;
   /** What the session is running, which a message not yet read waits behind; `itemEntries` sets it. */
   readonly waitingOn?: string;
   /** The session is in the builder's terminal: a message not yet sent waits for Hand Back. */
@@ -116,18 +118,19 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
     return { kind: 'notice', id: item.id, text: item.shown ?? item.text, tone: 'info' };
   const unsent = item.deliveredAt === null;
   const held = opts.inTerminal === true && unsent;
-  const waiting = opts.working && opts.receipts && unsent;
-  const behind = opts.waitingOn === undefined ? '' : `. Running now: ${opts.waitingOn}`;
-  const line = held
-    ? 'Held until you hand back'
-    : waiting
-      ? `Waiting for ${opts.label} to read it${behind}`
-      : null;
+  const waiting = !held && opts.stoppable === true && opts.receipts && unsent;
   const files = item.attached ?? [];
   const extra =
-    files.length === 0 && item.mentions.length === 0 && line === null
+    files.length === 0 && item.mentions.length === 0 && !held && !waiting
       ? null
-      : createElement(MentionChips, { files, paths: item.mentions, waiting: line });
+      : createElement(MentionChips, {
+          files,
+          paths: item.mentions,
+          held,
+          sendNow: waiting
+            ? { label: opts.label, behind: opts.waitingOn, send: opts.sendNow }
+            : null,
+        });
   return {
     kind: 'builder',
     id: item.id,

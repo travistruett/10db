@@ -1,4 +1,10 @@
-import { Answerer, AccountKind, ConversationItemKind, EventType } from '@10db/contracts';
+import {
+  Answerer,
+  AccountKind,
+  ConversationItemKind,
+  ConversationState,
+  EventType,
+} from '@10db/contracts';
 import { getConversation, listItems } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chatWorld, type ChatWorld } from './chat-world';
@@ -110,6 +116,59 @@ describe('a chat message while the reply streams', () => {
 
     endSecond();
     await w.engine.settled(chat.conversationId);
+  });
+});
+
+describe('Send Now on a message the running step has not read', () => {
+  it('stops the step and answers the message in the next turn', async () => {
+    w = chatWorld();
+    const chat = w.open();
+    const answered: string[] = [];
+    let stepRuns: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      stepRuns = resolve;
+    });
+    w.adapter.shapeBehaviour = async (turn) => {
+      if (turn.number > 1) {
+        answered.push(turn.message);
+        return { text: 'Read it.' };
+      }
+      turn.emit({ type: 'text_delta', itemId: 'reply', offset: 0, text: 'Working on it' });
+      stepRuns();
+      // A step nothing but an interrupt ends.
+      await new Promise<void>((resolve) => {
+        turn.signal.addEventListener('abort', () => {
+          resolve();
+        });
+      });
+      return {};
+    };
+    const say = (text: string) =>
+      w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
+    say('one');
+    await running;
+    // The button shows once the turn runs.
+    await vi.waitFor(
+      () => {
+        expect(w.engine.view(chat.conversationId).state).toBe(ConversationState.Running);
+      },
+      { timeout: 10_000 },
+    );
+    say('two');
+
+    w.chat.sendNow(chat.conversationId, Answerer.Builder);
+    await w.engine.settled(chat.conversationId);
+
+    // The fake answers an interrupt with no receipt, so a second copy may follow, as at-least-once delivery allows.
+    expect(answered[0]).toContain('two');
+    expect(messages(chat.conversationId).map((m) => m.deliveredAt)).toEqual([
+      expect.any(String),
+      expect.any(String),
+    ]);
+    // Nothing waits now, so another press has nothing to stop.
+    expect(() => {
+      w.chat.sendNow(chat.conversationId, Answerer.Builder);
+    }).toThrow('Nothing waits under Send now');
   });
 });
 

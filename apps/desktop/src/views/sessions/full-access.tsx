@@ -3,25 +3,24 @@ import {
   ActionIcon,
   Alert,
   Button,
-  Group,
   HoverCard,
   List,
   Popover,
   Stack,
   Text,
+  Tooltip,
 } from '@mantine/core';
-import { IconChevronDown, IconShield, IconShieldOff } from '@tabler/icons-react';
+import { IconShield, IconShieldOff } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
 import { useFrameSlots } from '../../shell/frame-slots';
-import classes from './full-access.module.css';
 import { HooksOffNote } from './hooks-off-note';
 
 /**
- * A chat's access: a dim shield while sandboxed, a muted-orange shield-off with Full access, both subtle (no fill).
- * In a session it is a chip in the composer beside the model, which opens a card saying what each side means with the
- * button that flips it (`PATCH /chats/:chatId`, builder only). `compact` is Radar's header, with no room for words: an
- * icon one click flips, with the same card on hover.
+ * A chat's access: a thin green shield while sandboxed, a red shield-off with Full access, both an icon with no fill.
+ * In a session it stands in the composer beside the model and opens a card saying what each side means, with the
+ * button that flips it (`PATCH /chats/:chatId`, builder only). `compact` is Radar's header: an icon one click flips,
+ * with the same card on hover.
  * Nothing shows once the work moved to a task or the chat is in the terminal. A change during a turn is accepted and
  * shown at once, marked as starting with the next message (`fullAccessPending`); the running turn keeps its access.
  * The daemon refuses a change while the work moves, so the control says so and does nothing until then.
@@ -36,7 +35,7 @@ export function ChatAccessControl({
   readonly conversation: ConversationDto;
   /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`HeaderRefusal` in a header). */
   readonly onFailed: (message: string | null) => void;
-  /** Radar's header: an icon the size of its close button, rather than the composer's chip. */
+  /** Radar's header: the size of its close button, rather than of the composer's icons. */
   readonly compact?: boolean;
 }) {
   const { listFirst } = useFrameSlots();
@@ -56,8 +55,9 @@ export function ChatAccessControl({
   const waiting = chat.work?.place === WorkPlace.Moving ? 'Wait for the move to finish.' : null;
   const agent = conversation.capabilities.label;
   const word = on ? 'Full Access' : 'Sandboxed';
-  const icon = 14;
-  // A finger has no hover to read the card by, so a phone's Radar header opens it on a tap as the chip does.
+  const icon = compact ? 14 : 18;
+  const color = on ? 'red' : 'green';
+  // A finger has no hover to read the card by, so a phone's Radar header opens it on a tap as the composer does.
   const opensCard = !compact || listFirst;
   const flip = (): void => {
     if (waiting !== null) return;
@@ -114,13 +114,6 @@ export function ChatAccessControl({
     </Stack>
   );
   if (opensCard) {
-    const target = {
-      variant: 'subtle',
-      color: on ? 'orange.4' : 'gray',
-      onClick: () => {
-        setCarded((was) => !was);
-      },
-    } as const;
     return (
       <Popover
         width={300}
@@ -133,24 +126,19 @@ export function ChatAccessControl({
         returnFocus
       >
         <Popover.Target>
-          {compact ? (
-            <ActionIcon {...target} aria-label="Full access">
+          <Tooltip label={word} openDelay={300} disabled={carded}>
+            <ActionIcon
+              variant="subtle"
+              color={color}
+              size={compact ? 'md' : 'lg'}
+              aria-label={compact ? 'Full access' : `Access: ${word}`}
+              onClick={() => {
+                setCarded((was) => !was);
+              }}
+            >
               {shield}
             </ActionIcon>
-          ) : (
-            <Button
-              {...target}
-              size="compact-sm"
-              aria-label={`Access: ${word}`}
-              style={{ flex: 'none' }}
-            >
-              <Group gap={6} wrap="nowrap">
-                {shield}
-                <span className={classes['word']}>{word}</span>
-                <IconChevronDown size={12} stroke={1.5} className={classes['word']} />
-              </Group>
-            </Button>
-          )}
+          </Tooltip>
         </Popover.Target>
         <Popover.Dropdown>
           {explained}
@@ -184,7 +172,7 @@ export function ChatAccessControl({
       <HoverCard.Target>
         <ActionIcon
           variant="subtle"
-          color={on ? 'orange.4' : 'gray'}
+          color={color}
           size="sm"
           aria-label="Full access"
           aria-pressed={on}

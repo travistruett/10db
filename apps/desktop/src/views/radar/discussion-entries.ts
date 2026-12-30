@@ -2,6 +2,7 @@ import {
   type ChatDto,
   type ConversationDto,
   type ConversationItemDto,
+  ConversationState,
   IN_TURN_STATES,
 } from '@10db/contracts';
 import { toolDoing, type ConversationEntry } from '../../conversation';
@@ -13,6 +14,7 @@ import {
   useConversation,
   useConversationItemsState,
   useConversationLive,
+  useSendNow,
 } from '../../daemon/conversation-queries';
 import { visibleText } from './discussion-setup';
 
@@ -44,6 +46,7 @@ export function useDiscussionEntries(
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
   const cards = useConversationCards(chat.conversationId);
+  const sendNow = useSendNow();
   const shown: ConversationItemDto[] = [];
   for (const item of items) {
     if (leaveOut(item) || (words && (item.kind === 'tool_call' || item.kind === 'reasoning')))
@@ -63,11 +66,14 @@ export function useDiscussionEntries(
   const working = IN_TURN_STATES.has(conversation.state);
   const caps = conversation.capabilities;
   const entries = itemEntries(shown, unfiled, {
-    sendNow: () => undefined,
+    sendNow: () => {
+      sendNow.mutate(chat.conversationId);
+    },
     label: caps.label,
     // Said beside the work, not where only the words are drawn.
     receipts: caps.receipts && !words,
     working,
+    stoppable: conversation.state === ConversationState.Running,
     cards,
   });
   const now = streamingOf(live, stored);

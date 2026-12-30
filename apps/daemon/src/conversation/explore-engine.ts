@@ -158,7 +158,10 @@ export interface ExploreEngine {
     byAgent: boolean,
     post: () => ConversationItemRow,
   ): Promise<ConversationItemRow>;
-  /** Refused with the state's words when nothing would run. */
+  /**
+   * Runs what waits now. In a running turn that is a message the agent has not read: the turn is stopped, its subagents
+   * with it, and the message starts the next one. Refused with the state's words when nothing would run.
+   */
   sendNow(id: ConversationId): void;
   /**
    * Start Fresh Now: the session writes its hand-off note, and a fresh one follows. It waits for the turn under way,
@@ -1035,6 +1038,14 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     redo: (id, byAgent, post) => stops.redo(id, byAgent, post, queued),
     sendNow(id) {
       const rt = runtimeOf(id);
+      if (rt.state === S.Running) {
+        if (rt.note !== null && rt.starters.includes(rt.note))
+          throw new ConflictError('The session is writing its hand-off note');
+        if (holding(rt)) throw new ConflictError('Nothing can run while 10db holds new turns');
+        if (queuedNow(rt) === 0) throw new ConflictError('It has been read already');
+        reduce(rt, { type: 'stop', own: true });
+        return;
+      }
       if (openTurnMarker(state.db, id) === null)
         throw new ConflictError('Nothing waits under Send now');
       if (holding(rt)) throw new ConflictError('Nothing can run while 10db holds new turns');

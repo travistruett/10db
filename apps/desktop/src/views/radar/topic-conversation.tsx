@@ -29,6 +29,7 @@ import {
   useConversationLive,
   useRedoConversation,
   useSendConversationMessage,
+  useSendNow,
   useStopConversation,
 } from '../../daemon/conversation-queries';
 import { useDaemonStatus } from '../../daemon/provider';
@@ -102,6 +103,7 @@ export function TopicConversation({
   const [draft, setDraft] = useSessionDraft(draftKey.chat(chat.id));
   const send = useSendConversationMessage();
   const stop = useStopConversation();
+  const sendNow = useSendNow();
   const redo = useRedoConversation();
   const open = useConversationCards(chat.conversationId);
   const asks = pendingAsks(open);
@@ -124,10 +126,13 @@ export function TopicConversation({
     (item) => item.kind === 'agent_message' && item.author !== 'system',
   );
   const entries = itemEntries(items, live, {
-    sendNow: () => undefined,
+    sendNow: () => {
+      sendNow.mutate(chat.conversationId);
+    },
     label: caps.label,
     receipts: caps.receipts,
     working,
+    stoppable: conversation.state === ConversationState.Running,
     cards: open,
     own: ownItem,
   });

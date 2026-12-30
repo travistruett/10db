@@ -591,6 +591,7 @@ export function ChatTab({
       label: caps.label,
       receipts: caps.receipts,
       working,
+      stoppable: conversation.state === ConversationState.Running,
       inTerminal,
       cards: [...(resolved.data?.items ?? []), ...open],
       openTask: (task) => {

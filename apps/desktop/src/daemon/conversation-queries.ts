@@ -357,7 +357,7 @@ export function useConversationPicture(conversationId: ConversationId, fileId: C
   });
 }
 
-/** Sends what waits under the Send now line; refused with the daemon's words when nothing would run. */
+/** Sends what waits, under the Send Now line or behind the running step, which it stops; refused with the daemon's words when nothing would run. */
 export function useSendNow() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
