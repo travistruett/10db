@@ -34,6 +34,7 @@ import { ConnectionStatus, ConnectionTone } from '../connection-status';
 import { settingsSearch } from '../focus-target';
 import { MARK_OF_KIND, RowMarkIcon } from '../row-mark';
 import { ACCOUNT_STATUS_LABEL, AccountStatus, accountStatus } from './account-status';
+import { shownIdentity } from './shown-identity';
 import { capShare, formatTokens, formatUsd } from './usage-text';
 import { accountUsedBy, decisionsLine, harnessLine, usedByCount, usedByText } from './used-by';
 import { RaisedPanel } from '../../../shell/raised-panel';
@@ -52,15 +53,6 @@ const STATUS_TONE: Readonly<Record<AccountStatus, ConnectionTone>> = {
 
 const NO_WRAP = { whiteSpace: 'nowrap' } as const;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
-/** An identity as the table shows it: "email · id" without the id, which the drawer still shows whole. */
-function shownIdentity(identity: string): string {
-  return identity
-    .split(' · ')
-    .filter((part) => !UUID.test(part.trim()))
-    .join(' · ');
-}
 function UsageCell({ account }: { readonly account: AccountDto }) {
   const usage = useAccountUsage(account.id);
   if (usage.isPending) return <Skeleton h={20} w={96} role="status" aria-label="Loading usage" />;

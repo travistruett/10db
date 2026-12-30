@@ -60,6 +60,9 @@ function AccountDrawerBody({
   const agents = harnessesOf(account.kind).length > 0;
   // The sign-in steps carry the check's button on Connect's line.
   const signInSteps = signsInWithLogin(account.kind) && !account.archived;
+  // What the last check saw, else the login confirmed before it.
+  const signedIn =
+    check.data === undefined ? account.expectedIdentity !== null : check.data.email !== null;
   return (
     <Stack gap="lg">
       <Stack gap={6}>
@@ -90,6 +93,7 @@ function AccountDrawerBody({
           <ConnectAccount
             account={account}
             onConnected={onConnected}
+            signedIn={signedIn}
             beside={
               <Button variant="default" onClick={onConnected}>
                 Check Sign-In
