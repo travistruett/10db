@@ -4,6 +4,8 @@
 # State lives in .dev/window-data, apart from `pnpm dev`'s .dev/data; --fresh starts it again. With no project
 # yet it adds one, "demo", over a small repository in .dev/window-demo, so the shell shows past the first run.
 # Closing the window, or Ctrl-C, stops everything this started.
+# The window records through a dictation helper built here, under an id of its own. It has no signing team, so
+# it can't tell 10db from any other program: its microphone permission is reset as the window opens and closes.
 # With --browser it opens no window: it runs the daemon and the UI alone, prints the page's address and serves
 # until it is stopped, so an agent in a sandbox can open the app and picture it. Its state is its own
 # (.dev/demo-data, .dev/demo).
@@ -70,10 +72,16 @@ mkdir -p "$root/.dev"
 export TENDB_DATA_DIR="$data"
 bash scripts/dev.sh >"$log" 2>&1 &
 servers=$!
+helper_id=
+forget_microphone() {
+  # tccutil fails for an id macOS has never seen, which leaves nothing to reset.
+  [ -z "$helper_id" ] || tccutil reset Microphone "$helper_id" >/dev/null 2>&1 || true
+}
 stop() {
   kill -TERM -- "-$servers" 2>/dev/null || true
+  forget_microphone
 }
-trap stop EXIT INT TERM
+trap stop EXIT INT TERM HUP
 
 echo "Starting the daemon and Vite (log: $log)…"
 for _ in $(seq 1 90); do
@@ -117,4 +125,11 @@ if [ "$browser" = on ]; then
 fi
 echo "Opening the 10db Dev window. Close it, or press Ctrl-C, to stop."
 override=$(node scripts/dev-ports.mjs --tauri-config "$TENDB_UI_PORT" "$(pwd -P)")
+# The helper's id carries the same suffix as the window's own, so two checkouts never share a permission.
+suffix=$(printf '%s' "$override" | sed -n 's/.*"app\.10db\.desktop\.dev\.\([0-9a-f]*\)".*/\1/p')
+helper_id="app.10db.desktop.dictation.dev${suffix:+.$suffix}"
+forget_microphone
+node apps/desktop/scripts/build-dictation-helper.ts --dev "$helper_id"
+# Where there is no SDK to build it, nothing is here and the window uses Apple's Dictation.
+export TENDB_DICTATION_HELPER="$root/apps/desktop/src-tauri/target/dictation-helper/$helper_id/10db Dictation Dev.app"
 pnpm --filter @10db/desktop dev:shell ${override:+--config "$override"}
