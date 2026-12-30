@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 
 /** How many marks are kept: more than the widest line shows. */
 const MARKS = 64;
-/** A level under this is the room's own noise, drawn as a dot. */
-const QUIET = 0.15;
+/** A height under this is drawn as a dot. */
+const QUIET = 0.12;
 const DOT = 2;
 const TALLEST = 18;
 
@@ -17,21 +17,49 @@ export interface LevelLineProps {
 
 interface Mark {
   readonly id: number;
-  readonly level: number;
+  /** 0 to 1. */
+  readonly height: number;
 }
 
-const SILENCE: readonly Mark[] = Array.from({ length: MARKS }, (_, id) => ({ id, level: 0 }));
+const SILENCE: readonly Mark[] = Array.from({ length: MARKS }, (_, id) => ({ id, height: 0 }));
+
+/** Where the room's noise is taken to be until it is heard. */
+const ROOM = 0.17;
+/** How much louder than the room a sound is before it counts. */
+const OVER_ROOM = 0.1;
+/** The least there is between the room and the tallest bar, so faint sounds stay small. */
+const LEAST_RANGE = 0.33;
+/** What the room's noise rises by, and the loudest sound falls by, with each level. */
+const ROOM_RISES = 0.005;
+const LOUDEST_FALLS = 0.001;
+
+/**
+ * Turns levels into heights by what this microphone has heard lately, from the room's own noise to the
+ * loudest sound: microphones differ by far more than a voice does.
+ */
+function createHeights(): (level: number) => number {
+  let room = ROOM;
+  let loudest = 0;
+  return (level) => {
+    // No sound at all is a microphone still starting, which says nothing of the room.
+    if (level === 0) return 0;
+    room = Math.min(level, room + ROOM_RISES);
+    loudest = Math.max(level, loudest - LOUDEST_FALLS, room + LEAST_RANGE);
+    const quietest = room + OVER_ROOM;
+    return Math.max(0, (level - quietest) / (loudest - quietest));
+  };
+}
 
 /** One mark for each level heard, the newest at the right. */
 export function LevelLine({ onLevel, flat }: LevelLineProps) {
   const [marks, setMarks] = useState(SILENCE);
-  useEffect(
-    () =>
-      onLevel((level) => {
-        setMarks((now) => [...now.slice(1), { id: (now.at(-1)?.id ?? 0) + 1, level }]);
-      }),
-    [onLevel],
-  );
+  useEffect(() => {
+    const heightOf = createHeights();
+    return onLevel((level) => {
+      const height = heightOf(level);
+      setMarks((now) => [...now.slice(1), { id: (now.at(-1)?.id ?? 0) + 1, height }]);
+    });
+  }, [onLevel]);
   return (
     <Box
       aria-hidden="true"
@@ -49,9 +77,9 @@ export function LevelLine({ onLevel, flat }: LevelLineProps) {
           key={mark.id}
           w={DOT}
           h={
-            flat || mark.level < QUIET
+            flat || mark.height < QUIET
               ? DOT
-              : Math.round(DOT * 2 + Math.min(1, mark.level) * (TALLEST - DOT * 2))
+              : Math.round(DOT * 2 + mark.height * (TALLEST - DOT * 2))
           }
           bg="var(--mantine-color-dimmed)"
           style={{ flex: 'none', borderRadius: DOT }}

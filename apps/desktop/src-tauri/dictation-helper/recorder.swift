@@ -236,13 +236,13 @@ final class Recorder {
     return sum
   }
 
-  /// Loudness from 0 (-50 dB and under) to 1.
+  /// Loudness from 0 (-70 dB and under) to 1 (-10 dB), which spans quiet rooms and close microphones.
   private nonisolated static func level(of buffer: AVAudioPCMBuffer) -> Double {
     guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
     var sum: Float = 0
     for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
     let decibels = 10 * log10(Double(sum) / Double(buffer.frameLength) + 1e-10)
-    return min(max((decibels + 50) / 50, 0), 1)
+    return min(max((decibels + 70) / 60, 0), 1)
   }
 
   private nonisolated static func trimmed(_ text: String) -> String {
