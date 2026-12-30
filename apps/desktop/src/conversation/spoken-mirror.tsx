@@ -55,7 +55,6 @@ export function SpokenMirror({
     >
       <Box
         ref={box}
-        data-spoken-mirror
         pos="relative"
         mih={`${String(minRows)}lh`}
         mah={`${String(maxRows)}lh`}
@@ -73,7 +72,6 @@ export function SpokenMirror({
         <Box
           component="span"
           ref={caret}
-          data-spoken-caret
           w={1}
           h="1.2em"
           mr={-1}

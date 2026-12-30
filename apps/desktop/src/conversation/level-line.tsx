@@ -34,7 +34,6 @@ export function LevelLine({ onLevel, flat }: LevelLineProps) {
   );
   return (
     <Box
-      data-level-line
       aria-hidden="true"
       style={{
         display: 'flex',
