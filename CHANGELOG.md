@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.19.0](https://github.com/travistruett/10db/compare/v0.18.0...v0.19.0) (2026-12-30)
+
+
+### Features
+
+* agents check first, and your QA checklist gets the rest ([#1989](https://github.com/travistruett/10db/issues/1989)) ([5b98b0a](https://github.com/travistruett/10db/commit/5b98b0a9b346398250d28173bf7a6b7e94bac4f8))
+* animate the site headline, fix its tablet menu and hide a clip ([#1990](https://github.com/travistruett/10db/issues/1990)) ([b4a5866](https://github.com/travistruett/10db/commit/b4a5866150adc7ffe690acfeff67cf9c4706b8c1))
+
+
+### Bug Fixes
+
+* **daemon:** set up a picture sign-in in a copy where copies run the app ([#1987](https://github.com/travistruett/10db/issues/1987)) ([cb0da7d](https://github.com/travistruett/10db/commit/cb0da7d7ef31d2a6af3212af654f9a6bf55d4b94))
+* **desktop:** a ticked QA step stays in place ([#1988](https://github.com/travistruett/10db/issues/1988)) ([ce69f29](https://github.com/travistruett/10db/commit/ce69f29b9fea0e959099a753b8e8ad44845bcd64))
+* **desktop:** show what committing the app setup puts in the repo ([#1984](https://github.com/travistruett/10db/issues/1984)) ([79c3b71](https://github.com/travistruett/10db/commit/79c3b711d166a0735377db65f653f5840cbc24a4))
+* let a proved app setup be shared without a clean-up command ([#1986](https://github.com/travistruett/10db/issues/1986)) ([bd19cb4](https://github.com/travistruett/10db/commit/bd19cb4599bf58048250a2680ed8b6529ade63a2))
+
 ## [0.18.0](https://github.com/travistruett/10db/compare/v0.17.0...v0.18.0) (2026-12-30)
 
 
