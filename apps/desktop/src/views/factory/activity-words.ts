@@ -10,7 +10,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** The line without the task's title: cut where it is the subject, "it" where it is quoted further in. */
 function withoutTitle(line: string, title: string): string {
   const quoted = `"${title}"`;
-  const subject = [quoted, title].find(
+  // A one-word title could be the line's own first word ("Session ended…"), so only a quoted one is cut.
+  const subject = (title.includes(' ') ? [quoted, title] : [quoted]).find(
     (name) => line.startsWith(`${name} `) || line.startsWith(`${name}: `),
   );
   if (subject === undefined) return line.replace(quoted, 'it');
@@ -21,7 +22,7 @@ function withoutTitle(line: string, title: string): string {
   return rest === '' ? line : capital(rest);
 }
 
-const WEB_LINK = /https:\/\/[^\s<>"'`)\]]+/g;
+const WEB_LINK = /https:\/\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:]/g;
 const PULL_REQUEST = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/;
 const CI_RUN = /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\//;
 

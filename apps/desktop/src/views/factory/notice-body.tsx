@@ -13,7 +13,9 @@ function Part({ part }: { readonly part: NoticePart }) {
   // GitHub opens at once, as a pull request's link does everywhere. A body can hold an agent's words, so a link to
   // anywhere else asks first, as a link in a chat does.
   return part.url.startsWith('https://github.com/') ? (
-    <ExternalLink url={part.url} label={linkWords(part.url)} inText />
+    <span title={part.url}>
+      <ExternalLink url={part.url} label={linkWords(part.url)} inText />
+    </span>
   ) : (
     <WebLink href={part.url}>{linkWords(part.url)}</WebLink>
   );

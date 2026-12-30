@@ -12,6 +12,7 @@ describe('headlineOf', () => {
     [`${TITLE}: a request no lane can do was refused`, 'A request no lane can do was refused'],
     [`"${TITLE}" is held on files you wrote: a.ts`, 'Held on files you wrote: a.ts'],
     [`"${TITLE}" is done: https://github.com/o/r/pull/12 did it`, 'Done: #12 did it'],
+    [`"${TITLE}" is done by https://github.com/o/r/pull/12.`, 'Done by #12.'],
     [`Working out why "${TITLE}" stopped`, 'Working out why it stopped'],
     [`Couldn't finish "${TITLE}"`, "Couldn't finish it"],
     ['Session ended without the requested handoff', 'Session ended without the requested handoff'],
@@ -20,6 +21,10 @@ describe('headlineOf', () => {
   ])('%s', (line, headline) => {
     expect(headlineOf(line, TITLE)).toBe(headline);
   });
+});
+
+it('leaves a one-word title that a line could start with by itself', () => {
+  expect(headlineOf('Session ended early', 'Session')).toBe('Session ended early');
 });
 
 describe('noticeParts', () => {
