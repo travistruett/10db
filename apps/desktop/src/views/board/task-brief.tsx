@@ -26,6 +26,7 @@ import { ReviewRoundsList, roundVerdict } from '../review/review-rounds-list';
 import { TaskSizeLine } from '../sessions/plan/task-size-line';
 import { BatchPanel, batchHasMore } from './batch-panel';
 import { useBriefRead } from './brief-reads';
+import { BuilderChecksSwitch } from './builder-checks-switch';
 import { BriefRow } from './brief-row';
 import { endedHold } from './card-line';
 import { CollapsedMarkdown } from './collapsed-markdown';
@@ -258,6 +259,7 @@ export function TaskBrief({
         onSuggest={onSuggest}
         onWrite={onWrite}
       />
+      <BuilderChecksSwitch task={task} />
       {linesRead ? (
         <>
           <div>

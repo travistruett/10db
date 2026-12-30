@@ -297,19 +297,33 @@ function recordOf(block: Block): MeasurementRecord {
 }
 
 const CHECKLIST_LINE = /^checklist\s*:\s*(.+?)\s*::\s*(.+)$/i;
+const CHECKED_LINE = /^checked\s*:\s*(.+?)\s*::\s*(.+)$/i;
+
+/** What the last line of `text` in the shape of `line` says of `criterion`, or null when none names it. */
+function lastLineOf(line: RegExp, text: string, criterion: string): string | null {
+  const wanted = named(criterion);
+  for (const raw of text.split(/\r?\n/).reverse()) {
+    const match = line.exec(undressed(raw));
+    const [, said, words] = match ?? [];
+    if (said !== undefined && words !== undefined && named(said) === wanted) return words.trim();
+  }
+  return null;
+}
 
 /**
  * What `text` (a step's report) says the builder does to check `criterion`, from a line
  * `Checklist: <criterion> :: <one sentence>`: the last such line for it, or null when none.
  */
 export function checklistTextOf(text: string, criterion: string): string | null {
-  const wanted = named(criterion);
-  for (const raw of text.split(/\r?\n/).reverse()) {
-    const match = CHECKLIST_LINE.exec(undressed(raw));
-    const [, said, how] = match ?? [];
-    if (said !== undefined && how !== undefined && named(said) === wanted) return how.trim();
-  }
-  return null;
+  return lastLineOf(CHECKLIST_LINE, text, criterion);
+}
+
+/**
+ * What `text` (a step's report or notes) says an agent did and saw when it checked `criterion`, from a line
+ * `Checked: <criterion> :: <what it did and saw>`: the last such line for it, or null when none.
+ */
+export function checkedTextOf(text: string, criterion: string): string | null {
+  return lastLineOf(CHECKED_LINE, text, criterion);
 }
 
 /** What `text` (a step's report or notes) records for `criterion`: its last record of it, or null when none. */

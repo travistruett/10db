@@ -127,6 +127,7 @@ const EDITED_FIELDS = [
   'areas',
   'dependsOn',
   'landing',
+  'builderChecks',
 ] as const;
 
 /** What the builder's `create_task` answers: the filed task's summary. */

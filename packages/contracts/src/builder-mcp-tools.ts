@@ -143,6 +143,12 @@ export const BuilderToolInputs = {
     /** Honoured only for a task 10db would not already send to a separate copy; the builder overrides that on the task. */
     workspaceMode: z.enum(WorkspaceMode).optional(),
     landing: TaskLanding.optional(),
+    builderChecks: z
+      .boolean()
+      .optional()
+      .describe(
+        "True only when the builder says they want to check this task themselves: its criteria go on their QA checklist once it lands, and nothing waits on them. Left out, it takes the project's default.",
+      ),
     external: ExternalLink.optional().describe(
       "The tracker issue the task is made from (kind 'linear', its readable id such as AMP-120, the issue's own id and its url). Refused when a task already carries that issue.",
     ),
@@ -168,6 +174,12 @@ export const BuilderToolInputs = {
       landing: TaskLanding.optional(),
       /** Where the task works, while it could be started; the builder's choice, so the placement rule leaves it. */
       workspaceMode: z.enum(WorkspaceMode).optional(),
+      builderChecks: z
+        .boolean()
+        .optional()
+        .describe(
+          'Whether the builder checks the task themselves, only when they say so: its criteria go on their QA checklist once it lands, or at once when it has landed. Nothing waits on them.',
+        ),
     })
     .refine(changesSomething, { error: CHANGE_NOTHING }),
   [BuilderToolName.RemoveTask]: z.object({ taskId: TaskId }),

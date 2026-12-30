@@ -29,10 +29,10 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
 - Rows come from `factory/task-rows.ts` (`taskRows`), which gives each its `group`, the Board card's name and its
   line (`cardLine`); the list is ordered by it and the bar counts it, so the two never disagree. The groups draw no
   headings; each is a `list` named for a screen reader, and Merged folds while other work is open.
-- `qa-checklist.tsx` (`QaChecklist`, props `projectId` and `goalId: GoalId | null`) is the steps only the builder can try, read with
+- `qa-checklist.tsx` (`QaChecklist`, props `projectId` and `goalId: GoalId | null`) is what no agent could check and what the builder asked to, read with
   `useQaChecklist` (`GET /projects/:projectId/qa-checklist?goalId=`, `daemon/qa-checklist-queries.ts`) and ticked with
   `useSetQaChecklistItemDone` (`PATCH /qa-checklist/:itemId`, which invalidates the list; the tick appends no event). Each step is a
-  Mantine `Checkbox` with its task's title under it as a link that opens the task's drawer (`?task=`); a step ticked here
+  Mantine `Checkbox` with why it is the builder's (`note`) and its task's title under it, the title as a link that opens the task's drawer (`?task=`); a step ticked here
   stays in place until the list is next opened, and the ones done before sit behind a "Done (n)" fold; with no steps it draws nothing. The goal page wraps it in a "QA Checklist" section, which is not drawn
   while the list is empty; with `goalId` null it is the project's steps in no goal, which Factory shows. Nothing waits on a tick.
   The landed sweep adds the steps (`acceptance/landed.ts`), and `task` and `workstream` events refresh the lists.

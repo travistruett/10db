@@ -3,6 +3,7 @@ import {
   applyAcceptanceAnswer,
   markByJudge,
   markByRules,
+  settleBuilderChecks,
   settleFixTaskSource,
   settleLandedRuns,
 } from '../acceptance';
@@ -3576,7 +3577,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   // Made once the project's account can be asked a question; its start looks at every run due before then.
   let stoppedRuns: StoppedRuns | null = null;
-  // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
+  // A change that landed has what a session could still prove filed as fix tasks, and what no agent could check
   // put on the QA checklist. It is a bus subscriber's work and an hourly sweep's, so it never throws.
   const settleLanded = (ids: readonly WorkstreamId[]): void => {
     if (ids.length === 0) return;
@@ -3612,6 +3613,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           settleFixTaskSource({ state, log: logger }, changed.data);
         } catch (error) {
           logger.warn({ err: error }, 'could not settle the run a fix task was filed for');
+        }
+        // The builder can ask to check a task, or stop asking, after it landed.
+        try {
+          settleBuilderChecks({ state, log: logger }, changed.data);
+        } catch (error) {
+          logger.warn({ err: error }, 'could not put the checks the builder asked for on the list');
         }
       }
     } else if (event.type === EventType.BatchUpdated) {

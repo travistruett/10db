@@ -2,6 +2,7 @@ import { CriterionPhase, CriterionVerifier, type CriterionMark } from '@10db/con
 
 const WHO: Readonly<Record<CriterionVerifier, string>> = {
   [CriterionVerifier.Judge]: "10db's judge",
+  [CriterionVerifier.Agent]: 'An agent',
   [CriterionVerifier.PullRequestChecks]: 'Pull request checks',
   [CriterionVerifier.TenDbMeasures]: '10db measures',
   [CriterionVerifier.Builder]: 'You',

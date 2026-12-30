@@ -49,8 +49,13 @@
     (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing
     for earlier runs; `openResults` also reads nothing from a row stored before `reviewFollows` was recorded.
     A row that sent the run back is read: a landed run whose last read was a send-back had no later pass write one.
-  - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
-    run already has a stored Try it card (fold key `try-it:<run>`).
+  - Each criterion the task names that has to be tried (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`) with
+    why it is the builder's, unless the run already has a stored Try it card (fold key `try-it:<run>`). One only the
+    builder can try (`onlyBuilderBecause`) always goes; any other goes only when no agent checked it (`agent-check.ts`,
+    `agentCheckOf`: a `Checked:` or `Checklist:` line in the newest build report or approving QA verdict, never read
+    from a run a review refused). `builderChecks` adds the task's other criteria (`askedStepsOf`);
+    `settleBuilderChecks` does it on a task's change after it landed, and takes the unticked ones off
+    (`decisions/2026-12-30-agents-check-first-and-the-builder-gets-the-rest.md`).
   - Each open result is placed first (`place.ts`, `CriterionClass`): the read stores `class` (and the lane's
     `drafted` line, from `Checklist: <criterion> :: <how>` via `checklistTextOf`), else the closed tables place it
     (deferred, process = Void, hands = Builder, outside-repository = Outside), else the judge's `repo` question
@@ -64,9 +69,10 @@
     most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`, which
     counts along the whole follow-up chain: a follow-up another path filed (retry limit, Change It, skip) continues
     the count and never restarts it. A fix
-    task whose run changed nothing (`changedNothing`: `NothingBuilt`, or no commits on its last acceptance read) ends
-    the chain: no further round, and its Code criteria go to the checklist as "Couldn't prove: …", both in its own
-    sweep and in the sweep of the run it was filed for.
+    task whose run changed nothing (`changedNothing`: `NothingBuilt`, or no commits on its last acceptance read) is
+    settled by the run it was filed for (`settleEndedFix`), so nothing is listed twice: while the chain has a round left
+    one more task is filed to check rather than build (`checkNote`), and what that one can't show goes to the checklist
+    as "Couldn't prove: …" on the source's task. A step already on the list files nothing.
   - At the limit, or once the fix task was cancelled or its row is gone, the sweep does nothing more and asks nothing
     (`decisions/2026-12-24-the-inbox-holds-only-what-is-the-builders-to-decide.md`). `openChecksOf` answers what a
     task's merged change left open, less what a later landed fix task proved; the drawer is the only place that says it,
@@ -79,7 +85,8 @@
   criterion (10db reads the checks when the project delivers by pull request, else the builder after landing), a
   `Later` one (builder, after landing), an `Unprovable` one (nobody), one that `ownedMeasureOf` names for the project (`ten_db_measures`, at
   landing), one that `asksForMeasurement` (the judge reads the lane's record during the run), one that
-  `proofNeedsHands` (builder, QA checklist). Null leaves the criterion to the judge.
+  `proofNeedsHands` (an agent during the run, or the builder, QA checklist, where `onlyBuilderBecause` says so). Null
+  leaves the criterion to the judge.
 - `markByJudge` reads the three answers the sizing service asks before any change exists (`judgeable_<n>`,
   `desk_<n>`, `product_<n>`; `criteria_kind` decision): `product >= floor` is the builder during the run; `desk >=
   floor` with `judgeable < floor` is the builder after landing; anything else, a missing answer included, is the

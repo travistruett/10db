@@ -14,7 +14,7 @@ import {
   type CriterionMark,
   clipText,
 } from '@10db/contracts';
-import { proofNeedsHands } from './hands';
+import { onlyBuilderBecause, proofNeedsHands } from './hands';
 
 /** What the project can do about a criterion: read a pull request's checks, ask the judge. */
 export interface VerifierCapabilities {
@@ -94,6 +94,14 @@ export function markByRules(criterion: string, caps: VerifierCapabilities): Crit
       'rules',
     );
   const hands = proofNeedsHands(criterion);
+  if (hands !== null && onlyBuilderBecause(criterion) === null)
+    return mark(
+      criterion,
+      CriterionVerifier.Agent,
+      CriterionPhase.Run,
+      'an agent tries it; it goes on your QA checklist only if none could',
+      'rules',
+    );
   if (hands !== null)
     return mark(
       criterion,

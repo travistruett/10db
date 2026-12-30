@@ -415,6 +415,8 @@ export const projects = sqliteTable('projects', {
   prTitlePrefix: text('pr_title_prefix'),
   /** A pass's pull request shows each signed-off page's before and after pictures; off by default. */
   prPictures: integer('pr_pictures', { mode: 'boolean' }).notNull().default(false),
+  /** Whether a new task asks the builder to check it once it lands; each task keeps its own. */
+  builderChecks: integer('builder_checks', { mode: 'boolean' }).notNull().default(false),
   /** Command prefixes a lane runs without a permission card, beyond the gate command. */
   allowedCommands: text('allowed_commands', { mode: 'json' })
     .$type<string[]>()
@@ -689,6 +691,8 @@ export const tasks = sqliteTable(
       .default(sql`'{"rigor":null,"kinds":{}}'`),
     /** The builder's effort for every step of the task; null is no pin. */
     effortPin: text('effort_pin').$type<Effort>(),
+    /** The builder checks the task: its criteria go on the QA checklist once it lands. */
+    builderChecks: integer('builder_checks', { mode: 'boolean' }).notNull().default(false),
     /** The accepted proposal this task was filed from; null for a task made by hand. */
     proposalId: text('proposal_id')
       .$type<ProposalId>()
@@ -3535,6 +3539,8 @@ export const qaChecklistItems = sqliteTable(
       .notNull()
       .references(() => workstreams.id, { onDelete: 'cascade' }),
     step: text('step').notNull(),
+    /** Why it is the builder's and how to check it; null on a step stored without one. */
+    note: text('note'),
     createdAt: createdAt(),
     /** When the builder ticked it; null while it is open. */
     doneAt: text('done_at'),

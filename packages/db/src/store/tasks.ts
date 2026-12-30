@@ -274,6 +274,7 @@ export function insertTask(
     kinds,
     landing: config.landing ?? taskLandingFor(project),
     ...(placement ?? { workspaceMode: placementFor(project, config.workspaceMode), reason: null }),
+    builderChecks: config.builderChecks ?? project.builderChecks,
     proposalId: null,
     rigorSource: rigorSource ?? RigorSource.Builder,
     boardColumnId: boardColumnId ?? null,
@@ -709,6 +710,7 @@ export function insertTaskFromProposal(
     areas: [...areasForProposal(ctx.tx, input.proposalId, project)],
     dependsOn: [],
     kinds: checkTaskKinds(ctx.tx, input.kinds ?? []),
+    builderChecks: project.builderChecks,
     proposalId: input.proposalId,
     filedBy: input.filedBy,
   });
@@ -1027,9 +1029,18 @@ function writeTask(
   projectId: ProjectId,
   config: Omit<
     TaskConfig,
-    'landing' | 'workspaceMode' | 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting'
+    | 'landing'
+    | 'workspaceMode'
+    | 'why'
+    | 'rigor'
+    | 'kinds'
+    | 'effortPin'
+    | 'modelSetting'
+    | 'builderChecks'
   > &
-    Partial<Pick<TaskConfig, 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting'>> &
+    Partial<
+      Pick<TaskConfig, 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting' | 'builderChecks'>
+    > &
     Placement & {
       readonly landing: TaskLanding;
       readonly proposalId: ProposalId | null;
@@ -1061,6 +1072,7 @@ function writeTask(
     rigorSource: config.rigor == null ? null : (config.rigorSource ?? RigorSource.Builder),
     kinds: config.kinds ?? [],
     effortPin: config.effortPin ?? null,
+    builderChecks: config.builderChecks ?? false,
     modelSetting: config.modelSetting ?? null,
     proposalId: config.proposalId,
     ...landingColumns(config.landing),
@@ -1764,6 +1776,7 @@ function toTaskDto(
     sizedByRules: row.sizingCalls.rigor === null && Object.keys(row.sizingCalls.kinds).length === 0,
     kinds: row.kinds,
     effortPin: row.effortPin,
+    builderChecks: row.builderChecks,
     landing: landingOf(row),
     workspaceMode: row.workspaceMode,
     placementReason: row.placementReason,

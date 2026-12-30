@@ -1,11 +1,10 @@
-import { mintId, PictureFormat, ScreenKind, ScreenTheme, TaskId } from '@10db/contracts';
+import { mintId, PictureFormat, ProjectId, ScreenKind, ScreenTheme, TaskId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { migrateDatabase } from './index';
 import { migrationDatabase, migrationsBefore } from './migrations-test-support';
 import { taskScreens } from './schema';
 import { listPictureComposites, replacePictureComposites } from './store/picture-verdicts';
 import { createStore } from './store/store';
-import { seedProject } from './store/test-support';
 
 const MIGRATION = '0184_small_master_mold';
 
@@ -15,11 +14,24 @@ describe('a route keeps its comparison and its GIF', () => {
   it('keeps the composites already stored, and takes one of each format for an after', () => {
     migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
     const store = createStore(database.db);
-    const project = seedProject(store);
-    // The task and its picture are written to their tables: the repository reads and writes every column a task
-    // has now, and this database has fewer.
+    // The project, the task and its picture are written to their tables: the repository reads and writes every column
+    // one has now, and this database has fewer.
+    const project = { id: ProjectId.parse('prj_01890000-0000-7000-8000-000000000001') };
     const task = { id: TaskId.parse('tsk_01890000-0000-7000-8000-000000000001') };
     const at = new Date().toISOString();
+    database.db.$client
+      .prepare(
+        `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
+         VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
+      )
+      .run(at, at);
+    database.db.$client
+      .prepare(
+        `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, account_id,
+           handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
+         VALUES (?, 'p', '/tmp/p', 'true', '[]', '[]', 2, 'acc_x', 40, 50, 10, ?, ?)`,
+      )
+      .run(project.id, at, at);
     database.db.$client
       .prepare(
         `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status,
