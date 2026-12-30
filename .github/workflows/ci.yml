@@ -291,6 +291,9 @@ jobs:
       - run: pnpm --filter @10db/daemon exec vitest run .seatbelt.test.ts src/sandbox src/sessions/open-in-root.test.ts src/guard/judge.test.ts src/git/lane-writable.test.ts src/keep-awake src/session-setup/builder-skills.test.ts src/environment/pinned-install.test.ts --exclude '**/gate-toolchains.seatbelt.test.ts'
       # The self-update against macOS's own pgrep, lsof and kill and real executables, which neither Linux nor a lane's sandbox has.
       - run: pnpm exec vitest run --project repo tests/repo/src/self-update-real-processes.test.ts
+      # The dictation helper, compiled with the newest Xcode's SDK and asked who it answers, up to the
+      # point where it would ask for the microphone.
+      - run: pnpm exec vitest run --project repo tests/repo/src/dictation-helper.test.ts
       - run: make rust-check
       - run: pnpm --filter @10db/desktop tauri build --no-bundle
 

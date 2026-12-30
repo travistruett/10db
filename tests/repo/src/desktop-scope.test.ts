@@ -102,6 +102,7 @@ describe('scripts/desktop-scope.mjs', () => {
     'scripts/release/install-app.sh',
     'scripts/release/installed-app.sh',
     'tests/repo/src/self-update-real-processes.test.ts',
+    'tests/repo/src/dictation-helper.test.ts',
     'tests/repo/src/installed-app-sandbox.ts',
     'tests/repo/src/workspace.ts',
     'tests/repo/vitest.config.ts',
