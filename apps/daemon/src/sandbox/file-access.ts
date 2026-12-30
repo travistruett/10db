@@ -138,6 +138,24 @@ export function claudeProtectedPaths(checkout: string): { files: string[]; direc
   };
 }
 
+/**
+ * What a project's notes folder keeps closed to a session: git state, whose hooks run with git, and what an
+ * agent or an editor loads from a folder the builder opens. No commit or review shows the builder what was
+ * written there, so each is closed whole, where a checkout protects some names in it.
+ */
+const CLOSED_IN_NOTES = ['.git', '.claude', '.codex', '.mcp.json', '.vscode', '.idea'];
+
+/** The name a notes folder keeps closed that is a part of `path`, at any depth and as the file system folds it. */
+export function closedNotesPart(path: string): string | null {
+  const parts = path.split(sep).map(foldPathCase);
+  return CLOSED_IN_NOTES.find((name) => parts.includes(name)) ?? null;
+}
+
+/** Those names at the top of `folder`, for its commands: a sandbox profile's plain paths reach no deeper. */
+export function closedNotesPaths(folder: string): string[] {
+  return CLOSED_IN_NOTES.map((name) => join(folder, name));
+}
+
 /** `path` with a leading `~` made `home`, as Claude Code's file tools read it. */
 export function expandHome(path: string, home: string): string {
   if (path === '~') return home;

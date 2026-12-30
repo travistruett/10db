@@ -17,11 +17,14 @@ the refusal names the folders it may write.
 - **An edit there needs no place and no hold** (`chat/confinement.ts`). It must come from the chat's current
   session, and a turn that may write the checkout must still hold it.
 - **The allow to make or change a file is settled**, so neither auto mode nor 10db's judge rules on it again. Git
-  state, links out and Claude's configuration are refused there as in a checkout.
+  state and links out are refused there as in a checkout.
+- **What git, an agent or an editor would run from it is closed** (`CLOSED_IN_NOTES` in `sandbox/file-access.ts`:
+  `.git`, `.claude`, `.codex`, `.mcp.json`, `.vscode`, `.idea`). The edit tools are refused each at any depth, as
+  written and by real path. Commands are refused those at the folder's top, whether or not they exist: a sandbox
+  profile takes plain paths, so a deeper one stays open to a command.
 - **A Codex patch that deletes or moves a note goes to 10db's judge**, as the same patch does in a checkout. When
   no judge can read it, it is refused, and the refusal points to `rm` or `mv` in a command, which the builder is
   asked about. Claude's edit tools can't delete or move a file.
-- **Its top `.git` is closed to commands** in the sandbox profile, whether or not it exists.
 - **It counts as ground a session writes** (`sandbox/lane-writable.ts`): none of the builder's MCP servers,
   skills or setup files load from any project's notes folder.
 
@@ -41,9 +44,11 @@ checkout, so asking would stop a session that is only planning.
 Making and changing notes is what the folder is for, so those run with no judge. Git keeps no copy of a note, so
 one that is deleted, or that another is moved onto, is gone: that is for the judge or the builder to allow.
 
-What a session writes must not run later outside its sandbox. A git hook and a server or skill loaded from the
-folder are the ways it could, so both are closed. The cost is that a builder who keeps skills or servers in
-the notes folder no longer gets them in sessions.
+What a session writes must not run later outside its sandbox. Three things could: a git hook, a server or skill
+10db loads from the folder, and the hooks, servers and tasks Claude Code, Codex or an editor starts when the
+builder opens it. In a checkout a commit or a review shows such a change; nothing shows one here, so the whole of
+each is closed, `.codex` too, which a checkout leaves open. The cost is that a builder who keeps skills or
+servers in the notes folder no longer gets them in sessions, and changes that configuration there by hand.
 
 Turned down: a plain allow (auto mode or the judge may refuse a write outside the checkout, so the same edit
 would pass on one account and fail on another), asking the builder about a patch's delete when no judge can read

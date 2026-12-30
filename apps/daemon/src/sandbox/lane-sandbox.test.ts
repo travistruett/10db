@@ -583,7 +583,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
   });
 
   it.each([{ readOnly: true }, { readOnly: false }])(
-    "opens a chat's notes folder for writing but its .git, and nothing outside the checkout without one (%o)",
+    "opens a chat's notes folder for writing but what git, an agent or an editor would run from it, and nothing outside the checkout without one (%o)",
     async ({ readOnly }) => {
       const notes = join(home, 'notes');
       const secret = writeIn(notes, '.env');
@@ -592,7 +592,8 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       try {
         const { allowRead, allowWrite, denyRead, denyWrite } = session.spec.settings.filesystem;
         expect(allowWrite).toEqual([session.tmpDir, notes]);
-        expect(denyWrite).toContain(join(notes, '.git'));
+        for (const name of ['.git', '.claude', '.codex', '.mcp.json', '.vscode', '.idea'])
+          expect.soft(denyWrite, name).toContain(join(notes, name));
         expect(allowRead).toContain(notes);
         expect(denyRead).toContain(secret);
         expect(denyWrite.includes(checkout)).toBe(readOnly);

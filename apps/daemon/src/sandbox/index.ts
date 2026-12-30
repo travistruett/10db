@@ -95,6 +95,7 @@ export {
 } from './temp-dir';
 export {
   claudeProtectedPaths,
+  closedNotesPart,
   expandHome,
   fileAccessJudge,
   isOnReadList,

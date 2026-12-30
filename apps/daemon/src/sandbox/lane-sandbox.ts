@@ -27,7 +27,12 @@ import {
   type GateContainerWork,
 } from './gate-container-work';
 import { endSessionContainers, socketEngine, type EngineContainer } from './lane-containers';
-import { claudeProtectedPaths, SYSTEM_DOC_ROOTS, type FileAccessContext } from './file-access';
+import {
+  claudeProtectedPaths,
+  closedNotesPaths,
+  SYSTEM_DOC_ROOTS,
+  type FileAccessContext,
+} from './file-access';
 import {
   sandboxMcpServers,
   type McpSandboxes,
@@ -295,8 +300,8 @@ export interface LaneSessionInput {
   readonly planFiles?: string;
   /**
    * The folder the project names for its notes, as a real path `checkNotesFolder` passed: its commands read and
-   * write it, a read-only session's too, but never a `.git` at its top, whose hooks would run outside the
-   * sandbox. Only a chat's session gets one.
+   * write it, a read-only session's too, but never what git, an agent or an editor would run from its top outside
+   * the sandbox (`closedNotesPaths`). Only a chat's session gets one.
    */
   readonly notes?: string;
   /**
@@ -831,7 +836,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
             ...access.gitState,
             ...access.otherCheckouts,
             ...access.pinnedTools,
-            ...notes.map((folder) => join(folder, '.git')),
+            ...notes.flatMap((folder) => closedNotesPaths(folder)),
           ],
           sandboxRoots,
           ownFiles: [envFile, ...(ownSetupDir === undefined ? [] : [ownSetupDir])],

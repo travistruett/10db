@@ -14,12 +14,13 @@ import {
   editPathOf,
   isEditTool,
   isWithinOnEveryReading,
+  realPathReadings,
   runsOutsideSandbox,
   stringField,
   type FileAccessJudge,
 } from '../guard';
 import type { PatchedFile, ShapeVerdict } from '../sessions';
-import { expandHome } from '../sandbox';
+import { closedNotesPart, expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
 import { PatchHunk } from '../trust';
 import { firstChangeOf } from './first-change';
@@ -198,11 +199,16 @@ function notesPathOf(call: ChatCall, access: ShapeAccess, folder: ChatPlace): st
 const noteTakenUnread = (path: string): string =>
   `10db's judge can't read this patch right now, and git keeps no copy of a note, so the patch may not delete or move ${path}. Use rm or mv in a command instead, which the builder can allow.`;
 
+/** What a session reads when it edits what an agent or an editor would load from the notes folder. */
+const notANote = (path: string, name: string): string =>
+  `${path} is not a note: an agent or an editor loads ${name} from a folder the builder opens. A chat never writes it there.`;
+
 /**
  * Judges an edit in the notes folder. It changes nothing in the checkout, so it needs no place and no hold, only
  * the chat's current session. The allow to make or change a file is settled: a bare one goes on to auto mode or
- * 10db's judge, which may refuse a write outside the checkout. A Codex patch can also delete or move a file, and
- * git keeps no copy of a note, so that is the judge's to read and is refused where none can.
+ * 10db's judge, which may refuse a write outside the checkout. So what would run once the builder opens the folder
+ * is refused here, as written and by real path. A Codex patch can also delete or move a file, and git keeps no
+ * copy of a note, so that is the judge's to read and is refused where none can.
  */
 function judgeNotesEdit(
   call: ChatCall,
@@ -215,6 +221,10 @@ function judgeNotesEdit(
   if (judge === undefined) return deny(`An edit of ${path} could not be judged.`);
   const refusal = editRefusal(path, judge);
   if (refusal !== null) return deny(refusal);
+  const closed = [path, ...realPathReadings(path).paths]
+    .map(closedNotesPart)
+    .find((name) => name !== null);
+  if (closed !== undefined) return deny(notANote(path, closed));
   if (call.hunk === PatchHunk.Delete || call.hunk === PatchHunk.Move)
     return access.judge === JudgeKind.Native || access.judge === JudgeKind.Tendb
       ? ALLOW

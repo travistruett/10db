@@ -257,6 +257,8 @@ describe('a session’s edits in the project’s notes folder', () => {
     mkdirSync(join(dir.path, 'notes-old'));
     writeFileSync(join(notes, 'plan.md'), 'a\n');
     symlinkSync(join(dir.path, 'outside'), join(notes, 'link'));
+    mkdirSync(join(notes, 'sub', '.claude'), { recursive: true });
+    symlinkSync(join(notes, 'sub', '.claude'), join(notes, 'linked'));
   });
   const withNotes = (over: Partial<ChatPlace> & { place: WorkPlace | null }): ChatPlace => ({
     ...placeOf(over),
@@ -311,6 +313,13 @@ describe('a session’s edits in the project’s notes folder', () => {
     ['a file through a link out of it', join('link', 'x.md')],
     ['a path that climbs out', join('plans', '..', '..', 'x.md')],
     ['any other folder', join('..', 'outside', 'x.md')],
+    // What an agent or an editor the builder opens there would load, and run outside any sandbox of 10db's.
+    ['Claude Code’s settings', join('.claude', 'settings.json')],
+    ['a Claude Code hook deeper in it', join('sub', '.claude', 'hooks', 'x.sh')],
+    ['Codex’s configuration', join('.codex', 'config.toml')],
+    ['the servers an agent would start', join('sub', '.mcp.json')],
+    ['the tasks an editor would run', join('.vscode', 'tasks.json')],
+    ['the same through a link inside it', join('linked', 'settings.json')],
   ])('still refuses %s', (_name, rel) => {
     const verdict = judgeChatCall(edit('Write', `${notes}/${rel}`), access, withNotes(inTurn));
     expect(verdict.decision).toBe('deny');
