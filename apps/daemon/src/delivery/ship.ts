@@ -178,6 +178,7 @@ import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
 import { withLoggedCrash } from './gate-crash-logs';
 import { infraLineOf } from './gate-infra-lines';
+import type { ReviewDeps } from './review-question';
 import { createShipGateReleases } from './ship-gate-release';
 import { filesOfRanges, runCommits } from './run-commits';
 import { GATE_FILES_POLL_MS, INFRA_RERUN_MS } from './unowned-fix';
@@ -304,6 +305,8 @@ export interface ShipperDeps extends DeliveryContext {
   readonly baseUpdates: BaseUpdates;
   readonly clock: Clock;
   readonly dataDir: string;
+  /** How a batch's security pass asks its model, on the project's own account. */
+  readonly review: ReviewDeps;
   /**
    * Asks the ownership test's questions of each root batch's pull request, in shadow: nothing it answers is
    * read to arm, hold or move a pull request. Absent, nothing is asked.
