@@ -123,8 +123,8 @@ export function GoalPage({
         <DiscussButton goalId={goal.id} />
         <Menu position="bottom-end">
           <Menu.Target>
-            <ActionIcon variant="default" size={30} aria-label="More goal actions">
-              <IconDots size={16} aria-hidden />
+            <ActionIcon variant="subtle" color="gray" size={30} aria-label="More goal actions">
+              <IconDots size={16} stroke={1.5} aria-hidden />
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>

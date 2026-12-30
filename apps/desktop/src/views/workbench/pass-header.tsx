@@ -120,7 +120,7 @@ export function PassMenu({
       }}
     >
       <Menu.Target>
-        <ActionIcon variant="default" size={30} aria-label="More actions">
+        <ActionIcon variant="subtle" color="gray" size={30} aria-label="More actions">
           <IconDots size={16} stroke={1.5} />
         </ActionIcon>
       </Menu.Target>
