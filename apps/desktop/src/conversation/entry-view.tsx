@@ -32,23 +32,26 @@ type Entry<K extends ConversationEntry['kind']> = Extract<ConversationEntry, { k
 /** A message to the agent, on the `bg_1` panel: the builder's, or one that says another agent wrote it. */
 function BuilderMessage({ entry }: { readonly entry: Entry<'builder'> }) {
   return (
-    <Box
-      data-panel
-      bg="var(--tendb-color-panel)"
-      py={10}
-      px={12}
-      style={{ borderRadius: 'var(--mantine-radius-md)' }}
-    >
-      {entry.sender !== undefined && (
-        <Text size="xs" fw={600} c="dimmed">
-          {entry.sender}
+    <div>
+      <Box
+        data-panel
+        bg="var(--tendb-color-panel)"
+        py={10}
+        px={12}
+        style={{ borderRadius: 'var(--mantine-radius-md)' }}
+      >
+        {entry.sender !== undefined && (
+          <Text size="xs" fw={600} c="dimmed">
+            {entry.sender}
+          </Text>
+        )}
+        <Text size="sm" c="bright" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {entry.text}
         </Text>
-      )}
-      <Text size="sm" c="bright" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        {entry.text}
-      </Text>
-      {entry.extra}
-    </Box>
+        {entry.extra}
+      </Box>
+      {entry.below}
+    </div>
   );
 }
 
