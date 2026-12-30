@@ -150,6 +150,10 @@ export const CHAT_ONLY_RUNS_OUTSIDE =
 export const BRANCH_RUNS_INSIDE =
   "A chat on its own branch runs commands inside its sandbox. To see or picture the app's UI, use 10db's browser_open and browser_screenshot: no other browser starts here. Run anything else inside the sandbox, or say what it needs: the builder can turn on Full access for this chat.";
 
+/** What a turn that opened read-only reads when it asks to run a command outside the sandbox once the checkout is free. */
+export const OUTSIDE_NEEDS_A_TURN =
+  'This turn opened read-only, because something else held your checkout, so it cannot run a command outside the sandbox. The next turn can.';
+
 /**
  * Why the builder may not be asked about a chat's command outside its sandbox right now, or null when they may. A
  * session that works in the checkout needs its turn to hold it. One with no place yet needs only that nothing keeps
@@ -163,7 +167,11 @@ export function outsideSandboxRefusal(folder: ChatPlace): string | null {
     const holder = folder.heldBy();
     return holder === null ? null : chatFolderInUse(holder);
   }
-  return folder.holds() ? null : withoutHold(folder);
+  if (folder.holds()) return null;
+  // Nothing keeps it out any more, but a turn that opened read-only never took the checkout.
+  return !folder.writable && folder.current() && folder.heldBy() === null
+    ? OUTSIDE_NEEDS_A_TURN
+    : withoutHold(folder);
 }
 
 /** The path a file tool names, with `~` read as the home folder and the rest resolved from the call's directory. */

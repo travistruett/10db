@@ -11,6 +11,7 @@ import {
   BRANCH_RUNS_INSIDE,
   CHAT_ONLY_RUNS_OUTSIDE,
   CHAT_TURN_ENDED,
+  OUTSIDE_NEEDS_A_TURN,
   chatFolderInUse,
   judgeChatCall,
   type ChatPlace,
@@ -505,6 +506,13 @@ describe("a chat's command outside the sandbox", () => {
     ['a chat on its own branch', flagged(), onBranch, 'deny', BRANCH_RUNS_INSIDE],
     ['a turn that does not hold the checkout', flagged(), lost, 'deny', CHAT_TURN_ENDED],
     ['a session opened read-only whose turn holds it', flagged(), unwritable, 'ask', undefined],
+    [
+      'one whose turn never took it, once it is free',
+      flagged(),
+      placeOf({ place: 'here', writable: false, holds: () => false }),
+      'deny',
+      OUTSIDE_NEEDS_A_TURN,
+    ],
   ] as const)('%s', (_name, call, folder, decision, reason) => {
     const verdict = judgeChatCall(call, asking, folder);
     expect(verdict).toMatchObject({ decision });
