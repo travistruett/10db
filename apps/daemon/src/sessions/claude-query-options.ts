@@ -11,6 +11,7 @@ import type { LaneSandboxSpec, SkillOverrides } from '../sandbox';
 import type { ClaudeAutoModeSettings } from './claude-auto-mode';
 import { setupPromptText } from './setup-prompt';
 import type { FullAccessSettings, LanePermissionMode, ShapeAgentDefinition } from './types';
+import { REPLY_RULE } from './unanswered-messages';
 
 /** What the builder's setup adds to a session (trust line §6): its instructions, plugin dirs and listings. */
 export interface ClaudeProfileSetup {
@@ -271,6 +272,10 @@ const compactionSettings = ({ contextWindow }: Extract<ClaudeProfile, { kind: 'e
   ...(contextWindow === undefined ? {} : { autoCompactWindow: contextWindow }),
 });
 
+/** What a chat's or Plan's prompt carries after Claude Code's own: its own, the reply rule, the setup's. */
+const exploreAppend = (systemPrompt: string, setupAppend: string | null): string =>
+  [systemPrompt, REPLY_RULE, setupAppend].filter(Boolean).join('\n\n');
+
 /**
  * Plan's options (Shape spec §5.2): no settings file and never the harness (its skills and personas are
  * for lanes), only the setup's plugin dirs; commands in a read-only lane sandbox. On a native judge it
@@ -306,8 +311,7 @@ function exploreOptions(
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
-      append:
-        setupAppend === null ? profile.systemPrompt : `${profile.systemPrompt}\n\n${setupAppend}`,
+      append: exploreAppend(profile.systemPrompt, setupAppend),
     },
     ...(profile.setup.plugins.length === 0 ? {} : { plugins: localPlugins(profile.setup.plugins) }),
     ...(profile.fileCheckpointing === true ? { enableFileCheckpointing: true } : {}),
@@ -354,8 +358,7 @@ export function fullAccessOptions(
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
-      append:
-        setupAppend === null ? profile.systemPrompt : `${profile.systemPrompt}\n\n${setupAppend}`,
+      append: exploreAppend(profile.systemPrompt, setupAppend),
     },
     ...(full.ownSetup || profile.setup.plugins.length === 0
       ? {}

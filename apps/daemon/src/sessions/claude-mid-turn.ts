@@ -4,6 +4,7 @@ import type { Clock, Timer } from '../clock';
 import { runsInBackground } from '../guard';
 import { ReportedMode } from '../trust';
 import type { ShapeToolRequest } from './types';
+import type { UnansweredMessages } from './unanswered-messages';
 
 // Claude Code reads a message sent mid-turn only between tool rounds, so one behind a long command or a
 // subagent waits for it to end. Moving that call to the background ends the round; the call runs on and
@@ -19,12 +20,16 @@ const MOVABLE: ReadonlySet<string> = new Set(['Bash', 'Agent', 'Task']);
 /** A call's input, as far as its flags go; anything else in it is the guard's to read. */
 const Flags = z.looseObject({});
 const Reply = z.looseObject({ type: z.literal('tool_result'), tool_use_id: z.string() });
+const Said = z.looseObject({ type: z.literal('text'), text: z.string() });
 
 export interface MidTurnMessages {
   /** A call the PreToolUse hook saw, before it runs. */
   calling(call: PreToolUseHookInput): void;
-  /** Input went to Claude Code; `awaited` when somebody sent it and waits for it to be read. */
-  sent(awaited: boolean): void;
+  /**
+   * Input is going to Claude Code; `awaited` when somebody sent it and waits for it to be read.
+   * Whether it goes into a turn that is under way.
+   */
+  sent(awaited: boolean): boolean;
   /** Each message Claude Code sends. */
   heard(msg: SDKMessage): void;
   /** Whether a background task of Claude Code's is a call that was moved there. */
@@ -50,6 +55,8 @@ export function createMidTurnMessages(deps: {
   moving(toolUseId: string, moved: boolean): void;
   /** Claude Code refused to move anything. */
   failed(error: unknown): void;
+  /** The messages owed a reply, told what Claude Code has read and written. */
+  readonly replies: UnansweredMessages;
 }): MidTurnMessages {
   /** The session's own commands and subagents that have no result yet. */
   const calls = new Map<string, Call>();
@@ -131,11 +138,13 @@ export function createMidTurnMessages(deps: {
       // With no turn under way the message starts one, so it waits for nothing.
       if (!turning) {
         turning = true;
-        return;
+        return false;
       }
-      if (!awaited || off) return;
-      unread = { after: undefined };
-      timer ??= deps.clock.setTimeout(look, MID_TURN_GRACE_MS);
+      if (awaited && !off) {
+        unread = { after: undefined };
+        timer ??= deps.clock.setTimeout(look, MID_TURN_GRACE_MS);
+      }
+      return true;
     },
     movedTask(taskId) {
       const toolUseId = tasks.get(taskId);
@@ -151,6 +160,7 @@ export function createMidTurnMessages(deps: {
         turning = false;
         calls.clear();
         read();
+        deps.replies.clear();
         return;
       }
       if ((msg.type !== 'assistant' && msg.type !== 'user') || msg.parent_tool_use_id !== null)
@@ -160,6 +170,12 @@ export function createMidTurnMessages(deps: {
         reply = msg.message.id;
         // A new reply after a tool round was written with the message in front of it.
         if (unread !== null && unread.after !== undefined && unread.after !== reply) read();
+        deps.replies.reply(reply);
+        for (const block of msg.message.content) {
+          if (block.type === 'tool_use') deps.replies.acted();
+          const said = Said.safeParse(block);
+          if (said.success && said.data.text.trim() !== '') deps.replies.spoke();
+        }
         return;
       }
       const content = msg.message.content;
@@ -169,13 +185,18 @@ export function createMidTurnMessages(deps: {
         if (!result.success) continue;
         calls.delete(result.data.tool_use_id);
         if (unread !== null) unread.after = reply;
+        deps.replies.roundClosed();
       }
     },
-    interrupted: read,
+    interrupted() {
+      read();
+      deps.replies.clear();
+    },
     stop() {
       off = true;
       calls.clear();
       read();
+      deps.replies.clear();
     },
   };
 }

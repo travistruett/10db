@@ -24,6 +24,8 @@ function isHandler(entry: unknown): entry is (params: unknown) => unknown {
 export interface FakeAppServer {
   readonly spawn: CodexSpawn;
   sent(): Rpc[];
+  /** Sends the client a notification, as the server does while a turn runs. */
+  notify(method: string, params: unknown): void;
   /** Sends the client a request, as the server does for an approval, and resolves with the client's reply. */
   request(method: string, params: unknown): Promise<Rpc>;
 }
@@ -108,6 +110,9 @@ export function fakeAppServer(script: Readonly<Record<string, unknown>>): FakeAp
   return {
     spawn: () => child,
     sent: () => [...sent],
+    notify: (method, params) => {
+      reply({ method, params });
+    },
     request: (method, params) => {
       const id = `server-${String((nextRequest += 1))}`;
       const reply = new Promise<Rpc>((resolve) => replies.set(id, resolve));

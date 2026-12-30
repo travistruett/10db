@@ -75,6 +75,13 @@ import { createCodexRpc, spawnAppServer } from './codex-app-server';
 import { codexAccountKey, codexProcessEnv } from './codex-key-delivery';
 import { hideSecrets } from './hide-secrets';
 import type { ClaudeDenial } from './claude-tool-calls';
+import {
+  createUnansweredMessages,
+  joinReplies,
+  owesReply,
+  replyNudge,
+  withMidTurnNote,
+} from './unanswered-messages';
 import { codexLoginStatus } from './codex-sign-in-check';
 import { isFullAccess } from './full-access';
 import type { SignInCheck } from './sign-in-check';
@@ -192,6 +199,20 @@ interface Outgoing {
   readonly command: CodexCommandCall | null;
   /** Goes only into a turn that is open: dropped, never a turn of its own, when none is. */
   readonly steerOnly: boolean;
+}
+
+type TurnComplete = Extract<SessionEvent, { type: 'turn_complete' }>;
+
+/** A held turn's end and the end of the turn that replied for it, as one: the work ended as the first says. */
+function joinedEnd(before: TurnComplete, after: TurnComplete): TurnComplete {
+  const text = joinReplies(before.text, after.text);
+  const dropped = [...(before.dropped ?? []), ...(after.dropped ?? [])];
+  const { result: _, ...rest } = after;
+  return {
+    ...rest,
+    ...(text === '' ? {} : { text }),
+    ...(dropped.length > 0 ? { dropped } : {}),
+  };
 }
 
 /** The `clientUserMessageId` a message goes under, when it has one. */
@@ -369,6 +390,16 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     handed.delete(turnId);
     return stoppedByHandle.delete(turnId) ? [] : uuids;
   };
+  /** The messages steered into a turn that it has not answered. */
+  const replies = createUnansweredMessages();
+  /** The end of a turn, held while one more turn replies to what it left unanswered. */
+  let held: TurnComplete | null = null;
+  /** The message asking for those replies, until it has gone to Codex. */
+  let nudge: Outgoing | null = null;
+  const releaseHeld = (): void => {
+    if (held !== null) events.push(held);
+    held = null;
+  };
   let guardSocket: GuardSocket | null = null;
   let stderrTail = '';
   /** What the process runs with beyond the spec's env; set once the home is known. */
@@ -396,6 +427,8 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   ): void => {
     if (done) return;
     done = true;
+    // The work of a held turn ended, whatever became of the turn that was to reply for it.
+    releaseHeld();
     events.push({
       type: 'ended',
       reason,
@@ -888,6 +921,28 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
+  /** Sends a turn's end on, or holds it while one more turn replies to what it left unanswered. */
+  const endTurn = (end: TurnComplete, stopped: boolean): void => {
+    const whole = held === null ? end : joinedEnd(held, end);
+    held = null;
+    const texts = replies.takeUnanswered();
+    // What the turn never recorded runs as a turn of its own.
+    replies.clear();
+    if (texts.length === 0 || stopped || end.result !== undefined || stopRequested) {
+      events.push(whole);
+      return;
+    }
+    held = whole;
+    nudge = {
+      text: replyNudge(texts),
+      images: [],
+      uuid: undefined,
+      command: null,
+      steerOnly: false,
+    };
+    enqueue(nudge);
+  };
+
   /** Never throws: a throw in a notification handler would be an uncaught exception in the daemon. */
   function onNotification(n: { method: string; params: unknown }): void {
     if (done || closing) return;
@@ -947,11 +1002,16 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         }
       }
       const mapped = mapCodexNotification(n, state);
+      for (const uuid of state.recorded) replies.read(uuid);
       for (const event of mapped) {
         if (event.type === 'consumed') for (const uuid of event.uuids) taken.add(uuid);
+        if (event.type === 'message' && event.text.trim() !== '') replies.spoke();
+        // A call that started, not one still reporting from before the message.
+        if (event.type === 'tool_call' && n.method === 'item/started') replies.acted();
         if (event.type === 'turn_complete' && ended !== null) {
+          const stopped = stoppedByHandle.has(ended);
           const dropped = droppedBy(ended);
-          if (started) events.push(dropped.length > 0 ? { ...event, dropped } : event);
+          if (started) endTurn(dropped.length > 0 ? { ...event, dropped } : event, stopped);
         } else if (started)
           events.push(
             event.type === 'context' && toolsUpFront() ? { ...event, toolsUpFront: true } : event,
@@ -1043,13 +1103,18 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       }
       return;
     }
-    waiting.delete(message);
-    if (done || closing || threadId === null) return;
+    // Not waiting: an interrupt withdrew it.
+    if (!waiting.delete(message) || done || closing || threadId === null) return;
+    if (nudge === message) nudge = null;
     try {
       const steered = state.turnId;
       if (steered !== null) {
         // Handed before the call: a turn that ends as the steer is answered dropped it.
         handTo(steered, message.uuid);
+        const owed =
+          message.uuid !== undefined && owesReply(message.text) ? message.uuid : undefined;
+        if (owed !== undefined) replies.sent(owed, message.text);
+        const text = owed === undefined ? message.text : withMidTurnNote(message.text);
         try {
           await ask(
             'turn/steer',
@@ -1057,7 +1122,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
               threadId,
               expectedTurnId: steered,
               ...clientIdOf(message),
-              input: [{ type: 'text', text: message.text }, ...pictureInputs(message.images)],
+              input: [{ type: 'text', text }, ...pictureInputs(message.images)],
             },
             Acknowledged,
           );
@@ -1065,6 +1130,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         } catch (error) {
           // The turn may have ended as the message was sent; then it is a turn of its own.
           if (message.uuid !== undefined) handed.get(steered)?.delete(message.uuid);
+          if (owed !== undefined) replies.forget(owed);
           if (!(error instanceof StdioRpcError) || error.code === CLIENT_ERROR_CODE) throw error;
           log.warn({ method: 'turn/steer' }, 'codex refused to steer the turn');
         }
@@ -1432,6 +1498,9 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     // The receipt names what 10db still holds: each runs once the interrupted turn has ended.
     interrupt: async () => {
       const stillQueued = [...waiting].flatMap((m) => (m.uuid === undefined ? [] : [m.uuid]));
+      // A turn to reply in that has not been asked for is not started once the builder stops the work.
+      if (nudge !== null && waiting.delete(nudge)) releaseHeld();
+      nudge = null;
       // A message whose `turn/start` is in flight was handed over: the turn it starts is stopped.
       const stopping = (async () => {
         const turnId = await turnStarting();

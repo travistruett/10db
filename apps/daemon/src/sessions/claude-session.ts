@@ -52,6 +52,13 @@ import {
 } from './claude-connectors';
 import { createClaudeStreamState } from './claude-stream';
 import { createMidTurnMessages } from './claude-mid-turn';
+import {
+  createUnansweredMessages,
+  joinReplies,
+  owesReply,
+  replyNudge,
+  withMidTurnNote,
+} from './unanswered-messages';
 import { createClaudeToolCalls, type ClaudeDenial } from './claude-tool-calls';
 import { judgeDenial } from './judge-denial';
 import {
@@ -88,6 +95,7 @@ import {
   measurementHooks,
   mergeHooks,
   preToolUseHook,
+  replyHooks,
   settingsRecheckHooks,
   subagentReportHooks,
   type HookCall,
@@ -181,6 +189,8 @@ export interface QueryDeps {
   readonly beforeCall: (input: PreToolUseHookInput) => void;
   /** Told who denied each call 10db or the builder refused, for its tool call. */
   readonly onDenied: (toolUseId: string, denial: ClaudeDenial) => void;
+  /** Asked as a turn would end, for what it still has to reply to. */
+  readonly owedReply: (lastWords: string | undefined) => string | null;
 }
 
 /** Spawns claude as our own child, so recovery knows its pid and the log gets its stderr. */
@@ -405,6 +415,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
         }),
       ],
       ...(sandbox ? {} : settingsRecheckHooks(deps.recheckSettings)),
+      ...replyHooks(deps.owedReply),
     },
     abortController: deps.abortController,
     spawnClaudeCodeProcess: (options) => spawnClaude(options, deps),
@@ -437,6 +448,7 @@ function exploreQueryOptions(
     /** A Full access session's settings files are read again after a tool changed one. */
     readonly recheckSettings: (what: string) => HookJSONOutput;
     readonly onSubagentReport: (agentId: string, text: string) => void;
+    readonly owedReply: QueryDeps['owedReply'];
   },
 ): Options {
   const { spawn, gate } = deps;
@@ -514,6 +526,7 @@ function exploreQueryOptions(
         full === undefined ? {} : settingsRecheckHooks(deps.recheckSettings, FULL_ACCESS_SOURCES),
       ),
       ...subagentReportHooks(deps.onSubagentReport),
+      ...replyHooks(deps.owedReply),
     },
     abortController: deps.abortController,
     ...(spawn === undefined
@@ -848,9 +861,20 @@ function startSession(
     read: (cwd, path) => readCheckoutText(spec.cwd, resolve(cwd, path)),
     cwd: spec.cwd,
   });
+  /** The messages sent into a running turn that it has not answered. */
+  const replies = createUnansweredMessages();
+  /** What the model wrote before it was held to reply: the turn's last message keeps it. */
+  let beforeNudge: string | undefined;
+  const owedReply = (lastWords: string | undefined): string | null => {
+    const texts = replies.takeUnanswered(lastWords);
+    if (texts.length === 0) return null;
+    beforeNudge = joinReplies(beforeNudge, lastWords);
+    return replyNudge(texts);
+  };
   // A message sent behind a long command or a subagent: the call is moved to the background so it is read.
   const midTurn = createMidTurnMessages({
     clock,
+    replies,
     background: (toolUseId) => q.backgroundTasks(toolUseId),
     mayMove: (request) => spec.mayBackground?.(request) ?? session.profile === 'lane',
     moving: (toolUseId, moved) => {
@@ -1024,6 +1048,7 @@ function startSession(
               ? {}
               : { transcriptDays: session.transcriptDays }),
             onSpawn,
+            owedReply,
             isRefused: () => failure !== null,
             recheckSettings,
             onStderr: (chunk) => {
@@ -1043,6 +1068,7 @@ function startSession(
             onDenied,
             recheckSettings,
             onSubagentReport,
+            owedReply,
           }),
   });
 
@@ -1547,9 +1573,12 @@ function startSession(
             limitRejected = false;
             // Read before the event goes out: the runner may stop the session on it, closing the query.
             if (readsPlan) await readPlan();
+            const text = joinReplies(beforeNudge, event.text);
+            beforeNudge = undefined;
             // A turn's result is that turn's tokens, summed here; its calls are the session's already.
             emit({
               ...event,
+              ...(text === '' ? {} : { text }),
               inputTokens: totals.inputTokens,
               outputTokens: totals.outputTokens,
               cachedTokens: totals.cachedTokens,
@@ -1606,9 +1635,14 @@ function startSession(
   void pump();
 
   const push = (text: string, images: readonly ShapeImage[], uuid: string | undefined): void => {
-    input.push(userMessage(text, 'next', images, uuid));
     // Only a message somebody sent carries a uuid; 10db's own nudges wait for the turn's next round.
-    midTurn.sent(uuid !== undefined);
+    const midway = midTurn.sent(uuid !== undefined);
+    if (!midway || uuid === undefined || !owesReply(text)) {
+      input.push(userMessage(text, 'next', images, uuid));
+      return;
+    }
+    replies.sent(uuid, text);
+    input.push(userMessage(withMidTurnNote(text), 'next', images, uuid));
   };
 
   return {
