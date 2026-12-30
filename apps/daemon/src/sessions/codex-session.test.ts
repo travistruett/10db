@@ -434,6 +434,85 @@ describe('a Codex session', () => {
     });
   });
 
+  it('gives a message sent into a turn that never answered it one more turn before the turn ends', async () => {
+    let turns = 0;
+    const server = fakeAppServer({
+      ...FINE,
+      'turn/start': () => ({ turn: { id: `turn-${String((turns += 1))}`, status: 'inProgress' } }),
+      'turn/steer': {},
+    });
+    const handle = startCodexSession(specOf(), depsOf(server));
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of handle.events) events.push(event);
+    })();
+    const sent = (method: string): string[] =>
+      server
+        .sent()
+        .filter((r) => r.method === method)
+        .map((r) => JSON.stringify(r.params));
+    const until = async (method: string, count: number): Promise<void> => {
+      await vi.waitFor(
+        () => {
+          expect(sent(method)).toHaveLength(count);
+        },
+        { timeout: 20_000 },
+      );
+    };
+    const turn = (status: 'inProgress' | 'completed', id: string): unknown => ({
+      threadId: 'thr-1',
+      turn: { id, status },
+    });
+    const item = (turnId: string, value: Record<string, unknown>): unknown => ({
+      threadId: 'thr-1',
+      turnId,
+      item: value,
+      startedAtMs: 1,
+    });
+    await until('turn/start', 1);
+    server.notify('turn/started', turn('inProgress', 'turn-1'));
+
+    const uuid = '01a2c496-0000-7000-8000-000000000001';
+    handle.send('Does it cover the footer?', [], uuid);
+    await until('turn/steer', 1);
+    expect(sent('turn/steer')[0]).toContain('Reply to it');
+    server.notify(
+      'item/completed',
+      item('turn-1', { type: 'userMessage', id: 'item-1', clientId: uuid }),
+    );
+    server.notify(
+      'item/started',
+      item('turn-1', {
+        type: 'commandExecution',
+        id: 'item-2',
+        command: 'ls',
+        status: 'inProgress',
+      }),
+    );
+    server.notify(
+      'item/completed',
+      item('turn-1', { type: 'agentMessage', id: 'item-3', text: 'Done.' }),
+    );
+    server.notify('turn/completed', turn('completed', 'turn-1'));
+
+    await until('turn/start', 2);
+    expect(sent('turn/start')[1]).toContain('> Does it cover the footer?');
+    server.notify('turn/started', turn('inProgress', 'turn-2'));
+    server.notify(
+      'item/completed',
+      item('turn-2', { type: 'agentMessage', id: 'item-4', text: 'Yes, both.' }),
+    );
+    server.notify('turn/completed', turn('completed', 'turn-2'));
+
+    const ends = (): SessionEvent[] => events.filter((e) => e.type === 'turn_complete');
+    await vi.waitFor(() => {
+      expect(ends()).not.toHaveLength(0);
+    });
+    expect(ends()).toMatchObject([{ text: 'Done.\n\nYes, both.' }]);
+    await handle.stop();
+    await drained;
+  });
+
   describe("an OpenRouter account's key", () => {
     const KEY = 'sk-or-made-up-key';
     const openRouter = {

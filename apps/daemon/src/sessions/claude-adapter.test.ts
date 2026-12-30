@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
 import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbox';
@@ -18,11 +18,14 @@ import type { ConnectorDirectory } from './claude-connectors';
 import { MID_TURN_GRACE_MS } from './claude-mid-turn';
 import type { QueryFn } from './claude-session';
 import {
+  assistantMessage,
   initMessage,
   keyedSpec,
   laneSandboxSpec,
   PROVIDER_SESSION,
   resultMessage,
+  toolResultMessage,
+  toolUseBlock,
 } from './claude-test-support';
 import type { LaneSessionSpec, SessionEvent, SessionHandle, ShapeToolRequest } from './types';
 
@@ -49,7 +52,11 @@ function fakeQuery(
   options: Parameters<QueryFn>[0]['options'][];
   /** How many prompts had gone in when each read of the plan's meter came. */
   planReadsAt: number[];
+  /** Sends a message after `messages`, to the session opened last. */
+  say(message: SDKMessage): void;
 } {
+  const later: SDKMessage[] = [];
+  let wake: () => void = () => undefined;
   const inputs: SDKUserMessage[] = [];
   const registered: string[] = [];
   const backgrounded: (string | undefined)[] = [];
@@ -77,7 +84,20 @@ function fakeQuery(
     });
     async function* stream(): AsyncGenerator<SDKMessage, void> {
       for (const message of messages) yield message;
-      await Promise.race([inputEnded, aborted]);
+      const ended = Promise.race([inputEnded, aborted]).then(() => 'over' as const);
+      for (;;) {
+        const next = later.shift();
+        if (next !== undefined) {
+          yield next;
+          continue;
+        }
+        const said = new Promise<'said'>((resolve) => {
+          wake = () => {
+            resolve('said');
+          };
+        });
+        if ((await Promise.race([ended, said])) === 'over') break;
+      }
       if (signal?.aborted) throw new Error('Claude Code process aborted by user');
     }
     // The adapter calls only these Query members; the rest of the interface is irrelevant here.
@@ -109,7 +129,11 @@ function fakeQuery(
       },
     }) as unknown as Query;
   };
-  return { query, inputs, registered, backgrounded, options: asked, planReadsAt };
+  const say = (message: SDKMessage): void => {
+    later.push(message);
+    wake();
+  };
+  return { query, inputs, registered, backgrounded, options: asked, planReadsAt, say };
 }
 
 /** Drains the session until `done` or for 5 s, then stops it; returns every event it sent. */
@@ -527,6 +551,67 @@ describe('a message sent while a command runs', () => {
     expect(fake.backgrounded).toEqual([]);
     clock.advance(1);
     expect(fake.backgrounded).toEqual(['toolu_tests']);
+
+    await session.stop();
+    await drained;
+  });
+});
+
+describe('a message sent into a turn that goes on without answering it', () => {
+  it('holds the turn at its end until the session has replied, and keeps both last messages', async () => {
+    const fake = fakeQuery([initMessage('ANTHROPIC_API_KEY')], {
+      apiProvider: 'firstParty',
+      apiKeySource: 'ANTHROPIC_API_KEY',
+    });
+    const session = createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query: fake.query,
+      allowUnsandboxed: true,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+    }).open(keyedSpec());
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const seen = async (type: SessionEvent['type']): Promise<void> => {
+      await vi.waitFor(() => {
+        expect(events.map((e) => e.type)).toContain(type);
+      });
+    };
+    const stopping = async (lastWords: string): Promise<unknown> => {
+      const input = {
+        hook_event_name: 'Stop',
+        session_id: PROVIDER_SESSION,
+        transcript_path: '/transcript.jsonl',
+        cwd: '/repo',
+        stop_hook_active: false,
+        last_assistant_message: lastWords,
+      } as const;
+      const [hook] = fake.options[0]?.hooks?.Stop?.[0]?.hooks ?? [];
+      return hook?.(input, undefined, { signal: new AbortController().signal });
+    };
+    await seen('started');
+
+    session.send('Does it cover the footer?', [], randomUUID());
+    await vi.waitFor(() => {
+      expect(JSON.stringify(fake.inputs.at(-1)?.message)).toContain('Reply to it');
+    });
+    fake.say(toolResultMessage('toolu_1', 'ok'));
+    fake.say(assistantMessage([toolUseBlock('Bash', { command: 'ls' })], undefined, 'msg_2'));
+    await seen('tool_call');
+
+    const held = await stopping('Done.');
+    expect(held).toMatchObject({ decision: 'block' });
+    expect(JSON.stringify(held)).toContain('> Does it cover the footer?');
+    fake.say(resultMessage({ input: 1, output: 1, costUsd: 0, text: 'Yes, both.' }));
+    await seen('turn_complete');
+    expect(events.find((e) => e.type === 'turn_complete')).toMatchObject({
+      text: 'Done.\n\nYes, both.',
+    });
+    expect(await stopping('Yes, both.')).toEqual({});
 
     await session.stop();
     await drained;
