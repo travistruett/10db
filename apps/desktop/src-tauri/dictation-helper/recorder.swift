@@ -58,6 +58,7 @@ final class Recorder {
   private var stopAsked = false
   private var deviceChanges: Task<Void, Never>?
   private var isOpen = false
+  private var lostMicrophone = false
 
   init(
     locale: Locale, confirm: @escaping () -> Void,
@@ -128,7 +129,10 @@ final class Recorder {
     // Returns when the sound ends, at `stop`; the words still being worked out settle after it.
     _ = try await analyzer.analyzeSequence(sound)
     try await analyzer.finalizeAndFinishThroughEndOfInput()
-    return try await heard.value
+    let words = try await heard.value
+    // The window has these words already and keeps them.
+    if lostMicrophone { throw Failed(code: .noMicrophone) }
+    return words
   }
 
   private func allowMicrophone() async throws {
@@ -145,12 +149,12 @@ final class Recorder {
     confirm()
     let microphone = engine.inputNode
     let source = microphone.outputFormat(forBus: 0)
-    guard let format, let input, source.sampleRate > 0, source.channelCount > 0,
-      let converter = AVAudioConverter(from: source, to: format)
+    guard let format, let input, source.sampleRate > 0, source.channelCount > 0
     else { throw Failed(code: .noMicrophone) }
-    let tap = Self.tap(converter: converter, format: format, input: input, send: send)
+    // With no format named the tap takes the input's own; naming one that has just changed would crash.
     microphone.installTap(
-      onBus: 0, bufferSize: AVAudioFrameCount(source.sampleRate / 10), format: source, block: tap)
+      onBus: 0, bufferSize: AVAudioFrameCount(source.sampleRate / 10), format: nil,
+      block: Self.tap(format: format, input: input, send: send))
     engine.prepare()
     do { try engine.start() } catch { throw Failed(code: .noMicrophone) }
     isOpen = true
@@ -172,24 +176,35 @@ final class Recorder {
       for await _ in changes.map({ _ in () }) {
         guard let self, !self.stopAsked else { return }
         self.engine.inputNode.removeTap(onBus: 0)
-        // With no input left, what was said so far is kept.
-        do { try self.openMicrophone() } catch { self.stop() }
+        do {
+          try self.openMicrophone()
+        } catch {
+          self.lostMicrophone = true
+          self.stop()
+        }
       }
     }
   }
 
   /// Runs on the audio thread, so it holds no state of the recorder's.
   private nonisolated static func tap(
-    converter: AVAudioConverter, format: AVAudioFormat,
-    input: AsyncStream<AnalyzerInput>.Continuation, send: @escaping @Sendable (DictationEvent) -> Void
+    format: AVAudioFormat, input: AsyncStream<AnalyzerInput>.Continuation,
+    send: @escaping @Sendable (DictationEvent) -> Void
   ) -> AVAudioNodeTapBlock {
-    { buffer, _ in
-      send(.level(level(of: buffer)))
-      let ratio = format.sampleRate / buffer.format.sampleRate
-      let room = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 64
-      guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return }
+    nonisolated(unsafe) var converter: AVAudioConverter?
+    return { buffer, _ in
+      guard let sound = mono(buffer) else { return }
+      send(.level(level(of: sound)))
+      if converter?.inputFormat != sound.format {
+        converter = AVAudioConverter(from: sound.format, to: format)
+      }
+      let ratio = format.sampleRate / sound.format.sampleRate
+      let room = AVAudioFrameCount((Double(sound.frameLength) * ratio).rounded(.up)) + 64
+      guard let converter,
+        let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room)
+      else { return }
       nonisolated(unsafe) var given = false
-      nonisolated(unsafe) let source = buffer
+      nonisolated(unsafe) let source = sound
       converter.convert(to: converted, error: nil) { _, status in
         status.pointee = given ? .noDataNow : .haveData
         defer { given = true }
@@ -197,6 +212,27 @@ final class Recorder {
       }
       if converted.frameLength > 0 { input.yield(AnalyzerInput(buffer: converted)) }
     }
+  }
+
+  /// Every channel added together: a converter to one channel keeps only the first of two, and none
+  /// of three or more, while an audio interface may have its microphone on any of them.
+  private nonisolated static func mono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let channels = buffer.floatChannelData,
+      let format = AVAudioFormat(
+        standardFormatWithSampleRate: buffer.format.sampleRate, channels: 1),
+      let sum = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength),
+      let mixed = sum.floatChannelData?[0]
+    else { return nil }
+    sum.frameLength = buffer.frameLength
+    for index in 0..<Int(buffer.frameLength) {
+      var sample: Float = 0
+      for channel in 0..<Int(buffer.format.channelCount) {
+        sample += buffer.format.isInterleaved
+          ? channels[0][index * buffer.stride + channel] : channels[channel][index]
+      }
+      mixed[index] = sample.isFinite ? min(max(sample, -1), 1) : 0
+    }
+    return sum
   }
 
   /// Loudness from 0 (-50 dB and under) to 1.
