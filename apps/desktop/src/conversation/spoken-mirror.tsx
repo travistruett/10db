@@ -11,7 +11,7 @@ export interface SpokenMirrorProps {
   readonly size: 'sm' | 'md';
   readonly minRows: number;
   readonly maxRows: number;
-  /** How far it is scrolled, for the input to take over. */
+  /** How far it is scrolled, for the input to take over. Stable, since a new one scrolls to the words. */
   readonly onScrolled: (top: number) => void;
 }
 
@@ -39,7 +39,8 @@ export function SpokenMirror({
       scroller.scrollTop = bottom - scroller.clientHeight;
     else if (end.offsetTop < scroller.scrollTop) scroller.scrollTop = end.offsetTop;
     onScrolled(scroller.scrollTop);
-  });
+    // Only words move it, so the builder can scroll through a long draft meanwhile.
+  }, [words, onScrolled]);
   return (
     // An `Input` as the input's own box is, so both lay their text out alike; inside it, what scrolls.
     <Input
@@ -56,6 +57,9 @@ export function SpokenMirror({
       <Box
         ref={box}
         pos="relative"
+        onScroll={(event) => {
+          onScrolled(event.currentTarget.scrollTop);
+        }}
         mih={`${String(minRows)}lh`}
         mah={`${String(maxRows)}lh`}
         style={{

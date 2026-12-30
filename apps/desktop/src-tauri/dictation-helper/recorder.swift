@@ -214,7 +214,7 @@ final class Recorder {
     }
   }
 
-  /// Every channel added together: a converter to one channel keeps only the first of two, and none
+  /// The average of every channel: a converter to one channel keeps only the first of two, and none
   /// of three or more, while an audio interface may have its microphone on any of them.
   private nonisolated static func mono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
     guard let channels = buffer.floatChannelData,
@@ -224,13 +224,14 @@ final class Recorder {
       let mixed = sum.floatChannelData?[0]
     else { return nil }
     sum.frameLength = buffer.frameLength
+    let count = Int(buffer.format.channelCount)
     for index in 0..<Int(buffer.frameLength) {
       var sample: Float = 0
-      for channel in 0..<Int(buffer.format.channelCount) {
+      for channel in 0..<count {
         sample += buffer.format.isInterleaved
           ? channels[0][index * buffer.stride + channel] : channels[channel][index]
       }
-      mixed[index] = sample.isFinite ? min(max(sample, -1), 1) : 0
+      mixed[index] = sample.isFinite ? sample / Float(count) : 0
     }
     return sum
   }

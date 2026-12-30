@@ -181,7 +181,8 @@ class Recorder {
     recording.timer = window.setTimeout(() => {
       this.end(null);
       if (newest === this.overtaken) void dictationCancel().catch(ignore);
-      this.complete(recording, recording.words);
+      // The final words never came, so a send that waited for them doesn't go.
+      this.deliver(recording, recording.words);
     }, FINISH_WITHIN_MS);
   }
 

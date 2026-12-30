@@ -7,6 +7,7 @@ import {
   IconPlayerStopFilled,
 } from '@tabler/icons-react';
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -214,6 +215,9 @@ export function Composer({
   const caret = useRef<'start' | 'end' | number | null>(null);
   // Where the mirror was scrolled, for the input to show the same lines once the words are its own.
   const scrolled = useRef<number | null>(null);
+  const keepScroll = useCallback((top: number) => {
+    scrolled.current = top;
+  }, []);
   useLayoutEffect(() => {
     const input = field.current;
     if (caret.current === null || input === null) return;
@@ -460,9 +464,7 @@ export function Composer({
               size={listFirst ? 'md' : 'sm'}
               minRows={rows}
               maxRows={MAX_ROWS}
-              onScrolled={(top) => {
-                scrolled.current = top;
-              }}
+              onScrolled={keepScroll}
             />
           )}
           {/* The input stays where it is, focused and unseen, over the mirror. */}
