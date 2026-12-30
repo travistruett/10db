@@ -10,7 +10,8 @@ import {
 } from 'node:fs';
 import { resolve } from 'node:path';
 
-// Ships the pinned Node binary as the Tauri sidecar, plus the daemon bundle as a resource.
+// Ships the pinned Node binary as the Tauri sidecar, plus the daemon bundle as a resource, and on
+// macOS builds the dictation helper a release bundles.
 const desktop = resolve(import.meta.dirname, '..');
 const repo = resolve(desktop, '../..');
 const tauri = resolve(desktop, 'src-tauri');
@@ -52,3 +53,9 @@ if (!existsSync(target) || !existsSync(stampPath) || readFileSync(stampPath, 'ut
   writeFileSync(stampPath, stamp);
 }
 console.log(`Sidecar ready: ${target} and ${resources}`);
+
+if (process.platform === 'darwin') {
+  execFileSync(process.execPath, [resolve(desktop, 'scripts/build-dictation-helper.ts')], {
+    stdio: 'inherit',
+  });
+}
