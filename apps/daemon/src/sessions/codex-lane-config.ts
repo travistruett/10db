@@ -8,6 +8,7 @@ import { isFullAccess } from './full-access';
 import { lanePermissions, readOnlyPermissions } from './codex-lane-permissions';
 import { codexYourServers } from './codex-your-servers';
 import type { AgentSessionSpec, SessionMcpServer } from './types';
+import { REPLY_RULE } from './unanswered-messages';
 
 /** The name of the permission profile 10db's template defines and every lane thread must run under. */
 export const LANE_PROFILE = 'lane';
@@ -131,11 +132,12 @@ export function codexThreadConfig(
 /**
  * What a thread is told beyond Codex's own prompt. Codex loads no AGENTS.md under `untrusted` (L4), so the
  * project's and the builder's instructions travel with the thread; an explore conversation's own prompt (Plan's or
- * a chat's) comes before them, as Claude Code appends it before the setup's. Null when there is nothing to say.
+ * a chat's) and the reply rule come before them, as Claude Code appends them before the setup's. Null when
+ * there is nothing to say.
  */
 export function codexDeveloperInstructions(spec: AgentSessionSpec): string | null {
   const parts = [
-    ...(spec.profile.kind === 'explore' ? [spec.profile.systemPrompt] : []),
+    ...(spec.profile.kind === 'explore' ? [spec.profile.systemPrompt, REPLY_RULE] : []),
     ...(spec.instructions ? [spec.instructions] : []),
   ].filter((part) => part !== '');
   return parts.length === 0 ? null : parts.join('\n\n');

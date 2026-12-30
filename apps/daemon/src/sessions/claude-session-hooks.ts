@@ -324,6 +324,28 @@ export function settingsRecheckHooks(
 }
 
 /**
+ * Holds a turn that would end with the builder's messages unanswered: `owed` gives what the session is
+ * told to reply to, once for each message, or null to let it end.
+ */
+export function replyHooks(
+  owed: (lastWords: string | undefined) => string | null,
+): NonNullable<Options['hooks']> {
+  return {
+    Stop: [
+      {
+        hooks: [
+          (hookInput) => {
+            if (hookInput.hook_event_name !== 'Stop') return Promise.resolve({});
+            const reason = owed(hookInput.last_assistant_message);
+            return Promise.resolve(reason === null ? {} : { decision: 'block' as const, reason });
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/**
  * What a subagent last said as it stopped, which is its report. A background one's call returned long
  * before, so this is the only place its own words come to the session.
  */
