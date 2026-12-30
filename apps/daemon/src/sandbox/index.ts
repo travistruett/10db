@@ -75,7 +75,13 @@ export {
   type OpenReads,
 } from './open-reads';
 export { createDirectoryListings, type ListDirectory } from './directory-listings';
-export { sameStart, systemProcessTable, type ProcessRow, type ProcessTable } from './process-table';
+export {
+  sameStart,
+  systemCommandLines,
+  systemProcessTable,
+  type ProcessRow,
+  type ProcessTable,
+} from './process-table';
 export {
   claudeCodeTmpPath,
   codexLaneTempRoot,

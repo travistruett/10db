@@ -39,6 +39,7 @@ export function picturesOver(
       rules: () => [],
       checkouts: () => [],
       answers: () => Promise.resolve(true),
+      listeners: () => Promise.resolve([]),
       stacks: {
         containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
         stackOnPort: () => Promise.resolve([]),

@@ -3861,6 +3861,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     now: () => clock.now().getTime(),
     ...projectCommandAccess,
     answers: appAnswers,
+    listeners: systemListeners,
     ran: commandRan,
     stacks: copyStacks,
     copyName,
@@ -3877,7 +3878,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     memory: () => memoryHold.reading(),
     processes: systemProcessSnapshot(),
     containerMemory: containerMemory(),
-    listeners: systemListeners,
     openLedger: () =>
       processLedgers
         ? openPreviewLedger(processLedgers, (failure, error) => {

@@ -34,7 +34,6 @@ import {
   errorText,
 } from '@10db/contracts';
 import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
-import type { Listener } from '../folders';
 import type { Timer } from '../clock';
 import type { MemoryReading, ProcessSnapshot } from '../load';
 import { postNotice } from '../inbox';
@@ -262,8 +261,6 @@ export interface AppRuntimeDeps {
   readonly passLedger: (passId: PassId) => string | null;
   /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
   readonly memory: () => MemoryReading | null;
-  /** Every TCP listener of this Mac with its working directory; rejects when that can't be read. */
-  readonly listeners: () => Promise<readonly Listener[]>;
   /** The machine's processes, for measuring what each app uses. */
   readonly processes: ProcessSnapshot;
   /** What the given containers use together; absent, containers are not measured. */
@@ -603,7 +600,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       leftServers({
         rows,
         since,
-        listeners: await deps.listeners(),
+        listeners: await deps.signIn.listeners(),
         port: appUrl === null ? entry.port : appPortOf(appUrl),
         folder: realOrSelf(entry.copy.folder),
       }),
@@ -2174,7 +2171,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (url === null || !(await stillAnswers(url))) return null;
       const port = appPortOf(url);
       if (await inContainer(port)) return null;
-      const by = (await deps.listeners().catch(() => [])).find((one) => one.port === port);
+      const by = (await deps.signIn.listeners().catch(() => [])).find((one) => one.port === port);
       return { url, by: by === undefined ? null : `${by.command} (pid ${String(by.pid)})` };
     },
     mayStop(target) {

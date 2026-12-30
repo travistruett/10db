@@ -6,6 +6,7 @@ export {
   type GateResult,
   type GateRunner,
   type GateSlotFacts,
+  type RunningCommand,
   UNSTARTED_EXIT,
 } from './gate-runner';
 export { admitGate, gateCostOf, type GateCost } from './gate-admission';

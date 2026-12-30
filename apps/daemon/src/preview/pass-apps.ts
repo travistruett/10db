@@ -230,7 +230,7 @@ interface Served {
   /** Settles once the command exited and its ledger let go. */
   readonly done: Promise<void>;
   readonly ledger: PreviewLedger | null;
-  /** True for a started app: its command returned and what it left running is the ledger's to end. */
+  /** True for a started app: its command returned, or is the server itself, and what runs is the ledger's to end. */
   readonly kept?: true;
   /** Removes what the started app's run still used, once its processes are ended. */
   release?: () => Promise<void>;

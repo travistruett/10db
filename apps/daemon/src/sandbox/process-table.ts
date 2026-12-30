@@ -84,6 +84,30 @@ export const systemProcessTable: ProcessTable = async () => {
   return parseProcessTable(stdout);
 };
 
+const COMMAND_LINE = /^\s*(\d+) (.*)$/;
+
+/**
+ * The whole command line of each pid, as `ps` prints it (a newline in it is `\012`); a pid that is gone is left out.
+ * Throws when `ps` cannot run, or finds none of them.
+ */
+export async function systemCommandLines(
+  pids: readonly number[],
+): Promise<ReadonlyMap<number, string>> {
+  if (pids.length === 0) return new Map();
+  const { stdout } = await run('/bin/ps', ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], {
+    env: { LC_ALL: 'C' },
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: READ_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+  });
+  return new Map(
+    stdout.split('\n').flatMap((line) => {
+      const [, pid, args] = COMMAND_LINE.exec(line) ?? [];
+      return pid === undefined || args === undefined ? [] : [[Number(pid), args] as const];
+    }),
+  );
+}
+
 /**
  * Reads the paths each pid has open: its working directory, its program and every file it holds
  * (its stdout among them). A pid it cannot read (gone, another user's) is left out.

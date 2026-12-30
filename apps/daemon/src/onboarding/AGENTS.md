@@ -10,7 +10,8 @@ What 10db works out of a project's app when it is added: one run per project, ke
   that passes `--profile <p>` to an `up`, with the variable it names).
 - **`draft-rule.ts` is pure** and drafts `10db.json`'s actions in this order: the base's file, Settings, the
   conventional make targets and package scripts, a framework's serve command with `http://localhost:${PORT}`, a
-  Procfile's `web`. A compose stack that publishes a port and has no start of its own gets no app command: a copy needs
+  Procfile's `web`. Those last two run in the foreground and never return; the start is up while they serve
+  (`../pictures/foreground-server.ts`). A compose stack that publishes a port and has no start of its own gets no app command: a copy needs
   its own project name and port, so the draft says so and stays a stack (`noApp` false, `fixedComposeName` set).
   The variant is never in the draft's command; it is recorded in `variant`.
 - **The fixed-name guard.** `fixedComposeName` is a compose `name:` that the start (`start-guard.ts`) does not

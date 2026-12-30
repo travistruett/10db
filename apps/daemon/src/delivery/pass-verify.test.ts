@@ -39,6 +39,7 @@ function passAppsDeps(
     rules: () => [],
     checkouts: () => [h.repo],
     answers: () => Promise.resolve(true),
+    listeners: () => Promise.resolve([]),
     stacks: {
       containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
       stackOnPort: () => Promise.resolve([]),
