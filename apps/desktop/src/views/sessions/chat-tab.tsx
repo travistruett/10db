@@ -6,6 +6,7 @@ import {
   INBOX_PAGE_SIZE_MAX,
   WorkPlace,
   InboxListState,
+  type ChatContextLimit,
   type ChatDto,
   type ConversationItemDto,
   type ShapeFileDto,
@@ -130,8 +131,6 @@ import { draftKey, sessionDrafts, useSessionDraft } from './session-drafts';
 
 /** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
-const CONTEXT_TIP =
-  'Past 70%, the agent writes a hand-off note and the chat continues in a fresh session.';
 /** Said in the open while a fresh start has to wait, so the builder sees it without opening the ring's card. */
 const FRESH_WAITS = 'A fresh start is waiting for this turn and its background work to finish.';
 
@@ -231,6 +230,7 @@ export function ChatTab({
   const nested = useNestedChats(chat.id);
   const openSession = useOpenSession();
   const patch = usePatchChat();
+  const setLimit = usePatchChat();
   // The chat's project's latest resolved cards, so a card answered in the transcript still shows its answer.
   const resolved = useInboxPage({
     state: InboxListState.Resolved,
@@ -731,6 +731,18 @@ export function ChatTab({
     );
   };
 
+  const changeLimit = (contextLimit: ChatContextLimit): void => {
+    setRefused(null);
+    setLimit.mutate(
+      { chatId: chat.id, contextLimit },
+      {
+        onError: (error) => {
+          setRefused(error.message);
+        },
+      },
+    );
+  };
+
   const access = (
     <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefused} />
   );
@@ -739,10 +751,14 @@ export function ChatTab({
       percent={conversation.contextPct}
       makeup={conversation.contextMakeup}
       agent={caps.label}
-      more={[
-        CONTEXT_TIP,
-        ...(conversation.costUsd === null ? [] : [`$${conversation.costUsd.toFixed(2)} so far`]),
-      ]}
+      freshAt={conversation.freshAtPct}
+      limit={{
+        // The choice on its way shows at once; a refusal puts the chat's own back.
+        value: (setLimit.isPending ? setLimit.variables.contextLimit : null) ?? chat.contextLimit,
+        raises: caps.raisesContextWindow,
+        ...(removed ? {} : { onChange: changeLimit }),
+      }}
+      more={conversation.costUsd === null ? [] : [`$${conversation.costUsd.toFixed(2)} so far`]}
       {...(freshStart === undefined || removed
         ? {}
         : {

@@ -251,7 +251,11 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         });
         state.write((ctx) => {
           updateSessionUsage(ctx, sessionId, { contextPct: event.percentage });
-          patchConversation(ctx, conversationId, { contextPct: event.percentage });
+          patchConversation(ctx, conversationId, {
+            contextPct: event.percentage,
+            // Stored with the share it explains, so a limit never reads one window's share against another's.
+            raisedWindow: deps.launch.raisedWindow === true ? event.maxTokens : null,
+          });
         });
         return;
       case 'consumed':

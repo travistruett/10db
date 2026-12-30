@@ -80,6 +80,13 @@ export const ChatOrigin = z.discriminatedUnion('kind', [
 ]);
 export type ChatOrigin = z.infer<typeof ChatOrigin>;
 
+/**
+ * How much of its context a chat uses before it continues in a fresh session. Longer also raises the window the
+ * agent compacts at by itself, where 10db can (`capabilities.raisesContextWindow`).
+ */
+export const ChatContextLimit = { Standard: 'standard', Longer: 'longer' } as const;
+export type ChatContextLimit = (typeof ChatContextLimit)[keyof typeof ChatContextLimit];
+
 /** What a nested session starts with: a copy of its parent's conversation so far, or nothing of it. */
 export const NestedKnows = { Conversation: 'conversation', Nothing: 'nothing' } as const;
 export type NestedKnows = ValueOf<typeof NestedKnows>;
@@ -131,6 +138,8 @@ export const ChatDto = z.object({
   fullAccess: z.boolean(),
   /** Whether `fullAccess` was switched during a turn and starts with the next message; the running turn keeps its access. */
   fullAccessPending: z.boolean(),
+  /** How much of its context the chat uses before it continues in a fresh session. */
+  contextLimit: z.enum(ChatContextLimit),
   /** What the chat was started to discuss, from Radar, a task's drawer or an Inbox card; null for one started in Sessions. */
   from: ChatOrigin.nullable(),
   /** The session it is nested in; null for one that stands on its own. */
@@ -176,6 +185,7 @@ export const ChatPatchInput = z
     model: z.string().min(1).nullable().optional(),
     effort: z.enum(Effort).nullable().optional(),
     fullAccess: z.boolean().optional(),
+    contextLimit: z.enum(ChatContextLimit).optional(),
   })
   .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type ChatPatchInput = z.infer<typeof ChatPatchInput>;

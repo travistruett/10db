@@ -6,6 +6,7 @@ import {
   BackgroundTaskKind,
   type BackgroundTaskDto,
   BrowserToolName,
+  ChatContextLimit,
   ChatToolInputs,
   ChatToolName,
   FolderAsker,
@@ -71,6 +72,7 @@ import {
   pathReasonText,
   type DeliverableMessage,
   type ExploreOwnerHooks,
+  type ExploreStart,
   type PathReason,
   type PictureLimits,
 } from '../conversation';
@@ -97,6 +99,7 @@ import { isHostAllowed, trustSwitchesFor, warnInvalidTrust } from '../permission
 import type { NotesFolderCheck } from '../projects';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
 import {
+  capabilitiesOf,
   fullAccessSettings,
   StartStep,
   type ExploreProfile,
@@ -130,6 +133,7 @@ import {
 } from '../trust';
 import { createAskedPush, isAskedTool } from './asked-push';
 import { digestText, type AttachedFileLines } from './brief';
+import { chatFreshAtPct, RAISED_WINDOW } from './context-limit';
 import {
   FULL_ACCESS_BROWSER_ASK,
   FULL_ACCESS_JUDGED_BROWSER_TOOLS,
@@ -188,9 +192,6 @@ function withDeadline<T>(work: Promise<T>, clock: Clock, ms: number): Promise<T>
     );
   });
 }
-
-/** The share of the context window past which a chat moves to a fresh session. */
-export const CHAT_FRESH_AT_CONTEXT_PCT = 70;
 
 /** What a Full access launch reads when the launch names no account facts: the builder's own folder, no key. */
 const FULL_ACCESS_DEFAULTS = {
@@ -515,6 +516,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     chat.parentChatId === null || chat.parentKnows !== NestedKnows.Conversation
       ? null
       : getChat(state.db, chat.parentChatId);
+  /**
+   * Whether the agent session a start resumes, or copies from the parent, last ran with the raised window. It may
+   * hold more than the agent's own window does, which would compact it before it wrote its hand-off note.
+   */
+  const resumesRaised = (chat: ChatRow, conv: ConversationRow, start: ExploreStart): boolean => {
+    if (start.resume === null) return false;
+    const parent = start.copy ? knownParent(chat) : null;
+    const held = parent === null ? conv : getConversation(state.db, parent.conversationId);
+    return held.raisedWindow !== null;
+  };
   const titleOf = (chat: ChatRow): string => chat.title ?? CHAT_DEFAULT_TITLE;
   /** The plan of a conversation's chat, or null. */
   const planOf = (conv: ConversationRow): ShapeId | null => planOfConversation(state.db, conv.id);
@@ -734,7 +745,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   };
 
   return {
-    freshAtContextPct: CHAT_FRESH_AT_CONTEXT_PCT,
+    freshAtContextPct: (conv, { raisesContextWindow }) =>
+      chatFreshAtPct({
+        limit: chatOf(conv).contextLimit,
+        raises: raisesContextWindow,
+        raisedWindow: conv.raisedWindow,
+      }),
 
     turnStarting(conv) {
       // Full access switched on during the previous turn records a reading session as Here now that its turn is over.
@@ -825,8 +841,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // An edit refused outside the checkout sends the builder to name this folder, and the chat's next try would
       // be refused again.
       const notes = deps.notesFolder?.(chat.projectId)?.folder ?? null;
-      return launch.notesFolder !== undefined && launch.notesFolder !== notes
-        ? 'the project’s notes folder changed'
+      if (launch.notesFolder !== undefined && launch.notesFolder !== notes)
+        return 'the project’s notes folder changed';
+      // The agent takes its compaction window as it opens. The choice alone never stops work still running, and a
+      // session opened with the raised window serves Standard too.
+      return chat.contextLimit === ChatContextLimit.Longer &&
+        launch.raisedWindow === false &&
+        (deps.backgroundTasks?.(conv.id) ?? []).length === 0
+        ? 'the chat runs longer before it starts fresh'
         : null;
     },
 
@@ -933,6 +955,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // A Full access session can write wherever its turn holds the folder, which every one of its turns does.
       const writable = full !== null || fullOwn || writesNow(chat, launch.cwd);
       const tasksNow = (): readonly BackgroundTaskDto[] => deps.backgroundTasks?.(conv.id) ?? [];
+      const raises = capabilitiesOf(launch.account, launch.modelId).raisesContextWindow;
+      const raisedWindow =
+        raises &&
+        (chat.contextLimit === ChatContextLimit.Longer || resumesRaised(chat, conv, start));
       // Read once: the sandbox's grant is fixed as the session starts, so the edit rule and the prompt follow it.
       // Full access writes anywhere already.
       const named = full !== null || fullOwn ? null : (deps.notesFolder?.(conv.projectId) ?? null);
@@ -1417,6 +1443,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           effort: launch.effort,
           resumeProviderSessionId: start.resume,
           ...(start.copy ? { resumeAsCopy: true } : {}),
+          ...(raisedWindow ? { contextWindow: RAISED_WINDOW } : {}),
           env: launch.env,
           account: launch.account,
           // Codex's web search, under the Web switch as a lane's is; Claude's web is its hook's.
@@ -1598,6 +1625,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...((ready?.sandbox ?? null) === null ? {} : { localhost: project.sandboxLoopback }),
         ...(full !== null || fullOwn ? {} : { notesFolder: notes }),
         fullAccess,
+        ...(raises ? { raisedWindow } : {}),
         expiresAt: ready?.credentialsExpireAt ?? null,
         accountId: launch.account.accountId,
         model: launch.modelId,

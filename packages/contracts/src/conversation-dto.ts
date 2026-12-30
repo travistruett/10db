@@ -100,6 +100,11 @@ export const ConversationDto = z.object({
   /** A chat's effort; null runs the model's own default, and for a Plan the effort is on the Plan. */
   effort: z.enum(Effort).nullable(),
   contextPct: z.number().nullable(),
+  /**
+   * The share of its context past which the conversation continues in a fresh session. Null while no limit holds: the
+   * chosen one needs a session opened for it, which the next message opens.
+   */
+  freshAtPct: z.number().nullable().default(null),
   /** From the agent's last reading; null before one since 10db started. Kept in memory. */
   contextMakeup: ContextMakeup.nullable().default(null),
   /** The turn starters waiting in the queue. */

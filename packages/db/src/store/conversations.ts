@@ -48,6 +48,7 @@ export function insertConversation(
     providerSessionId: null,
     state: input.state,
     contextPct: null,
+    raisedWindow: null,
     commands: null,
     nextSeq: 1,
     createdAt: ctx.now,
@@ -97,7 +98,14 @@ export function patchConversation(
   patch: Partial<
     Pick<
       ConversationRow,
-      'model' | 'effort' | 'providerSessionId' | 'state' | 'contextPct' | 'accountId' | 'commands'
+      | 'model'
+      | 'effort'
+      | 'providerSessionId'
+      | 'state'
+      | 'contextPct'
+      | 'raisedWindow'
+      | 'accountId'
+      | 'commands'
     >
   >,
 ): ConversationRow {

@@ -1,7 +1,7 @@
 import { AccountKind } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { fullAccessSettings, fullAccessEnv } from './full-access';
-import { fullAccessOptions } from './claude-query-options';
+import { claudeQueryOptions, fullAccessOptions } from './claude-query-options';
 
 const profile = {
   kind: 'explore',
@@ -58,5 +58,14 @@ describe('a Full access chat on each kind of account', () => {
       settingSources: ['user', 'project', 'local'],
       settings: { deniedMcpServers: [{ serverName: '10db-builder' }] },
     });
+    // The compaction window is the builder's own unless the chat asks for a longer one, sandboxed or not.
+    const longer = { ...profile, contextWindow: 1_000_000 };
+    expect(fullAccessOptions(profile, own).settings).not.toHaveProperty('autoCompactWindow');
+    expect(claudeQueryOptions(profile, null).settings).not.toHaveProperty('autoCompactWindow');
+    expect(fullAccessOptions(longer, own).settings).toHaveProperty('autoCompactWindow', 1_000_000);
+    expect(claudeQueryOptions(longer, null).settings).toHaveProperty(
+      'autoCompactWindow',
+      1_000_000,
+    );
   });
 });

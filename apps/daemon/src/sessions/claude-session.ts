@@ -451,6 +451,7 @@ function exploreQueryOptions(
     ...(spec.profile.fileCheckpointing === undefined
       ? {}
       : { fileCheckpointing: spec.profile.fileCheckpointing }),
+    ...(spec.contextWindow === undefined ? {} : { contextWindow: spec.contextWindow }),
     setup: claudeSetup(spec),
     autoMode: spec.profile.judge === JudgeKind.Native ? renderClaudeAutoMode(spec.policy) : null,
     projectHooks: spec.projectHooks ?? null,

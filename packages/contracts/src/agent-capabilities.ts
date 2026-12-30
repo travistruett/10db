@@ -43,6 +43,8 @@ export const AgentCapabilitiesDto = z.strictObject({
   /** The agent fetches a page it is given. Claude on Bedrock fetches but has no search. */
   webFetch: z.boolean(),
   modelSwitch: z.enum(ModelSwitch),
+  /** 10db can raise the window the agent compacts a session at by itself, so 10db's own limit is met first. */
+  raisesContextWindow: z.boolean(),
   /** The builder can take the session over in a terminal. */
   takeover: z.boolean(),
   /** The agent's dollar cost is real money, billed per token. */
