@@ -95,27 +95,38 @@ impl Dictation {
                 recording.cancel();
             }
         }
-        if unavailable {
-            return Started::System;
+        let opened = helper
+            .filter(|_| !unavailable)
+            .map_or(Err(Unavailable::Settled), |path| {
+                dictation_helper::open(&path)
+            });
+        let mut state = self.state();
+        if matches!(opened, Err(Unavailable::Settled)) {
+            state.unavailable = true;
         }
-        let opened = helper.map_or(Err(Unavailable::Settled), |path| {
-            dictation_helper::open(&path)
-        });
+        // Stopped, cancelled or overtaken meanwhile: a helper is let go by closing its socket, and
+        // macOS Dictation would start in whatever field has the focus by now.
+        if state.turn != turn {
+            drop(state);
+            let nothing = DictationEvent::Done {
+                text: String::new(),
+            };
+            pass_on(&on_event, nothing);
+            return Started::Recording;
+        }
         match opened {
             Ok(helper) => {
-                let mut state = self.state();
-                // Cancelled or overtaken meanwhile: dropping the helper closes its socket.
-                if state.turn == turn {
-                    state.running = Some(record(helper, on_event));
-                }
+                state.running = Some(record(helper, on_event));
                 Started::Recording
             }
-            Err(Unavailable::Settled) => {
-                self.state().unavailable = true;
-                Started::System
-            }
-            Err(Unavailable::ThisTime) => Started::System,
+            Err(_) => Started::System,
         }
+    }
+}
+
+fn pass_on(on_event: &Channel<DictationEvent>, event: DictationEvent) {
+    if let Err(error) = on_event.send(event) {
+        eprintln!("10db: could not pass on a dictation event: {error}");
     }
 }
 
@@ -141,9 +152,7 @@ fn record(helper: Helper, on_event: Channel<DictationEvent>) -> Recording {
                 return;
             }
             let last = event.is_last();
-            if let Err(error) = on_event.send(event) {
-                eprintln!("10db: could not pass on a dictation event: {error}");
-            }
+            pass_on(&on_event, event);
             if last {
                 // Anything the helper still sends is unwanted, and one that stays is let go.
                 let _ = events.get_ref().shutdown(Shutdown::Both);
