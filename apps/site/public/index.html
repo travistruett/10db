@@ -1172,36 +1172,51 @@
           grid-template-columns: minmax(0, 1fr);
           gap: 0;
         }
+        /* On a tablet the rail lies down: a bar across the page whose bottom edge is the spine, holding all
+           seven parts, with the current one marked on it. */
         .frail {
           top: 0;
           z-index: 4;
           flex-direction: row;
-          overflow-x: auto;
-          gap: 4px;
+          justify-content: space-between;
+          gap: 0;
+          height: 52px;
+          padding: 0 var(--bleed);
+          margin: 0 calc(-1 * var(--bleed));
           background: var(--bg0);
-          padding: 10px 0;
-          margin: 0 -4px 40px;
-          scrollbar-width: none;
+          box-shadow: inset 0 -1px 0 var(--bg2);
         }
-        .frail .lead {
+        .frail .lead,
+        .fr span {
           display: none;
-        }
-        .frail {
-          align-items: center;
         }
         .fr {
           display: flex;
           gap: 8px;
-          padding: 8px 12px;
-          flex: none;
-          border-radius: 999px;
+          height: 100%;
+          padding: 0;
+          opacity: 0.7;
+        }
+        .fr b {
+          font-size: 14px;
+          white-space: nowrap;
         }
         .fr::after {
-          display: none;
+          inset: auto 0 0;
+          width: auto;
+          height: 3px;
+          border-radius: 2px 2px 0 0;
+          transform: scaleX(0);
+        }
+        .fr.on::after {
+          transform: scaleX(1);
         }
         .panels {
           padding-left: 0;
           box-shadow: none;
+        }
+        .fp {
+          scroll-margin-top: 72px;
         }
         .fp::before {
           left: 0;
@@ -1209,17 +1224,22 @@
         .fp::after {
           display: none;
         }
-        .fr.on {
-          background: var(--bg1);
-        }
-        .fr span {
-          display: none !important;
-        }
-        .fr b {
-          font-size: 14px;
-        }
+      }
+      /* Under the bar, the first part needs no line of its own and the others stop with theirs on the bar's. */
+      @media (min-width: 641px) and (max-width: 1080px) {
         .fp {
-          scroll-margin-top: 72px;
+          scroll-margin-top: 51px;
+        }
+        .fp:first-child {
+          padding-top: 40px;
+        }
+        .fp:first-child::before {
+          display: none;
+        }
+      }
+      @media (max-width: 800px) {
+        .fr svg.i {
+          display: none;
         }
       }
       @media (max-width: 900px) {
@@ -2961,8 +2981,6 @@
             var on = b.dataset.k === k;
             b.classList.toggle('on', on);
             b.setAttribute('aria-current', on ? 'true' : 'false');
-            if (on && rail.scrollWidth > rail.clientWidth)
-              rail.scrollTo({ left: Math.max(0, b.offsetLeft - 24) });
           });
         }
         function go(k) {
