@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { titleNames } from './project-words';
 import { spellWords } from './spell-words';
 import { checkTidied } from './tidy-prompt';
 
@@ -18,6 +19,22 @@ const TERMS = [
   'CI',
   '.env',
   'C',
+  'agent-os',
+  'sessions',
+  'goals',
+  'views',
+  'screens',
+  'sign-in',
+  'Board',
+  'gate-test-1',
+  'Claude Opus 5',
+  'github',
+  ...titleNames([
+    'Turned-off sessions: follow-up and clean-up of the same-failure path',
+    "GitHub session's log in src/git-guard.test.ts",
+    'Do NOT retry OR wait, a SPIKE on the API',
+    'it is not a spike or a retry',
+  ]),
 ];
 
 describe('spellWords', () => {
@@ -49,6 +66,25 @@ describe('spellWords', () => {
     ['Do the work. Tree shaking is next', null],
     ['work, tree and web; socket', null],
     ['work -- tree', null],
+    // What the real project words once damaged.
+    ['the agents wait', null],
+    ['the agent is done', null],
+    ["the session's log, the goal's end", null],
+    ["the view\u2019s title and the screen's size", null],
+    ['add signing to it', null],
+    ['two sign-ins failed', null],
+    ['it is turned off', null],
+    ["I'll follow up", null],
+    ['then clean up', null],
+    ['the same failure', null],
+    ['do not stop or spike it', null],
+    ['get on board', null],
+    ['gate-test-4 and the gate tests', null],
+    ['try claude opus 6', null],
+    // A possessive stays on what it follows, and the spelling a name gives a lowercase word wins.
+    ["the web socket's state", "the WebSocket's state"],
+    ["the session's web socket", "the session's WebSocket"],
+    ['push to github and the api', 'push to GitHub and the API'],
     // Line breaks and spacing are kept.
     ['first  line\noxlent\n\nwork\ntree ', 'first  line\nOxlint\n\nwork\ntree '],
   ])('%j', (text, expected) => {

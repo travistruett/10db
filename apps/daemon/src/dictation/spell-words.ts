@@ -14,6 +14,8 @@ interface Term {
   readonly key: string;
   /** A plain lowercase word, which has no spelling of its own to restore. */
   readonly plain: boolean;
+  /** Whether it has a capital, a digit or a dot: only such a name is taken on a near miss. */
+  readonly named: boolean;
 }
 
 interface Token {
@@ -28,34 +30,50 @@ interface Token {
 const PIECE = /(\s*)(\S+)/g;
 const ENDS_CLAUSE = /[.,;:?!][^\p{L}\p{N}]*$/u;
 const OPENS = /^[([{"'“‘]/u;
+const POSSESSIVE = /['’]s$/iu;
 
 function tokens(text: string): Token[] {
   return [...text.matchAll(PIECE)].map(([, gap = '', word = '']) => {
     const lead = /^[^\p{L}\p{N}]*/u.exec(word)?.[0] ?? '';
     const rest = word.slice(lead.length);
-    const tail = /[^\p{L}\p{N}]*$/u.exec(rest)?.[0] ?? '';
-    return { text: word, gap, lead, core: rest.slice(0, rest.length - tail.length), tail };
+    const punctuation = /[^\p{L}\p{N}]*$/u.exec(rest)?.[0] ?? '';
+    const whole = rest.slice(0, rest.length - punctuation.length);
+    const core = whole.replace(POSSESSIVE, '');
+    return { text: word, gap, lead, core, tail: rest.slice(core.length) };
   });
 }
 
-/** Whether these words can be one term: each has letters, and no clause, bracket or line ends between them. */
+/**
+ * Whether these words can be one term: each has letters, and no clause, bracket, line or possessive ends
+ * between them.
+ */
 const joins = (window: readonly Token[]): boolean =>
   window.every(
     (t, i) =>
       spellingKey(t.core) !== '' &&
       (i === 0 || (!OPENS.test(t.lead) && !t.gap.includes('\n'))) &&
-      (i === window.length - 1 || !ENDS_CLAUSE.test(t.text)),
+      (i === window.length - 1 || (!ENDS_CLAUSE.test(t.text) && !POSSESSIVE.test(t.tail))),
   );
+
+const digits = (key: string): string => key.replace(/\P{N}/gu, '');
+
+/** Whether the word and the term differ only in whether the first letter is a capital. */
+const sentenceCase = (word: string, term: string): boolean =>
+  word !== term &&
+  word.slice(1) === term.slice(1) &&
+  word.charAt(0).toLowerCase() === term.charAt(0).toLowerCase();
 
 /** The term these words are, or null. */
 function matching(window: readonly Token[], terms: readonly Term[]): string | null {
   const key = window.map((t) => spellingKey(t.core)).join('');
   const exact = terms.find((t) => t.key === key);
   if (exact !== undefined) {
-    // "Gate" opening a sentence keeps its capital.
-    const [only] = window;
-    const caseOnly = window.length === 1 && only?.core.toLowerCase() === exact.term;
-    return exact.plain && caseOnly ? null : exact.term;
+    const word = window.length === 1 ? window[0]?.core : undefined;
+    // A capital that opens a sentence stays, and a plain word has no capitals to take from a lowercase one.
+    const asSaid =
+      word !== undefined &&
+      (sentenceCase(word, exact.term) || (exact.plain && word.toLowerCase() === exact.term));
+    return asSaid ? null : exact.term;
   }
   if (key.length < NEAR_MIN) return null;
   // A term beside a short word is one edit from the pair, and taking the pair would lose the word.
@@ -66,7 +84,9 @@ function matching(window: readonly Token[], terms: readonly Term[]): string | nu
     return null;
   const near = terms.find(
     (t) =>
-      !t.plain &&
+      t.named &&
+      // Another number is another thing, not a misheard letter.
+      digits(t.key) === digits(key) &&
       t.key.length >= NEAR_MIN &&
       t.key.startsWith(key.charAt(0)) &&
       Math.abs(t.key.length - key.length) <= 1 &&
@@ -86,15 +106,18 @@ function around(term: string, lead: string, tail: string): string {
 
 /**
  * `text` with the project's terms spelled as `terms` spells them, the most useful first: a term said as
- * one to three words is joined, and a long one with a single letter wrong is put right. Everything else,
+ * one to three words is joined, and a long name with a single letter wrong is put right. Everything else,
  * spaces and line breaks included, stays.
  */
 export function spellWords(text: string, terms: readonly string[]): string {
-  const known = terms.flatMap((term): Term[] => {
+  const read = terms.flatMap((term): Term[] => {
     const key = spellingKey(term);
+    const named = /[\p{Lu}\p{N}.]/u.test(term);
     // One letter is a word of anyone's.
-    return key.length < 2 ? [] : [{ term, key, plain: /^[a-z]+$/.test(term) }];
+    return key.length < 2 ? [] : [{ term, key, plain: /^[a-z]+$/.test(term), named }];
   });
+  // A name's own spelling ("GitHub") wins over a folder's ("github"), whichever came first.
+  const known = [...read.filter((t) => t.named), ...read.filter((t) => !t.named)];
   const words = tokens(text);
   let out = '';
   for (let i = 0; i < words.length;) {
