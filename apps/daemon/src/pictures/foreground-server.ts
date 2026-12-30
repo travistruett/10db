@@ -27,8 +27,9 @@ const WAITING_LINES: readonly RegExp[] = [
   // npm names its process after its command; npx is `npm exec`.
   /^npm /,
   nodeRuns(String.raw`yarn(?:-\d[\w.-]*)?(?:\.[cm]?js)?`),
-  // A package script or a binary: a name with a folder or an extension is a file, which Bun runs in this very process.
-  /^(?:\S*\/)?bun (?:--bun )?(?:run )?(?:--cwd \S+ )?(?!run )\w[\w:-]*(?: |$)/,
+  // Bun waits for a binary or a package script, but runs a file in this very process, and `bun run dev` may be either
+  // (`dev.ts`). So only the servers that `preview/serve-command.ts` has it run, by name.
+  /^(?:\S*\/)?bun run (?:--cwd \S+ )?(?:astro|next|nuxi|nuxt|react-router|react-scripts|remix|vite|webpack|webpack-dev-server)(?: |$)/,
   nodeRuns(String.raw`node_modules/(?:\.bin/next|next/dist/bin/next) dev`),
   nodeRuns(String.raw`node_modules/(?:\.bin/react-router|@react-router/dev/bin\.cjs) dev`),
   nodeRuns(
@@ -94,7 +95,7 @@ export function servesAlone({
   shells,
 }: {
   readonly rows: readonly ProcessRow[];
-  /** The command lines of `processesFrom(rows, shells)`; one that is missing is taken for work under way. */
+  /** The command lines of `processesFrom(rows, shells)`; where one is missing, only the program's name can tell. */
   readonly commandLines: ReadonlyMap<number, string>;
   readonly listeners: readonly Listener[];
   readonly port: number;
