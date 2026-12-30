@@ -45,8 +45,8 @@ function builderDecides(
 
 /**
  * Answers Codex's request to run a command its sandbox blocked outside the sandbox, as a Claude chat's
- * flagged command is answered: the chat's guard first (Here only, the turn holding the checkout, no
- * background run), then the builder's card, which reads the hold again at the yes. Anything else, and any
+ * flagged command is answered: the chat's guard first (never on a branch, nothing keeping the turn out of the
+ * checkout, no background run), then the builder's card, which reads the hold again at the yes. Anything else, and any
  * failure, declines.
  */
 export async function answerCommandApproval(

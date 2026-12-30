@@ -463,7 +463,8 @@ describe("a chat's shell and git", () => {
   });
 });
 
-// A chat's command outside the sandbox: asked about only from the chat itself, working Here, holding the checkout.
+// A chat's command outside the sandbox: asked about only from the chat itself, holding the checkout where it works
+// there, and with nothing keeping a turn out of it where the session has no place yet.
 describe("a chat's command outside the sandbox", () => {
   let asking: ShapeAccess;
   beforeAll(() => {
@@ -484,17 +485,26 @@ describe("a chat's command outside the sandbox", () => {
   it.each([
     ['the chat holding its checkout', flagged(), holding, 'ask', undefined],
     ['a subagent', flagged('agent-1'), holding, 'deny', CHAT_ONLY_RUNS_OUTSIDE],
+    ['a session that only reads', flagged(), placeOf({ place: null }), 'ask', undefined],
+    ['one asked where its files go', flagged(), placeOf({ place: 'choosing' }), 'ask', undefined],
     [
-      'a session that has not chosen a place',
+      'a reading session whose checkout a task holds',
       flagged(),
-      placeOf({ place: null }),
+      placeOf({ place: null, heldBy: () => 'the task “Fix it”' }),
       'deny',
-      WAITING_FOR_CHOICE,
+      chatFolderInUse('the task “Fix it”'),
+    ],
+    [
+      'an older session of a reading chat',
+      flagged(),
+      placeOf({ place: null, current: () => false }),
+      'deny',
+      CHAT_TURN_ENDED,
     ],
     ['a chat that is moving', flagged(), moving, 'deny', CHAT_MOVING],
     ['a chat on its own branch', flagged(), onBranch, 'deny', BRANCH_RUNS_INSIDE],
     ['a turn that does not hold the checkout', flagged(), lost, 'deny', CHAT_TURN_ENDED],
-    ['a session opened read-only', flagged(), unwritable, 'deny', undefined],
+    ['a session opened read-only whose turn holds it', flagged(), unwritable, 'ask', undefined],
   ] as const)('%s', (_name, call, folder, decision, reason) => {
     const verdict = judgeChatCall(call, asking, folder);
     expect(verdict).toMatchObject({ decision });

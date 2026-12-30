@@ -2,6 +2,7 @@ import {
   AccountKind,
   Answerer,
   ConversationItemKind,
+  InboxKind,
   mintId,
   parseItemBody,
   ChatId,
@@ -9,7 +10,7 @@ import {
   type ChatDto,
   type InboxItemDto,
 } from '@10db/contracts';
-import { getConversation, listInbox, listItems, setChatWork } from '@10db/db';
+import { getChat, getConversation, listInbox, listItems, setChatWork } from '@10db/db';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -134,6 +135,60 @@ describe('a chat’s remembered command outside the sandbox', () => {
       ['again after the join', false, 'allow'],
       ['next turn', true, 'deny'],
     ]);
+  });
+});
+
+describe('a command outside the sandbox in a session that has only read', () => {
+  it('asks about the command alone, and a yes holds the checkout until the turn ends', async () => {
+    w = chatWorld({ prepare: brokerPrepare(() => w) });
+    const chat = w.open();
+    const place = () => getChat(w.state.db, ChatId.parse(chat.id)).workPlace;
+    const seen: unknown[] = [];
+    w.adapter.shapeBehaviour = async (turn) => {
+      if (turn.message.includes('next')) {
+        // The agent goes on by itself, so this turn may begin a moment before 10db has settled the last one.
+        await waitFor(() => !w.folderHold.holdsTurn(chat.id));
+        seen.push('free in the next turn');
+        return { text: 'Done.' };
+      }
+      const pending = turn.spec.canUseTool(outsideTest());
+      const card = await waitFor(() => openCards()[0]);
+      seen.push([openCards().length, card.kind, w.folderHold.holdsTurn(chat.id)]);
+      // Waits for this turn, and begins the next with no idle state between them.
+      say(chat, 'next');
+      w.inbox.answer(card.id, { choice: PermissionChoice.AllowOnce });
+      const { behavior } = await pending;
+      seen.push([behavior, w.folderHold.holdsTurn(chat.id), place()]);
+      return { text: 'Done.' };
+    };
+    say(chat, 'list the open pull requests');
+    await w.engine.settled(chat.conversationId);
+    expect(seen).toEqual([
+      [1, InboxKind.Permission, false],
+      ['allow', true, null],
+      'free in the next turn',
+    ]);
+    expect(w.folderHold.holders(w.project.id)).toEqual([]);
+  });
+
+  it('does not run when something took the checkout while its card waited', async () => {
+    w = chatWorld({ prepare: brokerPrepare(() => w) });
+    const chat = w.open();
+    let decision: ToolDecision | undefined;
+    w.adapter.shapeBehaviour = async (turn) => {
+      const pending = turn.spec.canUseTool(outsideTest());
+      const card = await waitFor(() => openCards()[0]);
+      const reserved = w.folderHold.reserveGit(w.project.id, 'merging a task');
+      expect(reserved).toMatchObject({ reserved: true });
+      w.inbox.answer(card.id, { choice: PermissionChoice.AllowOnce });
+      decision = await pending;
+      return { text: 'Done.' };
+    };
+    say(chat, 'list the open pull requests');
+    await w.engine.settled(chat.conversationId);
+    expect(decision?.behavior).toBe('deny');
+    expect(JSON.stringify(decision)).toContain('merging a task');
+    expect(w.folderHold.holdsTurn(chat.id)).toBe(false);
   });
 });
 
