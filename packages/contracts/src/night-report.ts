@@ -178,11 +178,13 @@ export const NightReportReviewRound = z.object({
   endedRejected: Tally,
   /**
    * From round 2, the blockers by what the reviewer said of each: an earlier finding again, breakage from the
-   * fix, or a new security or data-loss problem. A free-text rejection says nothing, so it is unclassified.
+   * fix, a new security or data-loss problem, or a missed instance of a class already being fixed. A free-text
+   * rejection says nothing, so it is unclassified.
    */
   repeat: Tally,
   fromFix: Tally,
   newRisk: Tally,
+  missed: Tally,
   unclassified: Tally,
 });
 export type NightReportReviewRound = z.infer<typeof NightReportReviewRound>;

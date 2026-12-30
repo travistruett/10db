@@ -187,6 +187,7 @@ function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds'
         'repeat',
         'from the fix',
         'new risk',
+        'missed instance',
         'unclassified',
       ],
       rows.map((r) =>
@@ -203,6 +204,7 @@ function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds'
           r.repeat,
           r.fromFix,
           r.newRisk,
+          r.missed,
           r.unclassified,
         ].map(String),
       ),

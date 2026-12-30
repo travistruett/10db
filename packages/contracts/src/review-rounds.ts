@@ -167,7 +167,8 @@ export function joinsFix(result: StepResult, earlier: readonly StepResult[]): bo
   return blockers.length > 0 && blockers.every((finding) => isMissedInstance(finding, fixing));
 }
 
-const isMissedInstance = (finding: StepFinding, fixing: ReadonlySet<string>): boolean =>
+/** Whether a blocker is an instance the reviewer missed of a class in `fixing`, not an earlier blocker again. */
+export const isMissedInstance = (finding: StepFinding, fixing: ReadonlySet<string>): boolean =>
   finding.earlier === null && finding.class ? fixing.has(finding.class) : false;
 
 /** The blockers of one class, each with the number `earlier` names it by; a blocker with no class stands alone. */
