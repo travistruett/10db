@@ -208,8 +208,8 @@
         line-height: 1;
         letter-spacing: -0.045em;
       }
-      /* The last two words are made in front of you: a pointer drags out a frame with "product" in it while a caret
-   types "engineering.". The script at the end plays it once. Until it starts the words are hidden, and if it
+      /* The last two words are made in front of you: a pointer drags out a frame with "product" in it, then a
+   caret types "engineering.". The script at the end plays it once. Until it starts the words are hidden, and if it
    never does they show by themselves. */
       h1 {
         position: relative;
@@ -703,7 +703,21 @@
         }
       }
       .tbody {
+        display: flow-root;
+        position: relative;
         padding: 28px clamp(18px, 3vw, 40px) 0;
+      }
+      /* The "api" tab's clip takes the whole screen; the session keeps its place, so the page doesn't move. */
+      .tbody iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #000;
+      }
+      .tbody:has(iframe) > :not(iframe) {
+        visibility: hidden;
       }
       .scrollback {
         margin: 0;
@@ -2992,12 +3006,14 @@
         addEventListener('resize', track);
         track();
 
-        // The headline: a pointer frames "product" while a caret types "engineering.", then both leave the plain words.
+        // The headline, one hand at a time: a pointer frames "product" and leaves, then a caret types "engineering.".
         var h1 = document.querySelector('h1'),
           product = h1.querySelector('.w'),
           engineering = h1.querySelector('.w + .w'),
-          LEAD = 800,
-          DRAG = 1100,
+          // Milliseconds in: the pointer comes, "product" is framed, the pointer has left and the caret shows.
+          COMES = 600,
+          FRAMED = 1450,
+          LEFT = 1850,
           // Milliseconds before each key, uneven as typing is; the full stop comes after a beat.
           KEYS = [0, 110, 75, 65, 90, 60, 70, 85, 60, 65, 80, 190];
         function part(t, from, to) {
@@ -3020,7 +3036,7 @@
               r.setEnd(engineering.firstChild, n + 1);
               return r.getBoundingClientRect().right - e.left;
             }),
-            typing = LEAD + DRAG * 0.62,
+            typing = LEFT + 200,
             due = typing,
             keys = KEYS.map(function (ms) {
               return (due += ms);
@@ -3043,17 +3059,17 @@
           function draw(now) {
             start = start === null ? now : start;
             var t = now - start,
-              arrive = part(t, LEAD, LEAD + DRAG * 0.22),
-              drag = part(t, LEAD + DRAG * 0.26, LEAD + DRAG * 0.9),
-              leave = part(t, LEAD + DRAG + 250, LEAD + DRAG + 650),
+              arrive = part(t, COMES, COMES + 220),
+              drag = part(t, COMES + 250, FRAMED),
+              leave = part(t, FRAMED + 120, LEFT),
               w = wide * drag,
               h = tall * drag,
               typed = keys.filter(function (at) {
                 return t >= at;
               }).length,
               x = typed ? keyed[typed - 1] : 0,
-              rest = t < typing ? t : t - due;
-            if (rest > 1500 && t > typing) return finish();
+              rest = t - due;
+            if (rest > 1100) return finish();
             frame.style.width = w + 'px';
             frame.style.height = h + 'px';
             frame.style.opacity = drag ? 1 - leave : 0;
@@ -3068,10 +3084,8 @@
               'inset(0 ' + (p.width + 6 - w) + 'px ' + (em * 0.905 - h) + 'px -6px)';
             engineering.style.clipPath = 'inset(-0.3em ' + (e.width - x) + 'px -0.3em 0)';
             caret.style.left = e.left - origin.left + x + em * 0.045 + 'px';
-            // It blinks while it waits and holds steady while it types.
-            var waiting = t < typing || t > due + 120;
-            caret.style.opacity = waiting && rest % 700 > 420 ? 0 : 0.9;
-            if (t > due + 1100) caret.style.opacity = 0;
+            // It holds steady while it types, then blinks once and goes.
+            caret.style.opacity = t < LEFT || (rest > 420 && rest < 700) ? 0 : 0.9;
             requestAnimationFrame(draw);
           }
           function finish() {
@@ -3098,6 +3112,36 @@
             playHeadline();
           });
         }
+
+        // An easter egg: the terminal's "api" tab plays Adult Swim's own upload of the Celery Man sketch, and
+        // "billing" goes back. The player loads on the click, so a visit without one never reaches YouTube.
+        var tabs = document.querySelectorAll('.ttab'),
+          billing = tabs[0],
+          api = tabs[1],
+          tabTitle = document.querySelector('.ttitle b'),
+          session = tabTitle.textContent,
+          clip = document.createElement('iframe'),
+          CLIP = 'a8K6QUPmv8Q';
+        clip.title = 'Celery Man';
+        clip.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+        clip.src =
+          'https://www.youtube-nocookie.com/embed/' +
+          CLIP +
+          '?autoplay=1&mute=1&playsinline=1&cc_load_policy=1&rel=0&loop=1&playlist=' +
+          CLIP;
+        api.addEventListener('click', function () {
+          if (clip.isConnected) return;
+          document.querySelector('.tbody').append(clip);
+          tabTitle.textContent = '✳ api (tayne)';
+          billing.classList.remove('on');
+          api.classList.add('on');
+        });
+        billing.addEventListener('click', function () {
+          clip.remove();
+          tabTitle.textContent = session;
+          api.classList.remove('on');
+          billing.classList.add('on');
+        });
 
         document.getElementById('copy').addEventListener('click', function () {
           var btn = this,
