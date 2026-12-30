@@ -8,9 +8,12 @@ export interface SendNowAction {
   readonly send: () => void;
 }
 
+/** The message box's own inset, so what stands below it starts where its words do. */
+const INSET = 12;
+
 /**
- * Below the box of the last message the agent has not read, at its left edge: what it waits for, or Send Now, which
- * says by being there that it waits.
+ * Below the box of the last message the agent has not read: what it waits for, or Send Now, which says by being
+ * there that it waits. Both are dim words, so the thread stays quiet.
  */
 export function MessageWait({
   waits,
@@ -23,12 +26,12 @@ export function MessageWait({
   return (
     <>
       {waits === null ? null : (
-        <Text size="xs" c="dimmed" pt={6}>
+        <Text size="xs" c="dimmed" pt={6} px={INSET}>
           {waits}
         </Text>
       )}
       {sendNow === null ? null : (
-        <Group pt={6}>
+        <Group pt={4} px={INSET}>
           <Tooltip
             multiline
             maw={320}
@@ -38,9 +41,16 @@ export function MessageWait({
           >
             <Button
               size="compact-xs"
-              variant="default"
-              // An outline alone: the fill is a message box's own.
-              vars={() => ({ root: { '--button-bg': 'transparent' } })}
+              variant="transparent"
+              px={0}
+              fw={500}
+              // With no box, the words brightening under the pointer say it can be pressed.
+              vars={() => ({
+                root: {
+                  '--button-color': 'var(--mantine-color-dimmed)',
+                  '--button-hover-color': 'var(--mantine-color-bright)',
+                },
+              })}
               loading={sendNow.sending}
               onClick={sendNow.send}
             >
