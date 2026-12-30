@@ -121,7 +121,7 @@ class Recorder {
     if (this.state.notice !== null) this.publish({ view: this.state.view, notice: null });
   };
 
-  /** The screen was left or the window hid: the words are kept, and one not yet listening is dropped. */
+  /** The screen was left: the words are kept, and one not yet listening is dropped. */
   private readonly leave = (): void => {
     if (this.state.view.phase === 'preparing') this.cancel();
     else this.done();
@@ -133,15 +133,10 @@ class Recorder {
     else if (this.state.view.phase === 'recording') this.finish();
   };
 
-  /** The composer is drawn, until the returned call: leaving the screen or hiding the window ends it. */
+  /** The composer is drawn, until the returned call, which ends the recording. */
   readonly attach = (): (() => void) => {
     this.onScreen = true;
-    const onVisibility = (): void => {
-      if (document.visibilityState === 'hidden') this.leave();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
       this.onScreen = false;
       this.leave();
     };
@@ -219,8 +214,9 @@ class Recorder {
 }
 
 /**
- * Dictation for one composer: idle, preparing, recording, finishing. Leaving the screen or hiding the
- * window stops the recording and keeps its words.
+ * Dictation for one composer: idle, preparing, recording, finishing. Leaving the screen stops the recording
+ * and keeps its words, and the shell does the same when the window is closed. A window another app covers
+ * records on: the page counts as hidden then too, so its visibility can't tell the two apart.
  */
 export function useDictation() {
   const [recorder] = useState(() => new Recorder());

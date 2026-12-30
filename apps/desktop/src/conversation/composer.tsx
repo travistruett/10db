@@ -224,6 +224,8 @@ export function Composer({
   };
   const dictation = useDictation();
   const dictating = dictation.view.phase !== 'idle';
+  // Words still being spoken would miss the message, so while recording Stop only stops.
+  const stopsAndRedoes = phase.stop === 'stop_and_redo' && !dictating;
   // Spoken words go in at the cursor as it is when they arrive; once this composer has left the screen,
   // or shows another draft, at the end. `onDraft` is the one of the conversation they were spoken in.
   const landWords = (words: string, onScreen: boolean): void => {
@@ -362,7 +364,7 @@ export function Composer({
   };
   const stop = (): void => {
     if (stoppingNow.current !== null) return;
-    const redo = phase.stop === 'stop_and_redo' && onRedo !== undefined && !sendingNow.current;
+    const redo = stopsAndRedoes && onRedo !== undefined && !sendingNow.current;
     if (redo) {
       startRedo(() => onRedo(outgoing(draft)));
       return;
@@ -548,7 +550,7 @@ export function Composer({
                   size="lg"
                   loading={stopping !== null}
                   disabled={locked}
-                  aria-label={phase.stop === 'stop_and_redo' ? 'Stop and Redo' : 'Stop'}
+                  aria-label={stopsAndRedoes ? 'Stop and Redo' : 'Stop'}
                   onClick={stop}
                 >
                   <IconPlayerStopFilled size={16} />
