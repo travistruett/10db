@@ -1,13 +1,18 @@
 import { MICROPHONE_SETTINGS_URL } from '@10db/contracts';
-import { Box, Button, Group, Loader, Progress, Text } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Loader, Text } from '@mantine/core';
+import { IconPlayerStopFilled } from '@tabler/icons-react';
 import { openInBrowser } from '../desktop/tauri';
 import type { DictationNotice, DictationView } from './dictation';
-import { Elapsed } from './elapsed';
+import { LevelLine, type LevelLineProps } from './level-line';
+
+/** The widest the line of levels grows. */
+const LINE_WIDTH = 320;
 
 export interface DictationBarProps {
   readonly view: Exclude<DictationView, { readonly phase: 'idle' }>;
-  readonly onCancel: () => void;
-  readonly onDone: () => void;
+  readonly onLevel: LevelLineProps['onLevel'];
+  /** Cancels while preparing, and finishes the recording once it listens. */
+  readonly onStop: () => void;
 }
 
 const PREPARING = {
@@ -15,78 +20,38 @@ const PREPARING = {
   download: 'Downloading the speech model…',
 } as const;
 
-/** The buttons don't take focus, so the cursor stays where the words will go. */
+/** The buttons don't take focus, so the cursor stays in the input. */
 function keepFocus(event: { preventDefault: () => void }): void {
   event.preventDefault();
 }
 
-/** What stands where Attach, the mic and the model choice were while recording. */
-export function DictationBar({ view, onCancel, onDone }: DictationBarProps) {
+/** The line of levels and the recording's own Stop, which stand before Send. */
+export function DictationBar({ view, onLevel, onStop }: DictationBarProps) {
   return (
-    <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-      {view.phase === 'recording' ? (
-        <Box
-          w={8}
-          h={8}
-          bg="var(--mantine-color-red-filled)"
-          style={{ borderRadius: '50%', flex: 'none' }}
-        />
-      ) : (
-        <Loader size="xs" style={{ flex: 'none' }} />
-      )}
-      {view.phase === 'preparing' ? (
-        <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
-          {view.what === null ? 'Starting…' : PREPARING[view.what]}
-        </Text>
-      ) : (
-        <>
-          <Text size="xs" style={{ flex: 'none', fontVariantNumeric: 'tabular-nums' }}>
-            <Elapsed since={view.since} />
-          </Text>
-          <Progress
-            value={view.phase === 'recording' ? view.level * 100 : 0}
-            w={40}
-            size="sm"
-            transitionDuration={100}
-            aria-label="Microphone level"
-            style={{ flex: 'none' }}
-          />
-          {/* One line whose end stays in view: what overflows leaves at the start. */}
-          <Box
-            style={{
-              flex: 1,
-              minWidth: 0,
-              display: 'flex',
-              justifyContent: 'flex-end',
-              overflow: 'hidden',
-            }}
-          >
-            <Text size="sm" style={{ whiteSpace: 'nowrap', flexShrink: 0, marginRight: 'auto' }}>
-              {view.words}
+    <>
+      <Box style={{ flex: '1 1 0', minWidth: 0, maxWidth: LINE_WIDTH }}>
+        {view.phase === 'preparing' ? (
+          <Group gap="xs" wrap="nowrap" justify="flex-end">
+            <Loader size="xs" style={{ flex: 'none' }} />
+            <Text size="xs" c="dimmed" truncate>
+              {view.what === null ? 'Starting…' : PREPARING[view.what]}
             </Text>
-          </Box>
-        </>
-      )}
-      <Button
-        variant="subtle"
-        color="gray"
-        size="compact-sm"
+          </Group>
+        ) : (
+          <LevelLine onLevel={onLevel} flat={view.phase === 'finishing'} />
+        )}
+      </Box>
+      <ActionIcon
+        variant="default"
+        size="lg"
+        aria-label="Stop Recording"
+        loading={view.phase === 'finishing'}
         onMouseDown={keepFocus}
-        onClick={onCancel}
+        onClick={onStop}
       >
-        Cancel
-      </Button>
-      {view.phase === 'preparing' ? null : (
-        <Button
-          size="compact-sm"
-          loading={view.phase === 'finishing'}
-          onMouseDown={keepFocus}
-          onClick={onDone}
-        >
-          Done
-        </Button>
-      )}
-    </Group>
+        <IconPlayerStopFilled size={16} />
+      </ActionIcon>
+    </>
   );
 }
 

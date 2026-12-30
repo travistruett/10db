@@ -21,18 +21,26 @@ export type DictationView =
   | { readonly phase: 'preparing'; readonly what: 'permission' | 'download' | null }
   | {
       readonly phase: 'recording' | 'finishing';
-      /** When the helper began to listen, in epoch milliseconds. */
-      readonly since: number;
-      /** 0 to 1. */
-      readonly level: number;
+      /** Where the words go. */
+      readonly place: Place;
       readonly words: string;
     };
 
+/** Where the cursor was when listening began. */
+export interface Place {
+  /** The draft's text then: once it has changed, the words go at the end. */
+  readonly text: string;
+  /** Positions in the shown text; null for the end. */
+  readonly selection: readonly [number, number] | null;
+}
+
 /** Puts words in the draft they were spoken in; `onScreen` while its composer is still drawn. */
-export type LandWords = (words: string, onScreen: boolean) => void;
+export type LandWords = (words: string, place: Place, onScreen: boolean) => void;
 
 export interface DictationStart {
   readonly land: LandWords;
+  /** The place as the cursor is now. */
+  readonly takePlace: () => Place;
   /** macOS Dictation was started instead. */
   readonly onSystem: () => void;
   readonly onError: (message: string) => void;
@@ -40,6 +48,11 @@ export interface DictationStart {
 
 interface Recording {
   readonly land: LandWords;
+  readonly takePlace: () => Place;
+  /** Taken as listening begins. */
+  place: Place | null;
+  /** What takes the words in `land`'s place when the recording ends well: a send pressed while it ran. */
+  send: LandWords | null;
   words: string;
   timer: number | null;
 }
@@ -68,13 +81,29 @@ class Recorder {
   private state: State = { view: IDLE, notice: null };
   private recording: Recording | null = null;
   private readonly listeners = createListeners();
+  private readonly levels = new Set<(level: number) => void>();
 
   readonly subscribe = this.listeners.subscribe;
+
+  /** How loud each moment is, 0 to 1: kept out of the state, so it redraws only what listens. */
+  readonly onLevel = (listener: (level: number) => void): (() => void) => {
+    this.levels.add(listener);
+    return () => {
+      this.levels.delete(listener);
+    };
+  };
   readonly snapshot = (): State => this.state;
 
-  readonly start = ({ land, onSystem, onError }: DictationStart): void => {
+  readonly start = ({ land, takePlace, onSystem, onError }: DictationStart): void => {
     if (this.recording !== null) return;
-    const recording: Recording = { land, words: '', timer: null };
+    const recording: Recording = {
+      land,
+      takePlace,
+      place: null,
+      send: null,
+      words: '',
+      timer: null,
+    };
     this.recording = recording;
     if (newest !== this.overtaken) newest?.();
     newest = this.overtaken;
@@ -95,7 +124,9 @@ class Recorder {
     );
   };
 
-  readonly done = (): void => {
+  /** Finishes the recording; `send` takes the words instead of the draft, unless it fails or is cancelled. */
+  readonly done = (send?: LandWords): void => {
+    if (send !== undefined && this.recording !== null) this.recording.send = send;
     if (this.state.view.phase !== 'recording') return;
     this.finish();
     void dictationStop().catch(ignore);
@@ -109,11 +140,11 @@ class Recorder {
     if (newest === this.overtaken) void dictationCancel().catch(ignore);
   };
 
-  readonly putBack = (land: LandWords): void => {
+  readonly putBack = (land: LandWords, place: Place): void => {
     const { notice } = this.state;
     if (notice?.kind !== 'cancelled') return;
     this.forget();
-    land(notice.words, this.onScreen);
+    land(notice.words, place, this.onScreen);
   };
 
   /** An edit or a send: what was left to say is dropped. */
@@ -150,7 +181,7 @@ class Recorder {
     recording.timer = window.setTimeout(() => {
       this.end(null);
       if (newest === this.overtaken) void dictationCancel().catch(ignore);
-      this.deliver(recording, recording.words);
+      this.complete(recording, recording.words);
     }, FINISH_WITHIN_MS);
   }
 
@@ -161,18 +192,19 @@ class Recorder {
         this.show({ phase: 'preparing', what: event.what });
         return;
       case 'listening':
-        this.listening({});
+        this.listening(recording);
         return;
       case 'level':
-        this.listening({ level: event.value });
+        this.listening(recording);
+        for (const listener of this.levels) listener(event.value);
         return;
       case 'words':
         recording.words = event.text;
-        this.listening({ words: event.text });
+        this.listening(recording);
         return;
       case 'done':
         this.end(null);
-        this.deliver(recording, event.text);
+        this.complete(recording, event.text);
         return;
       case 'failed': {
         const kind = event.code === 'engine' || event.code === 'helper' ? 'stopped' : event.code;
@@ -183,17 +215,29 @@ class Recorder {
     }
   }
 
-  private listening(change: { readonly level?: number; readonly words?: string }): void {
+  /** Draws the recording and its words, taking the place the first time. */
+  private listening(recording: Recording): void {
     const { view } = this.state;
-    const now =
-      view.phase === 'recording' || view.phase === 'finishing'
-        ? view
-        : { phase: 'recording' as const, since: Date.now(), level: 0, words: '' };
-    this.show({ ...now, ...change });
+    const { words } = recording;
+    if (view.phase === 'recording' || view.phase === 'finishing') {
+      if (view.words !== words) this.show({ ...view, words });
+      return;
+    }
+    recording.place = recording.takePlace();
+    this.show({ phase: 'recording', place: recording.place, words });
+  }
+
+  /** The recording ended as it should: a send that waits for the words takes them. */
+  private complete(recording: Recording, words: string): void {
+    // A screen that was left sends nothing: the words wait in its draft.
+    if (recording.send !== null && this.onScreen) {
+      recording.send(words, recording.place ?? recording.takePlace(), true);
+    } else this.deliver(recording, words);
   }
 
   private deliver(recording: Recording, words: string): void {
-    if (words.trim() !== '') recording.land(words, this.onScreen);
+    if (words.trim() === '') return;
+    recording.land(words, recording.place ?? recording.takePlace(), this.onScreen);
   }
 
   private end(notice: DictationNotice | null): void {
@@ -222,6 +266,6 @@ export function useDictation() {
   const [recorder] = useState(() => new Recorder());
   const { view, notice } = useSyncExternalStore(recorder.subscribe, recorder.snapshot);
   useEffect(() => recorder.attach(), [recorder]);
-  const { start, done, cancel, putBack, forget } = recorder;
-  return { view, notice, start, done, cancel, putBack, forget };
+  const { start, done, cancel, putBack, forget, onLevel } = recorder;
+  return { view, notice, start, done, cancel, putBack, forget, onLevel };
 }

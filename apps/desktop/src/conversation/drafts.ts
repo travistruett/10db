@@ -142,3 +142,30 @@ export function withWords(
     caret: mentionText(before).text.length + added.length,
   };
 }
+
+/**
+ * The shown text on either side of where `words` go, as `withWords` puts them, for drawing them there
+ * before the draft takes them.
+ */
+export function aroundWords(
+  value: string,
+  words: string,
+  selection: readonly [number, number] | null,
+): { readonly before: string; readonly words: string; readonly after: string } {
+  const said = words.trim();
+  if (said === '') {
+    const at = selection === null ? value.length : valueOffset(value, selection[0]);
+    return {
+      before: mentionText(value.slice(0, at)).text,
+      words: '',
+      after: mentionText(value.slice(at)).text,
+    };
+  }
+  const next = withWords(value, said, selection);
+  const shown = mentionText(next.value).text;
+  return {
+    before: shown.slice(0, next.caret - said.length),
+    words: said,
+    after: shown.slice(next.caret),
+  };
+}
