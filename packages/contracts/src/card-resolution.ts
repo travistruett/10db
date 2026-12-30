@@ -103,13 +103,18 @@ export type CardOpens = z.infer<typeof CardOpens>;
 
 /**
  * The `detail` key of a card that lost a lane's target when that lane was cancelled while other lanes
- * stayed on it: the cancelled workstream ids. The Factory's figures still attribute the card's open
- * time to those lanes, for the time they waited on it.
+ * stayed on it: the cancelled workstream ids, so the card still says every lane it was about.
  */
 export const CARD_RELEASED_WORKSTREAMS = 'releasedWorkstreams';
 
 export const ReleasedWorkstreams = z.array(WorkstreamId).min(1);
 export type ReleasedWorkstreams = z.infer<typeof ReleasedWorkstreams>;
+
+/**
+ * The answer choices that dismiss a card instead of choosing: the Inbox's Dismiss button sends the
+ * first, and a card that offers a Dismiss option beside real ones sends the second.
+ */
+export const DISMISS_CHOICES: readonly string[] = ['dismissed', 'Dismiss'];
 
 /** The `detail` key 10db writes on a card it closed because its cause was gone. */
 export const CARD_RESOLUTION = 'resolution';

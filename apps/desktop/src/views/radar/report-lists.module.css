@@ -1,9 +1,25 @@
-/* A report on Home: two lines, and what is open at the right. */
+/* By the list's own width, not the window's. */
+.list {
+  container-type: inline-size;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 16px 8px 0;
+}
+
+/* A report: two lines, and its three numbers at the right, under their names above the list. */
 .row {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 172px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'headline state'
+    'meta state';
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
   padding: 10px 16px;
   color: var(--mantine-color-text);
   text-decoration: none;
@@ -23,11 +39,53 @@
   outline-offset: -2px;
 }
 
+/* In the row's own margin, so a title starts at the same place with it or without. */
+.new {
+  position: absolute;
+  top: 17px;
+  left: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mantine-primary-color-filled);
+}
+
+.meta {
+  grid-area: meta;
+}
+
+.state {
+  grid-area: state;
+  justify-self: end;
+}
+
 .headline {
+  grid-area: headline;
+  overflow: hidden;
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--mantine-color-text);
 }
 
 .row[data-ready] .headline {
   color: var(--mantine-color-bright);
   font-weight: 500;
+}
+
+/* Narrow: the numbers stay under their names, a title may take two lines, and the line under it the whole width. */
+@container (max-width: 560px) {
+  .row {
+    grid-template-areas:
+      'headline state'
+      'meta meta';
+  }
+
+  .headline {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }

@@ -1,0 +1,6 @@
+/* The app's disabled fill is the composer's own colour, so an unready Check keeps its fill, faded, and stays a button. */
+.check:disabled:not([data-loading]) {
+  color: var(--mantine-color-body);
+  background: var(--mantine-primary-color-filled);
+  opacity: 0.45;
+}

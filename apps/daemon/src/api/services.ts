@@ -140,11 +140,8 @@ import type {
   GoalListDto,
   QaChecklistItemDto,
   QaChecklistItemId,
-  CardTypesDto,
-  HumanTouchDto,
-  RigorFiguresDto,
-  AcceptanceFigures,
-  RigorFiguresPeriod,
+  MetricsDto,
+  MetricsPeriod,
   InboxAnswer,
   Answerer,
   StakeholderReplyInput,
@@ -756,25 +753,10 @@ export interface ApiServices extends PlanRecordServices {
   /** Ticks a QA checklist step, or opens it again. Throws NotFoundError for an unknown step. */
   setQaChecklistItemDone(id: QaChecklistItemId, done: boolean): QaChecklistItemDto;
   /**
-   * How often a person was needed in the project over the last 14 days, today first. Throws
-   * NotFoundError for an unknown project.
-   */
-  humanTouch(projectId: ProjectId): HumanTouchDto;
-  /**
-   * What became of each type of Inbox card the project raised over the last 7 and 30 days. Throws
-   * NotFoundError for an unknown project.
-   */
-  cardTypes(projectId: ProjectId): CardTypesDto;
-  /**
-   * What the project's tasks that became done in the last `days` days took, by rigor, and how often the
-   * builder overrode the judge's sizing in the period. Throws NotFoundError for an unknown project.
-   */
-  rigorFigures(projectId: ProjectId, days: RigorFiguresPeriod): RigorFiguresDto;
-  /**
-   * The Board's acceptance counts for the last `days` days and whether acceptance is checking.
+   * The project's figures for the last `days` days beside the period before it, and what is behind each.
    * Throws NotFoundError for an unknown project.
    */
-  acceptanceFigures(projectId: ProjectId, days: RigorFiguresPeriod): AcceptanceFigures;
+  metrics(projectId: ProjectId, days: MetricsPeriod): MetricsDto;
   /**
    * The goal's digest for the builder opening it: Δ rows run from the previous view, and the view
    * advances to now. Throws NotFoundError for an unknown goal.

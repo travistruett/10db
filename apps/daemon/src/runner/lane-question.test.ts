@@ -2,7 +2,7 @@ import { CARD_BODY_CUT_NOTE, CARD_BODY_MAX, EventType, type WorkstreamId } from 
 import {
   assumptionOfCard,
   getWorkstream,
-  humanTouchDays,
+  projectMetrics,
   insertPerson,
   listDecisions,
   listInbox,
@@ -150,8 +150,9 @@ describe('a lane question the builder has answered before', () => {
     await run('Beta', 'two');
     expect(askResults()[1]).toMatchObject({ answer: 'No', assumed: false });
     expect(openCards().filter((c) => c.body.startsWith('Charge tax?'))).toEqual([]);
-    const [today] = humanTouchDays(engine.store.db, engine.project.id, engine.clock.now());
-    expect(today).toMatchObject({ fromRecords: 1, question: 1 });
+    // The builder's one answer is counted, and the question answered from it asked nothing of them.
+    const { now } = projectMetrics(engine.store.db, engine.project.id, engine.clock.now(), 7);
+    expect(now).toMatchObject({ cardsRaised: 1, cardsAnswered: 1 });
 
     const [decision] = listDecisions(engine.store.db, { projectId: engine.project.id });
     if (decision === undefined) throw new Error('no decision');

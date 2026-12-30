@@ -31,8 +31,7 @@ import {
   PrincipleWrite,
   ProposalId,
   ProposalListQuery,
-  RigorFiguresQuery,
-  AcceptanceFiguresQuery,
+  MetricsQuery,
   ProposalVerdictAccept,
   ProposalVerdictReject,
   EventsHead,
@@ -2247,29 +2246,12 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .get('/projects/:projectId/human-touch', (c) =>
-      c.json(deps.services.humanTouch(ProjectId.parse(c.req.param('projectId')))),
-    )
-    .get('/projects/:projectId/card-types', (c) =>
-      c.json(deps.services.cardTypes(ProjectId.parse(c.req.param('projectId')))),
-    )
     .get(
-      '/projects/:projectId/rigor-figures',
-      validator('query', (value): RigorFiguresQuery => RigorFiguresQuery.parse(value)),
+      '/projects/:projectId/metrics',
+      validator('query', (value): MetricsQuery => MetricsQuery.parse(value)),
       (c) =>
         c.json(
-          deps.services.rigorFigures(
-            ProjectId.parse(c.req.param('projectId')),
-            c.req.valid('query').days,
-          ),
-        ),
-    )
-    .get(
-      '/projects/:projectId/acceptance-figures',
-      validator('query', (value): AcceptanceFiguresQuery => AcceptanceFiguresQuery.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.acceptanceFigures(
+          deps.services.metrics(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('query').days,
           ),

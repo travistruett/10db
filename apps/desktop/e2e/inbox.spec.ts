@@ -1146,14 +1146,4 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
   await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
   await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
-
-  await page.goto(`/factory?project=${projectId}&view=metrics`);
-  // Today's row leads the table, and its From records cell counts the repeat.
-  const touch = page.getByRole('table', { name: 'How often a person was needed' });
-  // Reading the headers does not wait, so wait for the table to load before finding the column.
-  await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
-  const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
-    (name) => name.trim().toLowerCase() === 'from records',
-  );
-  await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
 });
