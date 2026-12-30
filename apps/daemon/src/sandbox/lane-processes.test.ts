@@ -253,8 +253,11 @@ describe('a lane process watch', () => {
     ticks.shift()?.();
     await settle();
     expect(watch.members()).toEqual([]);
-    await expect(watch.end()).rejects.toThrow(/never read/);
-    expect(world.signals).toEqual([]);
+    // A second command on the same watch, as an eval's stop command is, is looked for afresh.
+    world.add(300, DAEMON, 300);
+    expect(await watch.track({ pid: 300, startedAt: null })).toBe(true);
+    await watch.end();
+    expect([200, 201, 300].filter((pid) => world.has(pid))).toEqual([200, 201]);
   });
 
   it('forgets the root’s group once it is empty, so a group that reuses its id is never signalled', async () => {

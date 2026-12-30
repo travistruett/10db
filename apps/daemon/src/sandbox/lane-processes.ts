@@ -629,6 +629,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       rootPid = root.pid;
       if (root.startedAt === null) {
         unread = root.pid;
+        rootGone = false;
         known = [];
       } else {
         since = Date.parse(root.startedAt);
