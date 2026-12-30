@@ -12,9 +12,11 @@ const MODEL_LIMIT_MS = 12_500;
 /** How long a send waits for the project's names to be spelled. */
 const NAMES_LIMIT_MS = 1000;
 
-export type TidyNotice =
-  /** The words changed; Undo puts `heard` back. */
-  { readonly kind: 'tidied'; readonly heard: string } | { readonly kind: 'not_tidied' };
+export interface TidyNotice {
+  readonly kind: 'tidied' | 'not_tidied';
+  /** What Undo puts back; null when nothing changed. Names can be spelled though the model failed. */
+  readonly heard: string | null;
+}
 
 export type TidyState =
   | { readonly phase: 'idle' }
@@ -87,10 +89,9 @@ class Tidy {
           return;
         }
         const failed = tidy && (answer === null || answer.tidied === null);
-        const notice: TidyNotice | null = failed
-          ? { kind: 'not_tidied' }
-          : changed
-            ? { kind: 'tidied', heard: span.words }
+        const notice: TidyNotice | null =
+          failed || changed
+            ? { kind: failed ? 'not_tidied' : 'tidied', heard: changed ? span.words : null }
             : null;
         this.publish(
           notice === null
@@ -116,7 +117,7 @@ class Tidy {
 
   readonly undo = (swap: Swap): void => {
     const { state } = this;
-    if (state.phase !== 'done' || state.notice?.kind !== 'tidied') return;
+    if (state.phase !== 'done' || state.notice === null || state.notice.heard === null) return;
     this.publish(IDLE);
     swap(state.span, state.notice.heard);
   };

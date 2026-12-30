@@ -77,7 +77,8 @@ export function createDictationTidy(deps: {
   return async (projectId, { text, tidy }, signal) => {
     const started = deps.clock.now().getTime();
     const terms = projectWords(deps.db, projectId);
-    const words = spellWords(text, terms);
+    // Without the model the words can be sent unread, so only exact names are taken.
+    const words = spellWords(text, terms, { nearMisses: tidy });
     const { outcome, tidied } = tidy
       ? await ask(projectId, words, terms, signal)
       : { outcome: Outcome.Off, tidied: null };

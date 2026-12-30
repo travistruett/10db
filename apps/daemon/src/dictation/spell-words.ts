@@ -63,8 +63,12 @@ const sentenceCase = (word: string, term: string): boolean =>
   word.slice(1) === term.slice(1) &&
   word.charAt(0).toLowerCase() === term.charAt(0).toLowerCase();
 
-/** The term these words are, or null. */
-function matching(window: readonly Token[], terms: readonly Term[]): string | null {
+/** The term these words are, or null; `nearMisses` also takes a long name with one letter wrong. */
+function matching(
+  window: readonly Token[],
+  terms: readonly Term[],
+  nearMisses: boolean,
+): string | null {
   const key = window.map((t) => spellingKey(t.core)).join('');
   const exact = terms.find((t) => t.key === key);
   if (exact !== undefined) {
@@ -75,11 +79,12 @@ function matching(window: readonly Token[], terms: readonly Term[]): string | nu
       (sentenceCase(word, exact.term) || (exact.plain && word.toLowerCase() === exact.term));
     return asSaid ? null : exact.term;
   }
-  if (key.length < NEAR_MIN) return null;
+  if (!nearMisses || key.length < NEAR_MIN) return null;
   // A term beside a short word is one edit from the pair, and taking the pair would lose the word.
   if (
     window.length > 1 &&
-    (matching(window.slice(1), terms) !== null || matching(window.slice(0, -1), terms) !== null)
+    (matching(window.slice(1), terms, nearMisses) !== null ||
+      matching(window.slice(0, -1), terms, nearMisses) !== null)
   )
     return null;
   const near = terms.find(
@@ -106,10 +111,15 @@ function around(term: string, lead: string, tail: string): string {
 
 /**
  * `text` with the project's terms spelled as `terms` spells them, the most useful first: a term said as
- * one to three words is joined, and a long name with a single letter wrong is put right. Everything else,
- * spaces and line breaks included, stays.
+ * one to three words is joined, and with `nearMisses` a long name with a single letter wrong is put right,
+ * which can take a real word for a name ("delete" for "Deleted"). Everything else, spaces and line breaks
+ * included, stays.
  */
-export function spellWords(text: string, terms: readonly string[]): string {
+export function spellWords(
+  text: string,
+  terms: readonly string[],
+  { nearMisses }: { readonly nearMisses: boolean },
+): string {
   const read = terms.flatMap((term): Term[] => {
     const key = spellingKey(term);
     const named = /[\p{Lu}\p{N}.]/u.test(term);
@@ -126,7 +136,7 @@ export function spellWords(text: string, terms: readonly string[]): string {
     for (let size = Math.min(WINDOW, words.length - i); size > 0; size -= 1) {
       const window = words.slice(i, i + size);
       if (!joins(window)) continue;
-      const term = matching(window, known);
+      const term = matching(window, known, nearMisses);
       if (term === null) continue;
       spelled = around(term, window[0]?.lead ?? '', window.at(-1)?.tail ?? '');
       taken = size;

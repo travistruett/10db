@@ -97,7 +97,7 @@ export function DictationNoticeLine({ notice, onPutBack, onUndo }: DictationNoti
           Put Back
         </Button>
       ) : null}
-      {notice.kind === 'tidied' ? (
+      {'heard' in notice && notice.heard !== null ? (
         <Button variant="subtle" size="compact-xs" onMouseDown={keepFocus} onClick={onUndo}>
           Undo
         </Button>

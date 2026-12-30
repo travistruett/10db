@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { titleNames } from './project-words';
 import { spellWords } from './spell-words';
 import { checkTidied, readAnswer, tidyPrompt } from './tidy-prompt';
+import { titleNames } from './title-names';
 
 const TERMS = [
   '10db',
@@ -88,7 +88,12 @@ describe('spellWords', () => {
     // Line breaks and spacing are kept.
     ['first  line\noxlent\n\nwork\ntree ', 'first  line\nOxlint\n\nwork\ntree '],
   ])('%j', (text, expected) => {
-    expect(spellWords(text, TERMS)).toBe(expected ?? text);
+    expect(spellWords(text, TERMS, { nearMisses: true })).toBe(expected ?? text);
+  });
+
+  it('takes only exact names where nobody reads the words before they go', () => {
+    const said = 'ask oxlent about the web socket';
+    expect(spellWords(said, TERMS, { nearMisses: false })).toBe('ask oxlent about the WebSocket');
   });
 });
 
