@@ -48,3 +48,11 @@ export function isCardType(
   if (marked !== undefined) return marked === type;
   return isEarlierCardTitle(card.title, type);
 }
+
+/** Whether a card is a failed-run card: its marker, or the title of one raised before markers (`isCardType`). */
+export function isFailedRunCard(card: {
+  readonly title: string;
+  readonly detail?: Readonly<Record<string, unknown>> | null;
+}): boolean {
+  return isCardType(card, CardType.TaskFailed);
+}

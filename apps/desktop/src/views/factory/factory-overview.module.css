@@ -133,7 +133,8 @@
   text-decoration: none;
 }
 
-/* A decision: the Inbox's row, opening its card there. */
+/* A row of two lines and what opens it: the Inbox's row, opening its card there, or a finished task. `.fact` opens nothing. */
+.fact,
 .decision {
   display: flex;
   align-items: center;
@@ -142,6 +143,7 @@
   padding: 12px var(--mantine-spacing-md);
 }
 
+.fact + .fact,
 .decision + .decision {
   border-top: 1px solid var(--mantine-color-default-border);
 }

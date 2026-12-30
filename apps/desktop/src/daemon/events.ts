@@ -28,11 +28,8 @@ import { taskSessionKeys } from './task-session-queries';
 import { conversationKeys, liveKeys, writeLiveFrame } from './conversation-queries';
 import { githubKeys } from './github-queries';
 import { goalKeys } from './goal-queries';
-import { cardTypesKeys } from './card-types-queries';
-import { humanTouchKeys } from './human-touch-queries';
-import { acceptanceFiguresKeys } from './acceptance-queries';
+import { metricsKeys } from './metrics-queries';
 import { qaChecklistKeys } from './qa-checklist-queries';
-import { rigorFiguresKeys } from './rigor-figures-queries';
 import { evalsKeys } from './evals-queries';
 import { HAZARD_ASSESSMENT_KEY } from './hazard-queries';
 import { KINDS_KEY } from './kind-queries';
@@ -115,16 +112,15 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   ],
   // A watchpoint count that was being made landed, so the counts that showed `counting` are asked again.
   watchpoint_coverage: [watchpointKeys.allCoverage],
-  // A run's skip is recorded under its task's event; a task becoming done, or changing rigor, moves the rigor
-  // figures.
+  // A run's skip is recorded under its task's event; a task becoming done moves
+  // Factory's Metrics.
   // Accept and Start's counts follow lanes freeing up.
   task: [
     ['tasks'],
     goalKeys.all,
     CANDIDATES,
     skipKeys.all,
-    rigorFiguresKeys.all,
-    acceptanceFiguresKeys.all,
+    metricsKeys.all,
     qaChecklistKeys.all,
     shapeKeys.startCountsAll,
     // A follow-up's issue line follows its source, which a cancel releases.
@@ -179,7 +175,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   // gh's login changed under a Sign In; the status and the setup check's gh row read it.
   github: [githubKeys.status, queryKeys.system],
   // A batch's state shows on the board's strip and in its list; cancelling an abandoned batch's work moves tasks.
-  batch: [queryKeys.projects, ['batches'], ...WORK, CANDIDATES, rigorFiguresKeys.all],
+  batch: [queryKeys.projects, ['batches'], ...WORK, CANDIDATES],
   // Lanes changing can switch keep-awake on or off. A pass page's state is its run's, paused or resumed
   // by a usage limit with no pass event.
   // A review step's result carries its watchpoint notes, so the open For You follows the run too.
@@ -188,13 +184,12 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     watchpointKeys.hits,
     queryKeys.keepAwake,
     CANDIDATES,
-    acceptanceFiguresKeys.all,
     passKeys.live,
     folderKeys.all,
     taskSessionKeys.all,
     shapeKeys.startCountsAll,
   ],
-  session: [...WORK, humanTouchKeys.all],
+  session: WORK,
   claim: [...WORK, CANDIDATES],
   handoff: WORK,
   // A run's watchpoint reading is an evidence row, so its For You section follows it.
@@ -213,9 +208,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     queryKeys.inbox,
     queryKeys.runs,
     goalKeys.all,
-    humanTouchKeys.all,
-    cardTypesKeys.all,
-    acceptanceFiguresKeys.all,
+    metricsKeys.all,
     watchpointKeys.cost,
     updatesKeys.all,
   ],
@@ -268,9 +261,6 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
 
 /** What to refetch for one event type, on top of its entity type's entries. */
 export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly QueryKey[]>>> = {
-  // The Factory's waiting minutes follow a run's state changes, not the gate, wait and notice events that
-  // share its entity type.
-  'workstream.changed': [humanTouchKeys.all],
   // A session's tokens and dollars are recorded when it ends, not on its per-tool-call events.
   'session.ended': [accountKeys.usage],
   // A builder message, an agent's reply or a notice joined a task's thread (its conversation's items

@@ -1,0 +1,24 @@
+/*
+ * A tile that opens what is behind its figure answers the pointer and the keyboard as one button. A button
+ * centres its content, so a column keeps the figures of a row level when one label wraps.
+ */
+.opens {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.opens:hover {
+  background-color: var(--mantine-color-default-hover);
+}
+
+.opens:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}

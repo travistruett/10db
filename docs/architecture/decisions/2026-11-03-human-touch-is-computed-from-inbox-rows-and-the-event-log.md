@@ -1,6 +1,7 @@
 # The human-touch panel is computed on read from inbox rows and the event log
 
 - **Date:** 2026-11-03
+- **Amended by:** `decisions/2026-12-30-metrics-is-four-figures-and-what-stands-out.md`, for the panel, its endpoint and its per-day figures, now gone
 
 ## Decision
 
