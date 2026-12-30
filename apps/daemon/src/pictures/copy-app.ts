@@ -5,14 +5,17 @@ import {
   AppCommandIntent,
   AppUrl,
   CommandRunPlace,
+  appPortOf,
   copyStartCommand,
   fillProjectFileUrl,
   isDaemonAddress,
   type ProjectDto,
 } from '@10db/contracts';
-import { copyAppPort } from '../sandbox';
+import { copyAppPort, systemCommandLines, systemProcessTable } from '../sandbox';
+import type { RunningCommand } from '../verify';
 import { copyStackProblem } from './copy-stack-ready';
 import type { TaskCopy } from './copy-task';
+import { processesFrom, servesAlone } from './foreground-server';
 import type { SignInDeps, SignInProject } from './sign-in';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir } from './storage-state';
@@ -36,6 +39,18 @@ const COPY_APP_ANSWER_MS = 180_000;
 const COPY_APP_PROBE_EVERY_MS = 1_000;
 /** How long an address the command printed has to answer: it said the app is there, so past this it is believed. */
 const COPY_APP_NAMED_ANSWER_MS = 30_000;
+/**
+ * How many looks in a row must find a running command's server alone, and how far apart: between two steps of a
+ * script (a migration, then a seed) there is a moment when only the server it backgrounded runs.
+ */
+const SERVES_ALONE_LOOKS = 3;
+const SERVES_ALONE_EVERY_MS = 250;
+/**
+ * A look reads every process and socket of the Mac, and a command that is never alone is looked at until it runs out
+ * of time: past the first minute that something answers, the looks that found it busy are further apart.
+ */
+const SERVES_ALONE_OFTEN_MS = 60_000;
+const SERVES_ALONE_LATER_EVERY_MS = 5_000;
 
 /** How the builder's failure words name the command, by where it comes from. */
 const FROM_SETTINGS = 'The App Start Command, run in a copy,';
@@ -104,13 +119,55 @@ async function answersInTime(
   return false;
 }
 
+/**
+ * Whether a command that has not exited is itself the app at `url`: a dev server in the foreground, which answers
+ * there and is all the command runs. Looked at until it is, or the command exits or is ended.
+ */
+async function servesInForeground(
+  deps: SignInDeps,
+  url: AppUrl,
+  { pid, inSandbox, over }: RunningCommand,
+): Promise<boolean> {
+  const port = appPortOf(url);
+  let firstLookAt: number | null = null;
+  const alone = async (): Promise<boolean> => {
+    if (!(await deps.answers(url))) return false;
+    firstLookAt ??= deps.now();
+    try {
+      const listeners = await deps.listeners();
+      const rows = await systemProcessTable();
+      const shells = inSandbox
+        ? rows.filter((row) => row.ppid === pid).map((row) => row.pid)
+        : [pid];
+      const commandLines = await systemCommandLines([...processesFrom(rows, shells)]);
+      return servesAlone({ rows, commandLines, listeners, port, shells });
+    } catch {
+      // A reading that failed shows nothing; the next look takes its own.
+      return false;
+    }
+  };
+  const nextLookIn = (looks: number): number => {
+    if (looks > 0) return SERVES_ALONE_EVERY_MS;
+    return firstLookAt !== null && deps.now() - firstLookAt >= SERVES_ALONE_OFTEN_MS
+      ? SERVES_ALONE_LATER_EVERY_MS
+      : COPY_APP_PROBE_EVERY_MS;
+  };
+  for (let looks = 0; !over.aborted;) {
+    looks = (await alone()) ? looks + 1 : 0;
+    if (looks === SERVES_ALONE_LOOKS) return true;
+    await delay(nextLookIn(looks), undefined, { signal: over }).catch(() => undefined);
+  }
+  return false;
+}
+
 /** A pass's copy app: the port 10db picked, and the copy's env files tracked at its start, opened for reading. */
 export interface CopyAppServing {
   readonly port: number;
   readonly envFiles: readonly string[];
   /**
-   * Given, the command's processes stay up after it exits 0 (a started app outlives its command), and this
-   * is told their process group's leader so the caller can end them; the caller then owns them.
+   * Given, the command's processes stay up after it exits 0 (a started app outlives its command) or while it
+   * serves the app itself, and this is told their process group's leader so the caller can end them; the caller
+   * then owns them.
    */
   readonly onSpawn?: (pid: number) => void;
   /**
@@ -125,7 +182,8 @@ export interface CopyAppServing {
  * `PORT` and the app address set to that port: `app`'s for a pass's copy, with its env files open for
  * reading, and the copy's own (`copyAppPort`) for a local or pull-request copy. A command that picks
  * its own port says where it answers on its last line; one that prints no address is taken to serve on
- * the one it was told. Either way it is up once something answers there.
+ * the one it was told. Either way it is up once something answers there. A command that doesn't return, being
+ * the app's server itself, is up once it answers at the address it was told and runs nothing else.
  */
 export async function runCopyApp(
   deps: SignInDeps,
@@ -175,7 +233,13 @@ async function startCopyApp(
   closeSync(openSync(logPath, 'wx', 0o600));
   app?.onLog?.(logPath);
   const port = app?.port ?? copyAppPort(copy.copyId);
+  const told = AppUrl.parse(
+    fileApp?.url === undefined || profile !== null
+      ? `http://127.0.0.1:${String(port)}`
+      : fillProjectFileUrl(fileApp.url, { port, copyId: copy.copyId }),
+  );
   let printed: string;
+  let stillRunning = false;
   let release: (() => Promise<void>) | undefined;
   // Kept for every failure after the run: a command that swallows a refusal fails later, at its address.
   let refusal: { readonly dockerRefused?: true } = {};
@@ -197,10 +261,20 @@ async function startCopyApp(
       // lane's: a pass's is the port 10db picked, with its tracked env files readable, a lane's its own.
       appPort: port,
       ...(app === undefined ? {} : { dotEnvReadable: app.envFiles }),
-      ...(app?.onSpawn === undefined ? {} : { onSpawn: app.onSpawn, keepProcesses: true }),
+      ...(app?.onSpawn === undefined
+        ? {}
+        : {
+            onSpawn: app.onSpawn,
+            keepProcesses: true,
+            // A profile's stack is Docker's to run, so its command never serves the app itself.
+            ...(profile === null
+              ? { cameUp: (running: RunningCommand) => servesInForeground(deps, told, running) }
+              : {}),
+          }),
       signal,
     });
     release = result.release;
+    stillRunning = result.stillRunning === true;
     if (result.dockerRefused === true) refusal = { dockerRefused: true };
     if (result.timedOut) {
       const output = loginOutputTail(result.tail);
@@ -256,15 +330,10 @@ async function startCopyApp(
     ...refusal,
     ...kept,
   });
-  // A profile's stack publishes on the port 10db picked, so a printed line says nothing.
-  const named = profile === null ? printedAddress(printed) : null;
-  const appUrl =
-    named ??
-    AppUrl.parse(
-      fileApp?.url === undefined || profile !== null
-        ? `http://127.0.0.1:${String(port)}`
-        : fillProjectFileUrl(fileApp.url, { port, copyId: copy.copyId }),
-    );
+  // A profile's stack publishes on the port 10db picked, so a printed line says nothing; nor does the last line so
+  // far of a server that was found at the address it was told.
+  const named = profile === null && !stillRunning ? printedAddress(printed) : null;
+  const appUrl = named ?? told;
   if (isDaemonAddress(appUrl, daemonPort)) return refused(`${inCopy} named 10db's own port`, '');
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
   if (appUrl === project.appUrl)

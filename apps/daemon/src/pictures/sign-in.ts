@@ -21,6 +21,7 @@ import {
   type ProjectDto,
   visibleLine,
 } from '@10db/contracts';
+import type { Listener } from '../folders';
 import { realOrSelf, strayWorkingDir, type CopyNameOf, type CopyStacks } from '../sandbox';
 import type { GateResult, GateRunner } from '../verify';
 import type { PageCamera } from './camera';
@@ -118,6 +119,11 @@ export interface SignInDeps {
   readonly checkouts: () => readonly string[];
   /** Whether anything answers at an address: `preview/`'s probe, given in so the modules form no cycle. */
   readonly answers: (appUrl: string) => Promise<boolean>;
+  /**
+   * Every TCP listener of this Mac with its working directory; rejects when that can't be read. `daemon/`'s reading,
+   * given in so the modules form no cycle.
+   */
+  readonly listeners: () => Promise<readonly Listener[]>;
   /** Keeps how a command went, for Settings. */
   readonly ran?: CommandRecorder;
   /** The compose stacks a profile starts, as the engine lists them. */

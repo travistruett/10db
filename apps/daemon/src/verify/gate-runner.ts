@@ -40,17 +40,29 @@ export interface GateResult {
    */
   readonly dockerRefused?: boolean;
   /**
-   * Present only for a run that asked `keepProcesses` and exited 0: what it left running is still up, in
-   * the sandbox it started in, and this removes that sandbox's temp dir. The caller calls it once it has
-   * ended the processes (it tracked them through `onSpawn`).
+   * Present only for a run that asked `keepProcesses` and exited 0 or came up while it ran (`cameUp`): what
+   * it left running is still up, in the sandbox it started in, and this removes that sandbox's temp dir. The
+   * caller calls it once it has ended the processes (it tracked them through `onSpawn`).
    */
   readonly release?: () => Promise<void>;
+  /** True for a kept run whose command had not exited: `cameUp` ended the run, and `exitCode` is 0. */
+  readonly stillRunning?: true;
   /**
    * Present only for a kept run (see `release`) with `reportEveryBlockedHost`: the hosts the sandbox has
    * refused it and what it left running so far, lower case, each once. `blockedHosts` is what was refused
    * by the time the command returned; what the app's own processes are refused afterwards shows only here.
    */
   readonly blockedHostsNow?: () => readonly string[];
+}
+
+/** A gate's command while it runs. */
+export interface RunningCommand {
+  /** The process-group leader. */
+  readonly pid: number;
+  /** True when `pid` is the sandbox's host, whose child is the command's shell; else it is that shell. */
+  readonly inSandbox: boolean;
+  /** Aborted once the command has exited or is being ended, when what it runs can no longer come up. */
+  readonly over: AbortSignal;
 }
 
 export interface GateRequest {
@@ -91,6 +103,12 @@ export interface GateRequest {
    * still ends the whole group. No other gate keeps a process.
    */
   readonly keepProcesses?: boolean;
+  /**
+   * With `keepProcesses`: called as the command starts, and true once what it runs is up though it has not
+   * exited, as a dev server in the foreground never does. True ends the run as an exit of 0 would, the
+   * command left running with the rest (`GateResult.stillRunning`). False or a throw leaves it to the exit.
+   */
+  readonly cameUp?: (running: RunningCommand) => Promise<boolean>;
   /**
    * Called when the gate has to wait for another gate to finish before it starts, with the number of
    * gates ahead of it. Never called for a gate that starts at once.
@@ -260,6 +278,7 @@ function runGroup(
   log.on('error', () => undefined);
   // A kept process may still write after the verdict; the pipes keep draining, and nothing more is recorded.
   let finished = false;
+  const over = new AbortController();
   const onData = (chunk: string): void => {
     if (finished) return;
     log.write(chunk);
@@ -290,6 +309,7 @@ function runGroup(
     if (kept !== '') onErr(kept);
   });
   const stopGroup = (): void => {
+    over.abort();
     killGroup(child.pid);
   };
   // A real timer on purpose: it bounds a real child process, so the injected clock does not apply.
@@ -315,8 +335,9 @@ function runGroup(
         reject(error);
       });
     });
-    const finish = (code: number | null): void => {
+    const finish = (code: number | null, stillRunning = false): void => {
       if (finished) return;
+      over.abort();
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       const keeps = request.keepProcesses === true && code === 0 && !timedOut && !aborted;
@@ -358,17 +379,21 @@ function runGroup(
           aborted,
           ...(dockerRefused ? { dockerRefused: true } : {}),
           ...(keeps ? { release: () => Promise.resolve() } : {}),
+          ...(keeps && stillRunning ? { stillRunning: true } : {}),
           ...(keeps && filter !== null && request.reportEveryBlockedHost === true
             ? { blockedHostsNow: () => [...filter.blocked()] }
             : {}),
         });
       });
     };
-    child.on('close', finish);
+    child.on('close', (code) => {
+      finish(code);
+    });
     if (request.keepProcesses === true)
       // What the command started may hold its output open for as long as it runs, so its own exit is the
       // verdict, after a moment for the last of its output to arrive. A real timer on purpose.
       child.on('exit', (code) => {
+        over.abort();
         setTimeout(() => {
           finish(code);
         }, KEPT_OUTPUT_GRACE_MS).unref();
@@ -385,8 +410,17 @@ function runGroup(
         endLog(() => {
           reject(error instanceof Error ? error : new Error(String(error)));
         });
+        return;
       }
     }
+    if (request.keepProcesses === true && request.cameUp !== undefined && child.pid !== undefined)
+      request.cameUp({ pid: child.pid, inSandbox: sandboxed !== null, over: over.signal }).then(
+        (up) => {
+          // A command that exited meanwhile, or is being ended, gives the verdict itself.
+          if (up && !over.signal.aborted) finish(0, true);
+        },
+        () => undefined,
+      );
   });
 }
 

@@ -763,7 +763,7 @@ import {
   githubMainIsAhead,
   holdBoth,
   midSessionWork,
-  passCopiesOnTheirWay,
+  copiesOnTheirWay,
   passesInUse,
   cannotUpdate,
   selfUpdateSetting,
@@ -3862,6 +3862,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     now: () => clock.now().getTime(),
     ...projectCommandAccess,
     answers: appAnswers,
+    listeners: systemListeners,
     ran: commandRan,
     stacks: copyStacks,
     copyName,
@@ -3878,7 +3879,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     memory: () => memoryHold.reading(),
     processes: systemProcessSnapshot(),
     containerMemory: containerMemory(),
-    listeners: systemListeners,
     openLedger: () =>
       processLedgers
         ? openPreviewLedger(processLedgers, (failure, error) => {
@@ -5378,7 +5378,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         outcome: installer.outcome,
         rollback: installer.rollback,
         midSession: midSessionCount,
-        copiesOnTheirWay: () => passCopiesOnTheirWay(state.db),
+        copiesOnTheirWay: () => copiesOnTheirWay(state.db),
         shapeTurns: () => shape.runningTurns(),
         gates: () =>
           listRunningGates(state.db).map((gate) => ({
