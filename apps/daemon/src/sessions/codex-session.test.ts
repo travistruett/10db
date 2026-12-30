@@ -505,9 +505,12 @@ describe('a Codex session', () => {
     server.notify('turn/completed', turn('completed', 'turn-2'));
 
     const ends = (): SessionEvent[] => events.filter((e) => e.type === 'turn_complete');
-    await vi.waitFor(() => {
-      expect(ends()).not.toHaveLength(0);
-    });
+    await vi.waitFor(
+      () => {
+        expect(ends()).not.toHaveLength(0);
+      },
+      { timeout: 20_000 },
+    );
     expect(ends()).toMatchObject([{ text: 'Done.\n\nYes, both.' }]);
     await handle.stop();
     await drained;

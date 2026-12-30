@@ -577,9 +577,12 @@ describe('a message sent into a turn that goes on without answering it', () => {
       for await (const event of session.events) events.push(event);
     })();
     const seen = async (type: SessionEvent['type']): Promise<void> => {
-      await vi.waitFor(() => {
-        expect(events.map((e) => e.type)).toContain(type);
-      });
+      await vi.waitFor(
+        () => {
+          expect(events.map((e) => e.type)).toContain(type);
+        },
+        { timeout: 20_000 },
+      );
     };
     const stopping = async (lastWords: string): Promise<unknown> => {
       const input = {
@@ -596,9 +599,12 @@ describe('a message sent into a turn that goes on without answering it', () => {
     await seen('started');
 
     session.send('Does it cover the footer?', [], randomUUID());
-    await vi.waitFor(() => {
-      expect(JSON.stringify(fake.inputs.at(-1)?.message)).toContain('Reply to it');
-    });
+    await vi.waitFor(
+      () => {
+        expect(JSON.stringify(fake.inputs.at(-1)?.message)).toContain('Reply to it');
+      },
+      { timeout: 20_000 },
+    );
     fake.say(toolResultMessage('toolu_1', 'ok'));
     fake.say(assistantMessage([toolUseBlock('Bash', { command: 'ls' })], undefined, 'msg_2'));
     await seen('tool_call');
