@@ -88,7 +88,8 @@
   `unchecked` ones change nothing. A cleared address closes it too.
 - Setting the sign-in up (`inbox/sign-in-card.ts`, `mcp/sign-in-setup-tool.ts`): the failed card, and the card a
   change that leaves an app address with no dev login raises (`PicturesDeps.onNoSignIn`, never at start-up, so Not
-  Now holds), offer Set Up Sign-In. Its answer makes a Your-folder task naming one area (`signInSetupTask`) and a
+  Now holds), offer Set Up Sign-In. Its answer makes a task naming one area (`signInSetupTask`), in its own copy where
+  a pull-request project's copies run the app, else in Your folder, and a
   setting-up card naming it (`SIGN_IN_SETUP_TASK`), which the failed card leaves alone while the task is open. Only
   that task's lane is offered `save_dev_login`: a command naming an email off the reserved test domains
   (`fictional-account.ts`) is refused unrun. The task fixes the repository's `dev-login` target or script and

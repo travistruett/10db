@@ -3,6 +3,7 @@ import {
   CommandRunPlace,
   CommandTestStep,
   copyStartCommand,
+  fileRunsCopies,
   isCopyOnlyCommand,
   PROJECT_FILE_NAME,
   type CommandRunDto,
@@ -166,7 +167,7 @@ function TestInCopy({
       <Text size="xs" c="dimmed">
         Tests the committed HEAD in a throwaway copy: start, sign in, picture the first page, tear
         down.
-        {profiled
+        {profiled || project.copiesRunApp
           ? null
           : ' With Copies Run Their Own App off, a start command that ignores TENDB_PLACE and PORT can restart your own stack.'}
       </Text>
@@ -260,14 +261,26 @@ export function AppCommandsCard({
     values.copyTeardownCommand.trim() !== (stored.copyTeardownCommand ?? '') ||
     values.copiesRunApp !== stored.copiesRunApp;
   const profile = file?.copy ?? null;
-  // A file that names the app (or a copy profile, which starts it), with a teardown from either place,
-  // keeps the switch on whatever it says.
-  const fileRunsCopies =
-    (file?.actions.app !== undefined || profile !== null) && project.copyTeardownCommand !== null;
+  // The file keeps the switch on whatever Settings says.
+  const onByFile = file != null && fileRunsCopies(file, project.copyTeardownCommand);
+  const onBecause =
+    profile !== null
+      ? `${PROJECT_FILE_NAME} has a copy profile`
+      : project.copyTeardownCommand !== null
+        ? `${PROJECT_FILE_NAME} names the app`
+        : 'setup started your app in a copy and nothing was left behind';
+  // Setup ran the app without these, so an empty one is an answer, not a gap to fill.
+  const proved = (file?.provedAt ?? null) !== null;
+  const notNeeded = (key: 'devLoginCommand' | 'copyTeardownCommand'): boolean =>
+    proved &&
+    project[key] === null &&
+    values[key].trim() === '' &&
+    !(key === 'devLoginCommand' && profile?.signIn !== undefined);
   const command = (
     label: string,
     key: 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand',
     placeholder: string,
+    empty = 'Not set',
   ) => (
     <Stack gap={4}>
       <Textarea
@@ -283,10 +296,12 @@ export function AppCommandsCard({
         }}
       />
       <Text size="xs" c="dimmed">
-        {stored[key] === null ? 'Not set' : 'From Settings'}
+        {stored[key] === null ? empty : 'From Settings'}
       </Text>
     </Stack>
   );
+  const signInNotNeeded = notNeeded('devLoginCommand');
+  const teardownNotNeeded = notNeeded('copyTeardownCommand');
   const { setup, app, signIn } = file?.actions ?? {};
   // A copy profile's teardown is the copy's, and wins over the file's own.
   const teardown = profile?.teardown ?? file?.actions.teardown;
@@ -354,18 +369,13 @@ export function AppCommandsCard({
         description="Each copy starts its app, so its pictures come before it lands."
         help={profile === null ? SWITCH_HELP : PROFILE_SWITCH_HELP}
         below={
-          fileRunsCopies ? (
-            <Text
-              size="xs"
-              c="dimmed"
-            >{`On because ${PROJECT_FILE_NAME} ${profile === null ? 'names the app' : 'has a copy profile'}.`}</Text>
-          ) : undefined
+          onByFile ? <Text size="xs" c="dimmed">{`On because ${onBecause}.`}</Text> : undefined
         }
       >
         <Switch
           aria-label="Copies Run Their Own App"
-          checked={fileRunsCopies || values.copiesRunApp}
-          disabled={fileRunsCopies}
+          checked={onByFile || values.copiesRunApp}
+          disabled={onByFile}
           onChange={(e) => {
             set({ copiesRunApp: e.currentTarget.checked });
           }}
@@ -376,19 +386,26 @@ export function AppCommandsCard({
         description="Prints an address that signs a browser in."
         help={SIGN_IN_HELP}
         below={
-          <Stack gap="xs">
-            <LastRun intent="signIn" run={runs?.signIn ?? null} now={now} />
-            {profile?.signIn === undefined ? null : (
-              <Text size="xs" c="dimmed">
-                {`Copies sign in with the copy profile's ${profile.signIn.name}, inside ${profile.signIn.service}.`}
-              </Text>
-            )}
-            <SignInCheck project={project} unsaved={unsaved} />
-          </Stack>
+          signInNotNeeded ? undefined : (
+            <Stack gap="xs">
+              <LastRun intent="signIn" run={runs?.signIn ?? null} now={now} />
+              {profile?.signIn === undefined ? null : (
+                <Text size="xs" c="dimmed">
+                  {`Copies sign in with the copy profile's ${profile.signIn.name}, inside ${profile.signIn.service}.`}
+                </Text>
+              )}
+              <SignInCheck project={project} unsaved={unsaved} />
+            </Stack>
+          )
         }
       >
         {signIn === undefined ? (
-          command('Dev Login Command', 'devLoginCommand', 'make dev-login (optional)')
+          command(
+            'Dev Login Command',
+            'devLoginCommand',
+            signInNotNeeded ? 'Not needed' : 'make dev-login (optional)',
+            signInNotNeeded ? 'Setup opened your app without signing in.' : undefined,
+          )
         ) : (
           <FromFile label="Dev Login Command" action={signIn} />
         )}
@@ -397,10 +414,19 @@ export function AppCommandsCard({
         label="Copy Teardown Command"
         description="Runs when a copy is retired; it removes the copy's app and data."
         help={TEARDOWN_HELP}
-        below={<LastRun intent="teardown" run={runs?.teardown ?? null} now={now} />}
+        below={
+          teardownNotNeeded ? undefined : (
+            <LastRun intent="teardown" run={runs?.teardown ?? null} now={now} />
+          )
+        }
       >
         {teardown === undefined ? (
-          command('Copy Teardown Command', 'copyTeardownCommand', 'make copy-teardown (optional)')
+          command(
+            'Copy Teardown Command',
+            'copyTeardownCommand',
+            teardownNotNeeded ? 'Not needed' : 'make copy-teardown (optional)',
+            teardownNotNeeded ? 'Setup found nothing left behind by a copy.' : undefined,
+          )
         ) : (
           <FromFile label="Copy Teardown Command" action={teardown} />
         )}

@@ -367,7 +367,8 @@ function resolvedPassApp(
     draft,
     actions: project.repoFile?.actions ?? {},
     copy: project.repoFile?.copy ?? null,
-    settings: settingsOf(project),
+    // The switch as the pass opened: a proof turns it on, and the record names no proof.
+    settings: { ...settingsOf(project), copiesRunApp: project.copiesRunApp },
     previewCommand: project.previewCommand,
     readySelector: project.readySelector,
     teardowns,

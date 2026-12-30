@@ -37,7 +37,7 @@ describe('10db.json', () => {
     expect(overlayProjectFile(STORED, snapshot)).toEqual({ ...STORED, appStartCommand: 'make up' });
   });
 
-  it('turns the copies switch on only when there is a teardown to run', () => {
+  it('turns the copies switch on only with a teardown to run, or a proof that a copy leaves nothing', () => {
     const withTeardown = parseProjectFile(
       file({ app: action('make up'), teardown: action('make down') }),
     );
@@ -48,6 +48,11 @@ describe('10db.json', () => {
     const appOnly = parseProjectFile(file({ app: action('make up') }));
     expect(overlayProjectFile(STORED, appOnly).copiesRunApp).toBe(false);
     expect(overlayProjectFile({ ...STORED, copiesRunApp: true }, appOnly).copiesRunApp).toBe(true);
+    const provedAt = '2026-12-08T10:05:00.000Z';
+    expect(overlayProjectFile(STORED, { ...appOnly, provedAt }).copiesRunApp).toBe(true);
+    // A proof of a file that names no app proves no app to run.
+    const loginOnly = parseProjectFile(file({ signIn: action('make login') }));
+    expect(overlayProjectFile(STORED, { ...loginOnly, provedAt }).copiesRunApp).toBe(false);
   });
 
   it('reads a copy profile, which turns copies on and supplies their teardown', () => {

@@ -29,7 +29,14 @@ export function withDraftFile(
   copy: CopyProfile | null = saved.repoFile?.copy ?? null,
 ): ProjectDto {
   const settings = settingsOf(saved);
-  const snapshot = { actions, copy, problem: null, from: ProjectFileFrom.Base, proposal: null };
+  const snapshot = {
+    actions,
+    copy,
+    problem: null,
+    from: ProjectFileFrom.Base,
+    proposal: null,
+    provedAt: null,
+  };
   return {
     ...saved,
     ...overlayProjectFile(settings, snapshot),

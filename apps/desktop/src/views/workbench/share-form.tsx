@@ -1,7 +1,9 @@
 import {
+  OnboardingState,
   ReviewLinkExpiry,
   ShareRefusalCode,
   type CreateReviewLinkBody,
+  type OnboardingRunDto,
   type ReviewLinkId,
   type ShareCheckDto,
   type TaskId,
@@ -21,11 +23,13 @@ import {
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useState } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
+import { useOnboarding } from '../../daemon/onboarding-queries';
 import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { useCreateReviewLink } from '../../daemon/review-link-queries';
 import { SettingsSectionKey } from '../settings/sections';
 import { ModalActions } from '../../shell/modal-actions';
+import { ExternalLink } from '../board/pull-request-link';
 import { SettingsLink } from '../settings/settings-link';
 
 export interface ShareTarget {
@@ -46,11 +50,75 @@ const EXPIRY = [
 
 const PASSWORD_MIN = 8;
 
+/** The one step the app's setup still needs before a page of it can be shared, and what its link says. */
+function setupStep(run: OnboardingRunDto | null | undefined): {
+  readonly words: string | null;
+  readonly label: string;
+  /** The page outside 10db the step is on; absent for one App Preview has. */
+  readonly url?: string;
+} {
+  // Setup could not be read, so only the daemon's own words are known to be true.
+  if (run === undefined) return { words: null, label: 'Open App Preview' };
+  switch (run?.state) {
+    case undefined:
+      return {
+        words: "10db hasn't set up this app yet. Set it up once, then you can share it.",
+        label: 'Set up the app',
+      };
+    case OnboardingState.Noticing:
+    case OnboardingState.Proving:
+    case OnboardingState.Repairing:
+      return {
+        words: "10db is still setting up this app. You can share it once that's done.",
+        label: "See how it's going",
+      };
+    case OnboardingState.Proved:
+      return {
+        words: 'Setup worked. Commit 10db.json, then you can share this page.',
+        label: 'Review and commit',
+      };
+    case OnboardingState.Committed:
+      if (run.commit?.merged === true)
+        return {
+          words:
+            "Setup hasn't proved this app as it is now. Run it again, then you can share this page.",
+          label: 'Set up again',
+        };
+      if (run.commit?.url == null)
+        return {
+          words:
+            "Setup's changes aren't on your base branch yet. Once they are, you can share this page.",
+          label: 'Open App Preview',
+        };
+      return {
+        words: "Setup's pull request isn't merged yet. Once it is, you can share this page.",
+        label: 'View the pull request',
+        url: run.commit.url,
+      };
+    case OnboardingState.Failed:
+      if (run.failure?.stopReason !== undefined)
+        return {
+          words:
+            'Setup was stopped before it finished. Run it again, then you can share this page.',
+          label: 'Set up again',
+        };
+      return {
+        words: "Setup didn't work yet, so there is nothing to share.",
+        label: 'See what went wrong',
+      };
+    case OnboardingState.NoApp:
+      return {
+        words: '10db found no app in this project to share.',
+        label: 'Add a start command',
+      };
+  }
+}
+
 /**
  * Where the one fix for a refusal is, or null when there is none. Where the dialog links the fix, it says the
  * problem in its own words (`words`, or the daemon's when null) and names the place only once, in the link.
  */
-function fixOf(code: ShareRefusalCode) {
+function fixOf(code: ShareRefusalCode, run: OnboardingRunDto | null | undefined) {
   switch (code) {
     case ShareRefusalCode.NoRouter:
       return {
@@ -59,11 +127,7 @@ function fixOf(code: ShareRefusalCode) {
         words: 'Review links need a one-time setup first.',
       };
     case ShareRefusalCode.NoApp:
-      return {
-        section: SettingsSectionKey.PagesAndPictures,
-        label: 'Set it up in App Preview',
-        words: "10db doesn't know how to start this project's app in a copy yet.",
-      };
+      return { section: SettingsSectionKey.PagesAndPictures, ...setupStep(run) };
     case ShareRefusalCode.NoLoopback:
     case ShareRefusalCode.NoSandbox:
       return {
@@ -99,6 +163,8 @@ function Refusal({
           <Button size="xs" onClick={onSetUp}>
             {fix.label}
           </Button>
+        ) : 'url' in fix ? (
+          <ExternalLink url={fix.url} label={fix.label} />
         ) : (
           <SettingsLink section={fix.section} onClick={onClose}>
             {fix.label}
@@ -130,6 +196,7 @@ export function ShareForm({
 }) {
   const people = usePeople().data ?? [];
   const projects = useProjects().data;
+  const setup = useOnboarding(target.projectId);
   const create = useCreateReviewLink();
   const [name, setName] = useState('');
   const [expiresIn, setExpiresIn] = useState<ReviewLinkExpiry>(ReviewLinkExpiry.Week);
@@ -175,10 +242,10 @@ export function ShareForm({
           {checkError}
         </Text>
       )}
-      {refusal === null ? null : (
+      {refusal === null || (refusal.code === ShareRefusalCode.NoApp && setup.isPending) ? null : (
         <Refusal
           words={refusal.words}
-          fix={fixOf(refusal.code)}
+          fix={fixOf(refusal.code, setup.data)}
           onSetUp={onSetUp}
           onClose={onClose}
         />

@@ -55,6 +55,7 @@ import {
   PassState,
   QueueWaitKind,
   type PassId,
+  type ProjectFileSnapshot,
   type ProjectId,
   type SessionId,
   type SelfUpdateStatusDto,
@@ -394,7 +395,7 @@ import {
   settleClosedAssumptions,
   startPendingChangeTasks,
 } from '../assumptions';
-import { watchProjectFiles } from '../project-file';
+import { refreshProjectFile, watchProjectFiles } from '../project-file';
 import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
@@ -4240,24 +4241,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // Built below: the watcher reads from it, and it is told what the watcher reads.
   let onboardingOfFiles: Onboarding | null = null;
-  const projectFiles = watchProjectFiles({
+  const projectFileReads = {
     state,
     git,
+    logger: projectFileLogger,
+    // The file the builder committed is the project's while the base has none, and is kept true as the base moves.
+    proposal: (projectId: ProjectId) => onboardingOfFiles?.proposal(projectId) ?? null,
+    landed: (projectId: ProjectId) => onboardingOfFiles?.landedCommit(projectId) ?? null,
+    proof: (projectId: ProjectId, file: Pick<ProjectFileSnapshot, 'actions' | 'copy'>) =>
+      onboardingOfFiles?.fileProof(projectId, file) ?? ({ kind: 'unknown' } as const),
+  };
+  const projectFiles = watchProjectFiles({
+    ...projectFileReads,
     clock,
     // A failing sign-in is looked at again when the project's code changes.
     recheck: (projectId) => {
       pictures.recheckSignIn(projectId);
     },
-    // The file the builder committed is the project's while the base has none, and is kept true as the base moves.
-    proposal: (projectId) => onboardingOfFiles?.proposal(projectId) ?? null,
     baseRead: (projectId, change) => {
       onboardingOfFiles?.baseRead(projectId, change);
     },
-    landed: (projectId) => onboardingOfFiles?.landedCommit(projectId) ?? null,
     baseChanged: (projectId, branch) => {
       inbox.flag(projectFileChangedCardInput(projectId, getProject(db, projectId).name, branch));
     },
-    logger: projectFileLogger,
     // A project the onboarding has a run for is never proposed a file again: the builder's commit is the
     // proposal, and its pull request is read here instead.
     whenMissing: async (project, signal) => {
@@ -4785,6 +4791,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         clearOnboardingCard(cards, projectId, 'The project was removed');
         return;
       }
+      // What the run proved or committed counts at once, not from the next sweep.
+      refreshProjectFile(projectFileReads, projectId).catch((error: unknown) => {
+        projectFileLogger.warn({ err: error, projectId }, '10db.json not read after its setup');
+      });
       // A run the builder stopped leaves no card: it only closes an earlier outcome's.
       const stopped = run.failure?.stopReason === OnboardingStopReason.ByYou;
       if (

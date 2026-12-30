@@ -78,12 +78,24 @@ export const ProjectFileSnapshot = z.object({
   problem: z.string().nullable(),
   from: z.enum(ProjectFileFrom).default(ProjectFileFrom.Base),
   proposal: ProjectFileProposal.nullable().default(null),
+  /**
+   * When a setup run last proved these commands: a copy started the app, loaded its first page and left nothing
+   * behind. Null when none has.
+   */
+  provedAt: z.string().nullable().default(null),
 });
 export type ProjectFileSnapshot = z.infer<typeof ProjectFileSnapshot>;
 
 /** A snapshot of a file 10db cannot use: Settings stays in charge of every action. */
 export function unusableProjectFile(problem: string): ProjectFileSnapshot {
-  return { actions: {}, copy: null, problem, from: ProjectFileFrom.Base, proposal: null };
+  return {
+    actions: {},
+    copy: null,
+    problem,
+    from: ProjectFileFrom.Base,
+    proposal: null,
+    provedAt: null,
+  };
 }
 
 export function parseProjectFile(text: string): ProjectFileSnapshot {
@@ -101,6 +113,7 @@ export function parseProjectFile(text: string): ProjectFileSnapshot {
       problem: null,
       from: ProjectFileFrom.Base,
       proposal: null,
+      provedAt: null,
     };
   const issue = parsed.error.issues[0];
   const at = issue === undefined || issue.path.length === 0 ? 'the top' : issue.path.join('.');
@@ -117,9 +130,20 @@ export const AppCommandSettings = z.object({
 export type AppCommandSettings = z.infer<typeof AppCommandSettings>;
 
 /**
- * What a project runs: each command the file names, else the one in Settings. A file that names the app
- * turns copies running it on, provided there is a teardown for what a copy starts. A copy profile turns
- * them on by itself, and its teardown is the copy's.
+ * Whether the file by itself turns copies running the app on. A copy profile does. A file that names the app does
+ * once something cleans up after a copy: a teardown to run, or a proof that a copy leaves nothing behind.
+ */
+export function fileRunsCopies(
+  file: Pick<ProjectFileSnapshot, 'actions' | 'copy' | 'provedAt'>,
+  copyTeardownCommand: string | null,
+): boolean {
+  if (file.copy !== null) return true;
+  return file.actions.app !== undefined && (copyTeardownCommand !== null || file.provedAt !== null);
+}
+
+/**
+ * What a project runs: each command the file names, else the one in Settings. A copy profile's teardown is the
+ * copy's.
  */
 export function overlayProjectFile(
   stored: AppCommandSettings,
@@ -132,10 +156,7 @@ export function overlayProjectFile(
     appStartCommand: app?.command ?? stored.appStartCommand,
     devLoginCommand: signIn?.command ?? stored.devLoginCommand,
     copyTeardownCommand,
-    copiesRunApp:
-      stored.copiesRunApp ||
-      snapshot.copy !== null ||
-      (app !== undefined && copyTeardownCommand !== null),
+    copiesRunApp: stored.copiesRunApp || fileRunsCopies(snapshot, copyTeardownCommand),
   };
 }
 

@@ -81,6 +81,7 @@ describe('projectFileFor', () => {
       problem: null,
       from: 'base',
       proposal: null,
+      provedAt: null,
     });
   });
 

@@ -5,6 +5,7 @@ import {
   BuilderOwns,
   CARD_OPENS,
   clipText,
+  copyStartCommand,
   CardDecider,
   DecisionRule,
   Delivery,
@@ -155,8 +156,20 @@ function cannotLines(words: Pick<CannotWords, 'found' | 'decide'>): string[] {
   return [`What it found: ${words.found}`, `What you need to decide: ${words.decide}`];
 }
 
+type SetupProject = Pick<ProjectDto, 'name' | 'areas' | 'delivery'> &
+  Parameters<typeof copyStartCommand>[0];
+
+/**
+ * Where the setup task works. A login proven in a copy needs nothing of the builder's folder, and a pull request's
+ * branch there would wait for a folder with no changes in it. A login checked at the folder's app needs the folder.
+ */
+const setupPlace = (project: SetupProject): WorkspaceMode =>
+  project.delivery === Delivery.PullRequest && copyStartCommand(project) !== null
+    ? WorkspaceMode.Worktree
+    : WorkspaceMode.Shared;
+
 /** The task Set Up Sign-In makes; null when the project has no area for it to name. */
-export function signInSetupTask(project: Pick<ProjectDto, 'name' | 'areas'>): TaskInput | null {
+export function signInSetupTask(project: SetupProject): TaskInput | null {
   const area = setupArea(project);
   if (area === null) return null;
   return {
@@ -176,7 +189,7 @@ export function signInSetupTask(project: Pick<ProjectDto, 'name' | 'areas'>): Ta
       "No real person's credentials are in the command, the repository or the handoff",
     ],
     areas: [area],
-    workspaceMode: WorkspaceMode.Shared,
+    workspaceMode: setupPlace(project),
   };
 }
 
