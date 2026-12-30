@@ -303,7 +303,7 @@ export function Composer({
         : { value: next.draft.text, start: next.start, words: words.trim() };
     return { draft: next.draft, was: before.text, span };
   };
-  // Puts a tidied or an earlier version of the words in their place, if they are still there.
+  // Puts the tidied words in the place of the heard ones, if they are still there.
   const swap: Swap = (span, to) => {
     const next = replaceSpan(span, to);
     const input = field.current;
