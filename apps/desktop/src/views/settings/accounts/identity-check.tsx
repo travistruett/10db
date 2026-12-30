@@ -6,13 +6,16 @@ import {
   type AccountDto,
   type AccountIdentityDto,
 } from '@10db/contracts';
-import { Alert, Button, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Collapse, Group, Paper, Stack, Text } from '@mantine/core';
+import { useDisclosure } from '@mantine/hooks';
+import type { ReactNode } from 'react';
 import { usePatchAccount, type useCheckAccountIdentity } from '../../../daemon/account-queries';
+import { shownIdentity } from './shown-identity';
 
 interface Offer {
   readonly label: 'Confirm' | 'Require';
   readonly value: string;
-  /** What confirming means. An identity can be long, so it is here and never on the button. */
+  /** What confirming means, for the login or organization shown above it. */
   readonly effect: string;
 }
 
@@ -35,8 +38,8 @@ function identityOffer(account: AccountDto, result: AccountIdentityDto): Offer |
         value: refusal.seenIdentity,
         effect:
           problem === AccountProblem.Unconfirmed || account.expectedIdentity === null
-            ? `Sessions on this account will run as ${refusal.seenIdentity}.`
-            : `Sessions on this account will run as ${refusal.seenIdentity} from now on.`,
+            ? 'Sessions on this account will run as this login.'
+            : 'Sessions on this account will run as this login from now on.',
       };
     return null;
   }
@@ -46,7 +49,7 @@ function identityOffer(account: AccountDto, result: AccountIdentityDto): Offer |
     return {
       label: 'Require',
       value: organization,
-      effect: `Sessions on this account must report ${organization}.`,
+      effect: 'Sessions on this account must report this organization.',
     };
   }
   return null;
@@ -70,6 +73,85 @@ function refusalColor(problem: AccountProblem): 'yellow' | 'red' {
   }
 }
 
+/** A login that belongs to no team has an organization named after its own email, which says nothing more. */
+function groupWorthShowing({ email, organization }: AccountIdentityDto): string | null {
+  return email !== null && organization?.startsWith(email) === true ? null : organization;
+}
+
+/** The models an account offers, folded: there can be over a dozen, and signing in needs none of them. */
+function OfferedModels({ models }: { readonly models: readonly string[] }) {
+  const [open, { toggle }] = useDisclosure(false);
+  return (
+    <Stack gap={4}>
+      <Anchor
+        component="button"
+        type="button"
+        size="xs"
+        aria-expanded={open}
+        onClick={toggle}
+        style={{ alignSelf: 'flex-start' }}
+      >
+        {open ? 'Hide' : 'Show'} {models.length} {models.length === 1 ? 'Model' : 'Models'}
+      </Anchor>
+      <Collapse expanded={open}>
+        <Stack gap={2}>
+          {models.map((model) => (
+            <Text key={model} size="xs" c="dimmed" style={WRAP_ANYWHERE}>
+              {model}
+            </Text>
+          ))}
+        </Stack>
+      </Collapse>
+    </Stack>
+  );
+}
+
+/** Who an account runs as, what confirming it means and its models, with the button at the right. */
+function LoginCard({
+  title,
+  name,
+  group = null,
+  effect = null,
+  action = null,
+  children,
+}: {
+  readonly title: string;
+  readonly name: string;
+  readonly group?: string | null;
+  readonly effect?: string | null;
+  readonly action?: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <Paper withBorder p="sm">
+      <Stack gap="xs">
+        <Group justify="space-between" align="center" wrap="nowrap">
+          <Stack gap={2} style={{ minWidth: 0 }}>
+            <Text size="xs" c="dimmed">
+              {title}
+            </Text>
+            <Text size="sm" fw={600} style={WRAP_ANYWHERE}>
+              {name}
+            </Text>
+            {group === null ? null : (
+              <Text size="xs" c="dimmed" style={WRAP_ANYWHERE}>
+                {group}
+              </Text>
+            )}
+          </Stack>
+          {action}
+        </Group>
+        {effect === null ? null : (
+          <Text size="xs" c="dimmed">
+            {effect}
+          </Text>
+        )}
+        {children}
+      </Stack>
+    </Paper>
+  );
+}
+
 /**
  * Runs the identity probe on a click or when a browser sign-in has just finished, never otherwise: it starts Claude Code or Codex. Confirming records
  * exactly what the probe saw for this account.
@@ -91,6 +173,19 @@ export function IdentityCheck({
   const result = check.data?.accountId === account.id ? check.data : null;
   const offer = result === null ? null : identityOffer(account, result);
   const refusal = result?.refusal ?? null;
+  const login = result?.email ?? null;
+  const organization = result === null ? null : groupWorthShowing(result);
+  const groupWord = account.agent?.groupWord ?? AccountGroupWord.Organization;
+  // An unconfirmed login's refusal says only that, and Confirm says it with a way on.
+  const problem =
+    refusal?.problem === AccountProblem.Unconfirmed && offer !== null && login !== null
+      ? null
+      : refusal;
+  // An account signed in with a key has an organization and no login, and Bedrock may name neither.
+  const name = login ?? organization ?? offer?.value ?? null;
+  const models =
+    result === null || result.models.length === 0 ? null : <OfferedModels models={result.models} />;
+  const confirmed = isSubscription && !check.isPending ? account.expectedIdentity : null;
 
   return (
     <Stack gap="xs">
@@ -116,54 +211,50 @@ export function IdentityCheck({
           {check.error.message}
         </Alert>
       ) : null}
-      {result === null ? null : (
+      {result === null ? (
+        confirmed === null ? null : (
+          <LoginCard title="Runs as" name={shownIdentity(confirmed)} />
+        )
+      ) : (
         <Stack gap="xs">
-          {result.email === null ? null : (
-            <Text size="sm" style={WRAP_ANYWHERE}>
-              Signed in as {result.email}
-            </Text>
-          )}
-          {result.organization === null ? null : (
-            <Text size="sm" style={WRAP_ANYWHERE}>
-              {account.agent?.groupWord ?? AccountGroupWord.Organization}: {result.organization}
-            </Text>
-          )}
-          {result.models.length === 0 ? null : (
-            <Stack gap={2}>
-              <Text size="sm">Models This Account Offers</Text>
-              {result.models.map((model) => (
-                <Text key={model} size="sm" c="dimmed">
-                  {model}
-                </Text>
-              ))}
-            </Stack>
-          )}
-          {refusal === null ? null : (
-            <Alert color={refusalColor(refusal.problem)} role="alert">
-              {refusal.message}
+          {problem === null ? null : (
+            <Alert color={refusalColor(problem.problem)} role="alert">
+              {problem.message}
             </Alert>
           )}
-          {offer === null ? null : (
-            <Stack gap={4} align="flex-start">
-              <Text size="sm" style={WRAP_ANYWHERE}>
-                {offer.effect}
-              </Text>
-              <Button
-                loading={patch.isPending}
-                onClick={() => {
-                  patch.mutate(
-                    { expectedIdentity: offer.value },
-                    {
-                      onSuccess: () => {
-                        check.reset();
-                      },
-                    },
-                  );
-                }}
-              >
-                {offer.label}
-              </Button>
-            </Stack>
+          {name === null ? (
+            models
+          ) : (
+            <LoginCard
+              title={login === null && organization !== null ? groupWord : 'Signed in as'}
+              name={name}
+              group={
+                login === null || organization === null ? null : `${groupWord}: ${organization}`
+              }
+              effect={offer?.effect ?? null}
+              action={
+                offer === null ? null : (
+                  <Button
+                    style={{ flex: 'none' }}
+                    loading={patch.isPending}
+                    onClick={() => {
+                      patch.mutate(
+                        { expectedIdentity: offer.value },
+                        {
+                          onSuccess: () => {
+                            check.reset();
+                          },
+                        },
+                      );
+                    }}
+                  >
+                    {offer.label}
+                  </Button>
+                )
+              }
+            >
+              {models}
+            </LoginCard>
           )}
           {patch.isError ? (
             <Alert color="red" role="alert">

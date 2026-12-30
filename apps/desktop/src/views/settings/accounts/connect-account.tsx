@@ -28,10 +28,13 @@ const WRAP = { overflowWrap: 'anywhere' } as const;
 export function ConnectAccount({
   account,
   onConnected,
+  signedIn = false,
   beside = null,
 }: {
   readonly account: AccountDto;
   readonly onConnected: () => void;
+  /** Whether the account already has a login, so Connect is no longer the thing to press. */
+  readonly signedIn?: boolean;
   /** Buttons on Connect's line; hidden while a sign-in waits. */
   readonly beside?: ReactNode;
 }) {
@@ -180,6 +183,7 @@ export function ConnectAccount({
       )}
       <Group gap="xs" wrap="nowrap">
         <Button
+          variant={signedIn ? 'default' : 'filled'}
           loading={connect.isPending}
           disabled={elsewhere !== null || stopping}
           onClick={() => {
