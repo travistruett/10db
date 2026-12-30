@@ -161,10 +161,8 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   // The proof is enough for copies to run the app: App Preview asks for nothing more and doesn't call it untried.
   await page.goto('/settings/pages-and-pictures');
   await expect(page.getByRole('switch', { name: 'Copies Run Their Own App' })).toBeChecked();
-  await expect(
-    page.getByText('On because setup started your app in a copy and nothing was left behind.'),
-  ).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Copy Teardown Command' })).toHaveAttribute(
+  await expect(page.getByText('On because 10db.json names the app.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Dev Login Command' })).toHaveAttribute(
     'placeholder',
     'Not needed',
   );
