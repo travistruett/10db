@@ -109,6 +109,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     evalsKeys.all,
     folderKeys.all,
     chatWorkKeys.all,
+    // Whether a page can be shared follows the project's commands.
+    reviewLinkKeys.shares,
   ],
   // A watchpoint count that was being made landed, so the counts that showed `counting` are asked again.
   watchpoint_coverage: [watchpointKeys.allCoverage],

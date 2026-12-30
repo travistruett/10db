@@ -35,6 +35,7 @@ import {
   type OnboardingFailure,
   type OnboardingRunDto,
   type ProjectFileActions,
+  type ProjectFileSnapshot,
   type ProjectAppStatusDto,
   type ProjectId,
   type TaskId,
@@ -58,7 +59,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { githubRepoOf, PrState } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
-import { PROPOSAL_BRANCH, withDraftFile } from '../project-file';
+import { PROPOSAL_BRANCH, withDraftFile, type ProjectFileProof } from '../project-file';
 import {
   abandonDraftCommit,
   draftFileText,
@@ -160,6 +161,11 @@ export interface Onboarding extends OnboardingToolHost {
   keepJudgedHosts(projectId: ProjectId): OnboardingRunDto;
   /** The file the builder's commit proposes while the base has none; null when no commit is waiting on the base. */
   proposal(projectId: ProjectId): CommittedProposal | null;
+  /** What the run says of a file's commands: when it proved them, or that a copy of them is unsafe. */
+  fileProof(
+    projectId: ProjectId,
+    file: Pick<ProjectFileSnapshot, 'actions' | 'copy'>,
+  ): ProjectFileProof;
   /** The commit 10db landed in the folder for the builder's Commit; null when there is none. */
   landedCommit(projectId: ProjectId): string | null;
   /** Called by the 10db.json refresh: the base's file changed, or base moved over these paths. */
@@ -1414,6 +1420,27 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         onlyFile,
         usable: onlyFile || record.commit.kind === OnboardingCommitKind.Folder,
       };
+    },
+    fileProof(projectId, file) {
+      const record = readRecord(deps.state.db, projectId);
+      if (
+        record === null ||
+        !isDeepStrictEqual(file.actions, record.draft) ||
+        !isDeepStrictEqual(file.copy, record.profile)
+      )
+        return { kind: 'unknown' };
+      if (record.state === OnboardingState.Proved || record.state === OnboardingState.Committed)
+        return record.proof === null
+          ? { kind: 'unknown' }
+          : { kind: 'proved', at: record.proof.at };
+      // A start that failed says the app is broken, not that a copy of it harms anything.
+      const unsafe =
+        record.state === OnboardingState.Failed &&
+        record.failure !== null &&
+        record.failure.stopReason === undefined &&
+        (record.failure.step === OnboardingStep.Copy ||
+          record.failure.step === OnboardingStep.CleanUp);
+      return { kind: unsafe ? 'unsafe' : 'unknown' };
     },
     landedCommit(projectId) {
       const record = readRecord(deps.state.db, projectId);

@@ -1,6 +1,9 @@
 import {
   ConflictError,
+  copyStartCommand,
+  OnboardingCommitKind,
   OnboardingState,
+  OnboardingStep,
   OnboardingWhy,
   parseProjectFile,
   type ProjectFileActions,
@@ -13,6 +16,7 @@ import { FakeCamera } from '../../test/fake-camera';
 import { createFolderHold } from '../folder-hold';
 import { GhError, PrState } from '../github';
 import { silentLogger } from '../log';
+import { lastCommandRuns } from '../pictures';
 import { refreshProjectFile } from '../project-file';
 import { makeDraftCommit } from './branch';
 import { commitOnboarding, FOREIGN_BRANCH_SENTENCE, type CommitDeps } from './commit';
@@ -284,6 +288,71 @@ describe('Commit 10db.json through real git', () => {
       pending: null,
       closedSha: pushed,
     });
+    await onboarding.stop();
+  });
+
+  it('lets copies run a proved app that needs no clean-up, until a later proof finds one unsafe', async () => {
+    h = createDeliveryHarness({ delivery: 'pull_request' }, { trigger: false });
+    h.teammatePush('main', '10db.json', JSON.stringify({ actions: DRAFT }));
+    h.git$('fetch', 'origin');
+    const base = h.git$('rev-parse', 'refs/remotes/origin/main');
+    const onboarding = restarted();
+    const read = async () => {
+      await refreshProjectFile(
+        {
+          state: h.state,
+          git: h.git,
+          logger: silentLogger,
+          proof: (id, file) => onboarding.fileProof(id, file),
+        },
+        h.project.id,
+      );
+      return copyStartCommand(project());
+    };
+    expect(await read()).toBeNull();
+
+    const at = '2026-12-08T10:05:00.000Z';
+    const proof = {
+      at,
+      sha: base,
+      copyName: 'amber-fox',
+      route: '/',
+      elapsedMs: 9_000,
+      worked: {
+        app: '`make up`',
+        signIn: 'no sign-in needed',
+        copies: 'each copy has its own folder and port',
+        pages: '/ loaded',
+        cleanUp: 'nothing left after teardown',
+      },
+    };
+    const commit = {
+      kind: OnboardingCommitKind.PullRequest,
+      url: 'https://github.com/acme/widgets/pull/1',
+      sha: base,
+      at,
+      merged: true,
+    };
+    const { record } = await provedRun(base, { state: OnboardingState.Committed, commit, proof });
+    expect(await read()).toBe('make up');
+    expect(lastCommandRuns(h.state.db, project()).start).toMatchObject({ ok: true, at });
+
+    // The base moved, so it is proved again: the last proof stands while that runs, and while the app is only broken.
+    const again = (patch: Partial<OnboardingRecord>) => {
+      h.state.write((ctx) => {
+        writeRecord(ctx, { ...record, proof: null, ...patch });
+      });
+      return read();
+    };
+    expect(await again({ state: OnboardingState.Proving, draft: {} })).toBe('make up');
+    const failure = { sentence: 'It failed', tail: '', repairBlocked: null, blockedHosts: [] };
+    const failedAt = (step: OnboardingStep) =>
+      again({
+        state: OnboardingState.Failed,
+        failure: { ...failure, step, headline: null, decide: null },
+      });
+    expect(await failedAt(OnboardingStep.Start)).toBe('make up');
+    expect(await failedAt(OnboardingStep.CleanUp)).toBeNull();
     await onboarding.stop();
   });
 

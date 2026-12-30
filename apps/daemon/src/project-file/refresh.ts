@@ -20,6 +20,14 @@ import type { Logger } from '../log';
 /** How often every project's file is read again: a fetch moves origin's base branch and nothing says so. */
 const PROJECT_FILE_RECHECK_MS = 60_000;
 
+/** What a project's setup run says of the file's own commands. */
+export type ProjectFileProof =
+  | { readonly kind: 'proved'; readonly at: string }
+  /** A run found that a copy of these would touch the builder's own stack, or leaves something behind. */
+  | { readonly kind: 'unsafe' }
+  /** No run of these commands has ended, or it says nothing of either. */
+  | { readonly kind: 'unknown' };
+
 interface ProjectFileDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
   readonly git: Pick<
@@ -43,6 +51,11 @@ interface ProjectFileDeps {
     readonly onlyFile: boolean;
     readonly usable: boolean;
   } | null;
+  /** What the project's setup run says of the file being read; absent for a reader that does not know. */
+  readonly proof?: (
+    projectId: ProjectId,
+    file: Pick<ProjectFileSnapshot, 'actions' | 'copy'>,
+  ) => ProjectFileProof;
   /** Told what the base's own file and its paths did since the last read, so a committed setup is kept true. */
   readonly baseRead?: (
     projectId: ProjectId,
@@ -143,14 +156,24 @@ export async function refreshProjectFile(
           problem: stored.repoFile.problem,
           from: stored.repoFile.from,
           proposal: stored.repoFile.proposal,
+          provedAt: stored.repoFile.provedAt,
         }
       : null;
+  const read =
+    proposed !== null ? proposalSnapshot(proposed) : (kept ?? projectFileSnapshot(found));
+  const snapshot =
+    read === null
+      ? null
+      : {
+          ...read,
+          provedAt: provedAtOf(
+            read,
+            stored.repoFile ?? null,
+            deps.proof?.(projectId, read) ?? { kind: 'unknown' },
+          ),
+        };
   deps.state.write((ctx) => {
-    setProjectFile(
-      ctx,
-      projectId,
-      proposed !== null ? proposalSnapshot(proposed) : (kept ?? projectFileSnapshot(found)),
-    );
+    setProjectFile(ctx, projectId, snapshot);
   });
   const changed = !isDeepStrictEqual(
     getProject(deps.state.db, projectId).repoFile,
@@ -180,6 +203,30 @@ export async function refreshProjectFile(
   return found.kind === 'missing';
 }
 
+/**
+ * When the file's commands were last proved. The proof stands while the commands are the ones it ran, through the
+ * proofs that run again as the base moves, until one finds a copy of them unsafe.
+ */
+function provedAtOf(
+  read: ProjectFileSnapshot,
+  before: ProjectFileSnapshot | null,
+  proof: ProjectFileProof,
+): string | null {
+  if (read.problem !== null) return null;
+  switch (proof.kind) {
+    case 'proved':
+      return proof.at;
+    case 'unsafe':
+      return null;
+    case 'unknown':
+      return before !== null &&
+        isDeepStrictEqual(before.actions, read.actions) &&
+        isDeepStrictEqual(before.copy, read.copy)
+        ? before.provedAt
+        : null;
+  }
+}
+
 /** The file the builder's commit proposes, in the place of a base file that does not exist yet. */
 function proposalSnapshot(
   proposed: NonNullable<ReturnType<NonNullable<ProjectFileDeps['proposal']>>>,
@@ -191,6 +238,7 @@ function proposalSnapshot(
     problem: proposed.usable ? null : WAITS_FOR_MERGE,
     from: ProjectFileFrom.Proposed,
     proposal: { sha, url, onlyFile },
+    provedAt: null,
   };
 }
 

@@ -158,6 +158,17 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
       },
     }),
   ).toContain('make up');
+  // The proof is enough for copies to run the app: App Preview asks for nothing more and doesn't call it untried.
+  await page.goto('/settings/pages-and-pictures');
+  await expect(page.getByRole('switch', { name: 'Copies Run Their Own App' })).toBeChecked();
+  await expect(
+    page.getByText('On because setup started your app in a copy and nothing was left behind.'),
+  ).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Copy Teardown Command' })).toHaveAttribute(
+    'placeholder',
+    'Not needed',
+  );
+  await expect(page.getByText(/hasn't been tried yet/)).toHaveCount(0);
   await page.goto('/inbox');
   await expect(page.getByRole('button', { name: /e2e-first-run's app is set up/ })).toHaveCount(0);
 
