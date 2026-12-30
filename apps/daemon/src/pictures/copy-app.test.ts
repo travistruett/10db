@@ -179,30 +179,76 @@ describe('servesAlone', () => {
     row(24339, 24334, 24339, 'sh'),
     row(24340, 24334, 24340, 'node'),
   ];
+  const besideHelper = (helper: string) => ({ 24334: 'pnpm exec vite', 24339: helper });
+  // Each link's name and command line are as `ps` printed them over the real program, its folders cut short.
+  const link = (comm: string, args = comm) =>
+    [
+      `a server below ${args}`,
+      treeUnder(comm).filter(({ pid }) => pid !== 24339),
+      { 24334: args },
+    ] as const;
+  const PNPM_NEXT = '/app/node_modules/.bin/../.pnpm/next@16.5.3/node_modules/next/dist/bin/next';
 
-  // The setup of a pnpm project once waited out its whole start on a Vite that already answered.
+  // The setup of a pnpm project once waited out its whole start on a Vite that already answered, and a start script
+  // that seeds once its Vite answers was once taken for up before the seed.
   it.each([
-    ['a server beside the helper', treeUnder('pnpm'), HELPER, true],
-    ['a server beside its shorter wording', treeUnder('pnpm'), SHORTER_HELPER, true],
+    ['a server beside the helper', treeUnder('pnpm'), besideHelper(HELPER), true],
+    ['a server beside its shorter wording', treeUnder('pnpm'), besideHelper(SHORTER_HELPER), true],
+    [
+      'a server beside the helper of a pnpm that is a script',
+      treeUnder('node'),
+      { 24334: 'node /opt/pnpm/bin/pnpm.cjs exec vite', 24339: SHORTER_HELPER },
+      true,
+    ],
     [
       'a server beside the helper and other work',
       [...treeUnder('pnpm'), row(24341, 24334, 24341, 'node')],
-      HELPER,
+      besideHelper(HELPER),
       false,
     ],
     [
       'a helper it does not know',
       treeUnder('pnpm'),
-      HELPER.replace('kill -9', 'kill -KILL'),
+      besideHelper(HELPER.replace('kill -9', 'kill -KILL')),
       false,
     ],
-    ["a helper that is not pnpm's", treeUnder('node'), HELPER, false],
-  ])('judges %s', (_case, rows, beside, alone) => {
+    [
+      "a helper that is not pnpm's",
+      treeUnder('/bin/sh'),
+      { 24334: '/bin/sh -c vite', 24339: HELPER },
+      false,
+    ],
+    [...link('node', 'node scripts/dev.mjs'), false],
+    [...link('node', 'node dev.mjs /app/node_modules/.bin/next dev'), false],
+    [...link('node', 'node /app/scripts/next dev'), false],
+    [...link('bun', 'bun run dev.ts'), false],
+    [...link('bun', 'bun --watch scripts/dev'), false],
+    [...link('/bin/sh', '/bin/sh -c echo hi; vite'), true],
+    [...link('bash', 'bash ./dev.sh'), true],
+    [...link('/bin/zsh', '/bin/zsh ./dev.sh'), true],
+    [...link('/Library/Developer/CommandLineTools/usr/bin/make'), true],
+    [...link('node', 'node /opt/homebrew/bin/pnpm run dev'), true],
+    [...link('npm run dev'), true],
+    [...link('npm exec vite --port 57162'), true],
+    [...link('node', 'node /opt/homebrew/bin/yarn dev'), true],
+    [...link('node', 'node /opt/yarn/bin/yarn.js --cwd web exec vite'), true],
+    [...link('/opt/node', '/opt/node /app/.yarn/releases/yarn-4.19.0.cjs dev'), true],
+    [...link('bun', 'bun dev'), true],
+    [...link('bun', 'bun --bun run dev'), true],
+    [...link('bun', 'bun run --cwd web vite --port 57162'), true],
+    [...link('node', `node ${PNPM_NEXT} dev -p 57162`), true],
+    [...link('node', 'node /app/node_modules/.bin/next dev -p 57162'), true],
+    [...link('node', 'node /app/node_modules/@react-router/dev/bin.cjs dev'), true],
+    [...link('node', 'node /app/node_modules/.bin/react-router dev'), true],
+    [...link('node', 'node /app/node_modules/react-scripts/bin/react-scripts.js start'), true],
+    [...link('node', 'node /app/node_modules/.bin/react-scripts start'), true],
+  ])('judges %s', (_case, rows, args, alone) => {
     const listeners = [{ pid: 24340, port: PORT, host: '127.0.0.1', cwd: null, command: 'node' }];
     const commandLines = new Map([
-      [24339, beside],
+      [24333, "/bin/bash -c /bin/sh -c 'start'"],
       [24340, 'node vite.js'],
       [24341, 'node seed.js'],
+      ...Object.entries(args).map(([pid, line]) => [Number(pid), line] as const),
     ]);
     expect(servesAlone({ rows, commandLines, listeners, port: PORT, shells: [24333] })).toBe(alone);
   });
@@ -305,7 +351,7 @@ require('node:http')
 
   it('is not up on a backgrounded server until the work after it is done', async () => {
     const { result } = await start(
-      'node server.cjs >/dev/null 2>&1 &\nwhile [ ! -s server.pid ]; do sleep 0.05; done\nsleep 3\ntouch seeded',
+      'node server.cjs >/dev/null 2>&1 &\nwhile [ ! -s server.pid ]; do sleep 0.05; done\nsleep 2\ntouch seeded',
     );
     expect(result).toMatchObject({ ok: true });
     expect(existsSync(join(folder, 'seeded'))).toBe(true);

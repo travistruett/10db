@@ -15,7 +15,7 @@ import { copyAppPort, systemCommandLines, systemProcessTable } from '../sandbox'
 import type { RunningCommand } from '../verify';
 import { copyStackProblem } from './copy-stack-ready';
 import type { TaskCopy } from './copy-task';
-import { servesAlone, startedByPnpm } from './foreground-server';
+import { processesFrom, servesAlone } from './foreground-server';
 import type { SignInDeps, SignInProject } from './sign-in';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir } from './storage-state';
@@ -45,6 +45,12 @@ const COPY_APP_NAMED_ANSWER_MS = 30_000;
  */
 const SERVES_ALONE_LOOKS = 3;
 const SERVES_ALONE_EVERY_MS = 250;
+/**
+ * A look reads every process and socket of the Mac, and a command that is never alone is looked at until it runs out
+ * of time: past the first minute that something answers, the looks that found it busy are further apart.
+ */
+const SERVES_ALONE_OFTEN_MS = 60_000;
+const SERVES_ALONE_LATER_EVERY_MS = 5_000;
 
 /** How the builder's failure words name the command, by where it comes from. */
 const FROM_SETTINGS = 'The App Start Command, run in a copy,';
@@ -123,27 +129,33 @@ async function servesInForeground(
   { pid, inSandbox, over }: RunningCommand,
 ): Promise<boolean> {
   const port = appPortOf(url);
+  let firstLookAt: number | null = null;
   const alone = async (): Promise<boolean> => {
     if (!(await deps.answers(url))) return false;
+    firstLookAt ??= deps.now();
     try {
       const listeners = await deps.listeners();
       const rows = await systemProcessTable();
-      const commandLines = await systemCommandLines(startedByPnpm(rows));
       const shells = inSandbox
         ? rows.filter((row) => row.ppid === pid).map((row) => row.pid)
         : [pid];
+      const commandLines = await systemCommandLines([...processesFrom(rows, shells)]);
       return servesAlone({ rows, commandLines, listeners, port, shells });
     } catch {
       // A reading that failed shows nothing; the next look takes its own.
       return false;
     }
   };
+  const nextLookIn = (looks: number): number => {
+    if (looks > 0) return SERVES_ALONE_EVERY_MS;
+    return firstLookAt !== null && deps.now() - firstLookAt >= SERVES_ALONE_OFTEN_MS
+      ? SERVES_ALONE_LATER_EVERY_MS
+      : COPY_APP_PROBE_EVERY_MS;
+  };
   for (let looks = 0; !over.aborted;) {
     looks = (await alone()) ? looks + 1 : 0;
     if (looks === SERVES_ALONE_LOOKS) return true;
-    await delay(looks === 0 ? COPY_APP_PROBE_EVERY_MS : SERVES_ALONE_EVERY_MS, undefined, {
-      signal: over,
-    }).catch(() => undefined);
+    await delay(nextLookIn(looks), undefined, { signal: over }).catch(() => undefined);
   }
   return false;
 }

@@ -52,8 +52,9 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
   before its door opens and while it is open; every doubt is a no. The ledger samples once a second, so a start
   ends with one `look()`: a server its command left running, or still is, is in the ledger before anyone asks.
 - A start command may be the server itself and never return: `pictures/foreground-server.ts` says when it is up. One
-  that keeps anything else running beside the server (two servers, a watcher) is up only once it exits, so in the
-  foreground it runs out of time; one that puts them all in the background (`&`) exits and is up.
+  that keeps anything else running beside the server (two servers, a watcher), or starts it from a program that file
+  doesn't know (`node dev.mjs`, `cross-env`), is up only once it exits, so in the foreground it runs out of time; one
+  that puts them all in the background (`&`) exits and is up.
 - `left-server.ts` says when a listener on the app's port is one the start command left in a session of its own, which
   no sample ties to it. The runtime asks once the app is up and again as it ends, and only for a copy it cut: what it
   names joins the ledger, so a stop ends it and `holdsPort` and a lane's browser count it as the app. In a standing
