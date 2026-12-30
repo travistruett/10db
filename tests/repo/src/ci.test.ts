@@ -125,10 +125,11 @@ describe('CI workflow', () => {
       (name) => ![MAIN_RED_JOB, RERUN_DESKTOP_JOB, 'release-scope', ...REPORT_JOBS].includes(name),
     );
     expect([job?.needs].flat().sort()).toEqual(required.sort());
-    // A job no runner took reads as failed or as cancelled, and may make cancelled() true.
+    // A job no runner took is "cancelled" in the API but "abandoned" in needs, which GitHub doesn't document.
     expect(job?.if?.replace(/\s+/g, ' ')).toBe(
       "${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && " +
-        "(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}",
+        "(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || " +
+        "contains(needs.*.result, 'abandoned')) }}",
     );
     // A run can't rerun itself while this job is part of it, so another workflow does it.
     expect(job?.permissions).toEqual({ actions: 'write', checks: 'read' });
