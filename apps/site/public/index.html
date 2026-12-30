@@ -673,7 +673,7 @@
         background: var(--bg0);
         box-shadow: 0 0 0 1px var(--bg1);
       }
-      /* The two tabs that open: "api", and "billing" once "api" is open. */
+      /* The two tabs that open: "tayne", and "billing" once "tayne" is open. */
       .ttab:nth-child(-n + 2):not(.on) {
         cursor: pointer;
         transition:
@@ -718,7 +718,7 @@
         position: relative;
         padding: 28px clamp(18px, 3vw, 40px) 0;
       }
-      /* The "api" tab's clip takes the whole screen; the session keeps its place, so the page doesn't move. */
+      /* The "tayne" tab's clip takes the whole screen; the session keeps its place, so the page doesn't move. */
       .tbody iframe {
         position: absolute;
         inset: 0;
@@ -2242,7 +2242,7 @@
             </div>
             <div class="ttabs">
               <div class="ttab on"><span>billing</span></div>
-              <div class="ttab"><span>api</span><i class="run"></i></div>
+              <div class="ttab"><span>tayne</span><i class="run"></i></div>
               <div class="ttab"><span>site</span><i class="ask"></i></div>
               <div class="ttab"><span>onboarding</span><i class="ask"></i></div>
               <div class="ttab"><span>mobile</span><i class="run"></i></div>
@@ -3124,11 +3124,11 @@
           });
         }
 
-        // An easter egg: the terminal's "api" tab plays Adult Swim's own upload of the Celery Man sketch, and
+        // An easter egg: the terminal's "tayne" tab plays Adult Swim's own upload of the Celery Man sketch, and
         // "billing" goes back. The player loads on the click, so a visit without one never reaches YouTube.
         var tabs = document.querySelectorAll('.ttab'),
           billing = tabs[0],
-          api = tabs[1],
+          tayne = tabs[1],
           tabTitle = document.querySelector('.ttitle b'),
           session = tabTitle.textContent,
           clip = document.createElement('iframe'),
@@ -3140,17 +3140,17 @@
           CLIP +
           '?autoplay=1&mute=1&playsinline=1&cc_load_policy=1&rel=0&loop=1&playlist=' +
           CLIP;
-        api.addEventListener('click', function () {
+        tayne.addEventListener('click', function () {
           if (clip.isConnected) return;
           document.querySelector('.tbody').append(clip);
-          tabTitle.textContent = '✳ api (tayne)';
+          tabTitle.textContent = '✳ tayne (claude)';
           billing.classList.remove('on');
-          api.classList.add('on');
+          tayne.classList.add('on');
         });
         billing.addEventListener('click', function () {
           clip.remove();
           tabTitle.textContent = session;
-          api.classList.remove('on');
+          tayne.classList.remove('on');
           billing.classList.add('on');
         });
 

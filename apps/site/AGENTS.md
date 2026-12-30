@@ -23,7 +23,7 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its
   cookieless beacon script and the endpoint it reports to) and YouTube's player, which only the home page's
-  "api" terminal tab loads, on a click. Nothing else comes from off the site; a new outside origin needs a
+  "tayne" terminal tab loads, on a click. Nothing else comes from off the site; a new outside origin needs a
   line there.
 - **`/download`** is a redirect in `public/_redirects` to the latest GitHub release's `10db.dmg`, the one name
   every release uses (`.github/workflows/release.yml`). Every download button links to `/download`.
