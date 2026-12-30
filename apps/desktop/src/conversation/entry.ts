@@ -18,6 +18,8 @@ export type ConversationEntry =
       readonly sender?: MessageSender | undefined;
       /** Pictures or mention chips the screen draws under the text. */
       readonly extra: ReactNode | null;
+      /** What stands below the message's box: what an unread one waits for, or Send Now. */
+      readonly below?: ReactNode;
     }
   | {
       readonly kind: 'reply';
