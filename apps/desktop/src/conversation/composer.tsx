@@ -26,15 +26,19 @@ import {
   type HistoryWalk,
 } from './composer-history';
 import { ComposerInput, MAX_ROWS, type ComposerMentions } from './composer-mentions';
-import { useDictation, type Place } from './dictation';
-import { DictationBar, DictationNoticeLine } from './dictation-bar';
+import type { TidyAsk } from '../daemon/dictation-queries';
+import { useDictation, type LandWords, type Place } from './dictation';
+import { DictationBar, DictationNoticeLine, TidyStatus } from './dictation-bar';
 import { DictationButton } from './dictation-button';
 import type { ComposerPhase } from './composer-phase';
 import {
   afterFailedSend,
   afterSend,
+  aroundSpan,
   aroundWords,
+  caretAfterReplace,
   hasContent,
+  replaceSpan,
   withWords,
   type Draft,
   type DraftChange,
@@ -50,6 +54,7 @@ import { mentionText } from './mention-text';
 import { nameImage } from './dropped-files';
 import { pickerAccept, takesAsPicture, withPictures } from './pictures';
 import { SpokenMirror } from './spoken-mirror';
+import { useTidy, type Swap } from './tidy';
 
 // Sessions UI spec §7.9, §7.11: one frame holding the input and its bar, with the hint under it. Enter
 // sends and Shift+Enter is a new line, never while an IME composes and never while an `@` or `/` list
@@ -126,6 +131,8 @@ export interface ComposerProps {
   readonly modelControl?: ReactNode;
   /** What the conversation has used (the context ring), before the buttons at the right. */
   readonly reading?: ReactNode;
+  /** Asks the project's account to tidy dictated words; without a project there is none. */
+  readonly tidy?: TidyAsk | undefined;
   /** The screen's own items waiting to go, drawn above the input (a page's picks). */
   readonly pending?: ReactNode;
   /** At rest it is the input's one line: the bar and the hint under it are left out until it is used. */
@@ -149,12 +156,24 @@ function layerIsOpen(): boolean {
   );
 }
 
+/** The draft holding `text`, with the mentions worked out again. */
+function withText(now: Draft, text: string): Draft {
+  return { ...now, text, mentions: mentionText(text).mentions };
+}
+
 /** The draft with spoken words where they were spoken, or at its end once its text has changed. */
-function spoken(now: Draft, words: string, place: Place): { draft: Draft; caret: number | null } {
-  if (words.trim() === '') return { draft: now, caret: null };
+function spoken(now: Draft, words: string, place: Place) {
+  if (words.trim() === '') return { draft: now, start: null, caret: null };
   const next = withWords(now.text, words, place.text === now.text ? place.selection : null);
-  const { mentions } = mentionText(next.value);
-  return { draft: { ...now, text: next.value, mentions }, caret: next.caret };
+  return { draft: withText(now, next.value), start: next.start, caret: next.caret };
+}
+
+/** Keys that only move the caret or select. */
+function movesCaret(event: { key: string; metaKey: boolean }): boolean {
+  return (
+    /^(Arrow|Home$|End$|Page)/u.test(event.key) ||
+    (event.metaKey && event.key.toLowerCase() === 'a')
+  );
 }
 
 /** The draft as it goes: its text as the builder sees it, and the files its `@` mentions name. */
@@ -189,6 +208,7 @@ export function Composer({
   pending,
   quiet = false,
   history = [],
+  tidy,
 }: ComposerProps) {
   // A send and a Stop are on their way on their own: each clears only its own mark. The refs answer a
   // second press before the screen has drawn the first.
@@ -212,19 +232,23 @@ export function Composer({
   });
   // A walk through `history` and where the caret goes once its text is in the input.
   const walk = useRef<HistoryWalk | null>(null);
-  const caret = useRef<'start' | 'end' | number | null>(null);
+  const caret = useRef<'start' | 'end' | number | readonly [number, number] | null>(null);
   // Where the mirror was scrolled, for the input to show the same lines once the words are its own.
   const scrolled = useRef<number | null>(null);
+  const mirrorShown = useRef(false);
   const keepScroll = useCallback((top: number) => {
     scrolled.current = top;
   }, []);
   useLayoutEffect(() => {
     const input = field.current;
-    if (caret.current === null || input === null) return;
-    const spokenAt = typeof caret.current === 'number' ? scrolled.current : null;
-    const at =
-      caret.current === 'start' ? 0 : caret.current === 'end' ? input.value.length : caret.current;
-    input.setSelectionRange(at, at);
+    const to = caret.current;
+    if (to === null || input === null) return;
+    const spokenAt = typeof to === 'string' ? null : scrolled.current;
+    if (typeof to === 'object') input.setSelectionRange(to[0], to[1]);
+    else {
+      const at = to === 'start' ? 0 : to === 'end' ? input.value.length : to;
+      input.setSelectionRange(at, at);
+    }
     if (spokenAt !== null) input.scrollTo({ top: spokenAt });
     caret.current = null;
   });
@@ -237,11 +261,19 @@ export function Composer({
   const recall = (step: HistoryStep, place: 'start' | 'end'): void => {
     walk.current = step.walk;
     caret.current = place;
-    dictation.forget();
+    forgetDictation();
     onDraft((now) => ({ ...now, text: step.text, mentions: mentionText(step.text).mentions }));
   };
   const dictation = useDictation();
   const dictating = dictation.view.phase !== 'idle';
+  const tidying = useTidy(draft.text);
+  const waiting = tidying.state.phase === 'waiting' ? tidying.state : null;
+  const waits = waiting !== null;
+  // An edit, a send or a new recording: what was said about the last one, and its tidy-up, are over.
+  const forgetDictation = (): void => {
+    dictation.forget();
+    tidying.drop();
+  };
   // Once the helper listens the input takes no typing, and the words are drawn where they will land.
   const heard =
     dictation.view.phase === 'recording' || dictation.view.phase === 'finishing'
@@ -258,8 +290,39 @@ export function Composer({
     walk.current = null;
     if (at !== null) caret.current = at;
   };
-  // `onDraft` is the one of the conversation the words were spoken in.
-  const landWords = (words: string, place: Place, onScreen: boolean): void => {
+  // Words put in the draft on screen, and where they are in it for the tidy-up.
+  const landNow = (words: string, place: Place) => {
+    const before = current.current;
+    const next = spoken(before, words, place);
+    follow(next.caret);
+    onDraft(next.draft);
+    current.current = next.draft;
+    const span =
+      next.start === null
+        ? null
+        : { value: next.draft.text, start: next.start, words: words.trim() };
+    return { draft: next.draft, was: before.text, span };
+  };
+  // Puts the tidied words in the place of the heard ones, if they are still there.
+  const swap: Swap = (span, to) => {
+    const next = replaceSpan(span, to);
+    const input = field.current;
+    if (input !== null && input.value === mentionText(span.value).text) {
+      const move = (at: number): number => caretAfterReplace(span, to, at);
+      caret.current = [move(input.selectionStart ?? 0), move(input.selectionEnd ?? 0)];
+      // Under the mirror, the mirror's own scrolling is the one to keep.
+      if (!mirrorShown.current) scrolled.current = input.scrollTop;
+    }
+    onDraft((now) => (now.text === span.value ? withText(now, next.value) : now));
+    return next;
+  };
+  // `onDraft` and `tidy` are those of the conversation the words were spoken in.
+  const landWords: LandWords = (words, place, onScreen, final) => {
+    if (onScreen && final && tidy !== undefined) {
+      const { span, was } = landNow(words, place);
+      if (span !== null) tidying.start({ span, was, ask: tidy, swap });
+      return;
+    }
     onDraft((now) => {
       const next = spoken(now, words, place);
       if (onScreen) follow(next.caret);
@@ -269,6 +332,7 @@ export function Composer({
   const startDictating = (): void => {
     setFailure(null);
     scrolled.current = null;
+    tidying.drop();
     dictation.start({
       land: landWords,
       takePlace,
@@ -284,14 +348,20 @@ export function Composer({
     if (event.defaultPrevented || event.target === field.current) return;
     if (event.key === 'Escape' && !escapeHasOwner(event) && !layerIsOpen()) {
       event.preventDefault();
-      dictation.cancel();
-    } else if (event.key === 'Enter' && !event.shiftKey && event.target === document.body) {
+      if (dictating) dictation.cancel();
+      else tidying.drop();
+    } else if (
+      dictating &&
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      event.target === document.body
+    ) {
       event.preventDefault();
       dictation.done();
     }
   });
   useEffect(() => {
-    if (!dictating) return;
+    if (!dictating && !waits) return;
     const onKeyDown = (event: KeyboardEvent): void => {
       onDictationKey(event);
     };
@@ -299,7 +369,7 @@ export function Composer({
     return () => {
       window.removeEventListener('keydown', onKeyDown, { capture: true });
     };
-  }, [dictating]);
+  }, [dictating, waits]);
   // The screen's uploads still on their way.
   const uploading = useRef<Promise<unknown> | null>(null);
 
@@ -376,7 +446,7 @@ export function Composer({
     if (listFirst) field.current?.blur();
   };
   const startSend = (action: () => Promise<void> | void, sent: Draft | null): void => {
-    dictation.forget();
+    forgetDictation();
     sendingNow.current = true;
     setSending(true);
     void run(action, sent, () => {
@@ -385,7 +455,7 @@ export function Composer({
     });
   };
   const startRedo = (action: () => Promise<void> | void): void => {
-    dictation.forget();
+    forgetDictation();
     stoppingNow.current = 'redo';
     setStopping('redo');
     void run(action, draft, () => {
@@ -418,14 +488,41 @@ export function Composer({
   });
   const sendWhenDone = (nested: boolean): void => {
     dictation.done((words, place) => {
-      const next = spoken(current.current, words, place);
-      follow(next.caret);
-      onDraft(next.draft);
-      latestSend.current(nested, next.draft);
+      const { draft: landed, was, span } = landNow(words, place);
+      if (span === null || tidy === undefined) {
+        latestSend.current(nested, landed);
+        return;
+      }
+      tidying.start({
+        span,
+        was,
+        ask: tidy,
+        swap,
+        send: (after) => {
+          latestSend.current(nested, withText(current.current, after.value));
+        },
+      });
     });
   };
 
-  const controlsHidden = quiet && !dictating && dictation.notice === null;
+  const { notice } = dictation;
+  const controlsHidden = quiet && !dictating && notice === null && tidying.state.phase === 'idle';
+
+  // What is drawn in the input's place: words being spoken, or landed ones being tidied.
+  const mirrored =
+    heard !== null
+      ? aroundWords(
+          draft.text,
+          heard.words,
+          heard.place.text === draft.text ? heard.place.selection : null,
+        )
+      : waiting?.italics === true && waiting.span.value === draft.text
+        ? aroundSpan(waiting.span)
+        : null;
+  const mirroring = mirrored !== null;
+  useEffect(() => {
+    mirrorShown.current = mirroring;
+  }, [mirroring]);
 
   const rows = quiet || listFirst ? 1 : 2;
 
@@ -454,30 +551,29 @@ export function Composer({
         ) : null}
         {pending}
         <Box pos="relative">
-          {heard === null ? null : (
+          {mirrored === null ? null : (
             <SpokenMirror
-              {...aroundWords(
-                draft.text,
-                heard.words,
-                heard.place.text === draft.text ? heard.place.selection : null,
-              )}
+              {...mirrored}
               size={listFirst ? 'md' : 'sm'}
               minRows={rows}
               maxRows={MAX_ROWS}
               onScrolled={keepScroll}
             />
           )}
-          {/* The input stays where it is, focused and unseen, over the mirror. */}
+          {/* The input stays where it is, focused and unseen, over the mirror. While the words are
+              tidied a press or a scroll reaches it, which brings it back. */}
           <Box
+            onMouseDown={tidying.look}
+            onWheel={tidying.look}
             style={
-              heard === null
+              mirrored === null
                 ? undefined
                 : {
                     position: 'absolute',
                     inset: 0,
                     overflow: 'hidden',
                     opacity: 0,
-                    pointerEvents: 'none',
+                    pointerEvents: heard === null ? 'auto' : 'none',
                   }
             }
           >
@@ -485,7 +581,7 @@ export function Composer({
               value={draft.text}
               onValue={(text) => {
                 walk.current = null;
-                dictation.forget();
+                forgetDictation();
                 onDraft((now) => ({ ...now, text, mentions: mentionText(text).mentions }));
               }}
               mentions={mentions}
@@ -499,6 +595,7 @@ export function Composer({
               inputRef={field}
               onKeyDown={(event) => {
                 if (isComposing(event)) return;
+                if (movesCaret(event)) tidying.look();
                 if (
                   event.key === 'Tab' &&
                   event.shiftKey &&
@@ -550,6 +647,12 @@ export function Composer({
                     return;
                   }
                 }
+                if (waits && plain && event.key === 'Escape' && !suggestionsOpen(input)) {
+                  // It must not also stop the turn.
+                  event.preventDefault();
+                  tidying.drop();
+                  return;
+                }
                 const nests = onSendNested !== undefined && isNestedSendKey(event);
                 if (!nests && !isSendKey(event)) return;
                 // On the phone Return is a new line, as in its other chat apps, and Send is the button.
@@ -578,11 +681,12 @@ export function Composer({
             ))}
           </Group>
         )}
-        {dictation.notice === null ? null : (
+        {notice === null ? null : (
           <DictationNoticeLine
-            notice={dictation.notice}
+            notice={notice}
             onPutBack={() => {
               scrolled.current = null;
+              tidying.drop();
               dictation.putBack(landWords, takePlace());
             }}
           />
@@ -632,6 +736,7 @@ export function Composer({
                   {failure ?? error}
                 </Text>
               )}
+              <TidyStatus state={tidying.state} />
               {reading}
               {/* The turn's Stop looks like the recording's, so only one of them shows. */}
               {phase.stop === null || dictating ? null : (
@@ -676,7 +781,7 @@ export function Composer({
                     }
                     size="lg"
                     {...(listFirst ? { radius: 'xl' } : {})}
-                    loading={sending}
+                    loading={sending || waiting?.sends === true}
                     disabled={
                       locked ||
                       disabledReason !== null ||

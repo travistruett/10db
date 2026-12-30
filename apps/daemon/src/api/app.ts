@@ -16,6 +16,7 @@ import {
   DecisionEdit,
   DecisionId,
   DecisionWrite,
+  DictationTidyInput,
   TagRecords,
   TagSuggestionAsk,
   RepoPathsQuery,
@@ -1228,6 +1229,18 @@ export function createApp(deps: ApiDeps) {
           await deps.services.knowledgeApplying(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .post(
+      '/projects/:projectId/dictation/tidy',
+      validator('json', (value): DictationTidyInput => DictationTidyInput.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.tidyDictation(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
             c.req.raw.signal,
           ),
         ),

@@ -1,9 +1,11 @@
 import {
   Group,
   SegmentedControl,
+  Switch,
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core';
+import { useTidyUp } from '../../conversation/tidy-switch';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const SCHEMES = [
@@ -11,10 +13,11 @@ const SCHEMES = [
   { value: 'light', label: 'Light' },
 ] as const;
 
-/** The app's theme, dark by default; the window's own chrome follows it. */
+/** What this window keeps for itself: its theme, dark by default, and the tidy-up of dictation. */
 export function AppearanceSection() {
   const { setColorScheme } = useMantineColorScheme();
   const scheme = useComputedColorScheme('dark');
+  const tidy = useTidyUp();
   return (
     <SettingsCard>
       <SettingRow label="Theme" description="The window's title bar follows it too.">
@@ -24,6 +27,20 @@ export function AppearanceSection() {
             value={scheme}
             data={[...SCHEMES]}
             onChange={setColorScheme}
+          />
+        </Group>
+      </SettingRow>
+      <SettingRow
+        label="Tidy Up Dictation"
+        description="Your project's account fixes misheard names and punctuation."
+      >
+        <Group justify="flex-end">
+          <Switch
+            aria-label="Tidy Up Dictation"
+            checked={tidy.on}
+            onChange={(event) => {
+              tidy.set(event.currentTarget.checked);
+            }}
           />
         </Group>
       </SettingRow>

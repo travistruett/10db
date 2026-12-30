@@ -829,6 +829,7 @@ import { createPageDescriber } from './page-description-launch';
 import { createSessionJudge } from './judge-session';
 import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
 import { createAreaNamer } from './area-namer';
+import { createDictationTidy } from '../dictation';
 import { createTagSuggester } from '../tag-suggestions';
 import { systemListeners } from './listening-ports';
 import { loopbackProbe } from './loopback-probe';
@@ -5032,6 +5033,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         removeTaskLink({ state }, taskId, id);
       },
     },
+    tidyDictation: createDictationTidy({
+      db: state.db,
+      git,
+      clock,
+      question: (projectId) => prepareProjectQuestion(projectQuestions, projectId),
+      log: logger.child({ component: 'dictation' }),
+    }),
     knowledge: createKnowledgeServices({
       state,
       searchAvailable: knowledgeIndex.failed.length === 0,

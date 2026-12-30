@@ -27,6 +27,7 @@ import {
   type DraftChange,
 } from '../../conversation/drafts';
 import { ModelMenu } from '../../conversation/model-menu';
+import { useDictationTidy } from '../../daemon/dictation-queries';
 import { useChat, useChatModels, useCreateChat, useShowPlan } from '../../daemon/chat-queries';
 import { useUploadChatFile } from '../../daemon/shape-queries';
 import { dropNotes } from './plan/drop-notes';
@@ -95,6 +96,7 @@ export function FreshTab({
   const narrow = width > 0 && width < NARROW_PX;
   const [draft, setDraft] = useSessionDraft(draftKey.fresh(tab.id));
   const models = useChatModels(tab.projectId);
+  const tidy = useDictationTidy(tab.projectId);
   const parent = useChat(tab.parent?.chatId ?? null).data;
   // A nested tab opens on its parent's model, which the account may no longer offer.
   const offered = models.data?.offered.some((m) => m.model === tab.model) === true;
@@ -255,6 +257,7 @@ export function FreshTab({
 
   const composer = (
     <Composer
+      tidy={tidy}
       draft={draft}
       onDraft={changeDraft}
       capabilities={{ images: PICTURE_FORMATS }}

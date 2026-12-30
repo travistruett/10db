@@ -208,6 +208,7 @@ import {
   reconcileRefusedPairs,
 } from '../accounts';
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
+import type { DictationTidy } from '../dictation';
 import type { Clock } from '../clock';
 import { accountAgent } from './account-agent';
 import { refuseAgentStart } from './agent-start';
@@ -587,6 +588,7 @@ export function createServices(deps: {
   /** Importing a planning effort into a Plan. */
   readonly planRecord: PlanRecordServices;
   readonly knowledge: KnowledgeApiServices;
+  readonly tidyDictation: DictationTidy;
   readonly thread: TaskThread;
   /** A task's attached files: kept by their hash and checked for secrets. */
   readonly attachments: Pick<
@@ -1922,6 +1924,7 @@ export function createServices(deps: {
     ...deps.chat,
     ...deps.planRecord,
     ...deps.knowledge,
+    tidyDictation: deps.tidyDictation,
     ...deps.thread,
     ...deps.attachments,
     taskLinearPosts: (taskId) => {

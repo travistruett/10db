@@ -67,7 +67,7 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 `src/<module>/` directories are flat; each exports its public surface from `index.ts`, and other
 modules import only that (the lint config enforces it). Dependencies point one way:
 
-`slow-work`, `json-or-null`, `kill-group`, `map-at-most`, `abort-race`, `mac-open`, `clock`, `log`, `sync-schedule`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
+`slow-work`, `json-or-null`, `kill-group`, `map-at-most`, `abort-race`, `mac-open`, `clock`, `log`, `sync-schedule`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value`, `dictation` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
 `delivery`, `stakeholders`, `accounts` → `conversation` → `attachments` → `pass` → `pictures` → `mcp` → `screens` → `thread`, `shape` → `chat` → `runner` → `watcher`, `scheduler`, `recovery`, `backups`, `benchmarks`, `self-update` → `daemon` (composition root) → `main.ts`.
 `api` depends only on `@10db/contracts` and its own `ApiServices` interface; the composition root
 implements it and hands it to `createApp` in `ApiDeps`.
@@ -89,6 +89,7 @@ This file keeps what crosses modules.
 - `conversation/`: what every conversation shares, and the explore engine that runs Plan's sessions (`src/conversation/AGENTS.md`)
 - `daemon/`: the composition root: start-up, wiring and the services behind the API (`src/daemon/AGENTS.md`)
 - `delivery/`: batches: cutting, joining, gates, landing and pull requests (`src/delivery/AGENTS.md`)
+- `dictation/`: dictated text spelled with the project's words, then tidied by its account
 - `environment/`: the login environment, account secrets and pinned installs (`src/environment/AGENTS.md`)
 - `folders/`: gate detection, folder inspection and the routes read from code (`src/folders/AGENTS.md`)
 - `git/`: the only module that runs `git`: plumbing, pins, worktrees and pushes (`src/git/AGENTS.md`)

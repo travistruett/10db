@@ -191,7 +191,7 @@ function mcpDoing(server: string, tool: string): string {
  * The words, the state's own ellipsis drawn as three dots that light in turn. Only the state's: what
  * follows its first " · " (the clock, a tool's words) is drawn as it is.
  */
-function LineWords({ words }: { readonly words: string }): ReactNode {
+export function LineWords({ words }: { readonly words: string }): ReactNode {
   const cut = words.indexOf(' · ');
   const state = cut === -1 ? words : words.slice(0, cut);
   if (!state.endsWith('…')) return words;

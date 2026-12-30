@@ -1,5 +1,6 @@
 import {
   AreaProposalInput,
+  DictationTidyInput,
   FolderInspectInput,
   FrictionLogDto,
   NotesFolderDto,
@@ -87,6 +88,12 @@ export const PROJECTS_ACTIONS = {
     name: 'projects.get-icon',
     says: "Get a project's icon, as a picture",
     who: Who.Agent,
+  },
+  'POST /projects/:projectId/dictation/tidy': {
+    name: 'projects.tidy-dictation',
+    says: "Spell dictated text as a project does, and have the project's account tidy it",
+    who: Who.Window,
+    body: { kind: 'json', schema: DictationTidyInput },
   },
   'GET /projects/:projectId/branches': {
     name: 'projects.list-branches',
