@@ -683,6 +683,8 @@ export const ProjectInput = z
      * `10db-pictures/<pass>` branch of origin. Off by default: a picture can show the app's own data.
      */
     prPictures: z.boolean().default(false),
+    /** New tasks ask the builder to check them once they land, unless a task says otherwise. */
+    builderChecks: z.boolean().default(false),
     /** The account that pays; absent means the default account. */
     accountId: AccountId.optional(),
     /**
@@ -897,6 +899,7 @@ export const ProjectDto = z.object({
   landingBranch: z.string().nullable(),
   prTitlePrefix: z.string().nullable(),
   prPictures: z.boolean(),
+  builderChecks: z.boolean(),
   allowedCommands: z.array(z.string()),
   sandboxLoopback: z.boolean(),
   sandboxDocker: z.boolean(),
@@ -1026,6 +1029,8 @@ export const ProjectPatch = z
     landingBranch: BranchName.nullable(),
     prTitlePrefix: PrTitlePrefix.nullable(),
     prPictures: z.boolean(),
+    /** The default for new tasks; it moves no existing task. */
+    builderChecks: z.boolean(),
     /** Replaces the project's areas; one that a running task holds can't be removed or renamed. */
     areas: z.array(AreaDef.extend({ globs: z.array(PathPattern).min(1) })).min(1),
     /** Replaces the project's hazards, commands included. */
@@ -1158,6 +1163,8 @@ export const TaskInput = z.object({
   landing: TaskLanding.optional(),
   /** Where the task works; absent takes the project's default. A copy needs pull request delivery. */
   workspaceMode: z.enum(WorkspaceMode).optional(),
+  /** The builder checks the task once it lands; absent takes the project's default. Nothing waits on it. */
+  builderChecks: z.boolean().optional(),
   /** The tracker issue the task was made from; one issue is one task in a project. */
   external: ExternalLink.optional(),
 });
@@ -1317,6 +1324,8 @@ export const TaskDto = z.object({
   kinds: z.array(TaskKind),
   /** The builder's effort for every step of the task; null is no pin. */
   effortPin: z.enum(Effort).nullable(),
+  /** The builder asked to check the task: its criteria go on the QA checklist once it lands. */
+  builderChecks: z.boolean(),
   landing: TaskLanding,
   /**
    * Where the task runs when it is next started: the project's checkout (`shared`, "Your folder")
@@ -1375,6 +1384,8 @@ export const TaskPatchFields = z.object({
   areas: z.array(Name).min(1),
   /** Replaces what the task waits on, the project's own tasks only; only while its run is not active. */
   dependsOn: z.array(TaskId),
+  /** Can change after the task landed: its criteria then go on the QA checklist, or come off it unticked. */
+  builderChecks: z.boolean(),
 });
 
 /**

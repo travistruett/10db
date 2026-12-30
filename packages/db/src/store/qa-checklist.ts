@@ -8,16 +8,26 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
 /** The longest step the list keeps, as `QaChecklistItemDto.step` allows. */
 const STEP_MAX = 2000;
 
+/** A step for the builder, with why it is theirs. */
+export interface QaChecklistStep {
+  readonly step: string;
+  readonly note: string;
+}
+
+/** A step as the list stores it. */
+const stored = (step: string): string => step.trim().slice(0, STEP_MAX);
+
 /**
  * Adds the steps not already on the list for this run; returns how many it added. Steps are trimmed, empty ones
- * dropped and long ones cut to fit. Appends no event: the caller emits in its own write.
+ * dropped and long ones cut to fit. A step already there with no note takes this one's. Appends no event: the
+ * caller emits in its own write.
  */
 export function addQaChecklistSteps(
   ctx: WriteContext,
@@ -26,30 +36,72 @@ export function addQaChecklistSteps(
     readonly goalId: GoalId | null;
     readonly taskId: TaskId;
     readonly workstreamId: WorkstreamId;
-    readonly steps: readonly string[];
+    readonly steps: readonly QaChecklistStep[];
   },
 ): number {
-  const steps = input.steps.map((s) => s.trim().slice(0, STEP_MAX)).filter((s) => s.length > 0);
-  if (steps.length === 0) return 0;
-  const result = ctx.tx
-    .insert(schema.qaChecklistItems)
-    .values(
-      steps.map((step) => ({
+  let added = 0;
+  for (const { step: text, note } of input.steps) {
+    const step = stored(text);
+    if (step === '') continue;
+    added += ctx.tx
+      .insert(schema.qaChecklistItems)
+      .values({
         id: mintId('QaChecklistItem'),
         projectId: input.projectId,
         goalId: input.goalId,
         taskId: input.taskId,
         workstreamId: input.workstreamId,
         step,
+        note,
         createdAt: ctx.now,
         doneAt: null,
-      })),
-    )
-    .onConflictDoNothing({
-      target: [schema.qaChecklistItems.workstreamId, schema.qaChecklistItems.step],
+      })
+      .onConflictDoNothing({
+        target: [schema.qaChecklistItems.workstreamId, schema.qaChecklistItems.step],
+      })
+      .run().changes;
+    ctx.tx
+      .update(schema.qaChecklistItems)
+      .set({ note })
+      .where(and(stepsIn(input.workstreamId, [step]), isNull(schema.qaChecklistItems.note)))
+      .run();
+  }
+  return added;
+}
+
+const stepsIn = (workstreamId: WorkstreamId, steps: readonly string[]): SQL | undefined =>
+  and(
+    eq(schema.qaChecklistItems.workstreamId, workstreamId),
+    inArray(schema.qaChecklistItems.step, steps.map(stored)),
+  );
+
+/** The run's steps on the list, ticked or not. */
+export function qaChecklistStepsOf(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+): { readonly step: string; readonly note: string | null; readonly doneAt: string | null }[] {
+  return db
+    .select({
+      step: schema.qaChecklistItems.step,
+      note: schema.qaChecklistItems.note,
+      doneAt: schema.qaChecklistItems.doneAt,
     })
+    .from(schema.qaChecklistItems)
+    .where(eq(schema.qaChecklistItems.workstreamId, workstreamId))
+    .all();
+}
+
+/** Takes the run's `steps` that nobody ticked off the list, for ones no longer asked for. */
+export function dropOpenQaChecklistSteps(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+  steps: readonly string[],
+): void {
+  if (steps.length === 0) return;
+  ctx.tx
+    .delete(schema.qaChecklistItems)
+    .where(and(stepsIn(workstreamId, steps), isNull(schema.qaChecklistItems.doneAt)))
     .run();
-  return result.changes;
 }
 
 function selectItems(db: DbReader, where: SQL | undefined): QaChecklistItemDto[] {
@@ -59,6 +111,7 @@ function selectItems(db: DbReader, where: SQL | undefined): QaChecklistItemDto[]
       taskId: schema.qaChecklistItems.taskId,
       taskTitle: schema.tasks.title,
       step: schema.qaChecklistItems.step,
+      note: schema.qaChecklistItems.note,
       doneAt: schema.qaChecklistItems.doneAt,
     })
     .from(schema.qaChecklistItems)

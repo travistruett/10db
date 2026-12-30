@@ -8,7 +8,11 @@ import {
   LEFT_OUT_NOTICE_KEY,
   mintId,
   OWNED_MEASURE_NOTE,
+  StepRole,
+  StepStatus,
+  ToolAccess,
   WorkstreamState,
+  WorkstreamStep,
   type AcceptanceCriterionResult,
   type AcceptanceDetail,
   type BatchId,
@@ -30,8 +34,10 @@ import {
   listEvidence,
   listInbox,
   listQaChecklist,
+  patchTask,
   patchWorkstream,
   seedProject,
+  setQaChecklistItemDone,
   setWorkstreamNotice,
   transitionBatch,
   transitionWorkstream,
@@ -43,6 +49,7 @@ import {
   landedRunsDueHourly,
   openChecksOf,
   recentlyLandedRuns,
+  settleBuilderChecks,
   settleFixTaskSource,
   settleLandedRuns,
 } from './landed';
@@ -191,7 +198,36 @@ function landTimed(taskId: TaskId, criterion: string, withCheck = true): Workstr
   return run;
 }
 
+/** Leaves `words` as the run's build report, as its agent's final message would. */
+function report(run: WorkstreamId, words: string): void {
+  const step = WorkstreamStep.parse({
+    role: StepRole.Implement,
+    personaId: null,
+    personaName: 'Implementer',
+    tools: ToolAccess.Edit,
+    profileId: null,
+    model: 'claude-sonnet-5-5',
+    effort: 'medium',
+    need: 0,
+    reason: '',
+    overBudget: false,
+    pinned: false,
+    status: StepStatus.Done,
+    attempts: 0,
+    startedAt: null,
+    sessionFloor: 0,
+    result: null,
+    report: { summary: words, sessionId: mintId('Session'), at: new Date().toISOString() },
+  });
+  state.write((ctx) => {
+    patchWorkstream(ctx, run, null, { steps: [step] });
+  });
+}
+
 const cards = () => listInbox(state.db, {});
+/** The project's checklist, each step with why it is the builder's. */
+const checklist = (projectId: ProjectId) =>
+  listQaChecklist(state.db, { projectId, goalId: null }).map((s) => [s.step, s.note]);
 /** The checks the task's drawer says are not met, in order. */
 const openLines = (id: TaskId) => openChecksOf(state.db, id).map((c) => c.criterion);
 
@@ -328,19 +364,99 @@ describe('the sweep of changes that landed', () => {
     expect(cards()).toEqual([]);
   });
 
-  it('ends the chain when a fix task ran and changed nothing: no further round, a checklist step', () => {
+  it('asks one more agent to check what a fix found nothing to change in, then lists it once with why', () => {
     const project = seedProject(base);
+    const chainOf = (id: TaskId) => followUpChainOf(state.db, id);
+    const at = (id: TaskId, index: number): TaskId => {
+      const found = chainOf(id)[index];
+      if (found === undefined) throw new Error(`no task at ${String(index)} of the chain`);
+      return found;
+    };
     const task = seedTask(project.id, 'Answer 404', [LANE]);
-    expect(sweep(landRun(task.id, LANE))).toEqual({ steps: 0, followUps: 1 });
-    const fixId = followUpChainOf(state.db, task.id)[1];
-    if (fixId === undefined) throw new Error('no fix task');
-    const empty = landRun(fixId, LANE, [], false, null, []);
-    expect(sweep(empty)).toEqual({ steps: 1, followUps: 0 });
-    expect(followUpChainOf(state.db, task.id)).toHaveLength(2);
+    const first = landRun(task.id, LANE);
+    expect(sweep(first)).toEqual({ steps: 0, followUps: 1 });
+    const fix = landRun(at(task.id, 1), LANE, [], false, null, []);
+    expect(sweep(fix)).toEqual({ steps: 0, followUps: 1 });
+    expect(getTask(state.db, at(task.id, 2)).description).toContain('this is a check, not a build');
+    expect(sweep(first, fix)).toEqual({ steps: 0, followUps: 0 });
+
+    // The check could not show it either: one step, on the task the builder knows, with the agent's own reason.
+    const check = landRun(at(task.id, 2), LANE, [], false, null, []);
+    report(check, `Checklist: ${LANE} :: The sandbox has no database; open /api/things/none`);
+    expect(sweep(check)).toEqual({ steps: 1, followUps: 0 });
+    expect(sweep(first, fix, check)).toEqual({ steps: 0, followUps: 0 });
+    expect(chainOf(task.id)).toHaveLength(3);
+    expect(checklist(project.id)).toEqual([
+      [`Couldn't prove: ${LANE}`, 'The sandbox has no database; open /api/things/none'],
+    ]);
     expect(cards()).toEqual([]);
-    expect(
-      listQaChecklist(state.db, { projectId: project.id, goalId: null }).map((s) => s.step),
-    ).toEqual([`Couldn't prove: ${LANE}`]);
+
+    // A check that saw it hold settles it: nothing on the list, and nothing left open on the task.
+    const other = seedTask(project.id, 'Answer 404 again', [LANE]);
+    sweep(landRun(other.id, LANE));
+    sweep(landRun(at(other.id, 1), LANE, [], false, null, []));
+    expect(openLines(other.id)).toEqual([LANE]);
+    const seen = landRun(at(other.id, 2), LANE, [], false, null, []);
+    report(seen, `Checked: ${LANE} :: Asked for an unknown id and got a 404`);
+    expect(sweep(seen)).toEqual({ steps: 0, followUps: 0 });
+    expect(checklist(project.id)).toHaveLength(1);
+    expect(openLines(other.id)).toEqual([]);
+  });
+
+  it('gives the builder only what no agent checked, and always what needs them', () => {
+    const BY_HAND = 'By hand, the pill shows on the empty page';
+    const AS_ADMIN = 'Signed in as an admin, the menu has Export';
+    const PAID = 'By hand, a paid run finishes';
+    const project = seedProject(base);
+    const task = seedTask(project.id, 'Show the pill', [BY_HAND, AS_ADMIN, HANDS, PAID]);
+    const run = landRun(task.id, BY_HAND, [AS_ADMIN]);
+    report(
+      run,
+      [
+        `Checked: ${BY_HAND} :: Opened the empty page and saw the pill`,
+        `Checklist: ${AS_ADMIN} :: The test user is no admin; sign in as one and open the menu`,
+        `Checked: ${HANDS} :: Read the code`,
+        `Checked: ${PAID} :: Read the code`,
+      ].join('\n'),
+    );
+    expect(sweep(run)).toEqual({ steps: 3, followUps: 0 });
+    expect(checklist(project.id).map(([, note]) => note)).toEqual([
+      'The test user is no admin; sign in as one and open the menu',
+      'Needs a real device.',
+      'A live or paid run is yours to start.',
+    ]);
+    expect(openLines(task.id)).toEqual([AS_ADMIN, HANDS, PAID]);
+  });
+
+  it('lists what the builder asked to check, whenever they ask, and takes back only what is unticked', () => {
+    const project = seedProject(base);
+    const met = (criterion: string): AcceptanceCriterionResult => ({
+      criterion,
+      verdict: AcceptanceVerdict.Met,
+      note: 'met',
+    });
+    const OTHER = 'The list has a heading';
+    const task = seedTask(project.id, 'Answer 404', [LANE, OTHER]);
+    const ask = (builderChecks: boolean): void => {
+      base.write((ctx) => patchTask(ctx, task.id, { builderChecks }));
+      settleBuilderChecks({ state, log: { warn: noop } }, task.id);
+    };
+    ask(true);
+    expect(checklist(project.id)).toEqual([]);
+    const run = landRun(task.id, LANE, [], false, null, undefined, [met(LANE), met(OTHER)]);
+    report(run, `Checked: ${LANE} :: Got a 404`);
+    expect(sweep(run)).toEqual({ steps: 2, followUps: 0 });
+    expect(checklist(project.id)).toEqual([
+      [LANE, 'You asked to check this. An agent saw: Got a 404'],
+      [OTHER, 'You asked to check this.'],
+    ]);
+    const [first] = listQaChecklist(state.db, { projectId: project.id, goalId: null });
+    if (first === undefined) throw new Error('no step');
+    base.write((ctx) => setQaChecklistItemDone(ctx, first.id, true));
+    ask(false);
+    expect(checklist(project.id)).toHaveLength(1);
+    ask(true);
+    expect(checklist(project.id)).toHaveLength(2);
   });
 
   it('reads an owned measurement at landing: over its bound writes one row, no fix task and no card', () => {

@@ -613,6 +613,10 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(activity.getByText('Built', { exact: true }).first()).toBeVisible();
   await expect(activity.getByText('Started', { exact: true })).toBeVisible();
   await taskDrawer.getByRole('tab', { name: 'Brief' }).click();
+  // The builder asks to check it themselves, after it landed: its other criterion joins their QA checklist now.
+  const haveMeCheck = taskDrawer.getByRole('switch', { name: 'Have Me Check This' });
+  await haveMeCheck.click();
+  await expect(haveMeCheck).toBeChecked();
 
   // The task is linked to a Linear issue, so the reporter writes to it. Its updates are due 30 s after the
   // events, on the daemon's real clock; the Linear row lists them and settles with none left waiting.
@@ -628,13 +632,16 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   // The criterion only the builder can try (a device) is a step on the project's QA checklist, added when the
   // change landed. The builder ticks it when they like; it stays ticked, under Done, after a reload.
   const factoryProject = await openProject(page);
-  await factoryProject.getByRole('button', { name: /^QA checklist.*1 open/ }).click();
+  await factoryProject.getByRole('button', { name: /^QA checklist.*2 open/ }).click();
   const deviceStep = factoryProject.getByRole('checkbox', { name: DEVICE_STEP });
   await expect(deviceStep).not.toBeChecked();
+  // Each step says why it is the builder's.
+  await expect(factoryProject.getByText('Needs a real device.', { exact: true })).toBeVisible();
+  await expect(factoryProject.getByText('You asked to check this.', { exact: true })).toBeVisible();
   // The ticked step stays where it was, ticked; the Done fold takes it when the list is next opened. The box is
   // controlled and shows its tick a moment after the click, which `check()` would read as no change.
   await deviceStep.click();
-  await expect(factoryProject.getByRole('button', { name: /^QA checklist.*0 open/ })).toBeVisible();
+  await expect(factoryProject.getByRole('button', { name: /^QA checklist.*1 open/ })).toBeVisible();
   await expect(deviceStep).toBeChecked();
 });
 
@@ -646,7 +653,7 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   await selectProject(page, projectId);
   await page.goto('/board');
   const reloadedProject = await openProject(page);
-  await reloadedProject.getByRole('button', { name: /^QA checklist.*0 open/ }).click();
+  await reloadedProject.getByRole('button', { name: /^QA checklist.*1 open/ }).click();
   await reloadedProject.getByRole('button', { name: 'Done (1)' }).click();
   await expect(reloadedProject.getByRole('checkbox', { name: DEVICE_STEP })).toBeChecked();
 

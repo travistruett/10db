@@ -141,6 +141,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     kindsOff: [],
     sizedByRules: true,
     effortPin: null,
+    builderChecks: false,
     modelSetting: null,
   };
   if (row.settled === true)

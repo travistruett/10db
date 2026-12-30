@@ -4,6 +4,8 @@ type ValueOf<T> = T[keyof T];
 
 export const CriterionVerifier = {
   Judge: 'judge',
+  /** An agent of the run tries it; the builder gets it only when none could. */
+  Agent: 'agent',
   PullRequestChecks: 'pull_request_checks',
   TenDbMeasures: 'ten_db_measures',
   Builder: 'builder',

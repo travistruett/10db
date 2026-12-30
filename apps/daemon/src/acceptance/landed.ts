@@ -2,6 +2,7 @@ import {
   AcceptanceVerdict,
   asksForMeasurement,
   BatchState,
+  criterionClassByTable,
   LEFT_OUT_NOTICE_KEY,
   CANNOT_TIME_PREFIX,
   BuilderOwns,
@@ -21,11 +22,14 @@ import {
   WorkstreamFailure,
   WorkstreamState,
   type OpenCheckDto,
+  type TaskDto,
   type TaskId,
   type WorkstreamId,
+  type WorkstreamStep,
 } from '@10db/contracts';
 import {
   addQaChecklistSteps,
+  dropOpenQaChecklistSteps,
   fixRoundOf,
   getBatch,
   getTask,
@@ -43,15 +47,19 @@ import {
   listWorkstreamIdsInBatches,
   listWorkstreamIdsTouchedSince,
   newestEvidenceOfKind,
+  qaChecklistStepsOf,
   setUnprovenFollowUp,
   sourceRunOfFixTask,
   unprovenFollowUpOf,
   type DbReader,
+  type QaChecklistStep,
+  type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
 import { isStopDue } from '../team';
+import { agentCheckOf } from './agent-check';
 import { acceptedCriteria } from './card';
-import { tryItStep } from './hands';
+import { onlyBuilderBecause, tryItStep } from './hands';
 import { placeCriterion } from './place';
 import { ownedScopeOf } from './owned-scope';
 
@@ -76,10 +84,15 @@ export interface LandedDeps {
 const tryItFoldKey = (id: WorkstreamId): string => `try-it:${id}`;
 
 // A fix the builder asks for after the last round has no total to be counted against.
-const attemptNote = (attempt: number): string => {
-  const of = attempt > MAX_FIX_ROUNDS ? '' : ` of ${String(MAX_FIX_ROUNDS)}`;
-  return `Attempt ${String(attempt)}${of}: 10db couldn't prove these after the last attempt landed.`;
-};
+const attemptOf = (attempt: number): string =>
+  `Attempt ${String(attempt)}${attempt > MAX_FIX_ROUNDS ? '' : ` of ${String(MAX_FIX_ROUNDS)}`}`;
+
+const attemptNote = (attempt: number): string =>
+  `${attemptOf(attempt)}: 10db couldn't prove these after the last attempt landed.`;
+
+/** What the last agent to try is told, where the one before it found nothing to change. */
+const checkNote = (attempt: number): string =>
+  `${attemptOf(attempt)}: the last attempt found nothing to change, so this is a check, not a build. Try each criterion in the running app or by running the code, and say what you saw in a \`Checked:\` line. Change code only where a criterion turns out not to hold: a run with no commits is a good result here, for the reviewer too.`;
 
 /**
  * Whether the run's change is out: a run delivered in place is out once it is Done; any other is out once its
@@ -158,15 +171,46 @@ function placedResults(db: DbReader, workstreamId: WorkstreamId): Placed[] {
     }));
 }
 
-/** The checklist step for a criterion that is the builder's to prove, or one whose proof lives outside the checkout. */
-function checklistStepOf({ result, cls }: Placed): string | null {
+const NO_AGENT_CHECKED = 'No agent said it checked this.';
+
+/**
+ * The checklist step for a criterion to be tried, not read off the change, with why it is the builder's: what only they
+ * have, or what an agent said it could not do. Null for any other criterion, and for one an agent checked itself.
+ */
+function handsStepOf(criterion: string, steps: readonly WorkstreamStep[]): QaChecklistStep | null {
+  const step = tryItStep(criterion);
+  if (step === null) return null;
+  const needs = onlyBuilderBecause(criterion);
+  const said = agentCheckOf(steps, criterion);
+  if (needs === null && said?.checked === true) return null;
+  const left = said === null || said.checked ? null : said.words;
+  return { step, note: [needs, left].filter((p) => p !== null).join(' ') || NO_AGENT_CHECKED };
+}
+
+/**
+ * The checklist step for an open result no change can settle: one classed the builder's by a table that no longer
+ * names it, or one whose proof lives outside the checkout. A criterion the table does name is `handsStepOf`'s.
+ */
+function placedStepOf(
+  { result, cls }: Placed,
+  steps: readonly WorkstreamStep[],
+): QaChecklistStep | null {
+  const { criterion, drafted } = result;
   switch (cls) {
     case CriterionClass.Builder:
-      return tryItStep(result.criterion) ?? `By hand: ${result.criterion}`;
+      return tryItStep(criterion) === null
+        ? { step: `By hand: ${criterion}`, note: NO_AGENT_CHECKED }
+        : null;
     case CriterionClass.Outside:
-      return result.drafted === undefined
-        ? `Outside this repository: ${result.criterion}`
-        : `${result.drafted} (${result.criterion})`;
+      return agentCheckOf(steps, criterion)?.checked === true
+        ? null
+        : {
+            step:
+              drafted === undefined
+                ? `Outside this repository: ${criterion}`
+                : `${drafted} (${criterion})`,
+            note: 'Its proof is outside this repository.',
+          };
     case CriterionClass.Code:
     case CriterionClass.Void:
       return null;
@@ -186,16 +230,17 @@ function changedNothing(db: DbReader, workstreamId: WorkstreamId): boolean {
   return last !== undefined && last.commitShas.length === 0;
 }
 
-/** Whether the fix task's run is over and made no change: the chain ends there. */
-function fixEndedWithNoChange(db: DbReader, fixTaskId: TaskId): boolean {
-  const run = latestWorkstreamOf(db, fixTaskId);
-  if (run === undefined) return false;
+/** The fix task's run when it is over and made no change; null while it runs, or when it changed something. */
+function endedWithNoChange(db: DbReader, fixTaskId: TaskId): WorkstreamRow | null {
+  const latest = latestWorkstreamOf(db, fixTaskId);
+  if (latest === undefined) return null;
+  const run = getWorkstreamRow(db, latest.id);
   const over =
     run.state === WorkstreamState.Done ||
     (run.state === WorkstreamState.Failed &&
       run.failureKind === WorkstreamFailure.NothingBuilt &&
       !isStopDue(db, run.id));
-  return over && changedNothing(db, run.id);
+  return over && changedNothing(db, run.id) ? run : null;
 }
 
 /**
@@ -264,6 +309,150 @@ interface Settled {
 
 const NOTHING: Settled = { steps: 0, followUps: 0 };
 
+/** The steps a run's landing leaves the builder, by the criterion each is for. */
+function landedStepsOf(
+  db: DbReader,
+  row: WorkstreamRow,
+  task: TaskDto,
+  placed: readonly Placed[],
+): Map<string, QaChecklistStep> {
+  const scope = ownedScopeOf(db, row.projectId);
+  const steps = new Map<string, QaChecklistStep>();
+  for (const criterion of task.acceptanceCriteria) {
+    const step = handsStepOf(criterion, row.steps);
+    if (step !== null) steps.set(criterion, step);
+  }
+  for (const open of placed) {
+    const { criterion } = open.result;
+    const step = placedStepOf(open, row.steps);
+    if (step !== null) steps.set(criterion, step);
+    // A measurement the lane did not record is the builder's to take: a step, not a round.
+    else if (
+      open.cls === CriterionClass.Code &&
+      ownedMeasureOf(criterion, scope) === null &&
+      asksForMeasurement(criterion)
+    )
+      steps.set(criterion, {
+        step: `Take the measurement yourself: ${criterion}`,
+        note: 'No agent recorded the numbers.',
+      });
+  }
+  return steps;
+}
+
+/**
+ * The steps the builder's own ask adds (`builderChecks`): each criterion with no step already, in its own words, or
+ * the whole task where it names none. A criterion about later runs, checks or a process has nothing to try.
+ */
+function askedStepsOf(
+  row: WorkstreamRow,
+  task: TaskDto,
+  landed: ReadonlyMap<string, QaChecklistStep>,
+): QaChecklistStep[] {
+  const asked = 'You asked to check this.';
+  if (task.acceptanceCriteria.length === 0) return [{ step: `Try it: ${task.title}`, note: asked }];
+  return task.acceptanceCriteria
+    .filter(
+      (c) =>
+        !landed.has(c) &&
+        deferredProof(c) === null &&
+        criterionClassByTable(c) !== CriterionClass.Void,
+    )
+    .map((c) => {
+      const said = agentCheckOf(row.steps, c);
+      return {
+        step: c,
+        note: said?.checked === true ? `${asked} An agent saw: ${said.words}` : asked,
+      };
+    });
+}
+
+const couldNotProve = (criterion: string): string => `Couldn't prove: ${criterion}`;
+
+function addSteps(
+  ctx: WriteContext,
+  row: WorkstreamRow,
+  task: TaskDto,
+  steps: readonly QaChecklistStep[],
+): number {
+  return addQaChecklistSteps(ctx, {
+    projectId: row.projectId,
+    goalId: task.goalId ?? null,
+    taskId: task.id,
+    workstreamId: row.id,
+    steps,
+  });
+}
+
+/** Files the next task of the chain for `criteria`, to finish what `run` left unproven. */
+function fileFix(
+  ctx: WriteContext,
+  run: WorkstreamRow,
+  criteria: readonly string[],
+  round: number,
+  note: string,
+): void {
+  const fix = insertAcceptanceFollowUp(ctx, run.taskId, { criteria, note });
+  setUnprovenFollowUp(ctx, { taskId: fix.id, sourceWorkstreamId: run.id, round });
+}
+
+/**
+ * Settles what `source` left unproven once the fix filed for it ended with no change. One more agent is asked to check
+ * it, while the chain has a round left; what that one can't show either goes on the checklist, on the source's task. A
+ * fix still under way, cancelled, gone or that changed something settles nothing here.
+ */
+function settleEndedFix(
+  ctx: WriteContext,
+  source: WorkstreamRow,
+  task: TaskDto,
+  results: readonly AcceptanceCriterionResult[],
+): Settled {
+  const tried: WorkstreamRow[] = [];
+  let follow = unprovenFollowUpOf(ctx.tx, source.id);
+  while (follow !== null) {
+    if (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled)
+      return NOTHING;
+    const run = endedWithNoChange(ctx.tx, follow.taskId);
+    if (run === null) return NOTHING;
+    tried.push(run);
+    follow = unprovenFollowUpOf(ctx.tx, run.id);
+  }
+  const last = tried.at(-1);
+  if (last === undefined) return NOTHING;
+  const proved = provedByFix(ctx.tx, source.id);
+  // One already on the list, from this run or the fix's own, was settled there: no agent is sent after it.
+  const listed = new Set(
+    [source, ...tried].flatMap((run) => qaChecklistStepsOf(ctx.tx, run.id).map((s) => s.step)),
+  );
+  const left = results
+    .map((r) => r.criterion)
+    .filter((c) => !proved.has(c) && !listed.has(couldNotProve(c)));
+  if (left.length === 0) return NOTHING;
+  const round = fixRoundOf(ctx.tx, last.taskId);
+  if (round < MAX_FIX_ROUNDS) {
+    fileFix(ctx, last, left, round + 1, checkNote(round + 1));
+    return { steps: 0, followUps: 1 };
+  }
+  return {
+    ...NOTHING,
+    steps: addSteps(
+      ctx,
+      source,
+      task,
+      left.map((c) => {
+        const said = agentCheckOf(last.steps, c);
+        return {
+          step: couldNotProve(c),
+          note:
+            said === null || said.checked
+              ? `Agents tried ${String(tried.length + 1)} times and couldn't show it.`
+              : said.words,
+        };
+      }),
+    ),
+  };
+}
+
 function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   if (!runLanded(ctx.tx, workstreamId) || handledByOldCards(ctx.tx, workstreamId)) return NOTHING;
   const row = getWorkstreamRow(ctx.tx, workstreamId);
@@ -272,73 +461,51 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   const landing = landingOf(ctx.tx, workstreamId);
   if (landing !== null) readAtLanding(ctx, workstreamId, landing);
 
-  const handledByTryItCard = hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId));
-  const addSteps = (texts: readonly string[]): number =>
-    handledByTryItCard
-      ? 0
-      : addQaChecklistSteps(ctx, {
-          projectId: row.projectId,
-          goalId: task.goalId ?? null,
-          taskId: task.id,
-          workstreamId,
-          steps: texts,
-        });
   const placed = placedResults(ctx.tx, workstreamId);
-  // The builder's and the outside-the-checkout criteria are checklist steps, never a task.
-  const steps = addSteps([
-    ...task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
-    ...placed.flatMap((p) => checklistStepOf(p) ?? []),
-  ]);
-
-  const scope = ownedScopeOf(ctx.tx, row.projectId);
-  const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
-  const code = placed.filter((p) => p.cls === CriterionClass.Code).map((p) => p.result);
-  // A measurement the lane did not record is the builder's to take: a step, not a round. One 10db times itself, over
-  // its bound or not timed, is on the task (`openChecksOf`): no session can prove what only the landing shows.
-  const measuredByHand = code.filter((r) => !owned(r.criterion) && asksForMeasurement(r.criterion));
-  const measuredSteps =
-    measuredByHand.length === 0
+  const landed = landedStepsOf(ctx.tx, row, task, placed);
+  const steps =
+    (hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId))
       ? 0
-      : addSteps(measuredByHand.map((r) => `Take the measurement yourself: ${r.criterion}`));
-  const results = code.filter((r) => !owned(r.criterion) && !asksForMeasurement(r.criterion));
-  const withSteps = steps + measuredSteps;
-  if (results.length === 0) return { ...NOTHING, steps: withSteps };
+      : addSteps(ctx, row, task, [...landed.values()])) +
+    (task.builderChecks ? addSteps(ctx, row, task, askedStepsOf(row, task, landed)) : 0);
 
-  const checklistTheRest = (): number =>
-    addSteps(results.map((r) => `Couldn't prove: ${r.criterion}`));
-  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
-  if (follow !== null) {
-    // A fix that made no change ends the chain: what it was filed for goes to the checklist. One that was cancelled
-    // is settled by that, and one that is gone has no one to ask: the checks stay on the task.
-    const ended =
-      follow.taskId !== null &&
-      getTask(ctx.tx, follow.taskId).status !== TaskStatus.Cancelled &&
-      fixEndedWithNoChange(ctx.tx, follow.taskId);
-    return { ...NOTHING, steps: withSteps + (ended ? checklistTheRest() : 0) };
+  // A fix run that changed nothing proved nothing new: the run it was filed for says what comes next.
+  const source = sourceRunOfFixTask(ctx.tx, task.id);
+  if (source !== null && changedNothing(ctx.tx, workstreamId)) {
+    const settled = settleRun(ctx, source);
+    return { ...settled, steps: steps + settled.steps };
   }
 
-  // A fix run that changed nothing ends its chain here, in the run's own sweep.
-  if (sourceRunOfFixTask(ctx.tx, task.id) !== null && changedNothing(ctx.tx, workstreamId))
-    return { ...NOTHING, steps: withSteps + checklistTheRest() };
+  // A measurement 10db times itself, over its bound or not timed, is on the task (`openChecksOf`): no session can prove
+  // what only the landing shows.
+  const scope = ownedScopeOf(ctx.tx, row.projectId);
+  const results = placed
+    .filter((p) => p.cls === CriterionClass.Code)
+    .map((p) => p.result)
+    .filter((r) => ownedMeasureOf(r.criterion, scope) === null && !asksForMeasurement(r.criterion));
+  if (results.length === 0) return { ...NOTHING, steps };
+
+  if (unprovenFollowUpOf(ctx.tx, workstreamId) !== null) {
+    const settled = settleEndedFix(ctx, row, task, results);
+    return { ...settled, steps: steps + settled.steps };
+  }
 
   const round = fixRoundOf(ctx.tx, task.id);
   // The rounds are spent: the checks stay on the task, and nothing is asked.
-  if (round >= MAX_FIX_ROUNDS) return { ...NOTHING, steps: withSteps };
-  const fix = insertAcceptanceFollowUp(ctx, task.id, {
-    criteria: results.map((r) => r.criterion),
-    note: attemptNote(round + 1),
-  });
-  setUnprovenFollowUp(ctx, {
-    taskId: fix.id,
-    sourceWorkstreamId: workstreamId,
-    round: round + 1,
-  });
-  return { steps: withSteps, followUps: 1 };
+  if (round >= MAX_FIX_ROUNDS) return { ...NOTHING, steps };
+  fileFix(
+    ctx,
+    row,
+    results.map((r) => r.criterion),
+    round + 1,
+    attemptNote(round + 1),
+  );
+  return { steps, followUps: 1 };
 }
 
 /**
- * Looks at each run whose change has landed: puts the steps only the builder can try on the QA checklist, files one
- * fix task for the checks a session could still prove (two at most per chain). It asks the builder nothing: once
+ * Looks at each run whose change has landed: puts what no agent could check, and what the builder asked to, on the QA
+ * checklist, and files one fix task for the checks a session could still prove (two at most per chain). It asks the builder nothing: once
  * those are spent, or the fix was cancelled, the checks stay on the task (`openChecksOf`). Each run is one write that
  * reads what the last sweep wrote, so a repeat or a restart does nothing twice. A run it cannot read is logged and
  * left; the rest go on.
@@ -368,6 +535,33 @@ export function settleLandedRuns(
 export function settleFixTaskSource(deps: LandedDeps, taskId: TaskId): Settled {
   const source = sourceRunOfFixTask(deps.state.db, taskId);
   return source === null ? NOTHING : settleLandedRuns(deps, [source]);
+}
+
+/**
+ * Puts the checks the builder asked for on the list when they ask after the task landed, and takes the unticked ones
+ * off when they stop asking. Before it lands there is nothing to try: the landing's own sweep adds them.
+ */
+export function settleBuilderChecks(deps: LandedDeps, taskId: TaskId): void {
+  const run = latestWorkstreamOf(deps.state.db, taskId);
+  if (run === undefined || !runLanded(deps.state.db, run.id)) return;
+  const { builderChecks } = getTask(deps.state.db, taskId);
+  if (!builderChecks && qaChecklistStepsOf(deps.state.db, run.id).length === 0) return;
+  deps.state.write((ctx) => {
+    const row = getWorkstreamRow(ctx.tx, run.id);
+    const task = getTask(ctx.tx, taskId);
+    const asked = askedStepsOf(
+      row,
+      task,
+      landedStepsOf(ctx.tx, row, task, placedResults(ctx.tx, row.id)),
+    );
+    if (task.builderChecks) addSteps(ctx, row, task, asked);
+    else
+      dropOpenQaChecklistSteps(
+        ctx,
+        row.id,
+        asked.map((s) => s.step),
+      );
+  });
 }
 
 /**
@@ -406,11 +600,23 @@ export function landedRunsDueHourly(
   return landed.filter((id) => due.has(id));
 }
 
-/** The criteria the run's fix task, or one filed after it, landed and proved, or the builder accepted there. */
+/**
+ * The criteria the run's fix task, or one filed after it, landed and proved, or the builder accepted there, and those
+ * an agent of a fix that needed no change says it checked.
+ */
 function provedByFix(db: DbReader, workstreamId: WorkstreamId): ReadonlySet<string> {
   const fixTaskId = unprovenFollowUpOf(db, workstreamId)?.taskId ?? null;
-  const run = fixTaskId === null ? undefined : latestWorkstreamOf(db, fixTaskId);
-  if (run === undefined || !runLanded(db, run.id)) return new Set();
+  if (fixTaskId === null) return new Set();
+  const run = latestWorkstreamOf(db, fixTaskId);
+  if (run === undefined) return new Set();
+  const unchanged = endedWithNoChange(db, fixTaskId);
+  const checked =
+    unchanged === null
+      ? []
+      : getTask(db, fixTaskId).acceptanceCriteria.filter(
+          (c) => agentCheckOf(unchanged.steps, c)?.checked === true,
+        );
+  if (!runLanded(db, run.id)) return new Set([...checked, ...provedByFix(db, run.id)]);
   const { results, reviewFollows } = openResults(db, run.id);
   const proved = results
     .filter(
@@ -419,22 +625,43 @@ function provedByFix(db: DbReader, workstreamId: WorkstreamId): ReadonlySet<stri
         (r.verdict === AcceptanceVerdict.Unclear && reviewFollows),
     )
     .map((r) => r.criterion);
-  return new Set([...proved, ...acceptedCriteria(db, run.id), ...provedByFix(db, run.id)]);
+  return new Set([
+    ...checked,
+    ...proved,
+    ...acceptedCriteria(db, run.id),
+    ...provedByFix(db, run.id),
+  ]);
 }
 
 /**
  * The checks the task's merged change left open, each with what its last read found: not met, unclear with no Review to
- * read it, or not timed at landing. A check a later fix task proved is left out, as is one the task no longer names.
+ * read it, not timed at landing, or a step the builder has yet to tick, since no agent checked it. A check a later fix
+ * task proved is left out, as is one the task no longer names.
  * Empty until the change is out. The task's drawer shows these; no card does.
  */
 export function openChecksOf(db: DbReader, taskId: TaskId): OpenCheckDto[] {
   const run = latestWorkstreamOf(db, taskId);
   if (run === undefined || !runLanded(db, run.id)) return [];
+  const unticked = new Map(
+    qaChecklistStepsOf(db, run.id).flatMap((s) => (s.doneAt === null ? [[s.step, s.note]] : [])),
+  );
   const open = [
     ...placedResults(db, run.id)
-      .filter((p) => p.cls !== CriterionClass.Void)
+      .filter((p) => p.cls !== CriterionClass.Void && tryItStep(p.result.criterion) === null)
       .map((p) => p.result),
     ...untimedAtLanding(db, run.id),
+    ...getTask(db, taskId).acceptanceCriteria.flatMap((criterion) => {
+      const step = tryItStep(criterion);
+      return step === null || !unticked.has(step)
+        ? []
+        : [
+            {
+              criterion,
+              verdict: AcceptanceVerdict.Unclear,
+              note: `It is on your QA checklist. ${unticked.get(step) ?? ''}`.trim(),
+            },
+          ];
+    }),
   ];
   if (open.length === 0) return [];
   const proved = provedByFix(db, run.id);

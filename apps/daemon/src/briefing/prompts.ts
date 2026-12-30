@@ -1420,16 +1420,18 @@ function measurementSection(
 }
 
 /**
- * What a build or QA step is told to write for an acceptance criterion that only the builder (by hand, a browser or
- * machine it lacks, a live or paid run) or an outside source (a spec, plan or note beyond the checkout) can prove:
- * one line `checklistTextOf` reads, which becomes the builder's QA checklist step. Nothing for a task with no criteria.
+ * What a build or QA step is told to write for an acceptance criterion the change alone can't show: it tries it, and
+ * one line says what it saw (`checkedTextOf`) or why it could not (`checklistTextOf`), which puts it on the builder's
+ * QA checklist. Nothing for a task with no criteria.
  */
 function checklistSection(role: StepRole, criteria: readonly string[]): string[] {
   if ((role !== StepRole.Implement && role !== StepRole.Qa) || criteria.length === 0) return [];
   return [
     '',
-    "A criterion only the builder can prove (by hand, in a browser or on a machine you lack, a live or paid run) or whose proof lives outside this checkout (a spec, plan or note) cannot be met by a change: do not try to. For each, write one line in your final message, which becomes a step on the builder's checklist:",
-    '`Checklist: <the criterion, word for word> :: <one sentence on how the builder checks it>`',
+    `Agents check first, and the builder gets only what you can't. A criterion that asks for a hand check, a browser or someone signed in is yours to try: use the running app where you can reach one, as a test user, with made-up data. For each one you tried and saw hold, write one line in ${role === StepRole.Qa ? "complete_step's summary" : 'your final message'}:`,
+    '`Checked: <the criterion, word for word> :: <what you did and what you saw>`',
+    "Write it only for all of what the criterion asks, and never for what you only read in the code. Some are the builder's whatever you try: a real device, their own account, a live or paid run, a published release. So is one you could not try, and one whose proof lives outside this checkout (a spec, plan or note). No change meets those, so don't make one. For each, write this line instead, which goes on the builder's checklist:",
+    '`Checklist: <the criterion, word for word> :: <why you could not check it, and how the builder does>`',
   ];
 }
 

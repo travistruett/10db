@@ -12,6 +12,7 @@ export {
   openChecksOf,
   recentlyLandedRuns,
   runLanded,
+  settleBuilderChecks,
   settleFixTaskSource,
   settleLandedRuns,
 } from './landed';

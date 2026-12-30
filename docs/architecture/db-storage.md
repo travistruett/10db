@@ -336,7 +336,9 @@ these stores. Add a line here when a migration adds or changes a store.
     the steps, drops empty ones, cuts each to 2000 characters and skips one the run already listed, answering how
     many it added; `listQaChecklist` reads a goal's list, or the project's steps outside any goal, open first and
     then oldest first, with the task's title; `setQaChecklistItemDone` ticks a step (keeping when it was first
-    ticked) or opens it again, and throws `NotFoundError` for an unknown id.
+    ticked) or opens it again, and throws `NotFoundError` for an unknown id. Migration 0197 adds its `note` (why the
+    step is the builder's; null on an older one, which a later sweep fills), and `builder_checks` on `projects` (what a
+    new task takes) and `tasks`. `dropOpenQaChecklistSteps` deletes a run's unticked steps.
   - `unproven_follow_ups` holds the fix task a run's unproven criteria were filed as and its `round`, keyed by the
     source run, which cascades. The fix task is SET NULL, so a deleted fix task leaves a row that says the run's
     fix is gone. `store/unproven-follow-ups.ts`: `setUnprovenFollowUp` inserts or replaces the task and round,

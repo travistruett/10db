@@ -7,6 +7,8 @@ export const QaChecklistItemDto = z.strictObject({
   taskId: TaskId,
   taskTitle: z.string(),
   step: z.string().min(1).max(2000),
+  /** Why the step is the builder's and, where an agent said, how to check it; null on a step stored without one. */
+  note: z.string().nullable(),
   /** When the builder ticked it; null while it is open. */
   doneAt: z.iso.datetime().nullable(),
 });

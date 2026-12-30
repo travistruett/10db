@@ -34,6 +34,7 @@ export const PROJECT_SETTING_LABELS: Readonly<Record<ProjectSetting, string>> = 
   landingBranch: 'New Tasks Land In',
   prTitlePrefix: 'Pull Request Title',
   prPictures: 'Pictures in Pull Requests',
+  builderChecks: 'Have Me Check Every Task',
   areas: 'Areas',
   hazards: 'Hazards',
   accountId: 'Account',

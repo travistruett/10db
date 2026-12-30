@@ -17,8 +17,8 @@ function drawerSearch(item: QaChecklistItemDto) {
 }
 
 /**
- * The steps only the builder can try, each as a checkbox with the task it came from. Ticking one is the
- * builder's own mark: nothing waits on it. A step ticked here stays in its place, ticked, until the list is next
+ * What no agent could check, and what the builder asked to, each as a checkbox with why it is theirs and the task it
+ * came from. Ticking one is the builder's own mark: nothing waits on it. A step ticked here stays in its place, ticked, until the list is next
  * opened; the ones done before sit behind a fold. Nothing is drawn while there are none.
  */
 export function QaChecklist({ projectId, goalId }: QaChecklistProps) {
@@ -45,6 +45,11 @@ export function QaChecklist({ projectId, goalId }: QaChecklistProps) {
           tick.mutate({ id: item.id, done: event.currentTarget.checked });
         }}
       />
+      {item.note === null ? null : (
+        <Text size="xs" c="dimmed" pl={28} style={{ overflowWrap: 'anywhere' }}>
+          {item.note}
+        </Text>
+      )}
       <Text size="xs" c="dimmed" pl={28} lineClamp={1}>
         <Anchor
           renderRoot={(props) => <Link {...props} to="." search={drawerSearch(item)} />}
@@ -59,7 +64,7 @@ export function QaChecklist({ projectId, goalId }: QaChecklistProps) {
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
-        For you to try, not for agents. Nothing waits on a tick.
+        What agents couldn't check, and what you asked to. Nothing waits on a tick.
       </Text>
       {tick.isError ? (
         <Alert color="red" title="Couldn't save that">

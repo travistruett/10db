@@ -557,6 +557,7 @@ export function taskDto(over: Readonly<Record<string, unknown>>): TaskDto {
     sizedByRules: true,
     kinds: [],
     effortPin: null,
+    builderChecks: false,
     effectiveRigor: 'standard',
     createdAt: now,
     updatedAt: now,
