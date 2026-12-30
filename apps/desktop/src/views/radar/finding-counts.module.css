@@ -1,0 +1,36 @@
+/* The same three columns on every row and in the headings above them, so the numbers line up down the list. */
+.counts {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  align-items: center;
+  justify-items: center;
+}
+
+.heading {
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+}
+
+.count {
+  font-size: var(--mantine-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--mantine-color-text);
+}
+
+.count[data-verdict='act'] {
+  color: var(--mantine-primary-color-filled);
+  font-weight: 600;
+}
+
+.count[data-zero] {
+  color: var(--mantine-color-dimmed);
+  font-weight: 400;
+  opacity: 0.5;
+}
+
+/* A narrow list, by its own width. */
+@container (max-width: 560px) {
+  .counts {
+    grid-template-columns: repeat(3, 48px);
+  }
+}

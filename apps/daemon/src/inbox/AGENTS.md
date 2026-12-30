@@ -99,7 +99,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   calls it, so 10db's own cards never answer themselves. A doubt asks: do not loosen the key, the risky ground (a
   risk kind on the task, or what implies one among its areas and its run's active claims) or the word list
   without a new decision. The card it writes is decided by a rule in `detail` too, and carries
-  `detail.answeredFrom`, which the human-touch counts and the Linear reporter read.
+  `detail.answeredFrom`, which Factory's Metrics (it leaves the card out) and the Linear reporter read.
 - `read-request.ts` (`createReadRequest`, behind the MCP tool `request_read`) is how a session asks to read a folder
   outside its copy without a Read tool (`decisions/2026-11-30-a-session-asks-to-read-a-folder-through-request-read.md`).
   It refuses protected, secret and other-copy paths with no card, and otherwise raises the Claude Read card's twin,

@@ -1,7 +1,5 @@
 import { z } from 'zod';
 import { CriterionClass } from './criterion-class';
-import { TaskId } from './ids';
-import { RIGOR_FIGURES_PERIODS } from './rigor-figures';
 
 /** What the acceptance check read of one criterion. `unread` is a call that gave no answer. */
 export const AcceptanceVerdict = {
@@ -83,36 +81,6 @@ export const AcceptanceChecking = z.discriminatedUnion('on', [
   z.object({ on: z.literal(false), reason: z.enum(['no_account', 'off']) }),
 ]);
 export type AcceptanceChecking = z.infer<typeof AcceptanceChecking>;
-
-/** One run behind a Board count: the task, when it happened, and for a send-back who sent it back. */
-export const AcceptanceRow = z.object({
-  taskId: TaskId,
-  title: z.string(),
-  at: z.string(),
-  by: z.string().optional(),
-});
-export type AcceptanceRow = z.infer<typeof AcceptanceRow>;
-
-/** The Board's acceptance counts for the last `days` days, and the newest rows behind each. */
-export const AcceptanceFigures = z.object({
-  days: z.number().int(),
-  completed: z.number().int(),
-  sentBack: z.number().int(),
-  sentToYou: z.number().int(),
-  rows: z.object({
-    completed: z.array(AcceptanceRow),
-    sentBack: z.array(AcceptanceRow),
-    sentToYou: z.array(AcceptanceRow),
-  }),
-  checking: AcceptanceChecking,
-});
-export type AcceptanceFigures = z.infer<typeof AcceptanceFigures>;
-
-/** The query string of `GET /projects/:projectId/acceptance-figures`: the same periods as the rigor figures. */
-export const AcceptanceFiguresQuery = z.strictObject({
-  days: z.coerce.number().pipe(z.literal(RIGOR_FIGURES_PERIODS)).default(7),
-});
-export type AcceptanceFiguresQuery = z.output<typeof AcceptanceFiguresQuery>;
 
 /** What a card says of a criterion the second reading found the change does not do. */
 export const NOT_MET_NOTE = "the change doesn't appear to do this";

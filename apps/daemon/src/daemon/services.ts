@@ -11,7 +11,7 @@ import {
   JudgeOutcome,
   RigorSource,
   runsDecisions,
-  type AcceptanceFigures,
+  type AcceptanceChecking,
   type EvalsDto,
   TaskKindSource,
   type Rigor,
@@ -121,11 +121,8 @@ import {
   latestEventSeq,
   listLivePasses,
   listKinds,
-  humanTouchDays,
-  inboxCardTypes,
   watchpointCost,
-  rigorFigures,
-  acceptanceFigures,
+  projectMetrics,
   defaultAccountId,
   findAccountRow,
   getPostedNotice,
@@ -1556,21 +1553,8 @@ export function createServices(deps: {
     },
     setQaChecklistItemDone: (id, done) =>
       deps.state.write((ctx) => setQaChecklistItemDone(ctx, id, done)),
-    humanTouch: (projectId) => {
+    metrics: (projectId, days) => {
       getProject(db, projectId);
-      return { days: humanTouchDays(db, projectId, deps.clock.now()) };
-    },
-    cardTypes: (projectId) => {
-      getProject(db, projectId);
-      return { types: inboxCardTypes(db, projectId, deps.clock.now()) };
-    },
-    rigorFigures: (projectId, days) => {
-      getProject(db, projectId);
-      return rigorFigures(db, projectId, deps.clock.now(), days);
-    },
-    acceptanceFigures: (projectId, days) => {
-      getProject(db, projectId);
-      const counts = acceptanceFigures(db, projectId, days, deps.clock.now());
       const config = getJudgeConfig(db);
       const account = config.accountId === null ? undefined : findAccountRow(db, config.accountId);
       const answers =
@@ -1578,12 +1562,12 @@ export function createServices(deps: {
         account !== undefined &&
         !account.archived &&
         runsDecisions(account.kind);
-      const checking: AcceptanceFigures['checking'] = !answers
+      const acceptance: AcceptanceChecking = !answers
         ? { on: false, reason: 'no_account' }
         : !config.enabled || !config.decisions[JudgeDecision.Acceptance].enabled
           ? { on: false, reason: 'off' }
           : { on: true };
-      return { days, ...counts, checking };
+      return { ...projectMetrics(db, projectId, deps.clock.now(), days), acceptance };
     },
     // The view mark advances in the same transaction that reads the window it closes.
     openGoalDigest: (goalId) => deps.state.write((ctx) => openGoalDigest(ctx, goalId)),

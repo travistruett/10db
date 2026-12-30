@@ -24,8 +24,8 @@ function Heading({ id, children }: { readonly id: string; readonly children: str
 
 /**
  * A filed report: the Summary (the brief, and what limited the run, if anything) on a raised panel, then
- * Findings: one list under Act, Try and Watch headers, with what was set aside folded behind a footer,
- * each item opening in the drawer, which walks the list as shown. A report with no findings says nothing needs the
+ * Findings: one list under Act, Worth trying and Watch headers, with what was set aside folded behind a
+ * footer, each item opening in the drawer, which walks the list as shown. A report with no findings says nothing needs the
  * builder.
  */
 export function ReportBody({

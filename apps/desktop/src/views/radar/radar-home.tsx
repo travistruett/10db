@@ -1,5 +1,5 @@
 import type { ProjectId, ProjectViewDto, ResearchRunDto } from '@10db/contracts';
-import { ActionIcon, Alert, Container, Stack, Tooltip } from '@mantine/core';
+import { Alert, Button, Container, Stack, Tooltip } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -96,16 +96,16 @@ export function RadarHome({
               position="left"
               openDelay={300}
             >
-              <ActionIcon
+              <Button
                 variant="default"
-                size={36}
-                aria-label="Ideas"
+                size="xs"
+                leftSection={<IconSparkles size={14} stroke={1.5} />}
                 onClick={() => {
                   setCreating(true);
                 }}
               >
-                <IconSparkles size={18} stroke={1.5} />
-              </ActionIcon>
+                Ideas
+              </Button>
             </Tooltip>
           }
           onStarted={(run) => {

@@ -8,14 +8,14 @@ import { SET_ASIDE_LABELS, SIZE_LABELS, isFolded } from './run-words';
 
 const TAG_LABELS: Readonly<Record<ItemTag, string>> = {
   [ItemTag.Act]: 'Act',
-  [ItemTag.Try]: 'Try',
+  // "Try 3" would read as a third attempt.
+  [ItemTag.Try]: 'Worth trying',
   [ItemTag.Watch]: 'Watch',
   [ItemTag.SetAside]: 'Filtered',
 };
 
 const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
-  // Act is the app's blue, the colour of the counts that point at it; orange stays for warnings. Try is the
-  // same blue one step quieter, drawn as an outline.
+  // Act and Try are the app's blue, the colour of the counts that point at them; orange stays for warnings.
   [ItemTag.Act]: 'blue',
   [ItemTag.Try]: 'blue',
   [ItemTag.Watch]: 'teal',
@@ -25,12 +25,7 @@ const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
 /** An item's tag as a small coloured badge: the drawer's head wears it. */
 export function TagBadge({ tag }: { readonly tag: ItemTag }) {
   return (
-    <Badge
-      size="sm"
-      variant={tag === ItemTag.Try ? 'outline' : 'light'}
-      color={TAG_COLORS[tag]}
-      tt="none"
-    >
+    <Badge size="sm" variant="outline" color={TAG_COLORS[tag]} tt="none">
       {TAG_LABELS[tag]}
     </Badge>
   );
@@ -50,7 +45,7 @@ const GROUPS: readonly {
   readonly dot: string;
 }[] = [
   { tag: ItemTag.Act, gloss: 'do these', dot: 'var(--mantine-color-blue-4)' },
-  { tag: ItemTag.Try, gloss: 'worth a test', dot: 'var(--mantine-color-blue-4)' },
+  { tag: ItemTag.Try, gloss: null, dot: 'var(--mantine-color-blue-4)' },
   { tag: ItemTag.Watch, gloss: null, dot: 'var(--mantine-color-teal-4)' },
 ];
 
@@ -132,8 +127,8 @@ function ItemRow({
 }
 
 /**
- * A report's items as one raised list under section headers (Act, Try, Watch): each row says its title on up to
- * two lines and its size or outcome, and opens in the drawer. What the run set aside folds into one footer that
+ * A report's items as one raised list under section headers (Act, Worth trying, Watch): each row says its title on up
+ * to two lines and its size or outcome, and opens in the drawer. What the run set aside folds into one footer that
  * expands the filtered rows in place; a decided finding and a filtered item read dimmer.
  */
 export function FindingList({

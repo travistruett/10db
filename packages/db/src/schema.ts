@@ -1419,7 +1419,7 @@ export const events = sqliteTable(
     at: text('at').notNull(),
   },
   (t) => [
-    // Per-entity lookups of the log (human touch, lane times) filter on all three, in this order.
+    // Per-entity lookups of the log (Factory's Metrics, lane times) filter on all three, in this order.
     index('events_entity_idx').on(t.entityType, t.entityId, t.type),
     // Notices read across the whole log (Activity, rule stats) walk this one newest first. It is
     // partial so a reader of any other type can never move onto it. Its WHERE is the same term as
