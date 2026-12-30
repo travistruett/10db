@@ -154,6 +154,7 @@ import {
   PassOpenRequest,
   PassTurnId,
   SmallProposalLimitDto,
+  NotesFolderDto,
   FrictionLogDto,
   SCREEN_READ_HEADER,
   type ScreenClaimInput,
@@ -1155,6 +1156,20 @@ export function createApp(deps: ApiDeps) {
       (c) =>
         c.json(
           deps.services.setSmallProposalLimit(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
+        ),
+    )
+    .get('/projects/:projectId/notes-folder', (c) =>
+      c.json(deps.services.getNotesFolder(ProjectId.parse(c.req.param('projectId')))),
+    )
+    .put(
+      '/projects/:projectId/notes-folder',
+      validator('json', (value): NotesFolderDto => NotesFolderDto.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.setNotesFolder(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
           ),

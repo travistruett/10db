@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileAccessJudge } from '../sandbox';
 import {
@@ -1100,6 +1100,50 @@ describe('judgeShapeCall on the open read base', () => {
     const verdict = judgeShapeCall(call(tool, resolved), open);
     if (want === 'allow') expect(verdict.decision).toBe('allow');
     else expect(refusal(verdict)).toMatch(want);
+  });
+
+  it('reads its own background commands’ output, and no other session’s', () => {
+    // Claude Code's folder for a session's background output, under the temp dir the session was given.
+    const tasksOf = (tempDir: string, id: string): string =>
+      join(
+        root,
+        'tmp',
+        tempDir,
+        `claude-${String(process.getuid?.())}`,
+        access.checkout.replace(/[^a-zA-Z0-9]/g, '-'),
+        id,
+        'tasks',
+      );
+    const own = tasksOf('own', 'own-id');
+    const sameTemp = tasksOf('own', 'other-id');
+    const other = tasksOf('other', 'other-id');
+    for (const dir of [own, sameTemp, other]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'b1.output'), 'ready');
+    }
+    symlinkSync(join(access.home, '.ssh', 'id_ed25519'), join(own, 'key.output'));
+    symlinkSync(join(other, 'b1.output'), join(own, 'other.output'));
+    const ownSession = {
+      configDir: join(access.home, '.claude'),
+      providerSessionId: 'own-id',
+      tempDir: join(root, 'tmp', 'own'),
+    };
+    const read = (file: string, base: ShapeAccess): string => {
+      const verdict = judgeShapeCall(call('Read', { file_path: file }), { ...base, ownSession });
+      return verdict.decision === 'deny' ? verdict.reason : verdict.decision;
+    };
+
+    expect(read(join(own, 'b1.output'), open)).toBe('allow');
+    expect(read(join(own, 'not-written-yet.output'), open)).toBe('allow');
+    expect(read(join(other, 'b1.output'), open)).toMatch(/protected path/);
+    // Spelled out, since `join` would resolve the `..` before the judge saw it.
+    expect(read(`${own}/${relative(own, other)}/b1.output`, open)).toMatch(/protected path/);
+    expect(read(join(own, 'other.output'), open)).toMatch(/protected path/);
+    expect(read(join(own, 'key.output'), open)).toMatch(/secret/);
+
+    expect(read(join(own, 'b1.output'), access)).toBe('allow');
+    expect(read(join(sameTemp, 'b1.output'), access)).toMatch(/a Shape session reads only those/);
+    expect(read(join(other, 'b1.output'), access)).toMatch(/a Shape session reads only those/);
   });
 
   it('still asks about a checkout secret a card may open, which the open base would otherwise allow', () => {

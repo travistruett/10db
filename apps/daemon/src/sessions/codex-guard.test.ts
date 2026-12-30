@@ -465,6 +465,7 @@ describe('judgeHookCall', () => {
       heldBy: () => 'the task ‘Bump vite’',
       root: '/repo',
       checkout: '/repo',
+      notes: null,
       firstChange: () => undefined,
     });
     const spec: Spec = {

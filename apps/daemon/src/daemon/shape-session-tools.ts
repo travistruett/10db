@@ -11,6 +11,7 @@ import {
 } from '@10db/contracts';
 import { getProject, listPermissionRules, listProjects } from '@10db/db';
 import { allCheckouts, projectAtCheckout } from '../delivery';
+import { notesFolderPaths } from '../projects';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { HARNESS_TRAITS, sessionConfigDir, type AwsCredentialsExporter } from '../environment';
 import type { StateStore } from '../events';
@@ -218,6 +219,7 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
     const writableRoots = laneWritableRoots({
       checkouts: allCheckouts(state.db),
       worktreeBase: deps.worktreeBase,
+      notesFolders: notesFolderPaths(state.db, deps.builderHome),
       sandboxTempRoots: deps.laneWritableRoots,
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     }).map((root) => root.path);
@@ -429,6 +431,7 @@ export function createShapePreparer(
           : {}),
         ...(input.unsandboxedAsk === undefined ? {} : { allowUnsandboxedCommands: true }),
         ...(input.planFiles === undefined ? {} : { planFiles: input.planFiles }),
+        ...(input.notes === undefined ? {} : { notes: input.notes }),
         // The agent that runs the session, and a ChatGPT session's temp root, as its lane's would be.
         provider: input.harness,
         ...(HARNESS_TRAITS[input.harness].ownTempRoot ? { tempRoot: deps.codexLaneTempRoot } : {}),
@@ -561,8 +564,10 @@ export function createShapePreparer(
               },
             }).text
           : instructions;
+      const tempDir = realPathOrNull(sandboxed.tmpDir) ?? sandboxed.tmpDir;
       return {
         sandbox: sandboxed.spec,
+        tempDir,
         openReads: sandboxed.openReads,
         ...(sandboxed.openReads === null
           ? {}
@@ -628,7 +633,7 @@ export function createShapePreparer(
         ),
         browser: {
           copy: realPathOrNull(sandboxed.spec.checkout) ?? sandboxed.spec.checkout,
-          tempDir: realPathOrNull(sandboxed.tmpDir) ?? sandboxed.tmpDir,
+          tempDir,
           fileAccess: sandboxed.fileAccess,
           members: () => sandboxed.processMembers(),
         },

@@ -10,7 +10,8 @@ import { laneSandboxSpec } from '../src/sessions/claude-test-support';
 
 // Full access switched during a turn is stored at once and takes effect with the next turn, on a real store,
 // the explore engine and the fake adapter. And what a session opened with it lets the browser do when 10db's
-// judge can't answer. The project's Allow localhost, which a session's sandbox is made with, follows the same way.
+// judge can't answer. The project's Allow localhost and Notes Folder, which a session's sandbox is made with,
+// follow the same way.
 
 let w: ChatWorld;
 afterEach(async () => {
@@ -86,22 +87,40 @@ const SANDBOXED: ShapePrepared = {
   release: () => Promise.resolve(),
 };
 
-describe('the project’s Allow localhost switched between two messages', () => {
-  it('opens the next turn in a sandbox made with it as it stands', async () => {
-    w = chatWorld({ prepare: () => Promise.resolve(SANDBOXED) });
-    const chat = w.open();
-    const send = async (text: string): Promise<void> => {
-      w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
-      await w.engine.settled(chat.conversationId);
-    };
-    const opened: number[] = [];
-    for (const sandboxLoopback of [true, true, false]) {
-      w.state.write((ctx) => patchProject(ctx, w.project.id, { sandboxLoopback }));
-      await send('go on');
-      opened.push(w.adapter.shapeSessions.length);
-    }
-    expect(opened).toEqual([1, 1, 2]);
-  });
+describe('a project setting changed between two messages', () => {
+  let notes: { readonly folder: string } | null;
+  const nameNotes = (named: boolean): void => {
+    notes = named ? { folder: '/notes' } : null;
+  };
+  const closeLocalhost = (closed: boolean): void => {
+    w.state.write((ctx) => patchProject(ctx, w.project.id, { sandboxLoopback: !closed }));
+  };
+
+  it.each([
+    { setting: 'Allow localhost', set: closeLocalhost, fullAccess: false, opened: [1, 1, 2, 2, 3] },
+    { setting: 'Notes Folder', set: nameNotes, fullAccess: false, opened: [1, 1, 2, 2, 3] },
+    // It writes anywhere already, so its session was made with no notes folder and goes on.
+    { setting: 'Notes Folder', set: nameNotes, fullAccess: true, opened: [1, 1, 1, 1, 1] },
+  ])(
+    'opens the next turn in a session made with $setting as it stands, Full access $fullAccess',
+    async ({ set, fullAccess, opened }) => {
+      w = chatWorld({ prepare: () => Promise.resolve(SANDBOXED), notesFolder: () => notes });
+      const chat = w.open();
+      if (fullAccess) await w.chat.patch(chat.id, { fullAccess });
+      const sessions: number[] = [];
+      for (const value of [false, false, true, true, false]) {
+        set(value);
+        w.chat.send(
+          chat.conversationId,
+          { text: 'go on', mentions: [], pictures: [] },
+          Answerer.Builder,
+        );
+        await w.engine.settled(chat.conversationId);
+        sessions.push(w.adapter.shapeSessions.length);
+      }
+      expect(sessions).toEqual(opened);
+    },
+  );
 });
 
 describe("a Codex chat's browser while 10db's judge can't answer", () => {

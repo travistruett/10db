@@ -59,6 +59,7 @@ describe('yourMcpServerDtos', () => {
       laneWritable: laneWritableRoots({
         checkouts: [checkout],
         worktreeBase: join(root.path, 'worktrees'),
+        notesFolders: [],
         sandboxTempRoots: [],
         systemTempRoots: [],
       }),

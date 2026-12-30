@@ -58,6 +58,7 @@ describe('a launched builder MCP server', () => {
     const laneWritable = laneWritableRoots({
       checkouts: [checkout],
       worktreeBase: join(home, 'worktrees'),
+      notesFolders: [],
       sandboxTempRoots: [],
       systemTempRoots: ['/private/tmp', '/private/var/tmp'],
     });

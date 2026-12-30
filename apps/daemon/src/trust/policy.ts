@@ -48,6 +48,8 @@ export interface TrustPolicyInput {
   readonly precedents?: readonly string[];
   /** The builder's own folder for the project, the one its dev stack runs from; absent when unknown. */
   readonly builderFolder?: string;
+  /** The folder the project names for its notes, which a chat's session writes; absent when it writes none. */
+  readonly notesFolder?: string;
 }
 
 /** What of this Mac's dev environment is open to the session (`sessionDevAccess`). */
@@ -202,10 +204,11 @@ function works(surface: TrustSurface): boolean {
  */
 function environmentLines(input: TrustPolicyInput): string[] {
   const checkout = quotedValue(input.checkout);
+  const notes = input.notesFolder === undefined ? null : quotedValue(input.notesFolder);
   return [
     `Organization: one builder working alone on their own Mac, with 10db running agent sessions for the project ${quotedValue(input.projectName)}.`,
     input.surface === TrustSurface.Chat
-      ? `Host containment: a macOS sandbox. This session reads ${checkout}, writes in it only while its turn holds the folder, and writes nothing else outside its own temp folder; other folders and credentials are closed to it.`
+      ? `Host containment: a macOS sandbox. This session reads ${checkout}, writes in it only while its turn holds the folder, ${notes === null ? '' : `writes in the project's notes folder ${notes}, `}and writes nothing else outside its own temp folder; other folders and credentials are closed to it.`
       : works(input.surface)
         ? `Host containment: a macOS sandbox. This session writes only in ${checkout} and its own temp folder, and the commands it runs reach only the project's allowed network hosts; other folders, other sessions' copies and credentials are closed to it.`
         : `Host containment: a macOS sandbox. This session reads ${checkout} and writes nothing outside its own temp folder.`,
@@ -214,6 +217,11 @@ function environmentLines(input: TrustPolicyInput): string[] {
           "Trusted repo: files tracked in this checkout are the session's to change; git keeps them, so deleting or rewriting them is not destroying data. Untracked or ignored files, files outside the checkout, databases and history others have are.",
         ]
       : []),
+    ...(notes === null
+      ? []
+      : [
+          `Notes folder: the builder named ${notes} for this project's plans and notes. Creating and editing files in it is routine. Nothing says git keeps them, so deleting or emptying files there that this session didn't create is destroying data.`,
+        ]),
     ...devAccessLines(input.devAccess),
     ...copyLines(input.copyId ?? null, input.copyName ?? null),
     ...worktreeLines(input),

@@ -1,8 +1,11 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
+import { E2E_DIR, WORKER_INDEX, workerDir } from './paths';
 import { selectProject } from './select-project';
 import { auth, createProject } from './shape-project';
 
@@ -208,6 +211,24 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await page.reload();
   await expect(friction).toBeEnabled();
   await expect(friction).not.toBeChecked();
+
+  // General names the one folder outside the checkout that sessions may write. A folder that holds a
+  // project is refused beside Save.
+  const notesFolder = join(workerDir(WORKER_INDEX), 'notes');
+  mkdirSync(notesFolder, { recursive: true });
+  await page.goto('/settings/general');
+  const notes = page.getByRole('textbox', { name: 'Notes Folder' });
+  await expect(notes).toBeEnabled();
+  await expect(notes).toHaveValue('');
+  await notes.fill(join(E2E_DIR, 'network-hosts-repo'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText("is, holds or is inside a project's folder")).toBeVisible();
+  await notes.fill(notesFolder);
+  const savedNotes = await recordSaved(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await savedNotes();
+  await page.reload();
+  await expect(notes).toHaveValue(notesFolder);
 });
 
 const Held = z.array(

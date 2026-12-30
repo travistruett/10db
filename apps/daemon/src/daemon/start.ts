@@ -637,7 +637,12 @@ import {
   startPreview,
   type Preview,
 } from '../preview';
-import { createProjectIcons } from '../projects';
+import {
+  createProjectIcons,
+  notesFolderPaths,
+  projectNotesFolder,
+  type NotesFolderPlaces,
+} from '../projects';
 import { CLEAN_SHUTDOWN_KEY, recoverOnStartup, systemProcesses } from '../recovery';
 import { offeredModels } from '../routing';
 import {
@@ -1289,6 +1294,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clientApp: CLIENT_APP,
     keychain: opts.keychain ?? unavailableKeychain,
   });
+  // Read at each check: a project added later closes its folder to every notes folder.
+  const notesFolderPlaces = (): NotesFolderPlaces => ({
+    home: builderHome,
+    checkouts: allCheckouts(state.db),
+    worktreeRoot,
+    dataDir: opts.dataDir,
+    sandboxRoots: allSandboxRoots,
+    configDirs: [launcher.loginConfigDir(), launcher.loginCodexHome()].filter(
+      (dir) => dir !== null,
+    ),
+  });
   const agentSkill = createAgentSkill({
     state,
     placement: opts.agentSkill ?? {
@@ -1309,6 +1325,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               ...laneWritableRoots({
                 checkouts: allCheckouts(state.db),
                 worktreeBase: worktreeRoot,
+                notesFolders: notesFolderPaths(state.db, builderHome),
                 sandboxTempRoots: allSandboxRoots,
                 systemTempRoots: SYSTEM_TEMP_ROOTS,
               }).map((root) => root.path),
@@ -2139,6 +2156,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               log: logger.child({ component: 'sandbox' }),
               runtime,
               worktreeRoot,
+              notesFolders: () => notesFolderPaths(state.db, builderHome),
               coreBudget,
               copyName,
               listDirectory: directoryListings,
@@ -3239,6 +3257,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       firstStartAfterMove,
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,
+      notesFolder: (projectId) => projectNotesFolder(state.db, projectId, notesFolderPlaces()),
       now: () => clock.now(),
       mcp,
       launch: conversationLaunch,
@@ -4821,6 +4840,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   const services = createServices({
     state,
+    notesFolderPlaces,
     dataTransfer,
     onboarding,
     watchpointCoverage,

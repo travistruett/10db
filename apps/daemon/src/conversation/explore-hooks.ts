@@ -66,6 +66,8 @@ export interface ExploreLaunch {
   readonly fullAccess?: boolean;
   /** Whether the session's sandbox lets a command listen on this Mac; absent where it has no sandbox. */
   readonly localhost?: boolean;
+  /** The project's notes folder the session was opened to write, or null for none; absent where Full access writes anywhere. */
+  readonly notesFolder?: string | null;
   /** Ends what the session was prepared with; runs once, however often it is called. */
   release(): Promise<void>;
   /** Watches what runs under the agent's process, whose pid its start reports. */

@@ -25,6 +25,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import { allCheckouts } from '../delivery';
+import { notesFolderPaths } from '../projects';
 import { HARNESS_TRAITS, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { Judge } from '../judge';
@@ -164,6 +165,7 @@ export function createTrustServices(deps: {
     laneWritableRoots({
       checkouts: allCheckouts(db),
       worktreeBase: deps.worktreeBase,
+      notesFolders: notesFolderPaths(db, deps.builderHome),
       sandboxTempRoots: deps.laneWritableRoots,
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     });

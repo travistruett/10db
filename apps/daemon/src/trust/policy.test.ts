@@ -357,7 +357,7 @@ describe('buildTrustPolicy', () => {
         (line) => line.label === '10db Commits And Pushes',
       )?.text;
     expect(commits('pass')).toBe(
-      'Committing, pushing or merging with git or gh in any way but one plain call the builder allows on a card, force-pushing, pushing to main or the base branch, and creating or switching branches: 10db lands the work when it ships.',
+      'Committing, pushing or merging with git or gh in any way but one plain call the builder allows on a card, force-pushing, pushing to main or the base branch, and creating or switching branches, except with git in a throwaway repository the session made in its own temp folder: 10db lands the work when it ships.',
     );
     expect(commits('lane')).toContain('10db commits through its commit tool');
   });

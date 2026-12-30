@@ -97,6 +97,8 @@ export function chatWorld(
     readonly over?: ChatWorld;
     /** The project's checkout the session works in: a real repository, where a test reads what landed. */
     readonly checkout?: string;
+    /** The folder the project names for its notes; a world with none has none. */
+    readonly notesFolder?: ChatHooksDeps['notesFolder'];
     /** The project's own fields, such as the real `repoPath` a git-reading test needs. */
     readonly project?: Partial<ProjectInput>;
     /** What cuts a chosen branch's worktree; a world with none fails the move. */
@@ -227,6 +229,7 @@ export function chatWorld(
       mcp: { url: 'http://127.0.0.1:4317/mcp' },
       launch: (_projectId, model, effort) => launch(model, effort),
       ...(opts.prepare === undefined ? {} : { prepare: opts.prepare }),
+      ...(opts.notesFolder === undefined ? {} : { notesFolder: opts.notesFolder }),
       limitsFor: pictureLimitsFor,
       judgeOf: () =>
         opts.judgeKind ?? (opts.judge === undefined ? JudgeKind.Native : JudgeKind.Tendb),
