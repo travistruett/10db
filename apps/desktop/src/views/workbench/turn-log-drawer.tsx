@@ -18,7 +18,14 @@ export interface TurnLogDrawerProps {
 export function TurnLogDrawer({ turnId, title, opened, onClose }: TurnLogDrawerProps) {
   const activity = useTurnActivity(turnId, opened);
   return (
-    <SurfaceDrawer opened={opened} onClose={onClose} label={title} title={title}>
+    <SurfaceDrawer
+      opened={opened}
+      onClose={onClose}
+      label={title}
+      title={title}
+      // Followed while the builder goes on with the page's thread beside it.
+      closeOnClickOutside={false}
+    >
       {activity.isPending ? (
         <PageLoading shape={PageLoadingShape.Log} rows={8} label="Loading the log" />
       ) : null}

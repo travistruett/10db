@@ -1,53 +1,59 @@
-import type { ActivityRow } from '@10db/contracts';
-import { Anchor, Stack, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
-import { ProjectLabel } from '../../shell/project-label';
-import { useSelectedProject } from '../../shell/selected-project';
+import { watchedRunOf, type ActivityRow, type TaskId } from '@10db/contracts';
+import { Button, Stack, Text } from '@mantine/core';
 import { ActivityDecision } from './activity-decision';
+import { NoticeBody } from './notice-body';
+import { WatchedChange } from './watched-change';
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const when = (iso: string): string => WHEN.format(new Date(iso));
 
 /**
- * The content for an Activity row: the notice's line and body, how often and when when it was grouped, who
- * decided it (with Undo and Ask Me Next Time) when 10db decided something for the builder, its project and a
- * link to its task. A notice asks nothing, so there is no answer and no Dismiss.
+ * What an Activity row opens to: what it says in full (for a watched change, its files and what the reviewer made of
+ * them), when each repeat of it was, who decided it with Undo and Ask Me Next Time, and View Task. A notice asks
+ * nothing, so there is no answer and no Dismiss.
  */
-export function ActivityContent({ row }: { readonly row: ActivityRow }) {
-  const { select } = useSelectedProject();
-  const { projectId, taskId } = row;
+export function ActivityContent({
+  row,
+  title,
+  headline,
+  onViewTask,
+}: {
+  readonly row: ActivityRow;
+  readonly title: string | null;
+  readonly headline: string;
+  readonly onViewTask: (id: TaskId) => void;
+}) {
+  const { taskId } = row;
+  const run = watchedRunOf(row.key);
+  // A removed task has nothing to open.
+  const viewTask =
+    taskId === null || title === null ? null : (
+      <Button
+        size="xs"
+        variant="default"
+        onClick={() => {
+          onViewTask(taskId);
+        }}
+      >
+        View Task
+      </Button>
+    );
   return (
     <Stack gap="sm" data-testid="activity-content">
-      <Text fw={600}>{row.line}</Text>
-      {row.body === '' ? null : (
-        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-          {row.body}
-        </Text>
+      {run !== null ? (
+        <WatchedChange run={run} title={title ?? headline} body={row.body} actions={viewTask} />
+      ) : row.body === '' || row.body === title ? null : (
+        <NoticeBody text={row.body} />
       )}
       {row.count > 1 ? (
         <Text size="xs" c="dimmed">
           {`${String(row.count)} times, from ${when(row.firstAt)} to ${when(row.at)}`}
         </Text>
-      ) : (
-        <Text size="xs" c="dimmed">
-          {when(row.at)}
-        </Text>
-      )}
+      ) : null}
       {row.decision === undefined ? null : (
         <ActivityDecision row={{ ...row, decision: row.decision }} />
       )}
-      {projectId === null ? null : <ProjectLabel projectId={projectId} />}
-      {taskId === null ? null : (
-        <Anchor
-          renderRoot={(props) => <Link {...props} to="/board" search={{ task: taskId }} />}
-          size="sm"
-          onClick={() => {
-            if (projectId !== null) select(projectId);
-          }}
-        >
-          Open Task
-        </Anchor>
-      )}
+      {run === null && viewTask !== null ? <div>{viewTask}</div> : null}
     </Stack>
   );
 }

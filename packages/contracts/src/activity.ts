@@ -17,6 +17,18 @@ export const AGENT_GROUP_WINDOW_MS = 60_000;
 /** What the key of a notice starts with when an agent answered a card the builder let agents answer; its card's id follows. */
 export const DELEGATED_ANSWER_KEY = 'delegated-answer:';
 
+const WATCHPOINT_NOTICE_KEY = 'watchpoint:';
+
+/** The key of the notice that says what a run touched under the builder's watchpoints. */
+export const watchpointNoticeKey = (run: WorkstreamId): string => `${WATCHPOINT_NOTICE_KEY}${run}`;
+
+/** The run a watchpoint's notice is about, whose reading holds the files and the reviewer's checks; null for any other. */
+export function watchedRunOf(key: string): WorkstreamId | null {
+  if (!key.startsWith(WATCHPOINT_NOTICE_KEY)) return null;
+  const run = WorkstreamId.safeParse(key.slice(WATCHPOINT_NOTICE_KEY.length));
+  return run.success ? run.data : null;
+}
+
 /** The entity a notice.posted event is filed under: its task, else its project, else the app. */
 export const NoticeEntity = { Task: 'task', Project: 'project', App: 'app' } as const;
 export type NoticeEntity = (typeof NoticeEntity)[keyof typeof NoticeEntity];
@@ -222,6 +234,8 @@ export type ActivityAttentionDto = z.infer<typeof ActivityAttentionDto>;
 /** One page of Activity; `next` is the cursor for the following page, null at the end. */
 export const ActivityPageDto = z.object({
   rows: z.array(ActivityRow),
+  /** The title of each task the rows name, as it is now; a removed task has none. */
+  taskTitles: z.record(TaskId, z.string()).default({}),
   next: z.int().positive().nullable(),
 });
 export type ActivityPageDto = z.infer<typeof ActivityPageDto>;

@@ -159,7 +159,7 @@ function Loaded({
               </Button>
               <Menu position="bottom-end" withinPortal>
                 <Menu.Target>
-                  <ActionIcon variant="default" size="lg" aria-label="More">
+                  <ActionIcon variant="subtle" color="gray" aria-label="More">
                     <IconDots size={16} stroke={1.5} />
                   </ActionIcon>
                 </Menu.Target>

@@ -164,7 +164,12 @@ function RowActions({
     <>
       <Menu position="bottom-end" transitionProps={{ duration: 0 }}>
         <Menu.Target>
-          <ActionIcon variant="subtle" size="sm" aria-label={`Actions for "${record.label}"`}>
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size="sm"
+            aria-label={`Actions for "${record.label}"`}
+          >
             <IconDots size={16} stroke={1.5} />
           </ActionIcon>
         </Menu.Target>

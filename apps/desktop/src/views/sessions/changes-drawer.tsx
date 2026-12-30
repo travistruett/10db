@@ -28,7 +28,8 @@ export function ChangesDrawer({
   onQuote,
 }: ChangesDrawerProps): ReactNode {
   return (
-    <SurfaceDrawer opened={opened} onClose={onClose} label="Changes">
+    // A clicked line is quoted into the composer beside it.
+    <SurfaceDrawer opened={opened} onClose={onClose} label="Changes" closeOnClickOutside={false}>
       <ChangesPanel changes={changes} pullRequest={pullRequest} onQuote={onQuote} />
     </SurfaceDrawer>
   );

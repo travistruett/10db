@@ -322,7 +322,6 @@ export function ProvenanceDrawer({
       onClose={onClose}
       label={kind === KnowledgeItemKind.Decision ? 'Decision' : 'Principle'}
       widthPx={560}
-      closeOnClickOutside
       {...(record ? { showing: record.id } : {})}
       actions={p ? actions(p) : null}
     >

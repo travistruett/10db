@@ -160,6 +160,8 @@ export function PlanSide({
           label={shown}
           closeLabel={planToggleLabel(true)}
           widthPx={DRAWER_PX}
+          // Read while the builder writes in the chat beside it.
+          closeOnClickOutside={false}
         >
           <Box style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
             {head}

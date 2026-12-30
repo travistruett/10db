@@ -78,13 +78,16 @@ export function FactoryView() {
         }
         actions={
           <>
-            <ProjectFilter
-              projects={all}
-              value={filter ?? null}
-              onChange={(project) => {
-                go({ project });
-              }}
-            />
+            {/* Activity lists what the filter shows, so picking another project leaves it open. */}
+            <div data-keeps-drawer style={{ display: 'contents' }}>
+              <ProjectFilter
+                projects={all}
+                value={filter ?? null}
+                onChange={(project) => {
+                  go({ project });
+                }}
+              />
+            </div>
             <ActivityButton project={filter ?? null} />
           </>
         }

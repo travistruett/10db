@@ -132,7 +132,6 @@ export function RowDrawer({
       onClose={onClose}
       label={name === null ? `Add ${noun}` : `${noun} ${name}`}
       title={name ?? `Add ${noun}`}
-      closeOnClickOutside
       footer={
         <>
           <Button variant="default" onClick={onClose}>

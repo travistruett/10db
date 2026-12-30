@@ -263,7 +263,6 @@ export function TaskDrawer({
       opened
       onClose={requestClose}
       label="Task"
-      closeOnClickOutside
       title={<TaskPlace columnName={columnName} headline={headline} />}
       actions={
         <>
