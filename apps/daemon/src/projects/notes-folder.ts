@@ -23,7 +23,7 @@ export interface NotesFolderPlaces {
 /** The real path a session may write, or why the folder can't be one, as a sentence for the builder. */
 export type NotesFolderCheck =
   | { readonly folder: string; readonly why?: never }
-  | { readonly why: string };
+  | { readonly folder?: never; readonly why: string };
 
 function readings(path: string): string[] {
   try {
@@ -67,19 +67,14 @@ export function checkNotesFolder(named: string, places: NotesFolderPlaces): Note
     : { why: `${named} is, holds or is inside ${overlap.what} (${overlap.at}).` };
 }
 
-/** The folder a session of the project may write, or null when it names none or the one it names no longer passes. */
-export function usableNotesFolder(
+/** What the folder the project names for its notes comes to now (`checkNotesFolder`); null when it names none. */
+export function projectNotesFolder(
   db: DbReader,
   projectId: ProjectId,
   places: NotesFolderPlaces,
-  refused: (why: string) => void,
-): string | null {
+): NotesFolderCheck | null {
   const named = getNotesFolder(db, projectId);
-  if (named === null) return null;
-  const check = checkNotesFolder(named, places);
-  if (check.why === undefined) return check.folder;
-  refused(check.why);
-  return null;
+  return named === null ? null : checkNotesFolder(named, places);
 }
 
 /** Every project's notes folder as a path: ground a session writes, so nothing outside the sandbox runs from it. */

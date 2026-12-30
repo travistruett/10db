@@ -640,7 +640,7 @@ import {
 import {
   createProjectIcons,
   notesFolderPaths,
-  usableNotesFolder,
+  projectNotesFolder,
   type NotesFolderPlaces,
 } from '../projects';
 import { CLEAN_SHUTDOWN_KEY, recoverOnStartup, systemProcesses } from '../recovery';
@@ -3257,10 +3257,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       firstStartAfterMove,
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,
-      notesFolder: (projectId) =>
-        usableNotesFolder(state.db, projectId, notesFolderPlaces(), (why) => {
-          logger.warn({ projectId, why }, 'a session starts without its project’s notes folder');
-        }),
+      notesFolder: (projectId) => projectNotesFolder(state.db, projectId, notesFolderPlaces()),
       now: () => clock.now(),
       mcp,
       launch: conversationLaunch,

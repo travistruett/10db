@@ -210,7 +210,7 @@ describe('a Codex session’s patch that takes a note away', () => {
         );
       },
     };
-    w = chatWorld({ checkout, notesFolder: () => notes, judge: () => judge });
+    w = chatWorld({ checkout, notesFolder: () => ({ folder: notes }), judge: () => judge });
     w.launchOn(AccountKind.CodexSignin);
     const chat = w.open();
     const ran: boolean[] = [];

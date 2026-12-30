@@ -14,6 +14,9 @@ the refusal names the folders it may write.
 - **It is checked when saved and as each session starts** (`projects/notes-folder.ts`), and fixed for that
   session. The folder must exist, and may not be or hold the home folder, lie in a `.git` folder, or overlap a
   project's folder, 10db's own files or files a session may never read. One that no longer passes opens nothing.
+- **An open session follows a change at its next message.** The check runs again before each message, and a
+  session whose folder comes out different is closed and started again with the new one (`launchStale` in
+  `chat/hooks.ts`), so a builder who names the folder after a refusal can go on in the same chat.
 - **An edit there needs no place and no hold** (`chat/confinement.ts`). It must come from the chat's current
   session, and a turn that may write the checkout must still hold it.
 - **The allow to make or change a file is settled**, so neither auto mode nor 10db's judge rules on it again. Git

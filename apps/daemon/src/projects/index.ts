@@ -3,6 +3,7 @@ export { createProjectIcons, type ProjectIcons } from './project-icons';
 export {
   checkNotesFolder,
   notesFolderPaths,
-  usableNotesFolder,
+  projectNotesFolder,
+  type NotesFolderCheck,
   type NotesFolderPlaces,
 } from './notes-folder';

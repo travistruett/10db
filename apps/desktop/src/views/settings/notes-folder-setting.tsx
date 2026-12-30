@@ -20,7 +20,7 @@ export function NotesFolderSetting({ project }: { readonly project: ProjectDto }
     <SettingRow
       label={NOTES_FOLDER_LABEL}
       description="Where the project keeps plans and notes outside the repository."
-      help="Sessions can create and change files in this folder without Full access. Applies the next time a session starts."
+      help="Sessions can create and change files in this folder without Full access. An open session picks up a change with your next message."
     >
       <TextInput
         aria-label={NOTES_FOLDER_LABEL}
