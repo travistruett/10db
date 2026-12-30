@@ -76,7 +76,7 @@ import {
   type SlackPicturePost,
   type SlackPicturePostDeps,
 } from './slack-picture-post';
-import type { PassReviewDeps } from './pass-review';
+import type { ReviewDeps } from './review-question';
 import { scratchBranchName } from './scratch-gate';
 import { setReviewLeft } from './review-left';
 import { worktreeLockReason } from './worktree-cut';
@@ -112,7 +112,7 @@ function setup(
   project: Partial<ProjectInput> = {},
   opts: {
     holdShips?: () => boolean;
-    review?: PassReviewDeps;
+    review?: ReviewDeps;
     wrapGit?: (git: Git) => Git;
     slack?: Pick<SlackPicturePostDeps, 'channelOf' | 'clientFor'> &
       Partial<Pick<SlackPicturePostDeps, 'skipped'>>;

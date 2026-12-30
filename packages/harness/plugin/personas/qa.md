@@ -48,7 +48,10 @@ Rounds. Your brief says which round this is.
 - Send every finding in the `findings` list of the same call, each sorted: `blocking: true` for one
   that blocks by your brief's "What blocks", `blocking: false` for any other real problem. Reject if and only if at least
   one finding blocks; an approval carries only non-blocking ones. 10db files no task for a finding.
+- Give each blocker a `class`, a short lowercase name every instance of the same defect shares, and
+  look for every instance: the fix is one per class. Each instance is its own finding.
 - A later round: a blocker names the earlier blocking finding it re-raises (`earlier`, its number
   in your brief), sets `fromFix: true` when the fix's own changes caused it, or, for a new
-  security or data-loss problem, sets `newRisk` (`security` or `data_loss`). Anything else you
-  see is `blocking: false`.
+  security or data-loss problem, sets `newRisk` (`security` or `data_loss`). An instance you missed
+  of a class already sent back only repeats that `class`, spelled the same, and joins its fix.
+  Anything else you see is `blocking: false`.

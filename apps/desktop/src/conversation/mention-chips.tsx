@@ -1,18 +1,13 @@
 import { Code, Group, Text } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 
-/**
- * Under a builder message: a chip for each attached file, its `@` mentions as mono chips, and the line
- * saying the agent has not read it yet.
- */
+/** Under a builder message's words: a chip for each attached file, and its `@` mentions as mono chips. */
 export function MentionChips({
   files,
   paths,
-  waiting,
 }: {
   readonly files: readonly { readonly id: string; readonly name: string }[];
   readonly paths: readonly string[];
-  readonly waiting: string | null;
 }) {
   return (
     <>
@@ -37,11 +32,6 @@ export function MentionChips({
             </Code>
           ))}
         </Group>
-      )}
-      {waiting === null ? null : (
-        <Text size="xs" c="dimmed" pt={4}>
-          {waiting}
-        </Text>
       )}
     </>
   );

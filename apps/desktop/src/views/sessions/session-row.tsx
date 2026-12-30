@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   IconAlertCircle,
   IconAlertTriangle,
+  IconArchive,
   IconCheck,
   IconChevronRight,
   IconDots,
@@ -92,6 +93,11 @@ export interface SessionRowProps {
   readonly draggable: boolean;
   readonly onSelect: () => void;
   readonly onClose: () => void;
+  /**
+   * Archives the session, which the hovered row offers; a fresh tab has nothing to archive, so without this it offers
+   * ×. Null while a turn runs, which archiving would stop: the row then offers nothing, and its menu still does.
+   */
+  readonly onArchive?: (() => void) | null;
   readonly onRename: () => void;
   readonly onContextMenu: (event: MouseEvent) => void;
   /**
@@ -106,8 +112,8 @@ export interface SessionRowProps {
 }
 
 /**
- * One 32 px row of the panel: its title and one state mark (where the session works is its strip's line). Hovered, × takes the mark's
- * place; the mark alone tells a state, by its shape as well as its colour.
+ * One 32 px row of the panel: its title and one state mark (where the session works is its strip's line). Hovered,
+ * Archive (× on a fresh tab) takes the mark's place; the mark alone tells a state, by its shape as well as its colour.
  */
 export function SessionRow({
   rowKey,
@@ -123,6 +129,7 @@ export function SessionRow({
   draggable,
   onSelect,
   onClose,
+  onArchive,
   onRename,
   onContextMenu,
   phone,
@@ -193,6 +200,7 @@ export function SessionRow({
         className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
         data-selected={selected ? '' : undefined}
         data-phone={phone === undefined ? undefined : ''}
+        data-offers={onArchive === null ? undefined : ''}
         data-state={state?.mark ?? 'idle'}
         data-level={level}
         data-fold={fold === undefined ? undefined : fold.open ? 'open' : 'closed'}
@@ -259,17 +267,33 @@ export function SessionRow({
             </span>
           )}
           {phone === undefined ? (
-            // Delete and the menu's Close are the keyboard's way; this is the pointer's.
-            <span
-              aria-hidden="true"
-              className={classes['close']}
-              onClick={(event) => {
-                event.stopPropagation();
-                onClose();
-              }}
-            >
-              <IconX size={12} stroke={1.5} />
-            </span>
+            onArchive === null ? null : (
+              // The menu's Archive and Close are the keyboard's way; this is the pointer's.
+              <Tooltip
+                label={onArchive === undefined ? 'Close' : 'Archive'}
+                openDelay={300}
+                withinPortal
+              >
+                <span
+                  aria-hidden="true"
+                  className={classes['close']}
+                  data-testid={onArchive === undefined ? 'row-close' : 'row-archive'}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    (onArchive ?? onClose)();
+                  }}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                  }}
+                >
+                  {onArchive === undefined ? (
+                    <IconX size={12} stroke={1.5} />
+                  ) : (
+                    <IconArchive size={14} stroke={1.5} />
+                  )}
+                </span>
+              </Tooltip>
+            )
           ) : (
             <UnstyledButton
               aria-label={`Options for ${title}`}

@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import {
   DecisionRule,
   InboxKind,
+  projectHarness,
   WORKSTREAM_TRANSITIONS,
   type BatchId,
   type ExternalLink,
@@ -29,6 +30,7 @@ import {
 } from '@10db/contracts';
 import {
   createTestStore,
+  getAccountRow,
   getWorkstreamRow,
   insertTask,
   listInbox,
@@ -62,6 +64,7 @@ import {
   copyIdForBatch,
 } from '../src/delivery';
 import type { PullRequestLanding } from '../src/delivery/pr-watch';
+import type { ReviewDeps } from '../src/delivery/review-question';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../src/events';
 import { createFolderHold } from '../src/folder-hold';
 import { createGit, memoryPinStore, type Git, type GitTrustError, type PinStore } from '../src/git';
@@ -354,6 +357,8 @@ export function createDeliveryHarness(
     readonly holdCopyCaptures?: DeliveryContext['holdCopyCaptures'];
     /** The engines a failed copy's containers are stopped and started through; none when not given. */
     readonly copyContainers?: DeliveryContext['copyContainers'];
+    /** Answers the batch's security pass; no findings when not given. The ask names the project's account. */
+    readonly review?: ReviewDeps['adapter']['complete'];
   } = {},
 ): DeliveryHarness {
   const remote = createTempRepoWithOrigin();
@@ -477,6 +482,24 @@ export function createDeliveryHarness(
       sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
       identifyProcess: (pid) => systemProcesses.identify(pid),
       isRunning: (id) => running.has(id),
+      review: {
+        adapter: { complete: opts.review ?? (() => Promise.resolve('{"findings":[]}')) },
+        launch: (project, model) => {
+          const account = getAccountRow(store.db, project.accountId);
+          return {
+            model,
+            env: {},
+            expect: {
+              accountId: account.id,
+              label: account.label,
+              identity: account.expectedIdentity,
+              kind: account.kind,
+              harness: projectHarness(project, account),
+            },
+          };
+        },
+        scratchRoot: data.path,
+      },
       ...(opts.load ? { load: opts.load } : {}),
       ...(opts.holdShips ? { holdShips: opts.holdShips } : {}),
     });

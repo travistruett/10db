@@ -8,6 +8,12 @@ The e2e suite is the main check that the app works. Each spec drives the real da
 tests are few; this suite is where a broken journey shows
 (`docs/architecture/decisions/2026-11-18-tests-cover-core-behavior-and-escaped-bugs.md`: few unit tests, core e2e flows, tests follow bugs).
 
+**WebKit or CI, never another browser.** `prepare.ts` stops the run when Playwright's WebKit is not installed, as it
+is after a Playwright bump until `make setup` runs again. Push and let CI run the suite, or run the install line it
+prints, which an agent asks the builder about first (a download). A config that swaps in Chromium or the Mac's own
+browser is never the answer: it passes and fails for reasons the app doesn't have. A sandboxed gate skips e2e for the
+same reason and leaves it to CI (`scripts/gate.sh`).
+
 ## The core flows
 
 A spec file is one journey on its own daemon; the table lists them. A user-visible feature extends the journey

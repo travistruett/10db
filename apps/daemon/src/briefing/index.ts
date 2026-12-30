@@ -20,6 +20,7 @@ export {
   passReviewPrompt,
   RESULT_NUDGE,
   reviserNotes,
+  securityPassPrompt,
   type TakenWhileQueued,
 } from './prompts';
 export type { AttachmentsBrief } from './attachments-text';

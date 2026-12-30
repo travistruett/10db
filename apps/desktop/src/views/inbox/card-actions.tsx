@@ -231,8 +231,8 @@ export function CardActions({
       // Focus goes where the item sends it (the note's field, a popover), not back to the ⋯ button.
       <Menu position="top-end" withinPortal returnFocus={false}>
         <Menu.Target>
-          <ActionIcon variant="default" size="input-sm" aria-label="More">
-            <IconDots size={18} stroke={1.5} />
+          <ActionIcon variant="subtle" color="gray" size="input-sm" aria-label="More">
+            <IconDots size={16} stroke={1.5} />
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>

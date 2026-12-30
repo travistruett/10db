@@ -177,6 +177,7 @@ export {
   createWatchpointHoldAnswers,
   heldLandingOf,
 } from './watchpoint-hold';
+export type { ReviewDeps } from './review-question';
 export { createShipper, type Shipper } from './ship';
 export { markResolveCarded, resolveAttempt } from './conflict-resolve-state';
 export { hasOpenWaitCard, raiseWaitCard, withdrawWaitCards } from './copy-landing-cards';

@@ -89,15 +89,15 @@
   place-items: center;
 }
 
-/* Hovered or focused, the × takes the place of a mark that is not a warning. A warning stays, beside the ×, so
+/* Hovered or focused, the icon takes the place of a mark that is not a warning. A warning stays, beside it, so
    what needs the builder is still readable while the pointer is on the row. */
-.row:hover .close,
-.row:focus-within .close {
+.row[data-offers]:hover .close,
+.row[data-offers]:focus-within .close {
   display: grid;
 }
 
-.row:hover .mark:not([data-warning]),
-.row:focus-within .mark:not([data-warning]) {
+.row[data-offers]:hover .mark:not([data-warning]),
+.row[data-offers]:focus-within .mark:not([data-warning]) {
   display: none;
 }
 

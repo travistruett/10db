@@ -186,7 +186,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     card.getByRole('textbox', { name: 'Tell Claude Code what to do instead' }),
   ).toBeFocused();
   await expect(card.getByRole('button', { name: 'Stop' })).toBeVisible();
-  // Full Access is wanted most while a card asks, so the access chip stays though the composer is gone.
+  // Full Access is wanted most while a card asks, so the access shield stays though the composer is gone.
   await expect(page.getByRole('button', { name: 'Access: Sandboxed' })).toBeVisible();
   // With a card waiting, the plan and the background tasks fold to their headings, so on a short narrow
   // window the card stays on screen.
@@ -262,12 +262,10 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   // Stop and Redo while a turn works sends the draft whole: its words, its @ file and its picture.
   await sendLine(page, 'Write the release note');
   await expect(page.getByText('Drafting the release note.', { exact: true })).toBeVisible();
-  // A message sent while a command runs says it waits, and for what, until the agent reads it.
+  // A message sent while a command runs offers Send Now under it until the agent reads it.
   await sendLine(page, 'Keep it short.');
-  const waits = page.getByText(
-    'Waiting for Claude Code to read it. Running now: git log --oneline',
-  );
-  await expect(waits).toBeVisible();
+  const waits = page.getByRole('button', { name: 'Send Now' });
+  await expect(waits).toHaveCount(1);
   // The agent reads both on the second message, so Stop and Redo below finds nothing unread to replace.
   await sendLine(page, 'Add the date.');
   await expect(waits).toHaveCount(0);
@@ -361,7 +359,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.reload();
   await expect(sessionRow(page, /Login fails after sleep/)).toBeVisible();
 
-  // Full access: the composer's chip says Sandboxed, its card turns Full Access on, a reload keeps it and the card
+  // Full access: the composer's shield opens a card that turns Full Access on, a reload keeps it and the card
   // turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
   const sandboxed = page.getByRole('button', { name: 'Access: Sandboxed' });
@@ -374,10 +372,11 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.getByRole('button', { name: 'Sandbox It Again' }).click();
   await expect(sandboxed).toBeVisible();
 
-  // Archive, from the ⋯ menu: the row is gone.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('button', { name: 'More session actions' }).click();
-  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  // Archive, from the row's icon: the row is gone.
+  await sessionRow(page, /Login fails after sleep/).hover();
+  await sessionRow(page, /Login fails after sleep/)
+    .getByTestId('row-archive')
+    .click();
   await expect(sessionRow(page, /Login fails after sleep/)).toHaveCount(0);
 
   // The announcer said a reply.

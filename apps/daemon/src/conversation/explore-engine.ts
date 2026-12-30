@@ -92,7 +92,7 @@ export const HAND_BACK_NOTICE =
   "Turns from your terminal are in the agent's memory; they aren't shown here.";
 /** What stopped a session's background jobs, as the words a notice of it opens with. */
 const SESSION_CLOSED = 'The session closed';
-const TURN_STOPPED = '10db stopped the turn';
+const TURN_STOPPED = 'The turn was stopped';
 /**
  * What a chat reads when background jobs ended with what ran them: a session that closed with them still running,
  * or a turn 10db stopped.
@@ -158,7 +158,10 @@ export interface ExploreEngine {
     byAgent: boolean,
     post: () => ConversationItemRow,
   ): Promise<ConversationItemRow>;
-  /** Refused with the state's words when nothing would run. */
+  /**
+   * Runs what waits now. In a running turn that is a message the agent has not read: the turn is stopped, its subagents
+   * with it, and the message starts the next one. Refused with the state's words when nothing would run.
+   */
   sendNow(id: ConversationId): void;
   /**
    * Start Fresh Now: the session writes its hand-off note, and a fresh one follows. It waits for the turn under way,
@@ -1035,6 +1038,18 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     redo: (id, byAgent, post) => stops.redo(id, byAgent, post, queued),
     sendNow(id) {
       const rt = runtimeOf(id);
+      if (rt.state === S.Running) {
+        if (rt.note !== null && rt.starters.includes(rt.note))
+          throw new ConflictError('The session is writing its hand-off note');
+        if (holding(rt)) throw new ConflictError('Nothing can run while 10db holds new turns');
+        // What began this turn is being answered: stopping for it would leave it read and never answered. A press that
+        // lands just after its message was read has what it asked for.
+        const behind = [...unpushed(rt), ...handed(rt)].some(
+          (item) => !rt.starters.includes(item.id),
+        );
+        if (behind) reduce(rt, { type: 'stop', own: true });
+        return;
+      }
       if (openTurnMarker(state.db, id) === null)
         throw new ConflictError('Nothing waits under Send now');
       if (holding(rt)) throw new ConflictError('Nothing can run while 10db holds new turns');

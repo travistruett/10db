@@ -384,6 +384,7 @@ import {
   type PassCopyDeps,
   type PassOnboarding,
   type PassOpenWithCopyDeps,
+  type ReviewDeps,
   type SkipFollowUpDeps,
   type StoppedRuns,
 } from '../delivery';
@@ -2461,9 +2462,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     logger: logger.child({ component: 'gate-crash' }),
   });
+  // One for a pass's review and a batch's security pass alike: both run on the project's own account.
+  const diffReview: ReviewDeps = {
+    adapter,
+    launch: (project, model) => {
+      const account = getAccountRow(state.db, project.accountId);
+      const session = launcher.session(
+        account,
+        projectHarness(project, account),
+        model,
+        listAccountModels(state.db, account.id),
+      );
+      return { model: session.model, env: session.env, expect: session.expect };
+    },
+    scratchRoot: tmpdir(),
+  };
   const shipper = createShipper({
     ...delivery,
     crashes: gateCrashes,
+    review: diffReview,
     startFlakyFix: (taskId) => {
       startFlakyFix(taskId);
     },
@@ -2533,20 +2550,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sessionEnv: () => launcher.projectEnv(),
     identifyProcess: (pid) => systemProcesses.identify(pid),
     slack: picturePost,
-    review: {
-      adapter,
-      launch: (project, model) => {
-        const account = getAccountRow(state.db, project.accountId);
-        const session = launcher.session(
-          account,
-          projectHarness(project, account),
-          model,
-          listAccountModels(state.db, account.id),
-        );
-        return { model: session.model, env: session.env, expect: session.expect };
-      },
-      scratchRoot: tmpdir(),
-    },
+    review: diffReview,
   });
   answerWorktreeCard = createWorktreeCardAnswers(delivery, {
     starter,

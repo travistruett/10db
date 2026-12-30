@@ -8,6 +8,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { clearSecurityPass } from './security-pass-record';
 
 // The fix tasks 10db has filed for one batch's failing ship gate, and how many it may file before it
 // asks the builder.
@@ -110,7 +111,8 @@ export function recordShipCheckQuarantined(
     });
 }
 
-/** Forgets the batch's ship check, once the batch ends. */
+/** Forgets the batch's ship check and its security pass, once the batch ends. */
 export function clearShipCheck(w: WriteContext, batchId: BatchId): void {
   deleteAppSetting(w, shipCheckKey(batchId));
+  clearSecurityPass(w, batchId);
 }

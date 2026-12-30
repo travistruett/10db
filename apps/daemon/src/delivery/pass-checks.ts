@@ -1,7 +1,8 @@
 import { PassNoticeKind, PassState, type PassId, errorText } from '@10db/contracts';
 import { clearPassNotice, findPass, setPassNotice } from '@10db/db';
 import type { DeliveryContext } from './context';
-import { reviewPassTip, type PassReviewDeps } from './pass-review';
+import { reviewPassTip } from './pass-review';
+import type { ReviewDeps } from './review-question';
 
 // Workbench spec §8.3, D21: once Open Pull Request has pushed, the pass's gate and its one review
 // read the pushed commit, outside the delivery key, so a sign-off waits for neither. Each pass's
@@ -21,7 +22,7 @@ export interface PassChecksDeps extends Pick<
   /** The gate in a scratch worktree, which records its own result; absent, no gate runs. */
   readonly gate: GateTip | null;
   /** The one review's model; absent, no review runs. */
-  readonly review: PassReviewDeps | null;
+  readonly review: ReviewDeps | null;
   /** Runs once a review has read tip `sha`, as the pull request's body says what it read. */
   reviewed(passId: PassId, sha: string, signal: AbortSignal): Promise<void>;
 }

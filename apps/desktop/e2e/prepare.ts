@@ -1,7 +1,16 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { webkit } from '@playwright/test';
 import { build } from 'esbuild';
 import { daemonEnv } from './daemon-env';
 import {
@@ -42,6 +51,19 @@ function runBuild(
       else reject(new Error(`${label} failed (${signal ?? `exit ${String(code)}`})`));
     });
   });
+}
+
+// Said before the builds, which take a minute: Playwright itself would say it once for every test.
+if (!existsSync(webkit.executablePath())) {
+  console.error(
+    [
+      `The e2e suite runs in Playwright's WebKit, which is not on this machine (${webkit.executablePath()}).`,
+      'Leave e2e to CI, which runs it on every pull request, or install the browser as scripts/setup.sh does:',
+      '  pnpm --filter @10db/desktop exec playwright install webkit',
+      'Never point the suite at another browser: the app runs in WebKit, so a pass elsewhere proves nothing.',
+    ].join('\n'),
+  );
+  process.exit(1);
 }
 
 // The temp folder is cleared before either build starts: the UI build writes into it.
