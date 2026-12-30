@@ -5,7 +5,8 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
 
 - **`public/index.html` is the home page**, hand-written HTML with its script and its own CSS inline: no build
   step, no framework. It commits to Selenized light; the product views inside it are Selenized dark, as
-  the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data.
+  the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data. The headline
+  stays in Geist alone: setting its words in `/why`'s serif and mono was tried and doesn't work.
 - **`public/guide.html` is `/guide`**, the Field Guide: a vendor-neutral explainer of the AI coding
   stack, linked from every page's nav. Its tokens, base, header and footer are
   `public/site.css`, which all three pages link. Its product names are dated ("Updated December 2026"): the field renames
@@ -21,8 +22,9 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
   recoloured to the site's ink and paper.
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its
-  cookieless beacon script and the endpoint it reports to). Nothing else comes from off the site; a new
-  outside origin needs a line there.
+  cookieless beacon script and the endpoint it reports to) and YouTube's player, which only the home page's
+  "tayne" terminal tab loads, on a click. Nothing else comes from off the site; a new outside origin needs a
+  line there.
 - **`/download`** is a redirect in `public/_redirects` to the latest GitHub release's `10db.dmg`, the one name
   every release uses (`.github/workflows/release.yml`). Every download button links to `/download`.
 - **Run it:** `pnpm --filter @10db/site dev` serves it at `http://localhost:8787` through wrangler's local
