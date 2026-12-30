@@ -17,6 +17,7 @@ import {
   createLaneProcessWatch,
   createLedgerSweep,
   createProcessLedger,
+  ledgerFileMemberKeys,
   reapLaneProcessLedgers,
   removeProcessLedger,
   type LaneProcessDeps,
@@ -219,6 +220,60 @@ describe('a lane process watch', () => {
     expect(watch.members().map((m) => m.pid)).toEqual([600]);
     await watch.end();
     expect(world.has(600)).toBe(false);
+  });
+
+  it('takes a started app whose command returned before any reading listed it, by the group the command led, and no other process', async () => {
+    const { ticks, timers } = manualTimers();
+    const ledger = createProcessLedger(dir);
+    const watch = createLaneProcessWatch({ ...deps(), ledger, keepRootGroup: true, timers });
+    // The first reading is slow: the command has backgrounded its server and returned by the time it is made.
+    world.add(600, 1, 200, 'Thu Oct 30 12:00:06 2026');
+    world.add(700, 1, 700, 'Thu Oct 30 12:00:07 2026');
+    expect(await watch.track({ pid: 200, startedAt: null })).toBe(true);
+    expect([...ledgerFileMemberKeys(ledger)]).toEqual(['600:Thu Oct 30 12:00:06 2026']);
+    // What the server starts later is followed as the rest is.
+    world.add(601, 600, 601, 'Thu Oct 30 12:00:08 2026');
+    ticks.shift()?.();
+    await settle();
+    await watch.end();
+    expect([600, 601, 700].filter((pid) => world.has(pid))).toEqual([700]);
+  });
+
+  it('never takes a program that got the id of a started app’s command, once a reading found the command and its group gone', async () => {
+    const { ticks, timers } = manualTimers();
+    // Each reading shows the machine as it was asked, and waits for its turn here when it has one.
+    const turns: Promise<null>[] = [];
+    const table: ProcessTable = async () => {
+      const rows = [...world.rows];
+      await turns.shift();
+      return rows;
+    };
+    const watch = createLaneProcessWatch({
+      ...deps({ table }),
+      ledger: null,
+      keepRootGroup: true,
+      timers,
+    });
+    expect(await watch.track({ pid: 200, startedAt: null })).toBe(false);
+    world.add(200, 1, 200, 'Thu Oct 30 12:00:09 2026');
+    world.add(201, 200, 200, 'Thu Oct 30 12:00:09 2026');
+    ticks.shift()?.();
+    await settle();
+    expect(watch.members()).toEqual([]);
+    // A second command on the same watch, as an eval's stop command is, is looked for afresh, and a sample
+    // under way since before it was started says nothing of it.
+    const before = Promise.withResolvers<null>();
+    const after = Promise.withResolvers<null>();
+    turns.push(before.promise, after.promise);
+    ticks.shift()?.();
+    world.add(300, DAEMON, 300);
+    const tracked = watch.track({ pid: 300, startedAt: null });
+    before.resolve(null);
+    await settle();
+    after.resolve(null);
+    expect(await tracked).toBe(true);
+    await watch.end();
+    expect([200, 201, 300].filter((pid) => world.has(pid))).toEqual([200, 201]);
   });
 
   it('forgets the root’s group once it is empty, so a group that reuses its id is never signalled', async () => {
