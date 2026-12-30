@@ -118,7 +118,7 @@ function devIdFrom(args: string[]): string | undefined {
   if (
     args.length !== 2 ||
     flag !== '--dev' ||
-    !/^app\.10db\.desktop\.dictation\.dev[.\w-]*$/.test(id ?? '')
+    !/^app\.10db\.desktop\.dictation\.dev(?:\.[\w-]+)*$/.test(id ?? '')
   ) {
     throw new HelperBuildError(
       'usage: build-dictation-helper.ts [--dev app.10db.desktop.dictation.dev…]',

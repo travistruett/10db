@@ -28,7 +28,7 @@ struct Peer {
 
 /// What the other end's code must be, taken from this helper's own signature.
 struct Trust {
-  /// The identifiers of the builds that may be tested with no signing team.
+  /// The identifier of the builds that may be tested with no signing team, alone or with a suffix after a dot.
   private static let testBuilds = "app.10db.desktop.dictation.dev"
 
   /// Nil asks for a valid signature and nothing about whose.
@@ -47,7 +47,8 @@ struct Trust {
       let identifier = signature[kSecCodeInfoIdentifier as String] as? String
     else { return nil }
     guard let team = signature[kSecCodeInfoTeamIdentifier as String] as? String else {
-      return identifier.hasPrefix(testBuilds) ? Trust(requirement: nil) : nil
+      let isTestBuild = identifier == testBuilds || identifier.hasPrefix(testBuilds + ".")
+      return isTestBuild ? Trust(requirement: nil) : nil
     }
     // 10db itself, signed with a Developer ID certificate of this helper's team.
     let rule =

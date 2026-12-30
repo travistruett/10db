@@ -18,6 +18,8 @@ The Tauri 2 shell. Paths here are from `apps/desktop/`.
   `dictation_helper.rs` the wire. Sending a helper `record` makes macOS ask the builder for the
   microphone, so a test or an agent stops at `ready`. Only a dev build takes the helper's path from
   `TENDB_DICTATION_HELPER`.
+- The shell never reads or watches a descriptor it inherited, standard input included: a program that starts it with
+  the helper's socket as that descriptor would then pass for 10db.
 - The main window is built in setup (`"create": false` in `tauri.conf.json`) with the guard in
   `src-tauri/src/window_navigation.rs`. It loads only `tauri://localhost`, plus the devUrl in a dev build
   (`tauri::is_dev()`), and denies every new window. A refused https address goes to `web_link.rs`'s native
