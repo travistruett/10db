@@ -541,7 +541,7 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await page.getByRole('button', { name: /tasks? finished/ }).click();
   const finished = page.getByRole('dialog', { name: 'Finished Tasks' });
   await finished.getByRole('button', { name: TASK }).click();
-  const fromMetrics = page.getByRole('dialog', { name: 'Task' });
+  const fromMetrics = page.getByRole('dialog', { name: 'Task', exact: true });
   await expect(fromMetrics).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(fromMetrics).toBeHidden();
