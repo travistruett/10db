@@ -108,7 +108,7 @@ export function HomeReports({
                 {ready ? (
                   <FindingPills act={run.openAct} tryCount={run.openTry} />
                 ) : (
-                  <Badge size="sm" variant="light" color={stateColor(run)} tt="none">
+                  <Badge size="sm" variant="outline" color={stateColor(run)} tt="none">
                     {stateWords(run, now)}
                   </Badge>
                 )}

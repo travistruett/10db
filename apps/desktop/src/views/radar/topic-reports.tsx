@@ -79,7 +79,7 @@ export function TopicReports({ runs }: { readonly runs: readonly ResearchRunDto[
                     {isReadyToRead(run) ? (
                       <FindingPills act={run.openAct} tryCount={run.openTry} />
                     ) : filed ? (
-                      <Badge size="sm" variant="light" color="gray" tt="none">
+                      <Badge size="sm" variant="outline" color="gray" tt="none">
                         {stateWords(run, now)}
                       </Badge>
                     ) : (

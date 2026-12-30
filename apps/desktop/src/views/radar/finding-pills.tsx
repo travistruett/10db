@@ -11,7 +11,12 @@ export function FindingPills({
   return (
     <Group gap={6}>
       {act === 0 ? null : (
-        <Badge size="sm" variant="light" color="blue" tt="none">{`${String(act)} to act on`}</Badge>
+        <Badge
+          size="sm"
+          variant="outline"
+          color="blue"
+          tt="none"
+        >{`${String(act)} to act on`}</Badge>
       )}
       {tryCount === 0 ? null : (
         <Badge

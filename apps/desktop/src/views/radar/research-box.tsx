@@ -135,10 +135,9 @@ export function ResearchBox({
   const reason = tooLong ? TOO_LONG : body === null ? 'Pick a project to check against.' : null;
   const ideaControls =
     idea === null ? null : (
-      <Group gap="sm" wrap="nowrap">
+      <Group gap={6} wrap="nowrap">
         <Button
-          variant="subtle"
-          color="gray"
+          variant="default"
           size="xs"
           onClick={() => {
             // With nothing checked the box already says to pick a project.

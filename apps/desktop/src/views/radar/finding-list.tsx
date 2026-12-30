@@ -15,8 +15,7 @@ const TAG_LABELS: Readonly<Record<ItemTag, string>> = {
 };
 
 const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
-  // Act is the app's blue, the colour of the counts that point at it; orange stays for warnings. Try is the
-  // same blue one step quieter, drawn as an outline.
+  // Act and Try are the app's blue, the colour of the counts that point at them; orange stays for warnings.
   [ItemTag.Act]: 'blue',
   [ItemTag.Try]: 'blue',
   [ItemTag.Watch]: 'teal',
@@ -26,12 +25,7 @@ const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
 /** An item's tag as a small coloured badge: the drawer's head wears it. */
 export function TagBadge({ tag }: { readonly tag: ItemTag }) {
   return (
-    <Badge
-      size="sm"
-      variant={tag === ItemTag.Try ? 'outline' : 'light'}
-      color={TAG_COLORS[tag]}
-      tt="none"
-    >
+    <Badge size="sm" variant="outline" color={TAG_COLORS[tag]} tt="none">
       {TAG_LABELS[tag]}
     </Badge>
   );
