@@ -148,8 +148,7 @@ jsdom has no layout, so a component that draws into the frame or measures itself
   `<Paper variant="raised">`, flush and clipped for a table drawn transparent inside it, `padded` for a chart.
   The variant itself is drawn by `paper.module.css` from `theme.ts`'s two elevation tokens.
 - `scroll-edges.tsx`: `ScrollPane` (a pane that scrolls its own content) and `EdgeShadows`, a faint inner shadow (4 px, the `edge` level's shade, `SCROLL_EDGE_SHADE`, which `form-modal.tsx`'s header and footer shadows share) on the top or bottom edge shown only while content is hidden past it (`useHiddenEdges`); A board column's list and a conversation fade their ends instead, with `ScrollArea`'s `scrollFade`: it masks the content, so it needs no surface colour.
-- `app-status-mark.tsx` draws a project's app mark from `GET /app-status` (refetched on `onboarding.changed`) in the project
-  switcher's row, its dropdown rows and, with the rail on icons, on the tile, only while the app is being set up: a
-  progress ring, named in a tooltip. A failed setup shows only on the Workbench's start page, so a builder who never
+- `app-status-mark.tsx` draws a project's app mark from `GET /app-status` (refetched on `onboarding.changed`) on the
+  UI Workbench link (`WorkbenchBadge`), only while the app is being set up: a progress ring, named in a tooltip. A failed setup shows only on the Workbench's start page, so a builder who never
   uses the Workbench is not told their app is broken; an app that works, or no app, shows nothing. The New Project modal keeps open after Create as the
   checklist (`views/onboarding/AGENTS.md`).

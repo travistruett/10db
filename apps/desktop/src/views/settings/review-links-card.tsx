@@ -128,7 +128,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
               tone={works ? ConnectionTone.Works : ConnectionTone.NeedsYou}
               label={works ? 'Connected' : 'Needs a look'}
             />
-            <Button variant="default" onClick={() => void navigate({ to: '/workbench' })}>
+            <Button size="xs" variant="default" onClick={() => void navigate({ to: '/workbench' })}>
               Open Workbench
             </Button>
           </Group>
@@ -186,6 +186,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           >
             <Group justify="flex-end" gap="sm">
               <Button
+                size="xs"
                 variant="default"
                 loading={test.isPending}
                 onClick={() => {
@@ -195,6 +196,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
                 Test
               </Button>
               <Button
+                size="xs"
                 variant="default"
                 color="red"
                 onClick={() => {
