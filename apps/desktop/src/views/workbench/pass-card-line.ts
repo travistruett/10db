@@ -52,13 +52,20 @@ export function passLine({ total, committed, pr, checks, mergeTo }: PassLineFact
     }
     case PrPhase.None:
     case PrPhase.Ready:
-      if (committed === 0) return plain('Commit each page you’re happy with.');
-      if (allCommitted(total, committed))
+      if (committed === 0)
+        return plain(
+          total === 1
+            ? 'Commit the page when you’re happy with it.'
+            : 'Commit each page you’re happy with.',
+        );
+      if (allCommitted(total, committed)) {
+        const done = total === 1 ? 'Page committed' : 'All pages committed';
         return plain(
           mergeTo === null
-            ? 'All pages committed · open the pull request.'
-            : `All pages committed · Merge to ${mergeTo} lands the pass.`,
+            ? `${done} · open the pull request.`
+            : `${done} · Merge to ${mergeTo} lands the pass.`,
         );
+      }
       return plain(`${String(committed)} of ${String(total)} committed · the rest can follow.`);
   }
 }

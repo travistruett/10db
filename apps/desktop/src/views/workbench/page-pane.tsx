@@ -25,7 +25,7 @@ import { OpenPageRefusal } from './open-page-button';
 import { PageAsk } from './page-ask';
 import { usePageActions } from './page-actions';
 import { PageComposer } from './page-composer';
-import { pageComposerPhase, pagePhase } from './page-composer-phase';
+import { markUpLeads, pageComposerPhase, pagePhase } from './page-composer-phase';
 import { PageTitleActions } from './page-title-actions';
 import { PageStatus } from './page-status';
 import { QUEUE_ATTRIBUTE } from './queue-list';
@@ -123,6 +123,7 @@ export function PagePane(props: PagePaneProps) {
   const pageActions = (
     <PageTitleActions
       open={open}
+      markUpLeads={passOpen && markUpLeads(status)}
       commit={commitVariant}
       commitDisabled={!passOpen}
       committing={signOff.isPending && signOff.variables.taskId === page.taskId}

@@ -24,7 +24,7 @@
   row `blockedReason` blocks can't be ticked and says why, and a page-wide tick skips rows that would share a file
   (`ticksAfter`). Found in the Code (`found-pages.tsx`) sits above on the same grid (`page-columns.ts`): Add sends
   the setup's rebuild with the other new pages unticked (`addPagesPatch`), Dismiss joins `leftOutPages`. The start
-  bar (`[data-start-bar]`) floats at the panel's foot only while something is ticked, with the count, Clear and
+  bar (`[data-start-bar]`) is flat at the panel's foot, as the save bar is, only while something is ticked, with the count, Clear and
   Start Pass, whose chevron holds the model menu; it says nothing else. What is wrong with the project's app is one
   button in the page header (`app-problems.tsx`), which opens to each problem's words and fix.
 - Scan for Pages appears with page areas and no holding pass. `WorkbenchActions.findPages`
@@ -68,4 +68,4 @@
   (`GET /tasks/:taskId/turns/:turnId/diff`, `HunkDiff`); Open All and ⌘E open all but `deleted` ones, which are
   text only. A Working page says an edit may collide. Hand edits in the copy join the pass (`foldHandEdits`).
 - The start bar's `ModelMenu` picks the pass's model and effort (`PassStartDto.offered`); unpicked, each page runs
-  its task's Build cell.
+  its task's Build cell, which the menu calls Playbook Default: it is a setting, not a choice made from the note.

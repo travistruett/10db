@@ -4,6 +4,8 @@ import { OpenPageButton } from './open-page-button';
 
 export interface PageTitleActionsProps {
   readonly open: OpenPageControl;
+  /** Marking the page up is its next step: Mark Up Page is the filled primary. */
+  readonly markUpLeads: boolean;
   /** Commit's variant, or null while the page has nothing to commit now. */
   readonly commit: 'filled' | 'default' | null;
   /** The pass is not open: nothing can be committed. */
@@ -18,6 +20,7 @@ export interface PageTitleActionsProps {
  */
 export function PageTitleActions({
   open,
+  markUpLeads,
   commit,
   commitDisabled,
   committing,
@@ -25,7 +28,7 @@ export function PageTitleActions({
 }: PageTitleActionsProps) {
   return (
     <Group gap="xs" wrap="nowrap">
-      <OpenPageButton control={open} />
+      <OpenPageButton control={open} markUpLeads={markUpLeads} />
       {commit === null ? null : (
         <Button
           variant={commit}

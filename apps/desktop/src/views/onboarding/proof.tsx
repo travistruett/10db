@@ -1,4 +1,11 @@
-import { OnboardingState, type OnboardingRunDto } from '@10db/contracts';
+import {
+  Delivery,
+  OnboardingState,
+  PROJECT_FILE_NAME,
+  type OnboardingFileDto,
+  type OnboardingRunDto,
+  type ProjectViewDto,
+} from '@10db/contracts';
 import {
   AspectRatio,
   Box,
@@ -7,7 +14,9 @@ import {
   Code,
   Group,
   Image,
+  Loader,
   Paper,
+  ScrollArea,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -20,8 +29,10 @@ import {
   useOnboardingFile,
   useOnboardingPicture,
 } from '../../daemon/onboarding-queries';
+import { useProjects } from '../../daemon/queries';
 import { pictureFrameClass } from '../../conversation';
 import { CodeSpans } from '../../shell/code-spans';
+import { ExternalLink } from '../board/pull-request-link';
 import { HostNames } from './host-names';
 import { judgedHosts } from './allowed-names';
 
@@ -69,42 +80,104 @@ function pictureCaption(proof: NonNullable<OnboardingRunDto['proof']>): string {
     .join(' · ');
 }
 
-/** The file the draft would make and what it changes of the base's, read when asked. */
-function DraftFile({ run }: { readonly run: OnboardingRunDto }) {
+/** The tallest the file grows before it scrolls, so a long one never pushes Commit off the screen. */
+const FILE_MAX_HEIGHT = 260;
+
+/** A new file's changes are its text again, line for line; an existing file's are worth their own block. */
+function changesAnExistingFile({ text, diff }: OnboardingFileDto): boolean {
+  const added = text.split('\n').filter((line) => line !== '');
+  return diff !== '' && diff !== added.map((line) => `+ ${line}`).join('\n');
+}
+
+/** What the file is for, and what committing it changes for a pass. */
+function purpose(run: OnboardingRunDto, inPassesNow: boolean): string {
+  const what = 'Tells 10db how to run this app.';
+  if (run.state !== OnboardingState.Proved) return what;
+  return inPassesNow
+    ? `${what} The Workbench already uses it, and committing keeps it in your repo.`
+    : `${what} The Workbench can use it once it is committed.`;
+}
+
+/** What the project's repository gets: the file in full, what it is for, and every other file the setup changed. */
+function RepoFile({
+  run,
+  inPassesNow,
+}: {
+  readonly run: OnboardingRunDto;
+  readonly inPassesNow: boolean;
+}) {
   const file = useOnboardingFile(run.projectId);
-  if (file.isPending) return <Text size="sm">Reading the file…</Text>;
-  if (file.isError)
-    return (
-      <Text size="sm" c="red" role="alert">
-        {file.error.message}
-      </Text>
-    );
+  const others = run.branchChanges.filter((path) => path !== PROJECT_FILE_NAME);
   return (
     <Stack gap="xs">
-      <Code block fz="xs" aria-label="10db.json">
-        {file.data.text}
-      </Code>
-      {file.data.diff === '' ? null : (
-        <Code block fz="xs" aria-label="What it changes">
-          {file.data.diff}
-        </Code>
+      <Stack gap={2}>
+        <Text size="sm" fw={600}>
+          {PROJECT_FILE_NAME}
+        </Text>
+        <Text size="sm" c="dimmed">
+          {purpose(run, inPassesNow)}
+        </Text>
+      </Stack>
+      {file.isPending ? (
+        <Skeleton h={120} radius="sm" role="status" aria-label="Reading the file" />
+      ) : file.isError ? (
+        <Text size="sm" c="red" role="alert">
+          {file.error.message}
+        </Text>
+      ) : (
+        <>
+          <ScrollArea.Autosize mah={FILE_MAX_HEIGHT}>
+            <Code block fz="xs" aria-label={PROJECT_FILE_NAME}>
+              {file.data.text.trimEnd()}
+            </Code>
+          </ScrollArea.Autosize>
+          {changesAnExistingFile(file.data) ? (
+            <ScrollArea.Autosize mah={FILE_MAX_HEIGHT}>
+              <Code block fz="xs" aria-label="What it changes">
+                {file.data.diff}
+              </Code>
+            </ScrollArea.Autosize>
+          ) : null}
+        </>
+      )}
+      {others.length === 0 ? null : (
+        <Text size="sm">
+          <CodeSpans text={`Also changes ${others.map((path) => `\`${path}\``).join(', ')}`} />
+        </Text>
       )}
     </Stack>
   );
 }
 
+/** How the commit lands, said before the click, or where it is after it; empty until the project is read. */
+function landingWords(run: OnboardingRunDto, project: ProjectViewDto | undefined): string {
+  if (run.state === OnboardingState.Committed) {
+    if (run.commit === null) return '';
+    if (run.commit.merged) return '10db.json is in your repo.';
+    return run.commit.url === null
+      ? '10db.json is committed to your folder.'
+      : '10db.json is in a pull request. It joins your repo when that merges.';
+  }
+  if (project === undefined) return '';
+  return project.delivery === Delivery.PullRequest
+    ? 'Opens a pull request. Nothing lands in your repo until it merges.'
+    : `Adds a commit to ${project.baseBranch} in your folder.`;
+}
+
 /**
- * A proved run: the picture of the signed-in first page beside what was worked out, and the ways forward. Commit
- * puts the draft in the project (a pull request, or the folder's base); Not Now leaves it for later.
+ * A proved run: the picture of the signed-in first page beside what was worked out, the file the repository gets,
+ * and Commit, which puts it there (a pull request, or the folder's base). Closing the card leaves it for later.
  */
 export function Proof({ run }: { readonly run: OnboardingRunDto }) {
   const { proof } = run;
   const picture = useOnboardingPicture(run.projectId, proof?.at ?? null);
   const actions = useOnboardingActions(run.projectId);
-  const [file, setFile] = useState(false);
+  const project = useProjects().data?.find((p) => p.id === run.projectId);
   const [keepHosts, setKeepHosts] = useState(true);
   if (proof === null) return null;
   const proved = run.state === OnboardingState.Proved;
+  // A pass uses a proved draft before its commit only when the draft changes no other file.
+  const inPassesNow = run.branchChanges.length === 1 && run.branchChanges[0] === PROJECT_FILE_NAME;
   // A run that changed nothing has no Commit to keep its hosts on; the judge's hosts wait for this click.
   const judged = judgedHosts(run.runHosts);
   const unchangedWithJudged =
@@ -138,7 +211,7 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
           </Text>
         </Stack>
       </SimpleGrid>
-      {file ? <DraftFile run={run} /> : null}
+      {run.branchChanges.length === 0 ? null : <RepoFile run={run} inPassesNow={inPassesNow} />}
       {proved && run.runHosts.length > 0 ? (
         <Checkbox
           size="sm"
@@ -179,65 +252,51 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
           {actions.keepHosts.error.message}
         </Text>
       ) : null}
-      <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
-        <Box style={{ minWidth: 0 }}>
+      <Group justify="space-between" align="center" gap="sm">
+        <Box style={{ flex: '1 1 280px', minWidth: 0 }}>
           {actions.commit.error !== null ? (
-            <Text size="xs" c="red" role="alert">
+            <Text size="sm" c="red" role="alert">
               {actions.commit.error.message}
             </Text>
-          ) : actions.notNow.error !== null ? (
-            <Text size="xs" c="red" role="alert">
-              {actions.notNow.error.message}
+          ) : (
+            <Text size="sm" c="dimmed">
+              {landingWords(run, project)}
             </Text>
-          ) : actions.notNow.isSuccess ? (
-            <Text size="xs" c="dimmed">
-              Left for later; the start page keeps the review.
-            </Text>
-          ) : run.state === OnboardingState.Committed && run.commit !== null ? (
-            <Text size="xs" c="dimmed">
-              {run.commit.merged
-                ? '10db.json is in the project.'
-                : run.commit.url === null
-                  ? '10db.json is committed to your folder.'
-                  : `10db.json is in a pull request: ${run.commit.url}`}
-            </Text>
-          ) : proved ? (
-            <Text size="xs" c="dimmed">
-              Not committed yet.
-            </Text>
-          ) : null}
+          )}
         </Box>
         <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
           {proved ? (
             <Button
-              variant="subtle"
-              loading={actions.notNow.isPending}
-              disabled={actions.notNow.isSuccess}
-              onClick={() => {
-                actions.notNow.mutate();
-              }}
-            >
-              Not Now
-            </Button>
-          ) : null}
-          <Button
-            variant="default"
-            onClick={() => {
-              setFile(!file);
-            }}
-          >
-            {file ? 'Hide the File' : 'See the File'}
-          </Button>
-          {proved ? (
-            <Button
-              loading={actions.commit.isPending}
+              disabled={actions.commit.isPending}
+              leftSection={actions.commit.isPending ? <Loader size={14} color="gray" /> : undefined}
               onClick={() => {
                 actions.commit.mutate({ keepHosts: run.runHosts.length > 0 ? keepHosts : true });
               }}
             >
-              Commit 10db.json
+              {actions.commit.isPending
+                ? project?.delivery === Delivery.PullRequest
+                  ? 'Opening a pull request…'
+                  : 'Committing…'
+                : run.branchChanges.length > 1
+                  ? `Commit ${String(run.branchChanges.length)} Files`
+                  : 'Commit 10db.json'}
             </Button>
-          ) : null}
+          ) : (
+            <>
+              <Button
+                variant="default"
+                loading={actions.start.isPending}
+                onClick={() => {
+                  actions.start.mutate(false);
+                }}
+              >
+                Set Up Again
+              </Button>
+              {run.commit !== null && run.commit.url !== null && !run.commit.merged ? (
+                <ExternalLink url={run.commit.url} label="View Pull Request" asButton />
+              ) : null}
+            </>
+          )}
         </Group>
       </Group>
     </Stack>

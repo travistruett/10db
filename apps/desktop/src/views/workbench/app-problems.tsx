@@ -53,10 +53,10 @@ function useAppProblems(
         ? 'Setting up the app'
         : status.state === OnboardingState.Failed
           ? 'App setup failed'
-          : 'App setup not committed',
+          : '10db.json not committed',
       words:
         status.state === OnboardingState.Proved
-          ? 'The app setup works and is not committed yet.'
+          ? 'The app setup works. Commit 10db.json to keep it in your repo.'
           : setup.words,
       fix: setup.action,
       section: null,
