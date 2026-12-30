@@ -3,6 +3,7 @@ import {
   AreaProposalInput,
   FolderInspectInput,
   FrictionLogDto,
+  NotesFolderDto,
   OneWayPathsDto,
   ProjectInput,
   RepoPathInput,
@@ -170,6 +171,18 @@ export const PROJECTS_ACTIONS = {
     who: Who.Builder,
     because: Because.Limit,
     body: { kind: 'json', schema: SmallProposalLimitDto },
+  },
+  'GET /projects/:projectId/notes-folder': {
+    name: 'projects.get-notes-folder',
+    says: 'Get the folder outside the repository where a project keeps its notes',
+    who: Who.Agent,
+  },
+  'PUT /projects/:projectId/notes-folder': {
+    name: 'projects.set-notes-folder',
+    says: 'Set the folder outside the repository where sessions may write a project’s notes',
+    who: Who.Builder,
+    because: Because.Limit,
+    body: { kind: 'json', schema: NotesFolderDto },
   },
   'GET /projects/:projectId/friction-log': {
     name: 'projects.get-friction-log',

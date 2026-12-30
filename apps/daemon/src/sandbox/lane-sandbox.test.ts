@@ -44,6 +44,7 @@ import {
   type LaneSessionInput,
 } from './index';
 import type { LaneSandboxDeps } from './lane-sandbox';
+import { OpenReadsScope } from './open-reads';
 import type { SetupInput } from './setup-input';
 import { childListingGrant, listingDir, listingGrant } from './profile';
 import { secretFilesIn } from './project-access';
@@ -580,6 +581,35 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       await session.dispose();
     }
   });
+
+  it.each([{ readOnly: true }, { readOnly: false }])(
+    "opens a chat's notes folder for writing but what git, an agent or an editor would run from it, and nothing outside the checkout without one (%o)",
+    async ({ readOnly }) => {
+      const notes = join(home, 'notes');
+      const secret = writeIn(notes, '.env');
+      const openReads = { scope: OpenReadsScope.Projects, projects: [repo.path] };
+      const session = await sandbox().forSession(input({ readOnly, openReads, notes }));
+      try {
+        const { allowRead, allowWrite, denyRead, denyWrite } = session.spec.settings.filesystem;
+        expect(allowWrite).toEqual([session.tmpDir, notes]);
+        for (const name of ['.git', '.claude', '.codex', '.mcp.json', '.vscode', '.idea'])
+          expect.soft(denyWrite, name).toContain(join(notes, name));
+        expect(allowRead).toContain(notes);
+        expect(denyRead).toContain(secret);
+        expect(denyWrite.includes(checkout)).toBe(readOnly);
+      } finally {
+        await session.dispose();
+      }
+      const without = await sandbox().forSession(input({ readOnly, openReads }));
+      try {
+        const { allowRead, allowWrite, denyWrite } = without.spec.settings.filesystem;
+        expect(allowWrite).toEqual([without.tmpDir]);
+        expect([...allowRead, ...denyWrite].filter((path) => path.startsWith(notes))).toEqual([]);
+      } finally {
+        await without.dispose();
+      }
+    },
+  );
 
   it('roots a read-only session at a folder of its own that is not a repository, and refuses one that writes', async () => {
     // A second opinion's context folder, under the data dir as the daemon keeps it.

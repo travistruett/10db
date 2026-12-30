@@ -94,6 +94,7 @@ import { principlesBrief } from '../knowledge';
 import type { LaneBrowserSession } from '../lane-browser';
 import type { Logger } from '../log';
 import { isHostAllowed, trustSwitchesFor, warnInvalidTrust } from '../permissions';
+import type { NotesFolderCheck } from '../projects';
 import { TOOL_PICTURES_CAPTION, type ToolImages } from '../mcp';
 import {
   fullAccessSettings,
@@ -344,6 +345,11 @@ export interface ChatHooksDeps {
   readonly firstStartAfterMove?: Set<ChatId>;
   readonly log: Logger;
   readonly dataDir: string;
+  /**
+   * The project's notes folder a session without Full access may write, by its real path, or why the one it names
+   * can't be written; null when it names none, and none when absent.
+   */
+  readonly notesFolder?: (projectId: ProjectId) => NotesFolderCheck | null;
   readonly now: () => Date;
   readonly mcp: { readonly url: string };
   /** Resolves a project's launch on `model` or, with null, on the `plan` role's, at `effort` or the model's own. */
@@ -476,6 +482,7 @@ const chatCallOf = (req: Omit<ShapeToolRequest, 'toolUseId'>) => ({
   agentType: req.agentType,
   cwd: req.cwd,
   patch: req.patch,
+  hunk: req.hunk,
 });
 
 const FullAccessWay = {
@@ -813,8 +820,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // Its sandbox and its prompt were made with the switch as it was: the builder who just turned it on for this
       // chat would be told again that it is off.
       const { sandboxLoopback } = getProject(state.db, chat.projectId);
-      return launch.localhost !== undefined && launch.localhost !== sandboxLoopback
-        ? 'the project’s Allow localhost changed'
+      if (launch.localhost !== undefined && launch.localhost !== sandboxLoopback)
+        return 'the project’s Allow localhost changed';
+      // An edit refused outside the checkout sends the builder to name this folder, and the chat's next try would
+      // be refused again.
+      const notes = deps.notesFolder?.(chat.projectId)?.folder ?? null;
+      return launch.notesFolder !== undefined && launch.notesFolder !== notes
+        ? 'the project’s notes folder changed'
         : null;
     },
 
@@ -921,6 +933,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // A Full access session can write wherever its turn holds the folder, which every one of its turns does.
       const writable = full !== null || fullOwn || writesNow(chat, launch.cwd);
       const tasksNow = (): readonly BackgroundTaskDto[] => deps.backgroundTasks?.(conv.id) ?? [];
+      // Read once: the sandbox's grant is fixed as the session starts, so the edit rule and the prompt follow it.
+      // Full access writes anywhere already.
+      const named = full !== null || fullOwn ? null : (deps.notesFolder?.(conv.projectId) ?? null);
+      if (named?.why !== undefined)
+        log.warn(
+          { projectId: conv.projectId, why: named.why },
+          'a session starts without its project’s notes folder',
+        );
+      const notes = named?.folder ?? null;
       const folder: ChatPlace = {
         get place() {
           return getChat(state.db, chat.id).workPlace;
@@ -950,6 +971,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             : null,
         root,
         checkout: launch.cwd,
+        notes: named,
         firstChange: (kind, call) => deps.firstChange?.(chat.id, kind, call),
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
@@ -987,6 +1009,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         resumeProviderSessionId: start.resume,
         writes: writable,
         ...(planFiles === undefined ? {} : { planFiles }),
+        ...(notes === null ? {} : { notes }),
         ...(root === launch.cwd ? {} : { checkout: root }),
         signal: ending.signal,
         observer: start.observer,
@@ -1194,6 +1217,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       sessionClosers.set(conv.id, closer);
       const setup = ready?.setup ?? null;
       const openReads = ready?.openReads ?? null;
+      const openedReads = [...(setup?.reads ?? []), ...(notes === null ? [] : [notes])];
       // A branch session reads and runs in its own worktree, so that is the checkout its reads are judged against.
       const access: ShapeAccess = {
         ...launch.access,
@@ -1206,6 +1230,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           get providerSessionId() {
             return getConversation(state.db, conv.id).providerSessionId;
           },
+          ...(ready?.tempDir === undefined ? {} : { tempDir: ready.tempDir }),
         },
         agentModels: launch.agentModels,
         judge,
@@ -1217,7 +1242,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                 isHostAllowed(listPermissionRules(state.db, project.id, null), host),
             }
           : {}),
-        ...(setup === null || setup.reads.length === 0 ? {} : { setupReads: setup.reads }),
+        ...(openedReads.length === 0 ? {} : { setupReads: openedReads }),
         ...(openReads === null
           ? setup === null || setup.reads.length === 0
             ? {}
@@ -1259,6 +1284,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           // A chat never runs in a separate copy.
           precedents: precedentLines(listPrecedents(state.db, project.id), false),
           builderFolder: project.repoPath,
+          ...(notes === null ? {} : { notesFolder: notes }),
         });
       // A Claude Full access session is judged by Claude Code, which reads no policy: it is built only if read.
       const policy =
@@ -1329,6 +1355,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               { copy: start.copy, files: parentFilesOf(conv, chat) },
             )
           : null;
+      const chatPrompt = withFetchNote(
+        chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about, notes),
+      );
       const parts = [
         ...(nested === null ? [] : [nested]),
         ...(where === null ? [] : [where]),
@@ -1351,10 +1380,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             judge,
             systemPrompt:
               plan === undefined
-                ? withFetchNote(
-                    chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about),
-                  )
-                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, project.sandboxLoopback, about))}\n\n${
+                ? chatPrompt
+                : `${chatPrompt}\n\n${
                     shapeId === null
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
@@ -1569,6 +1596,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         limits,
         writes: writable,
         ...((ready?.sandbox ?? null) === null ? {} : { localhost: project.sandboxLoopback }),
+        ...(full !== null || fullOwn ? {} : { notesFolder: notes }),
         fullAccess,
         expiresAt: ready?.credentialsExpireAt ?? null,
         accountId: launch.account.accountId,

@@ -50,6 +50,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"general","kind":"row","label":"Move Open Tasks"},
   {"section":"general","kind":"row","label":"Name"},
   {"section":"general","kind":"row","label":"New Tasks Land In","description":"A branch on origin where new tasks land."},
+  {"section":"general","kind":"row","label":"Notes Folder","description":"Where the project keeps plans and notes outside the repository."},
   {"section":"general","kind":"row","label":"Pre-Check Command","description":"Stands in for the gate when GitHub has required checks."},
   {"section":"general","kind":"row","label":"Pull Request Title","description":"Starts every title, such as feat(desktop)."},
   {"section":"general","kind":"row","label":"Quarantine Flaky Tests After","description":"10db's own checks, not GitHub's, ignore a Vitest file that flaked in this many tasks, until its fix task closes."},

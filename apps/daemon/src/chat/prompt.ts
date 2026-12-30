@@ -78,7 +78,7 @@ function aboutLines(about: ChatOrigin | null): readonly string[] {
  * turned Full access on for: its shell and git are its own. `harness` is the chat's agent: in the sandbox it is
  * told, where it has one, how to ask for one command outside it, which the builder answers. `localhost` is whether
  * its sandbox lets a command listen on this Mac. `about` is what the chat was started to discuss: a task, an Inbox
- * card, or a Radar report or finding.
+ * card, or a Radar report or finding. `notes` is the project's notes folder, when the session may write one.
  */
 export function chatSystemPrompt(
   web: boolean,
@@ -86,6 +86,7 @@ export function chatSystemPrompt(
   harness: Provider,
   localhost: boolean,
   about: ChatOrigin | null = null,
+  notes: string | null = null,
 ): string {
   if (fullAccess !== null) return fullAccessPrompt(fullAccess, about);
   return [
@@ -94,6 +95,11 @@ export function chatSystemPrompt(
       : 'You are in a chat with the builder in 10db, about one project. You read the project and run commands, with the builder watching. You have no web search here: when an answer needs the web, say so.',
     'You edit files and run commands that change them only while your turn has your checkout. When another task, pass or session has it, 10db says so in the turn and you only read: say what you would change, and offer to file it as a task or to try again once the checkout is free.',
     'When you first need to change a file, make your first change with an edit tool, not a shell write: the builder chooses where the work happens at that first edit, and a shell write cannot ask.',
+    ...(notes === null
+      ? []
+      : [
+          `The project keeps its plans and notes outside the repository, in ${JSON.stringify(notes)}. You may create and edit files there, by edit tool or shell, even while you only read the checkout: the builder is not asked where the work happens for it.`,
+        ]),
     'Change git through your tools, never the shell: make_branch, switch_branch, pull, update_branch, cancel_update, commit_changes, push_branch, open_pull_request and merge_pull_request. Reading (git status, diff, log, show) runs in the shell. Commit, push, open a pull request or merge only when the builder asks for it. On your own branch, update_branch merges the newest base into it: resolve what conflicts in the files, then commit_changes finishes the merge.',
     "Git hooks don't run when you commit, so run the project's checks yourself before you commit. Branches under 10db/ are 10db's own: never make, switch to, push or merge one.",
     "`gh` has no sign-in here: read a pull request's checks with get_pull_request_checks. Asked to merge once they pass, call merge_pull_request only after every check has passed, since the builder's merge card is raised the moment you call it. While one is still running, sleep in the shell and read again. If one failed or was cancelled, don't merge: name it.",

@@ -7,6 +7,7 @@ export const LaneWritableKind = {
   Project: "a project's folder",
   Worktrees: 'the worktree folder',
   Temp: 'a temp folder',
+  Notes: "a project's notes folder",
 } as const;
 export type LaneWritableKind = (typeof LaneWritableKind)[keyof typeof LaneWritableKind];
 
@@ -21,12 +22,14 @@ const TEMP_ALIASES = ['/tmp', '/var/tmp'] as const;
 
 /**
  * Every root a lane can write, each beside its real path: every checkout, the whole worktree base (so a
- * worktree made after a session starts is under it), every lane temp root, and the system temp dirs. The
- * one list for what must never run outside the sandbox.
+ * worktree made after a session starts is under it), every lane temp root, the system temp dirs, and the
+ * folders projects name for their notes, which a chat's session writes. The one list for what must never run
+ * outside the sandbox.
  */
 export function laneWritableRoots(roots: {
   readonly checkouts: readonly string[];
   readonly worktreeBase: string;
+  readonly notesFolders: readonly string[];
   readonly sandboxTempRoots: readonly string[];
   readonly systemTempRoots: readonly string[];
 }): LaneWritableRoot[] {
@@ -37,6 +40,7 @@ export function laneWritableRoots(roots: {
       path,
       kind: LaneWritableKind.Temp,
     })),
+    ...roots.notesFolders.map((path) => ({ path, kind: LaneWritableKind.Notes })),
   ];
   const seen = new Set<string>();
   const all: LaneWritableRoot[] = [];

@@ -24,6 +24,7 @@ import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
 import { autoStartLeaves, FolderTasksRow, MoveOpenTasksRow } from './move-open-tasks-row';
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
+import { NotesFolderSetting } from './notes-folder-setting';
 import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
 import { ProjectLandingLine } from './project-landing-line';
@@ -110,6 +111,7 @@ export function ProjectGeneralForm({
           />
         </SettingRow>
         <ProjectIconRow project={project} />
+        <NotesFolderSetting project={project} />
       </SettingsCard>
 
       <SettingsCard title="Checks">

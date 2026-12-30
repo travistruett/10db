@@ -263,6 +263,7 @@ import type {
   SelfUpdateStatusDto,
   OneWayPathsDto,
   SmallProposalLimitDto,
+  NotesFolderDto,
   FrictionLogDto,
   ShapeAttachmentId,
   ShapeConvertInput,
@@ -1011,6 +1012,12 @@ export interface ApiServices extends PlanRecordServices {
    */
   getSmallProposalLimit(projectId: ProjectId): SmallProposalLimitDto;
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;
+  /**
+   * Settings › General: the folder a session without Full access may write its plans and notes in. A folder
+   * that can't be one (`checkNotesFolder`) is refused with the reason.
+   */
+  getNotesFolder(projectId: ProjectId): NotesFolderDto;
+  setNotesFolder(projectId: ProjectId, input: NotesFolderDto): NotesFolderDto;
   /** Settings › Planning: whether 10db logs the project's friction and reviews it each night. */
   getFrictionLog(projectId: ProjectId): FrictionLogDto;
   setFrictionLog(projectId: ProjectId, input: FrictionLogDto): FrictionLogDto;

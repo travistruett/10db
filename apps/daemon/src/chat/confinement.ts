@@ -14,19 +14,24 @@ import {
   editPathOf,
   isEditTool,
   isWithinOnEveryReading,
+  realPathReadings,
   runsOutsideSandbox,
   stringField,
+  type FileAccessJudge,
 } from '../guard';
+import type { NotesFolderCheck } from '../projects';
 import type { PatchedFile, ShapeVerdict } from '../sessions';
-import { expandHome } from '../sandbox';
+import { closedNotesPart, expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
+import { PatchHunk } from '../trust';
 import { firstChangeOf } from './first-change';
 import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git-rule';
 
 // Sessions spec §7.1, trust line §5: what a chat's PreToolUse hook settles before the judge sees a
 // call. A chat reads the project and its pictures, runs commands in its read-only sandbox, searches the
 // web where a judge sees each call, launches Claude Code's own agents and calls its own builder tools.
-// It edits files only while its turn holds Your folder (`ChatPlace`), on the real path of each file.
+// It edits files only while its turn holds Your folder (`ChatPlace`), on the real path of each file, but for the
+// project's notes folder, which it edits at any point of its turn.
 
 const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob']);
 const WEB_TOOLS: ReadonlySet<string> = new Set(['WebSearch', 'WebFetch']);
@@ -116,6 +121,12 @@ export interface ChatPlace {
   readonly root: string;
   /** The builder's checkout. */
   readonly checkout: string;
+  /**
+   * The project's notes folder by its real path, the one place outside `root` this session's edits land, or why
+   * the one the project names can't be written; null when it names none. Fixed for the session, as its sandbox's
+   * grant is.
+   */
+  readonly notes: NotesFolderCheck | null;
   /** The first change was asked for: records the question and the refused call, and stops the turn. */
   firstChange(kind: FirstChangeKind, call: ChatCall): void;
 }
@@ -163,6 +174,70 @@ function editedPath(call: ChatCall, access: ShapeAccess): string | null {
   return resolve(call.cwd ?? access.checkout, expandHome(named, access.home));
 }
 
+/** Why an edit of `path` is refused wherever it lies: git state, a sandbox's files or Claude Code's configuration. */
+function editRefusal(path: string, judge: FileAccessJudge): string | null {
+  const verdict = judge.write(path);
+  if (verdict !== 'ok') return verdict.refuse;
+  // A chat has no card for an edit the lane's guard would ask about (a Claude Code configuration path).
+  const asked = judge.writeAsk(path);
+  return asked === null ? null : `${asked} A chat never edits it.`;
+}
+
+/** Where a session's edits may land, said when one is refused for lying elsewhere. */
+function whereItWrites({ root, notes }: ChatPlace): string {
+  if (notes === null)
+    return `It writes in ${root}. For notes kept elsewhere, the builder can name a notes folder in the project's Settings › General.`;
+  return notes.why === undefined
+    ? `It writes in ${root} and in the project's notes folder, ${notes.folder}.`
+    : `It writes in ${root}. The notes folder named in the project's Settings › General can't be used: ${notes.why}`;
+}
+
+/** The path an edit names inside the project's notes folder, or null for any other call. */
+function notesPathOf(call: ChatCall, access: ShapeAccess, folder: ChatPlace): string | null {
+  const notes = folder.notes?.folder;
+  if (notes === undefined || !isEditTool(call.toolName)) return null;
+  const path = editedPath(call, access);
+  // Every reading must land inside: a link or a `..` out of the folder is judged as any other path.
+  return path !== null && isWithinOnEveryReading(notes, path) ? path : null;
+}
+
+/** What a session reads when its patch would delete or move a note and no judge can read the call. */
+const noteTakenUnread = (path: string): string =>
+  `10db's judge can't read this patch right now, and git keeps no copy of a note, so the patch may not delete or move ${path}. Use rm or mv in a command instead, which the builder can allow.`;
+
+/** What a session reads when it edits what an agent or an editor would load from the notes folder. */
+const notANote = (path: string, name: string): string =>
+  `${path} is not a note: an agent or an editor loads ${name} from a folder the builder opens. A chat never writes it there.`;
+
+/**
+ * Judges an edit in the notes folder. It changes nothing in the checkout, so it needs no place and no hold, only
+ * the chat's current session. The allow to make or change a file is settled: a bare one goes on to auto mode or
+ * 10db's judge, which may refuse a write outside the checkout. So what would run once the builder opens the folder
+ * is refused here, as written and by real path. A Codex patch can also delete or move a file, and git keeps no
+ * copy of a note, so that is the judge's to read and is refused where none can.
+ */
+function judgeNotesEdit(
+  call: ChatCall,
+  path: string,
+  access: ShapeAccess,
+  folder: ChatPlace,
+): ShapeVerdict {
+  if (!folder.current()) return deny(CHAT_TURN_ENDED);
+  const judge = access.commands?.fileAccess;
+  if (judge === undefined) return deny(`An edit of ${path} could not be judged.`);
+  const refusal = editRefusal(path, judge);
+  if (refusal !== null) return deny(refusal);
+  const closed = [path, ...realPathReadings(path).paths]
+    .map(closedNotesPart)
+    .find((name) => name !== null);
+  if (closed !== undefined) return deny(notANote(path, closed));
+  if (call.hunk === PatchHunk.Delete || call.hunk === PatchHunk.Move)
+    return access.judge === JudgeKind.Native || access.judge === JudgeKind.Tendb
+      ? ALLOW
+      : deny(noteTakenUnread(path));
+  return { decision: 'allow', settled: "It edits a file in the project's notes folder." };
+}
+
 /** Judges an edit: the root must be writable now, the file inside it, and its real path not git state or protected. */
 function judgeEdit(
   call: ChatCall,
@@ -190,13 +265,10 @@ function judgeEdit(
         return deny(
           `This session works in ${folder.root} now. The same file is at ${join(folder.root, inCheckout)}.`,
         );
-      return deny(`${path} is outside your checkout.`);
+      return deny(`${path} is outside what this session may write. ${whereItWrites(folder)}`);
     }
-    const verdict = judge.write(path);
-    if (verdict !== 'ok') return deny(verdict.refuse);
-    // A chat has no card for an edit the lane's guard would ask about (a Claude Code configuration path).
-    const asked = judge.writeAsk(path);
-    return asked === null ? ALLOW : deny(`${asked} A chat never edits it.`);
+    const refusal = editRefusal(path, judge);
+    return refusal === null ? ALLOW : deny(refusal);
   } catch {
     return deny(`${path} could not be resolved to one real path; 10db refuses it.`);
   }
@@ -211,6 +283,8 @@ export interface ChatCall {
   readonly cwd?: string | undefined;
   /** Every file of the Codex patch this edit is one path of, which a refusal of this path refuses whole. */
   readonly patch?: readonly PatchedFile[] | undefined;
+  /** What that patch does to this edit's own file; null or absent for every other call. */
+  readonly hunk?: PatchHunk | null | undefined;
 }
 
 /** A call to one of 10db's own tools. One that pushes, or opens or merges a pull request, asks on every judge. */
@@ -256,6 +330,9 @@ export function judgeChatCall(
       return deny(CHAT_TURN_ENDED);
     // A session that can write keeps no call while its turn can't write (a background agent's or a job's).
     if (folder.writable && !folder.holds()) return deny(withoutHold(folder));
+    // Before the question of where the work happens: a note changes nothing in the project.
+    const note = notesPathOf(call, access, folder);
+    if (note !== null) return judgeNotesEdit(call, note, access, folder);
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {

@@ -60,6 +60,7 @@ export * from './git-quoted-path';
 export * from './goals';
 export * from './band-trial';
 export * from './handoff';
+export * from './notes-folder';
 export * from './effective-harness-settings';
 export * from './harness-settings';
 export * from './eval-definition-change';

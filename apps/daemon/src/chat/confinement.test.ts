@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { fileAccessJudge } from '../sandbox';
 import { judgeReviewerCall, judgeShapeCall, type ShapeAccess } from '../shape';
+import type { PatchHunk } from '../trust';
 import { CHAT_GIT_REFUSAL } from './git-rule';
 import {
   BRANCH_RUNS_INSIDE,
@@ -71,6 +72,7 @@ const placeOf = (over: Partial<ChatPlace> & { place: WorkPlace | null }): ChatPl
   current: () => true,
   writable: false,
   heldBy: () => null,
+  notes: null,
   firstChange: () => undefined,
   ...over,
   // The checkout is made once the suite starts.
@@ -87,7 +89,11 @@ const notHolding: ChatPlace = placeOf({
   heldBy: () => 'the task ‘Bump vite’',
 });
 
-const edit = (tool: string, path: string, more: Partial<{ agentId: string }> = {}) => ({
+const edit = (
+  tool: string,
+  path: string,
+  more: Partial<{ agentId: string; hunk: PatchHunk }> = {},
+) => ({
   toolName: tool,
   input: tool === 'NotebookEdit' ? { notebook_path: path } : { file_path: path },
   ...more,
@@ -239,6 +245,112 @@ describe('a chat’s edits', () => {
     expect(judgeChatCall(call, access, folder).decision).toBe('allow');
     held = false;
     expect(judgeChatCall(call, access, folder).decision).toBe('deny');
+  });
+});
+
+// The one place outside its checkout a session without Full access writes: the folder its project names for notes.
+describe('a session’s edits in the project’s notes folder', () => {
+  let notes: string;
+  beforeAll(() => {
+    notes = join(dir.path, 'notes');
+    mkdirSync(notes);
+    mkdirSync(join(dir.path, 'notes-old'));
+    writeFileSync(join(notes, 'plan.md'), 'a\n');
+    symlinkSync(join(dir.path, 'outside'), join(notes, 'link'));
+    mkdirSync(join(notes, 'sub', '.claude'), { recursive: true });
+    symlinkSync(join(notes, 'sub', '.claude'), join(notes, 'linked'));
+  });
+  const withNotes = (over: Partial<ChatPlace> & { place: WorkPlace | null }): ChatPlace => ({
+    ...placeOf(over),
+    root: checkout,
+    checkout,
+    notes: { folder: notes },
+  });
+  const inTurn = { place: 'here', holds: () => true, writable: true } as const;
+
+  it.each<{ name: string; over: Partial<ChatPlace> & { place: WorkPlace | null } }>([
+    { name: 'while its turn holds the checkout', over: inTurn },
+    { name: 'while it only reads', over: { place: null } },
+    { name: 'while another holds the checkout', over: { place: 'here', heldBy: () => 'a task' } },
+    { name: 'on its own branch', over: { ...inTurn, place: 'branch' } },
+  ])('makes and changes files there $name, asking nothing', ({ over }) => {
+    const questions: string[] = [];
+    const folder = withNotes({ ...over, firstChange: () => questions.push('asked') });
+    for (const call of [
+      edit('Write', join(notes, 'plans', 'new.md')),
+      edit('Edit', join(notes, 'plan.md')),
+      edit('Edit', join(notes, 'plans', 'new.md'), { hunk: 'add' }),
+      edit('Edit', join(notes, 'plan.md'), { hunk: 'update' }),
+    ])
+      // Settled, since auto mode and 10db's judge may refuse a write outside the checkout.
+      expect(judgeChatCall(call, access, folder)).toEqual({
+        decision: 'allow',
+        settled: expect.any(String) as string,
+      });
+    expect(questions).toEqual([]);
+  });
+
+  // A Codex patch comes here as one edit per file, whatever it does to the file, and git keeps no copy of a note.
+  it.each([
+    { hunk: 'delete', command: 'rm plan.md' },
+    { hunk: 'move', command: 'mv plan.md old.md' },
+  ] as const)(
+    'leaves a patch’s $hunk of a note to the judge, and with none refuses it for a command the builder allows',
+    ({ hunk, command }) => {
+      const on = (judge: JudgeKind, call: Parameters<typeof judgeChatCall>[0]) =>
+        judgeChatCall(call, { ...access, judge }, withNotes({ place: null }));
+      const patch = edit('Edit', join(notes, 'plan.md'), { hunk });
+      expect(on(JudgeKind.Tendb, patch)).toEqual({ decision: 'allow' });
+      expect(on(JudgeKind.Rules, patch).decision).toBe('deny');
+      const shell = { toolName: 'Bash', input: { command }, cwd: notes };
+      expect(on(JudgeKind.Rules, shell).decision).toBe('ask');
+    },
+  );
+
+  it.each([
+    ['a sibling whose name starts the same', join('..', 'notes-old', 'x.md')],
+    ['git state inside it', join('.git', 'hooks', 'post-commit')],
+    ['a file through a link out of it', join('link', 'x.md')],
+    ['a path that climbs out', join('plans', '..', '..', 'x.md')],
+    ['any other folder', join('..', 'outside', 'x.md')],
+    // What an agent or an editor the builder opens there would load, and run outside any sandbox of 10db's.
+    ['Claude Code’s settings', join('.claude', 'settings.json')],
+    ['a Claude Code hook deeper in it', join('sub', '.claude', 'hooks', 'x.sh')],
+    ['Codex’s configuration', join('.codex', 'config.toml')],
+    ['the servers an agent would start', join('sub', '.mcp.json')],
+    ['the tasks an editor would run', join('.vscode', 'tasks.json')],
+    ['the same through a link inside it', join('linked', 'settings.json')],
+  ])('still refuses %s', (_name, rel) => {
+    const verdict = judgeChatCall(edit('Write', `${notes}/${rel}`), access, withNotes(inTurn));
+    expect(verdict.decision).toBe('deny');
+  });
+
+  it('refuses a session that is no longer the chat’s, or whose turn is over', () => {
+    const call = edit('Write', join(notes, 'x.md'));
+    for (const over of [
+      { place: null, current: () => false },
+      { place: 'here', current: () => false },
+      { place: 'here', writable: true },
+    ] as const)
+      expect(judgeChatCall(call, access, withNotes(over))).toEqual({
+        decision: 'deny',
+        reason: CHAT_TURN_ENDED,
+      });
+  });
+
+  it('says where the session may write when it refuses another folder', () => {
+    const outside = edit('Write', join(dir.path, 'outside', 'x.md'));
+    const named = judgeChatCall(outside, access, withNotes(inTurn));
+    expect('reason' in named && named.reason).toContain(checkout);
+    expect('reason' in named && named.reason).toContain(notes);
+    const unset = judgeChatCall(outside, access, holding);
+    expect('reason' in unset && unset.reason).toContain(checkout);
+    expect('reason' in unset && unset.reason).toContain('Settings › General');
+    // The project names one that is gone: told to name one, the builder would find it already named.
+    const why = '~/gone doesn’t exist.';
+    const gone = judgeChatCall(outside, access, placeOf({ ...inTurn, notes: { why } }));
+    expect('reason' in gone && gone.reason).toContain(checkout);
+    expect('reason' in gone && gone.reason).toContain(why);
   });
 });
 
