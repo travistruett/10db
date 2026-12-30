@@ -673,6 +673,17 @@
         background: var(--bg0);
         box-shadow: 0 0 0 1px var(--bg1);
       }
+      /* The two tabs that open: "api", and "billing" once "api" is open. */
+      .ttab:nth-child(-n + 2):not(.on) {
+        cursor: pointer;
+        transition:
+          color 0.15s,
+          background 0.15s;
+      }
+      .ttab:nth-child(-n + 2):not(.on):hover {
+        color: var(--fg1);
+        background: rgba(255, 255, 255, 0.09);
+      }
       .ttab span {
         flex: 1;
         min-width: 0;
