@@ -34,6 +34,28 @@ export function pagePhase(status: PageStatus): PagePhase {
   return PHASE[status];
 }
 
+/**
+ * Whether saying what should change is the page's next step, which makes Mark Up Page its filled primary. Once the
+ * page has changes to commit, a question to answer, a failure to retry or its commit, that is the primary instead.
+ */
+export function markUpLeads(status: PageStatus): boolean {
+  switch (status) {
+    case PageStatus.AwaitingNote:
+    case PageStatus.NotStarted:
+    case PageStatus.Working:
+    case PageStatus.Paused:
+      return true;
+    case PageStatus.Ready:
+    case PageStatus.PreviewBroken:
+    case PageStatus.SigningOff:
+    case PageStatus.Waiting:
+    case PageStatus.Asks:
+    case PageStatus.Failed:
+    case PageStatus.SignedOff:
+      return false;
+  }
+}
+
 /** A page's composer: the kit's phase, and Commit's variant, or null when it is hidden. */
 export interface PageComposerPhase {
   readonly phase: ComposerPhase;

@@ -72,6 +72,8 @@ export function ModelMenuItems({
       : effortsOf(inUse, rows);
   // The effort the next turn runs on, which the submenu's label and its radio both show.
   const runs = effortRun(inUse, effort, rows);
+  // With no model named, the effort is chosen where the model is.
+  const automaticEffort = inUse === null && automatic !== undefined ? automatic : 'Automatic';
   const { main, more } = splitModels(offered, inUse);
   const found = matching(more, query, rows);
 
@@ -119,7 +121,7 @@ export function ModelMenuItems({
             disabled={efforts.length === 0}
             rightSection={
               <Text size="xs" c="dimmed">
-                {runs === null ? 'Automatic' : effortLabel(runs)}
+                {runs === null ? automaticEffort : effortLabel(runs)}
               </Text>
             }
           >
@@ -129,7 +131,7 @@ export function ModelMenuItems({
         <Menu.Sub.Dropdown>
           <Menu.RadioGroup value={runs ?? AUTOMATIC} onChange={pickEffort}>
             <Menu.RadioItem closeMenuOnClick value={AUTOMATIC}>
-              Automatic
+              {automaticEffort}
             </Menu.RadioItem>
             {efforts.map((e) => (
               <Menu.RadioItem closeMenuOnClick key={e} value={e}>

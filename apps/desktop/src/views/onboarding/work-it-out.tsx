@@ -198,7 +198,7 @@ export function WorkItOut({ projectId, onBackground, onHide }: WorkItOutProps) {
           </Button>
         </Group>
       ) : null}
-      {current.state === OnboardingState.Committed || current.state === OnboardingState.NoApp ? (
+      {current.state === OnboardingState.NoApp ? (
         <Group>
           <Button
             variant="default"

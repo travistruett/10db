@@ -1,9 +1,8 @@
-/* The pass's card at the top of the rail: its progress bar, one sentence, then the pull request's action. */
+/* The pass at the top of the rail: its progress bar, one sentence, then the pull request's action. It is flat on
+   the rail, its words in line with the page rows' and its menu with theirs. */
 .card {
-  padding: var(--mantine-spacing-md);
-  margin-bottom: 8px;
+  padding: 4px 2px 12px 12px;
   border-radius: var(--mantine-radius-md);
-  border: 1px solid var(--mantine-color-default-border);
   outline: none;
 }
 
@@ -24,12 +23,12 @@
   background: var(--mantine-color-green-filled);
 }
 
-.line {
-  margin-top: 8px;
+.segments {
+  margin: 4px 10px 8px 0;
 }
 
 .actions {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 /* A short window keeps the card compact: the sentence and the actions share a row under the bar, so the
@@ -40,7 +39,6 @@
     grid-template-columns: 1fr auto;
     align-items: center;
     column-gap: var(--mantine-spacing-xs);
-    padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
   }
 
   .segments {

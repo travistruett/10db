@@ -36,9 +36,10 @@ function Segment({ row }: { readonly row: QueueRow }) {
 }
 
 /**
- * The top of the rail is the pass: what ships together. A progress segment for each page in the rail's order, one
- * sentence on what to do next, and the pull request's action (default while pages are uncommitted, the
- * primary once all are, View PR once it is open) with the pass's menu. Each page is committed on its own.
+ * The top of the rail is the pass: what ships together. One sentence on what to do next, and the pull request's
+ * action (default while pages are uncommitted, the primary once all are, View PR once it is open) with the pass's
+ * menu. A pass of several pages adds a progress segment for each, in the rail's order, once one is committed. Each
+ * page is committed on its own.
  */
 export function PassCard({
   view,
@@ -63,11 +64,14 @@ export function PassCard({
   });
   return (
     <Box className={classes['card']} {...{ [CARD_ATTRIBUTE]: true }} tabIndex={-1}>
-      <Group gap={4} wrap="nowrap" aria-hidden className={classes['segments']}>
-        {rows.map((row) => (
-          <Segment key={row.page.taskId} row={row} />
-        ))}
-      </Group>
+      {/* One page, or none committed, has no progress to draw. */}
+      {rows.length > 1 && committed.length > 0 ? (
+        <Group gap={4} wrap="nowrap" aria-hidden className={classes['segments']}>
+          {rows.map((row) => (
+            <Segment key={row.page.taskId} row={row} />
+          ))}
+        </Group>
+      ) : null}
       <Text size="sm" className={classes['line']} c={line.failed ? 'red' : 'dimmed'} role="status">
         {line.link === null ? null : (
           <ExternalLink url={line.link.url} label={line.link.label} size="sm" inText />
@@ -79,7 +83,7 @@ export function PassCard({
           {pr.opening.error.message}
         </Text>
       )}
-      <Group gap="xs" wrap="nowrap" justify="flex-end" className={classes['actions']}>
+      <Group gap="xs" wrap="nowrap" className={classes['actions']}>
         <PrAction
           view={view}
           now={now}
@@ -87,7 +91,9 @@ export function PassCard({
           committed={committed.map((row) => row.page.label)}
           allCommitted={allCommitted(rows.length, committed.length)}
         />
-        <PassMenu view={view} {...actions} />
+        <Box ml="auto">
+          <PassMenu view={view} {...actions} />
+        </Box>
       </Group>
     </Box>
   );
