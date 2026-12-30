@@ -22,11 +22,12 @@ export const SURFACE_DRAWER_COVERS = `clamp(${String(MIN_PX)}px, 50cqw, ${String
 /**
  * A slide-out drawer from the content surface's right edge: half the surface (480 to 760 px, all of it
  * when the surface is under 640), in the surface's own tone with a hairline left edge. It is not modal:
- * the view beside it stays usable. A click outside leaves it open unless `closeOnClickOutside` is set;
- * then a press on the content beside it closes it, except on an element marked `data-keeps-drawer` (a
- * card that opens its own drawer) or anything outside the content (menus, dialogs, the sidebar). Esc
- * while focus is inside it or has fallen to the page, or its close button, closes it. It slides in over 150 ms, or appears at once
- * with reduced motion.
+ * the view beside it stays usable. A press on the content beside it closes it, except on an element
+ * marked `data-keeps-drawer` (a card that opens its own drawer, the button that toggles this one) or
+ * anything outside the content (menus, dialogs, the sidebar). A drawer used together with what is beside
+ * it, or one that would lose work, turns that off with `closeOnClickOutside={false}`. Esc while focus is
+ * inside it or has fallen to the page, or its close button, closes it. It slides in over 150 ms, or
+ * appears at once with reduced motion.
  */
 export function SurfaceDrawer({
   opened,
@@ -35,7 +36,7 @@ export function SurfaceDrawer({
   closeLabel = 'Close',
   widthPx,
   actions,
-  closeOnClickOutside = false,
+  closeOnClickOutside = true,
   showing,
   title,
   pinned,
@@ -53,7 +54,7 @@ export function SurfaceDrawer({
   readonly widthPx?: number;
   /** Icon buttons for what the drawer shows (links out, copy), on its top edge before the close button. */
   readonly actions?: ReactNode;
-  /** A press on the content beside the drawer closes it. */
+  /** A press on the content beside the drawer closes it; false for one used beside a chat, or that holds unsaved work. */
   readonly closeOnClickOutside?: boolean;
   /** What it shows, such as a record's id: when it changes while open, focus that was lost comes back in. */
   readonly showing?: string;

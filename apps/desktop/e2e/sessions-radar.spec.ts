@@ -266,10 +266,9 @@ test.describe.serial('Radar', () => {
       .getByRole('menuitemradio', { name: /^Claude/ })
       .last()
       .click();
-    // The bar's filled default depends on what the work state says (a command outside the sandbox makes Your
-    // Checkout the default, and the e2e daemon has no sandbox to raise one). The state read when the chat appears
-    // is the one before the ask, which the bar may open on from the cache; while the refetch for the ask is held, no
-    // button may be filled: a default drawn first would flip when the state arrived.
+    // The bar's filled default is the builder's last answer, which the work state says. The state read when the chat
+    // appears is the one before the ask, which the bar may open on from the cache; while the refetch for the ask is
+    // held, no button may be filled: a default drawn first would flip when the state arrived.
     let releaseWork = (): void => undefined;
     const workRead = new Promise<void>((resolve) => {
       releaseWork = resolve;

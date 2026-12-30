@@ -956,11 +956,9 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const activity = page.getByRole('dialog', { name: 'Activity' });
   await expect(activity.getByRole('button', { name: new RegExp(stuck) })).toBeVisible();
-  // The seeded one, by its body: a run of this spec whose session fails says the same in its own row.
+  // The seeded one, by the task its row names: a run of this spec whose session fails says the same in its own row.
   await expect(
-    activity
-      .getByRole('button', { name: new RegExp(errored) })
-      .filter({ hasText: 'The session stopped with an error' }),
+    activity.getByRole('button', { name: new RegExp(errored) }).filter({ hasText: failedTask }),
   ).toBeVisible();
 });
 

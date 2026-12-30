@@ -13,7 +13,6 @@ import {
   type ChatId,
   type ChatWork,
   type ChatWorkStateDto,
-  FirstChangeKind,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -33,30 +32,13 @@ import {
 import { BUSY, type ExploreEngine } from '../conversation';
 import type { StateStore } from '../events';
 import type { FolderHold } from '../folder-hold';
-import {
-  BY_ANSWER,
-  CardTier,
-  decidedByBuilder,
-  fitSentence,
-  fitTitle,
-  flagCard,
-  withdrawCard,
-} from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, fitTitle, flagCard, withdrawCard } from '../inbox';
 import type { Logger } from '../log';
 
 import type { ChatCall } from './confinement';
 import { applyHeldEdits, heldEditsOf, heldFiles } from './held-edits';
-import {
-  forgetAskedFor,
-  holdEdit,
-  readAskedBoth,
-  readAskedFor,
-  recordAskedBoth,
-  recordAskedFor,
-  rememberChoice,
-  takeHeldEdits,
-} from './last-choice';
-import { carryOnText, refusedOf } from './work-note';
+import { forgetHeldEdits, holdEdit, rememberChoice, takeHeldEdits } from './last-choice';
+import { carryOnText } from './work-note';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
 import type { ChatWorkStateReader } from './work-state';
 import { enterHere, takeHereForGitTool } from './work-takes-checkout';
@@ -109,7 +91,7 @@ export interface ChatWorkService {
    * A reading session's first change: asks where, once, and keeps the refused call's edit; a later one only
    * raises `askedAt`.
    */
-  firstChange(chatId: ChatId, kind: FirstChangeKind, call: ChatCall): void;
+  firstChange(chatId: ChatId, call: ChatCall): void;
   /**
    * The builder's choice of where the work happens. A repeat of the settled choice answers it; any other
    * choice is a `ChatWorkConflict` carrying the settled state.
@@ -197,12 +179,8 @@ function raiseChoiceCard(
   chat: ChatRow,
   project: ProjectDto,
   branch: string | null,
-  kind: FirstChangeKind,
-  /** Rewrites an open card that says another thing. */
-  refresh = false,
 ): void {
   flagCard(ctx, {
-    ...(refresh ? { refresh: true } : {}),
     projectId: chat.projectId,
     workstreamId: null,
     tier: CardTier.Ask,
@@ -211,20 +189,13 @@ function raiseChoiceCard(
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
     title: fitTitle('Where should this session change files?'),
     brief: {
-      happened: fitSentence(
-        kind === FirstChangeKind.Command
-          ? 'A session wants to run a command outside its sandbox, and has only read so far.'
-          : 'A session wants to change files, and has only read so far.',
-      ),
+      happened: 'A session wants to change files, and has only read so far.',
       yours:
         "Where its changes go decides whether they touch the project's folder, so only you can choose.",
       did: ['Held the session until you choose.'],
       ifLeft: 'The session waits and changes nothing.',
     },
-    body:
-      kind === FirstChangeKind.Command
-        ? `The session “${chat.title ?? 'New session'}” wants to run a command outside its sandbox in ${project.name}. It has only read so far, and a command outside the sandbox runs only in the project's folder.`
-        : `The session “${chat.title ?? 'New session'}” wants to change files in ${project.name}. It has only read so far.`,
+    body: `The session “${chat.title ?? 'New session'}” wants to change files in ${project.name}. It has only read so far.`,
     foldKey: chatWorkCardKey(chat.id),
     options: chatWorkOptions(branch),
     detail: { [CHAT_WORK_CARD_DETAIL]: chat.id, conversationId: chat.conversationId },
@@ -259,12 +230,11 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         await engine.settled(chat.conversationId);
       }
       const behind = await measured;
-      const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
       const applied = state.write((ctx) => {
         engine.refuseAgent(chat.conversationId, by);
         if (!setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Here })) return false;
         rememberChoice(ctx, chat.projectId, WorkPlace.Here);
-        forgetAskedFor(ctx, chatId);
+        forgetHeldEdits(ctx, chatId);
         const card = findOpenByFoldKey(ctx.tx, chat.projectId, chatWorkCardKey(chatId));
         if (card !== undefined) withdrawCard(ctx, card.id);
         return true;
@@ -277,7 +247,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           : `${String(behind)} commit${behind === 1 ? '' : 's'} behind origin/${project.baseBranch}`;
       deps.carryOn(
         chatId,
-        carryOnText(refused, { place: 'here', branch, lag }),
+        carryOnText({ place: 'here', branch, lag }),
         `You chose your checkout${branch === null ? '' : ` (${branch})`}${lag === '' ? '' : `, which is ${lag}`}.`,
         by,
       );
@@ -361,7 +331,6 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
     const chat = getChat(state.db, chatId);
     const project = getProject(state.db, chat.projectId);
     const reopen = chat.baseHead !== null;
-    const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
     try {
       let made: MovedTo | null;
       try {
@@ -406,7 +375,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         )
           return false;
         // Kept until here so a move that fails asks the same question again.
-        forgetAskedFor(ctx, chatId);
+        forgetHeldEdits(ctx, chatId);
         if (!reopen)
           insertItem(ctx, chat.conversationId, {
             author: ConversationItemAuthor.System,
@@ -430,7 +399,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         deps.firstStartAfterMove.add(chatId);
         deps.carryOn(
           chatId,
-          carryOnText(refused, { place: 'branch', branch, from, ...edits }),
+          carryOnText({ place: 'branch', branch, from, ...edits }),
           `You chose a new branch (${branch}).`,
           by,
         );
@@ -484,13 +453,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           askedAt: at,
         })
       )
-        raiseChoiceCard(
-          ctx,
-          chat,
-          project,
-          checkoutBranchNow(project.repoPath),
-          readAskedFor(ctx.tx, chat.id),
-        );
+        raiseChoiceCard(ctx, chat, project, checkoutBranchNow(project.repoPath));
     });
     engine.releaseStarts(chat.conversationId);
   }
@@ -578,7 +541,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
     },
 
-    firstChange(chatId, kind, call) {
+    firstChange(chatId, call) {
       const at = deps.now().toISOString();
       const chat = getChat(state.db, chatId);
       const project = getProject(state.db, chat.projectId);
@@ -591,26 +554,14 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const place = state.write((ctx) => {
         if (setChatWork(ctx, chatId, null, { place: WorkPlace.Choosing, askedAt: at })) {
           hold(ctx);
-          recordAskedFor(ctx, chatId, kind);
-          raiseChoiceCard(ctx, chat, project, branch, kind);
+          raiseChoiceCard(ctx, chat, project, branch);
           return WorkPlace.Choosing;
         }
-        // Another first change while choosing only asks the bar to show again. An edit among the asks makes
-        // it the question of an edit, which a branch can answer; the card is told the same.
+        // Another first change while choosing only asks the bar to show again.
         if (
           setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Choosing, askedAt: at })
         ) {
           hold(ctx);
-          const before = readAskedFor(ctx.tx, chatId);
-          const merged =
-            before === FirstChangeKind.Edit || kind === FirstChangeKind.Edit
-              ? FirstChangeKind.Edit
-              : FirstChangeKind.Command;
-          if (kind !== before) recordAskedBoth(ctx, chatId);
-          if (merged !== before) {
-            recordAskedFor(ctx, chatId, merged);
-            raiseChoiceCard(ctx, chat, project, branch, merged, true);
-          }
           return WorkPlace.Choosing;
         }
         return getChat(ctx.tx, chatId).workPlace;

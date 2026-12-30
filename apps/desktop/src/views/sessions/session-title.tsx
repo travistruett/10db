@@ -126,7 +126,7 @@ export function SessionTitle({
       onOpen={closeTerminal}
     >
       <Menu.Target>
-        <ActionIcon variant="subtle" aria-label="More session actions">
+        <ActionIcon variant="subtle" color="gray" aria-label="More session actions">
           <IconDots size={16} stroke={1.5} />
         </ActionIcon>
       </Menu.Target>

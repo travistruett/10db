@@ -186,10 +186,16 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   const noticeRow = noticeDrawer.getByRole('button', { name: new RegExp(NOTICE_LINE) });
   await expect(noticeRow).toBeVisible();
   await noticeRow.click();
+  // It opens under its row, and the list stays.
   await expect(page.getByTestId('activity-content')).toContainText(
     `The branch ${BRANCH} held no commits beyond main`,
   );
+  await expect(noticeRow).toBeVisible();
   await expectAccessible(page, 'factory, activity');
+
+  // A press on the page beside the drawer closes it.
+  await page.mouse.click(300, 850);
+  await expect(noticeDrawer).toBeHidden();
 
   // The abandon notice reports no decision, so Decided For You leaves it out, in the drawer and in the daemon's page.
   const decided = await request.get(
@@ -280,7 +286,13 @@ async function migrationsUnread(request: APIRequestContext): Promise<boolean | u
 
 /** A finished run of each task whose change matched the Migrations watchpoint. */
 function seedMigrations(
-  readings: readonly { taskId: string; change: 'risky' | 'additive'; path: string }[],
+  readings: readonly {
+    taskId: string;
+    change: 'risky' | 'additive';
+    path: string;
+    /** What a reviewer cleared it with, for a watchpoint set to Review. */
+    cleared?: string;
+  }[],
 ): void {
   runSeed('seed-watchpoint-readings', join(E2E_DATA, '10db.sqlite'), JSON.stringify({ readings }));
 }
@@ -397,6 +409,47 @@ test('a watchpoint’s matches are one row under Updates: opening it reads it, a
   // Its settings are one click away, opened on this watchpoint.
   await page.getByRole('button', { name: 'Edit Watchpoint' }).click();
   await expect(page.getByRole('dialog', { name: 'Watchpoint Migrations' })).toBeVisible();
+});
+
+test('a watched change opens in Activity to its files and its reviewer’s words, and its task opens over it', async ({
+  page,
+  request,
+}) => {
+  seedMigrations([
+    {
+      taskId: await createTask(request, 'Count the greetings'),
+      change: 'additive',
+      path: 'db/migrations/0004_count.sql',
+      cleared: 'Adds one nullable column.',
+    },
+  ]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Activity' });
+  // The row says what happened, over the task it happened to.
+  const row = drawer.getByRole('button', { name: /^Touched Migrations\s*Count the greetings/ });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(drawer.getByText('Reviewer cleared it')).toBeVisible();
+  await expect(drawer.getByText('Adds one nullable column.')).toBeVisible();
+  await expect(drawer.getByRole('list', { name: 'Files under Migrations' })).toContainText(
+    'migrations/0004_count.sql',
+  );
+  await page.screenshot({ path: join(E2E_DIR, 'activity-watched-change.png') });
+  await drawer.getByRole('button', { name: 'View Changes' }).click();
+  const changes = page.getByRole('dialog', { name: 'Count the greetings' });
+  await expect(changes.getByText('added line 1: select 1;')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(changes).toBeHidden();
+
+  // The task opens over Activity, and closing it comes back to the open row.
+  await drawer.getByRole('button', { name: 'View Task' }).click();
+  const task = page.getByRole('dialog', { name: 'Task' });
+  await expect(task.getByText('Count the greetings').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(task).toBeHidden();
+  await expect(drawer.getByText('Adds one nullable column.')).toBeVisible();
 });
 
 test('a Radar run that ends without a report is a notice in Activity, never a card in Open', async ({

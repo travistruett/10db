@@ -39,8 +39,12 @@ const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 export function underLine(row: ActivityRow): string {
   const { decision } = row;
   if (decision === undefined) return firstLine(row.body);
+  // That it can't be undone is said where the notice opens; on a row it is most of them, so it tells nothing apart.
   const undo = undoText({ ...row, decision }) ?? 'Can be undone';
-  if (decision.by !== NoticeDecider.Agent) return `${decidedByText(decision)} · ${undo}`;
+  if (decision.by !== NoticeDecider.Agent)
+    return decision.undo.state === 'final' && !row.undone
+      ? decidedByText(decision)
+      : `${decidedByText(decision)} · ${undo}`;
   // The line has said that an agent did it. Most of what one does has no Undo here, so what it touched stands there.
   const { client } = decision;
   const says = client === null ? '' : `Says it is ${SAYS_IT_IS[client]}`;

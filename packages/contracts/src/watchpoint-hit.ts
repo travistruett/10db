@@ -196,7 +196,14 @@ export const WatchpointHitsDto = z.object({
   at: z.iso.datetime().nullable(),
   head: z.string(),
   skipped: z.string().nullable(),
-  hits: z.array(z.object({ watchpoint: WatchpointSnapshot, files: z.array(WatchpointFileView) })),
+  hits: z.array(
+    z.object({
+      watchpoint: WatchpointSnapshot,
+      files: z.array(WatchpointFileView),
+      /** The fresh reviewer's answer on a watchpoint set to Review; null for any other, or before it answered. */
+      review: ReviewerAnswer.nullable().default(null),
+    }),
+  ),
   canOpenDiff: z.boolean(),
 });
 export type WatchpointHitsDto = z.infer<typeof WatchpointHitsDto>;

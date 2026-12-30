@@ -1,4 +1,4 @@
-import { FirstChangeKind, WAITING_FOR_CHOICE, WorkPlace } from '@10db/contracts';
+import { WAITING_FOR_CHOICE, WorkPlace } from '@10db/contracts';
 import type { ChatRow } from '@10db/db';
 
 /** What a session on its own branch is told at every start, built from its row so a restart keeps it. */
@@ -75,49 +75,24 @@ export type CarriedOn =
       readonly unsure?: boolean;
     };
 
-/** What the session's refused calls were: an edit, a command outside the sandbox, or both. */
-export interface Refused {
-  readonly edit: boolean;
-  readonly command: boolean;
-}
-
-/** The refused kinds from what the session recorded: a command and an edit among its asks counts as both. */
-export function refusedOf(askedFor: FirstChangeKind, both: boolean): Refused {
-  if (both) return { edit: true, command: true };
-  return askedFor === FirstChangeKind.Command
-    ? { edit: false, command: true }
-    : { edit: true, command: false };
-}
-
-const OUTSIDE_ON_BRANCH =
-  'A command cannot run outside the sandbox on a branch: run it inside your sandbox here, and if it truly needs to run outside, tell the builder, who can turn on Full access or choose Your Checkout.';
-
 /**
  * The message that restarts a session once the builder has answered where it works. The call 10db refused to ask
  * the question was refused for that alone, and nobody interrupted the agent, so the note says so and tells it to
  * make the call again: the turn is a fresh one, and an agent left to guess reads the refusal as the builder's no.
- * A command is told to run outside the sandbox only where the checkout lets it.
  */
-export function carryOnText(refused: Refused, chosen: CarriedOn): string {
-  const onBranch = chosen.place === 'branch';
+export function carryOnText(chosen: CarriedOn): string {
   const made = chosen.place === 'branch' ? (chosen.made ?? []) : [];
   const left = chosen.place === 'branch' ? (chosen.left ?? []) : [];
   const unsure = chosen.place === 'branch' && chosen.unsure === true && left.length > 0;
-  const steps: string[] = [];
-  // An agent told only to make its change again would make one that is already there a second time.
-  if (unsure)
-    steps.push(`read ${left.join(', ')} and make your change there only where it is missing`);
-  // With none of its edits made by 10db, the agent is asked for the change as a whole.
-  else if (made.length === 0) {
-    if (refused.edit) steps.push('make the change you were making again now');
-  } else if (left.length > 0) steps.push(`make your change to ${left.join(', ')} again now`);
-  if (refused.command)
-    steps.push(
-      onBranch
-        ? 'run the command you were running again now, inside your sandbox'
-        : 'run the command you were running again now, outside the sandbox as before',
-    );
-  const redo = steps.length === 0 ? 'carry on with the request.' : `${steps.join(', and ')}.`;
+  const redo = unsure
+    ? // An agent told only to make its change again would make one that is already there a second time.
+      `Read ${left.join(', ')} and make your change there only where it is missing.`
+    : made.length === 0
+      ? // With none of its edits made by 10db, the agent is asked for the change as a whole.
+        'Make the change you were making again now.'
+      : left.length > 0
+        ? `Make your change to ${left.join(', ')} again now.`
+        : 'Carry on with the request.';
   const done = unsure
     ? '10db restarted while it was making your change on the new branch, and may have made part of it.'
     : made.length === 0
@@ -132,8 +107,7 @@ export function carryOnText(refused: Refused, chosen: CarriedOn): string {
     `The call that was refused with "${WAITING_FOR_CHOICE}" was refused only for that.`,
     where,
     done,
-    `${redo.charAt(0).toUpperCase()}${redo.slice(1)}`,
-    refused.command && onBranch ? OUTSIDE_ON_BRANCH : '',
+    redo,
     'Do not ask the builder to repeat the request.',
   ]
     .filter((part) => part !== '')

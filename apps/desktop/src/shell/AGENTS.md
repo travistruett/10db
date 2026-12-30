@@ -131,9 +131,11 @@ The guard keeps one report per view (`dirty-reporters.ts`), so one view saving n
 `SurfaceDrawer` (`surface-drawer.tsx`) is the one slide-out: it draws into the frame's drawer layer over the
 content column (the nearest positioned box when drawn without a frame), 480 to 760 px wide and the whole surface under
 640 px. It is not modal (`role=dialog`, `aria-modal=false`, no overlay); focus moves in on opening and back on
-closing; Esc with focus inside or fallen to the page (a pick that saves redraws its control), or ×, closes it. With `closeOnClickOutside` (the Board's task drawer) a press on
-the content beside it closes it too, except on an element marked `data-keeps-drawer` (a task card, which opens its
-own task instead) or outside the content box (menus, dialogs, the sidebar). With `showing` (what it shows, such as a record id), focus lost when its body redraws under a link comes back to it, so Esc still closes it. A `title` heads it on the top edge; `pinned` is what stays under that edge while the body scrolls (a task's title and tabs); the body wears `EdgeShadows`, so what scrolls under them is shaded (a `fill` body's own panes do that themselves); a `footer` is a bar pinned to its bottom edge, below the scrolling body, for its actions (the area and hazard drawers' Cancel and Save). Use it for every side panel (Changes, an Inbox item, a Board
+closing; Esc with focus inside or fallen to the page (a pick that saves redraws its control), or ×, closes it. A press on
+the content beside it closes it too, except on an element marked `data-keeps-drawer` (a row or button that opens a
+drawer, which swaps or closes its own) or outside the content box (menus, dialogs, the sidebar). A drawer the
+builder works beside (a chat, a log) or that holds typing nothing else saves passes `closeOnClickOutside={false}`
+and says which. With `showing` (what it shows, such as a record id), focus lost when its body redraws under a link comes back to it, so Esc still closes it. A `title` heads it on the top edge; `pinned` is what stays under that edge while the body scrolls (a task's title and tabs); the body wears `EdgeShadows`, so what scrolls under them is shaded (a `fill` body's own panes do that themselves); a `footer` is a bar pinned to its bottom edge, below the scrolling body, for its actions (the area and hazard drawers' Cancel and Save). Use it for every side panel (Changes, an Inbox item, a Board
 task); never Mantine's `Drawer`.
 
 ## Tests
@@ -146,8 +148,7 @@ jsdom has no layout, so a component that draws into the frame or measures itself
   `<Paper variant="raised">`, flush and clipped for a table drawn transparent inside it, `padded` for a chart.
   The variant itself is drawn by `paper.module.css` from `theme.ts`'s two elevation tokens.
 - `scroll-edges.tsx`: `ScrollPane` (a pane that scrolls its own content) and `EdgeShadows`, a faint inner shadow (4 px, the `edge` level's shade, `SCROLL_EDGE_SHADE`, which `form-modal.tsx`'s header and footer shadows share) on the top or bottom edge shown only while content is hidden past it (`useHiddenEdges`); A board column's list and a conversation fade their ends instead, with `ScrollArea`'s `scrollFade`: it masks the content, so it needs no surface colour.
-- `app-status-mark.tsx` draws a project's app mark from `GET /app-status` (refetched on `onboarding.changed`) in the project
-  switcher's row, its dropdown rows and, with the rail on icons, on the tile, only while the app is being set up: a
-  progress ring, named in a tooltip. A failed setup shows only on the Workbench's start page, so a builder who never
+- `app-status-mark.tsx` draws a project's app mark from `GET /app-status` (refetched on `onboarding.changed`) on the
+  UI Workbench link (`WorkbenchBadge`), only while the app is being set up: a progress ring, named in a tooltip. A failed setup shows only on the Workbench's start page, so a builder who never
   uses the Workbench is not told their app is broken; an app that works, or no app, shows nothing. The New Project modal keeps open after Create as the
   checklist (`views/onboarding/AGENTS.md`).

@@ -71,6 +71,7 @@ export function PlaybookTable({
         <Tooltip label={RIGOR_LABELS[row.rigor].about} position="right" openDelay={300}>
           <UnstyledButton
             aria-label={`${RIGOR_LABELS[row.rigor].label} steps`}
+            data-keeps-drawer
             onClick={() => {
               setDrawerRigor(row.rigor);
             }}

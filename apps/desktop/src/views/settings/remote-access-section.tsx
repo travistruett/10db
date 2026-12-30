@@ -1,11 +1,12 @@
 import {
+  type PutSharingBody,
   SharingState,
   SharingStep,
   SharingStepStatus,
   type SharingStatusDto,
   type SharingStepDto,
 } from '@10db/contracts';
-import { Accordion, Box, Button, CopyButton, Group, NumberInput, Stack, Text } from '@mantine/core';
+import { Anchor, Box, Button, Group, NumberInput, Stack, Text, TextInput } from '@mantine/core';
 import { IconCheck, IconCircle, IconClock, IconExternalLink, IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { openWebLink } from '../../desktop/tauri';
@@ -20,13 +21,15 @@ import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SharingIcon } from '../../shell/sharing-indicator';
 import { useRemoteHost } from '../../hosts/remote-host';
+import { CopyName } from '../board/copy-name';
 import { AlwaysOnHostCard } from './always-on-host-card';
+import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { AfterRestartCard, StayOnCard } from './host-power-cards';
 import { REMOTE_ACCESS_GUIDE, RemoteAccessGuide } from './remote-access-guide';
 import { ReviewLinksCard } from './review-links-card';
 import { ReviewLinksTable } from './review-links-table';
 import { SettingsSectionKey } from './sections';
-import { SettingsCard } from './setting-row';
+import { SettingRow, SettingsCard } from './setting-row';
 import { SettingsPageHeader } from './settings-page';
 
 const TAILSCALE_DOWNLOAD_URL = 'https://tailscale.com/download';
@@ -250,68 +253,71 @@ function CertificateStep({
 const PORT_MIN = 1024;
 const PORT_MAX = 65535;
 
-/** What the port in the field means for the button beside it: why it is off, or what pressing it changes. */
-function portHint(
-  status: SharingStatusDto,
-  action: 'Share' | 'Change Port',
-  port: number | null,
-): string | null {
-  if (port === null || port < PORT_MIN || port > PORT_MAX)
-    return `Enter a port from ${String(PORT_MIN)} to ${String(PORT_MAX)}.`;
-  if (action === 'Share') return null;
-  if (port === status.port) return 'This is the port in use. Enter a different one to change it.';
-  if (status.url === null) return null;
-  const next = new URL(status.url);
-  next.port = String(port);
-  return `Your other devices will need the new address: ${next.origin}`;
+const isPort = (port: number | null): port is number =>
+  port !== null && port >= PORT_MIN && port <= PORT_MAX;
+
+const PORT_RANGE = `Enter a port from ${String(PORT_MIN)} to ${String(PORT_MAX)}.`;
+
+function PortInput({
+  label,
+  hideLabel = false,
+  port,
+  onPort,
+  onEnter,
+}: {
+  readonly label: string;
+  /** The row beside the field already says its name. */
+  readonly hideLabel?: boolean;
+  readonly port: number | null;
+  readonly onPort: (port: number | null) => void;
+  readonly onEnter: () => void;
+}) {
+  return (
+    <NumberInput
+      {...(hideLabel ? { 'aria-label': label } : { label })}
+      size="xs"
+      w={hideLabel ? 80 : 110}
+      min={PORT_MIN}
+      max={PORT_MAX}
+      clampBehavior="none"
+      hideControls
+      allowDecimal={false}
+      value={port ?? ''}
+      onChange={(value) => {
+        onPort(typeof value === 'number' ? value : null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') onEnter();
+      }}
+    />
+  );
 }
 
-/** The port field, its action, and what the daemon refused with. */
-function PortControl({
+/** The checklist's last step: the port to share on, Share, and what the daemon refused with. */
+function SharePort({
   status,
-  action,
   disabled,
 }: {
   readonly status: SharingStatusDto;
-  readonly action: 'Share' | 'Change Port';
   readonly disabled: boolean;
 }) {
   const set = useSetSharing();
   const [port, setPort] = useState<number | null>(status.port);
-  const usable = port !== null && port >= PORT_MIN && port <= PORT_MAX;
-  const hint = portHint(status, action, port);
+  const off = disabled || !isPort(port);
+  const share = () => {
+    if (!off) set.mutate({ enabled: true, port });
+  };
   return (
     <Stack gap={4}>
       <Group gap="sm" align="flex-end">
-        <NumberInput
-          label="Port"
-          size="xs"
-          w={110}
-          min={PORT_MIN}
-          max={PORT_MAX}
-          clampBehavior="none"
-          hideControls
-          allowDecimal={false}
-          value={port ?? ''}
-          onChange={(value) => {
-            setPort(typeof value === 'number' ? value : null);
-          }}
-        />
-        <Button
-          size="xs"
-          variant={action === 'Share' ? 'filled' : 'default'}
-          disabled={disabled || !usable || (action === 'Change Port' && port === status.port)}
-          loading={set.isPending}
-          onClick={() => {
-            if (port !== null) set.mutate({ enabled: true, port });
-          }}
-        >
-          {action}
+        <PortInput label="Port" port={port} onPort={setPort} onEnter={share} />
+        <Button size="xs" disabled={off} loading={set.isPending} onClick={share}>
+          Share
         </Button>
       </Group>
-      {hint === null ? null : (
-        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-          {hint}
+      {isPort(port) ? null : (
+        <Text size="xs" c="dimmed">
+          {PORT_RANGE}
         </Text>
       )}
       {set.isError ? (
@@ -328,58 +334,54 @@ function PortControl({
   );
 }
 
-/** The port project previews open on, which changes on its own: 10db's address and what is paired stay as they are. */
-function PagesPortControl({ status }: { readonly status: SharingStatusDto }) {
+/** A port in use, in its row's control column. Change shows once a different one is typed, to the field's left so the field stays put. */
+function PortField({
+  label,
+  current,
+  toBody,
+  note,
+}: {
+  readonly label: string;
+  readonly current: number;
+  /** What Change sends: each port changes on its own. */
+  readonly toBody: (port: number) => PutSharingBody;
+  /** What a different port costs, said before Change is pressed. */
+  readonly note?: string;
+}) {
   const set = useSetSharing();
-  const { port: current, error } = status.pages;
   const [port, setPort] = useState<number | null>(current);
-  const usable = port !== null && port >= PORT_MIN && port <= PORT_MAX;
+  const edited = port !== current;
+  const change = () => {
+    if (edited && isPort(port)) set.mutate(toBody(port));
+  };
+  const line = !edited ? null : isPort(port) ? (note ?? null) : PORT_RANGE;
   return (
-    <Stack gap={4}>
-      <Text size="sm">{`Project previews on port ${String(current)}, tailnet only`}</Text>
-      {error === null ? null : (
-        <>
-          <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>
-            {error}
-          </Text>
-          <Text size="xs" c="dimmed">
-            10db itself is still shared.
-          </Text>
-        </>
-      )}
-      <Group gap="sm" align="flex-end">
-        <NumberInput
-          label="Preview Port"
-          size="xs"
-          w={110}
-          min={PORT_MIN}
-          max={PORT_MAX}
-          clampBehavior="none"
-          hideControls
-          allowDecimal={false}
-          value={port ?? ''}
-          onChange={(value) => {
-            setPort(typeof value === 'number' ? value : null);
-          }}
-        />
-        <Button
-          size="xs"
-          variant="default"
-          disabled={!usable || port === current}
-          loading={set.isPending}
-          onClick={() => {
-            if (port !== null) set.mutate({ enabled: true, pagesPort: port });
-          }}
-        >
-          Change Port
-        </Button>
+    <>
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
+        {edited ? (
+          <Button
+            size="xs"
+            variant="default"
+            disabled={!isPort(port)}
+            loading={set.isPending}
+            onClick={change}
+          >
+            Change
+          </Button>
+        ) : null}
+        <PortInput label={label} hideLabel port={port} onPort={setPort} onEnter={change} />
       </Group>
+      {line === null ? null : (
+        <Text size="xs" c="dimmed" ta="right" mt={4}>
+          {line}
+        </Text>
+      )}
       {set.isError ? (
-        <Text size="xs" c="red">
+        <Text size="xs" c="red" ta="right" mt={4}>
           {set.error.message}
         </Text>
       ) : null}
-    </Stack>
+    </>
   );
 }
 
@@ -424,61 +426,101 @@ function Checklist({ status }: { readonly status: SharingStatusDto }) {
           title="Share on your tailnet"
           lines={[allOk ? null : 'Waits for the certificate.', shared.error]}
         >
-          <PortControl status={status} action="Share" disabled={!allOk} />
+          <SharePort status={status} disabled={!allOk} />
         </StepRow>
       )}
     </SettingsCard>
   );
 }
 
+/** Shared: the address to open, and under it what it runs on. Every step passed, or this would be the checklist. */
 function ReadyView({ status }: { readonly status: SharingStatusDto }) {
-  const certificate = status.steps.find((s) => s.step === SharingStep.Certificate);
-  const connected = status.steps.find((s) => s.step === SharingStep.Installed);
+  const [details, setDetails] = useState(false);
+  const { pages, portHolder } = status;
   return (
-    <Stack gap="md">
-      <Group justify="space-between" align="center" wrap="nowrap">
-        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-          <Text ff="monospace" size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
-            {status.url}
-          </Text>
-          {status.url === null ? null : (
-            <CopyButton value={status.url}>
-              {({ copied, copy }) => (
-                <Button size="compact-sm" variant="default" onClick={copy}>
-                  {copied ? 'Copied' : 'Copy'}
-                </Button>
-              )}
-            </CopyButton>
-          )}
-        </Group>
-      </Group>
-      <Accordion variant="contained" radius="md">
-        <Accordion.Item value="checks">
-          <Accordion.Control>Checks</Accordion.Control>
-          <Accordion.Panel>
-            <Stack gap="sm">
-              <Text size="xs" c="dimmed">
-                10db re-reads these every minute while sharing is on.
+    <SettingsCard>
+      {status.url === null ? null : (
+        <SettingRow
+          label="Address"
+          description="Opens 10db on your phone or another Mac. Nothing outside your tailnet can reach it."
+          stacked
+          below={
+            <Anchor
+              size="xs"
+              c="dimmed"
+              component="button"
+              type="button"
+              aria-expanded={details}
+              onClick={() => {
+                setDetails(!details);
+              }}
+            >
+              {details ? 'Hide Details' : 'Connection and Ports'}
+            </Anchor>
+          }
+        >
+          <TextInput
+            aria-label="Address"
+            readOnly
+            value={status.url}
+            styles={{
+              input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 13 },
+            }}
+            rightSection={<CopyName name={status.url} what="address" />}
+            onFocus={(event) => {
+              event.currentTarget.select();
+            }}
+          />
+        </SettingRow>
+      )}
+      {details ? (
+        <SettingRow label="Tailscale" description={`Signed in as ${status.login ?? 'you'}.`}>
+          <Group justify="flex-end">
+            <ConnectionStatus tone={ConnectionTone.Works} label="Connected" />
+          </Group>
+        </SettingRow>
+      ) : null}
+      {details ? (
+        <SettingRow
+          label="Port"
+          description={
+            portHolder === null
+              ? 'Where 10db answers your devices.'
+              : `Port ${String(status.port)} is in use by ${portHolder}.`
+          }
+        >
+          <PortField
+            // Keyed on the port so the field starts from the saved one.
+            key={status.port}
+            label="Port"
+            current={status.port}
+            toBody={(port) => ({ enabled: true, port })}
+            note="Your devices will need the new address."
+          />
+        </SettingRow>
+      ) : null}
+      {details ? (
+        <SettingRow
+          label="Preview Port"
+          description={
+            pages.error === null ? (
+              "Where your projects' own apps open."
+            ) : (
+              <Text span inherit c="red" style={{ overflowWrap: 'anywhere' }}>
+                {`${pages.error} 10db itself is still shared.`}
               </Text>
-              <Text size="sm">
-                {`Tailscale connected as ${status.login ?? 'you'}, untagged${
-                  connected?.detail ? ` (${connected.detail})` : ''
-                }`}
-              </Text>
-              <Text size="sm">
-                {`Certificate issued${certificate?.detail ? `. ${certificate.detail}` : ''}`}
-              </Text>
-              <Text size="sm">{`Shared on port ${String(status.port)}, tailnet only`}</Text>
-              <Text size="xs" c="dimmed">
-                Not Funnel: nothing outside your tailnet can reach it.
-              </Text>
-              <PortControl status={status} action="Change Port" disabled={false} />
-              <PagesPortControl key={status.pages.port} status={status} />
-            </Stack>
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion>
-    </Stack>
+            )
+          }
+        >
+          <PortField
+            key={pages.port}
+            label="Preview Port"
+            current={pages.port}
+            toBody={(pagesPort) => ({ enabled: true, pagesPort })}
+          />
+        </SettingRow>
+      ) : null}
+    </SettingsCard>
   );
 }
 
@@ -554,8 +596,7 @@ function RemoteAccessHere() {
       {status === undefined ? null : missing ? (
         <NeedsTailscale onGuide={guide.opener.onOpen} />
       ) : status.state === SharingState.Ready ? (
-        // Keyed on the port so the field starts from the saved one.
-        <ReadyView key={status.port} status={status} />
+        <ReadyView status={status} />
       ) : (
         <Checklist key={status.port} status={status} />
       )}

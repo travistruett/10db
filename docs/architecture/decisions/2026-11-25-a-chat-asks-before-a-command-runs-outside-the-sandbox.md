@@ -1,6 +1,7 @@
 # A chat asks before a command runs outside the sandbox, and only a chat working Here may
 
 - **Date:** 2026-11-25
+- **Amended by:** `decisions/2026-12-29-a-command-outside-the-sandbox-asks-only-about-itself.md`, the place a command needs
 - **Amends:** `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md` (a chat gets one narrow way
   out of its sandbox, each time the builder's), `decisions/2026-11-12-what-the-builder-allows-runs-as-in-claude-code.md`
   (for a chat; a pass keeps its rule)

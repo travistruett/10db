@@ -1,6 +1,7 @@
 # A Codex chat asks before a command runs outside the sandbox, as a Claude chat does
 
 - **Date:** 2026-11-26
+- **Amended by:** `decisions/2026-12-29-a-command-outside-the-sandbox-asks-only-about-itself.md`, the place a command needs
 - **Amends:** `decisions/2026-11-25-a-chat-asks-before-a-command-runs-outside-the-sandbox.md` (a Codex chat gets the
   same hatch), `decisions/2026-11-12-codex-is-judged-by-10dbs-judge.md` (for a chat working in the sandbox; every
   other Codex session keeps `never`)
