@@ -13,7 +13,7 @@ export const UPDATE_WINDOW_MS = 90 * 60_000;
 export const DRAIN_HOLD_CAP_MS = 30 * 60_000;
 
 /**
- * The most an update waits for pass copies on their way to ready before it drains: room for a slow cut,
+ * The most an update waits for copies on their way to ready before it drains: room for a slow cut,
  * install and app start, so a stuck copy never blocks updates for good.
  */
 export const COPY_WAIT_MAX_MS = 25 * 60_000;

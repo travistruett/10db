@@ -763,7 +763,7 @@ import {
   githubMainIsAhead,
   holdBoth,
   midSessionWork,
-  passCopiesOnTheirWay,
+  copiesOnTheirWay,
   passesInUse,
   cannotUpdate,
   selfUpdateSetting,
@@ -5370,7 +5370,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         outcome: installer.outcome,
         rollback: installer.rollback,
         midSession: midSessionCount,
-        copiesOnTheirWay: () => passCopiesOnTheirWay(state.db),
+        copiesOnTheirWay: () => copiesOnTheirWay(state.db),
         shapeTurns: () => shape.runningTurns(),
         gates: () =>
           listRunningGates(state.db).map((gate) => ({

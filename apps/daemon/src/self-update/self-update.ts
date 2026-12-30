@@ -199,8 +199,8 @@ export interface SelfUpdateDeps {
    */
   midSession(): number;
   /**
-   * The open passes whose copy is being made, set up or started. A restart throws that work away, so the
-   * drain does not start while any is, for at most `COPY_WAIT_MAX_MS`.
+   * The open passes whose copy is being made, set up or started, and the setup runs under way. A restart throws
+   * that work away, so the drain does not start while any is, for at most `COPY_WAIT_MAX_MS`.
    */
   copiesOnTheirWay(): number;
   /**
@@ -1116,8 +1116,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   }
 
   /**
-   * Whether pass copies on their way to ready hold the update back: it neither drains nor installs while
-   * one is making, setting up or starting, until `COPY_WAIT_MAX_MS` has run. The builder's Install Now and
+   * Whether copies on their way to ready hold the update back: it neither drains nor installs while a pass's is
+   * making, setting up or starting, or a setup run is under way, until `COPY_WAIT_MAX_MS` has run. The builder's Install Now and
    * a drain already begun are not held.
    */
   function copiesHold(): boolean {

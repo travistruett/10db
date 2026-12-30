@@ -1,5 +1,12 @@
-import { PassCopyState, PassState } from '@10db/contracts';
-import { countMidSession, listLivePasses, listPassTurns, type DbReader } from '@10db/db';
+import { OnboardingState, PassCopyState, PassState } from '@10db/contracts';
+import {
+  countMidSession,
+  listActiveProjects,
+  listLivePasses,
+  listPassTurns,
+  type DbReader,
+} from '@10db/db';
+import { readRecord } from '../onboarding';
 
 /**
  * What a restart would cut off, as a count: the lanes, gates and batches in the database
@@ -55,12 +62,23 @@ const COPY_ON_ITS_WAY: readonly PassCopyState[] = [
   PassCopyState.Starting,
 ];
 
+/** The states in which a setup run reads the project or proves its app in a copy, which a restart begins again. */
+const SETUP_UNDER_WAY: readonly OnboardingState[] = [
+  OnboardingState.Noticing,
+  OnboardingState.Proving,
+];
+
 /**
- * The open passes whose copy is being made, put back to its start or started. A restart begins that step
- * again, so an update waits for such a copy to reach ready or fail before it drains.
+ * The copies whose work a restart would begin again, so an update waits for each to reach ready or fail before it
+ * drains: an open pass's while it is made, put back to its start or started, and a project's setup run's.
  */
-export function passCopiesOnTheirWay(db: DbReader): number {
-  return listLivePasses(db).filter(
+export function copiesOnTheirWay(db: DbReader): number {
+  const passes = listLivePasses(db).filter(
     (pass) => pass.state === PassState.Open && COPY_ON_ITS_WAY.includes(pass.copy.state),
-  ).length;
+  );
+  const setups = listActiveProjects(db).filter(({ id }) => {
+    const state = readRecord(db, id)?.state;
+    return state !== undefined && SETUP_UNDER_WAY.includes(state);
+  });
+  return passes.length + setups.length;
 }

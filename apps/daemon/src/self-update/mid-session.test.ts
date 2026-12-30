@@ -1,7 +1,8 @@
-import { mintId } from '@10db/contracts';
+import { mintId, OnboardingState, OnboardingWhy } from '@10db/contracts';
 import { createTestStore, insertPass, insertTask, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PASS_IN_USE_MS, passesInUse } from './mid-session';
+import { writeRecord } from '../onboarding';
+import { copiesOnTheirWay, PASS_IN_USE_MS, passesInUse } from './mid-session';
 
 let store: Store;
 let close: () => void;
@@ -42,5 +43,58 @@ describe('passesInUse', () => {
 
     expect(passesInUse(store.db, new Date(opened.getTime() + 2 * 60_000))).toBe(1);
     expect(passesInUse(store.db, new Date(opened.getTime() + PASS_IN_USE_MS + 1))).toBe(0);
+  });
+});
+
+describe('copiesOnTheirWay', () => {
+  // Two updates in one morning each began a setup that was starting its app all over again.
+  it('counts a setup that is noticing or proving, and not one that ended', () => {
+    const project = seedProject(store);
+    const at = opened.toISOString();
+    const heldIn = (state: OnboardingState): number => {
+      store.write((ctx) => {
+        writeRecord(ctx, {
+          projectId: project.id,
+          state,
+          why: OnboardingWhy.WorkItOut,
+          attempt: 1,
+          background: false,
+          repairAllowed: true,
+          startedAt: at,
+          endedAt: null,
+          baseSha: null,
+          sha: null,
+          facts: [],
+          rows: [],
+          draft: {},
+          profile: null,
+          branchChanges: [],
+          variant: null,
+          proof: null,
+          failure: null,
+          repair: null,
+          commit: null,
+          wait: null,
+          runHosts: [],
+          dockerTurnedOn: false,
+          reads: [],
+          fixedComposeName: null,
+          teardownRisk: null,
+          noApp: false,
+          tip: null,
+          tookOverAt: null,
+          openedTask: null,
+          notNow: false,
+          pending: null,
+          closedSha: null,
+          landed: null,
+        });
+      });
+      return copiesOnTheirWay(store.db);
+    };
+
+    expect(heldIn(OnboardingState.Noticing)).toBe(1);
+    expect(heldIn(OnboardingState.Proving)).toBe(1);
+    expect(heldIn(OnboardingState.Proved)).toBe(0);
   });
 });
