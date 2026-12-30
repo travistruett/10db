@@ -142,6 +142,9 @@ were made.
   route but those that handle a secret, decide who can reach this Mac, loosen agents' limits or approve for the builder;
   each of those answers 403 to it (`apps/daemon/src/api/actions/`,
   [the decision](decisions/2026-12-25-agents-reach-every-action-but-four-groups.md)).
+- macOS holds it responsible for what its agents run, so a permission it has is theirs too. It has no microphone
+  permission (**built**): `10db Dictation.app` holds that one and records only for the app's own process
+  ([the decision](decisions/2026-12-30-a-helper-app-holds-the-microphone.md)).
 - It shows text lanes wrote: cards, handoffs, evidence and proposals. The factory spec (§7) renders untrusted
   text as data, never as instructions.
 - The takeover PTY runs the builder's own `claude`, unsandboxed, in the lane's checkout. If it loaded the repo's
