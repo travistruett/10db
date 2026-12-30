@@ -109,7 +109,7 @@ export function shortDate(at: string): string {
 
 export const VERDICT_LABELS: Readonly<Record<FindingVerdict, string>> = {
   [FindingVerdict.Act]: 'Act',
-  [FindingVerdict.Try]: 'Try',
+  [FindingVerdict.Try]: 'Worth trying',
   [FindingVerdict.Watch]: 'Watch',
 };
 

@@ -252,7 +252,10 @@ favors legibility and calm over decoration.
   Language Models | Decision Models, kept in the address).
 - **Buttons:** one filled primary per group. A standalone secondary action is `variant="default"`
   (bordered, neutral); `subtle` only inside dense rows and menus; never `outline` beside a filled
-  primary, where its colored border competes with it.
+  primary, where its colored border competes with it. Buttons side by side or stacked are never a mix of
+  bordered and borderless: a borderless one's padding is unseen, so its text sits out of line.
+- **Badges in a row or a column share one variant.** On a raised panel that is `outline`: `light` fills with
+  the panel's own bg_1 in the dark scheme, so only its indented text shows. A filled one may mark what is new.
 - **Counts:** a label never carries its count in parentheses ("Start Pass (2)", "Archived (3)"). A count
   of what is already on screen, such as the pills just picked, is left out. A count of what is hidden or
   waiting is a `CountBadge` (`apps/desktop/src/shell/count-badge.tsx`) in the control's `rightSection`, or
