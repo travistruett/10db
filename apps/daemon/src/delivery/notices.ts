@@ -682,7 +682,7 @@ export const securityNotices = {
   },
 };
 
-/** "pull request #12" for a pull request's URL,"the pull request" for none or one with no number. */
+/** "pull request #12" for a pull request's URL, "the pull request" for none or one with no number. */
 function namedPr(prUrl: string | null): string {
   const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
   return number === undefined || number === null ? 'the pull request' : `pull request #${number}`;

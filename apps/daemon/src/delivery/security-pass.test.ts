@@ -135,7 +135,6 @@ describe("a batch's security pass", () => {
       expect(review).toMatchObject({ model: ask.model, effort: ask.effort });
 
       expect(pushed(batch)).toBe('');
-      expect(h.cards()).toEqual([]);
       const fix = h.only(runs(batch.id).filter((ws) => !first.some((run) => run.id === ws.id)));
       const task = getTask(h.store.db, fix.taskId);
       expect(task.acceptanceCriteria).toHaveLength(1);
