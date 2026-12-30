@@ -111,6 +111,8 @@ export function PinnedBarPage({
           title={aside.title}
           closeLabel={aside.closeLabel}
           widthPx={ASIDE_PX}
+          // Its chat fills in the form beside it.
+          closeOnClickOutside={false}
         >
           {aside.content}
         </SurfaceDrawer>

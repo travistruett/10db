@@ -195,6 +195,7 @@ function LoadedReport({
                       <Button
                         variant="default"
                         size="sm"
+                        data-keeps-drawer
                         onClick={() => {
                           setSessionOpen(true);
                         }}

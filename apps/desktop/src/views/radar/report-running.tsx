@@ -209,6 +209,7 @@ export function ReportRunning({
                     size="xs"
                     style={{ flex: 'none' }}
                     leftSection={<IconEye size={14} stroke={1.5} />}
+                    data-keeps-drawer
                     onClick={onWatch}
                   >
                     Watch It Work

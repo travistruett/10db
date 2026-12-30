@@ -7,6 +7,7 @@ import {
   type ActivityPageDto,
   type ActivityPageQuery,
   type DecisionRule,
+  type ActivityRow,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -88,10 +89,12 @@ function filterOf(q: ActivityPageQuery): SQL[] {
  */
 export function pageActivity(db: DbReader, q: ActivityPageQuery): ActivityPageDto {
   const page = pageNotices(db, q);
+  const taskTitles = titlesOf(db, page.rows);
   const undone = undoneRows(db);
   const asking = new Map<ProjectId, ReadonlySet<DecisionRule>>();
   return {
     ...page,
+    taskTitles,
     rows: page.rows.map((row) => {
       if (row.decision === undefined) return row;
       const { projectId } = row;
@@ -110,6 +113,20 @@ export function pageActivity(db: DbReader, q: ActivityPageQuery): ActivityPageDt
   };
 }
 
+/** The title each row's task has now, read in one query for the page. */
+function titlesOf(db: DbReader, rows: readonly ActivityRow[]): Record<TaskId, string> {
+  const ids = [...new Set(rows.flatMap((row) => (row.taskId === null ? [] : [row.taskId])))];
+  if (ids.length === 0) return {};
+  return Object.fromEntries(
+    db
+      .select({ id: schema.tasks.id, title: schema.tasks.title })
+      .from(schema.tasks)
+      .where(inArray(schema.tasks.id, ids))
+      .all()
+      .map((task) => [task.id, task.title]),
+  );
+}
+
 /** The notice.posted event with this seq, or null when it is not one. */
 export function getPostedNotice(db: DbReader, seq: number): PostedNotice | null {
   const row = db
@@ -122,7 +139,7 @@ export function getPostedNotice(db: DbReader, seq: number): PostedNotice | null 
   return data.success ? { seq: row.seq, at: row.at, data: data.data } : null;
 }
 
-function pageNotices(db: DbReader, q: ActivityPageQuery): ActivityPageDto {
+function pageNotices(db: DbReader, q: ActivityPageQuery): Omit<ActivityPageDto, 'taskTitles'> {
   const chunkSize = Math.max(100, 4 * q.pageSize);
   const where = filterOf(q);
   let below = q.after;

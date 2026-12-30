@@ -222,7 +222,14 @@ export function BatchSheet({ project, opened, onClose, goal }: BatchSheetProps) 
   const [size, setSize] = useState(project.maxLanes);
   const proposal = useCandidates(project.id, size, opened, goal?.id ?? null);
   return (
-    <SurfaceDrawer opened={opened} onClose={onClose} label="Start a Batch" title="Start a Batch">
+    <SurfaceDrawer
+      opened={opened}
+      onClose={onClose}
+      label="Start a Batch"
+      title="Start a Batch"
+      // It holds the builder's ticks and title until Start.
+      closeOnClickOutside={false}
+    >
       <Stack>
         <NumberInput
           label="Batch Size"

@@ -53,6 +53,8 @@ export function SubagentDrawer({
       onClose={onClose}
       label="Subagent"
       showing={call.id}
+      // Watched while the builder goes on with the chat beside it.
+      closeOnClickOutside={false}
       title={
         <Text size="sm" fw={600} truncate="end" title={asked}>
           {asked}

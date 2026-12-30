@@ -5,10 +5,13 @@ import {
   McpToolOutputs,
   StepRole,
   StepStatus,
+  WatchpointLoudness,
   type EvidenceDto,
+  type ReviewerAnswer,
   type StepResult,
   type WatchpointDetail,
   type WatchpointFileView,
+  type WatchpointHit,
   type WatchpointHitsDto,
   type WatchpointNote,
   type WorkstreamId,
@@ -132,7 +135,16 @@ export function newestWatchpointRow(
   );
 }
 
-/** A reading's hits with the notes written about each file joined on. */
+/** A Review hit's reviewer answer, when one was taken. */
+export const reviewOf = (
+  detail: WatchpointDetail | null,
+  hit: WatchpointHit,
+): ReviewerAnswer | undefined =>
+  hit.watchpoint.loudness === WatchpointLoudness.Review
+    ? detail?.reviews?.find((r) => r.key === hit.watchpoint.key)
+    : undefined;
+
+/** A reading's hits with the reviewer's answer on each and the notes written about each file joined on. */
 export function withNotes(
   detail: WatchpointDetail,
   notes: {
@@ -147,5 +159,6 @@ export function withNotes(
       agentNote: notes.agent.get(file.path) ?? null,
       reviewerNote: notes.reviewer.get(file.path) ?? null,
     })),
+    review: reviewOf(detail, hit) ?? null,
   }));
 }

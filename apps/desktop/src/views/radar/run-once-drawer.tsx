@@ -46,6 +46,8 @@ export function RunOnceDrawer({
         closeLabel="Close Report"
         widthPx={640}
         title="First run"
+        // The report is read beside the form it tries out, and only another run brings it back here.
+        closeOnClickOutside={false}
       >
         <Stack gap="lg" p="md">
           {detail.isError ? (

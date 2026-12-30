@@ -171,7 +171,6 @@ export function FindingDrawer({
       closeLabel="Close Finding"
       widthPx={WIDTH_PX}
       fill={chat !== null}
-      closeOnClickOutside
       {...(item === undefined ? {} : { showing: item.id })}
       title={
         item === undefined ? undefined : (
