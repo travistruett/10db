@@ -1,6 +1,13 @@
 import { readAppPreviewHealth } from '../app-preview-health';
-import { AppCommandIntent, AppUrl, SignInCheckState, type TaskId } from '@10db/contracts';
-import { findOpenByFoldKey, getProject, patchProject } from '@10db/db';
+import {
+  AppCommandIntent,
+  AppUrl,
+  SignInCheckState,
+  WorkspaceMode,
+  type ProjectPatch,
+  type TaskId,
+} from '@10db/contracts';
+import { findOpenByFoldKey, getProject, getTask, patchProject } from '@10db/db';
 import { expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
@@ -29,12 +36,14 @@ async function runChecks(
   command: string,
   camera: FakeCamera,
   dockerAnswers: () => Promise<boolean | null> = () => Promise.resolve(null),
+  patch: ProjectPatch = {},
 ) {
   h = createDeliveryHarness({});
   h.state.write((w) =>
     patchProject(w, h.project.id, {
       appUrl: AppUrl.parse('http://127.0.0.1:8801'),
       devLoginCommand: command,
+      ...patch,
     }),
   );
   const clock = new ManualClock();
@@ -93,6 +102,18 @@ it('counts a failed check once and starts one repair after the same failure repe
   await checkAfter(10);
   expect(record()?.repeats).toBe(3);
   expect(started).toHaveLength(1);
+});
+
+// The repair once always took the project's folder, and stopped there on the builder's uncommitted work.
+it("repairs in a copy of its own where the project's copies run its app", async () => {
+  const { started, checkAfter } = await runChecks('exit 3', new FakeCamera(), undefined, {
+    appStartCommand: 'make up',
+    copiesRunApp: true,
+  });
+  await checkAfter(10);
+  expect(started.map((id) => getTask(h.state.db, id).workspaceMode)).toEqual([
+    WorkspaceMode.Worktree,
+  ]);
 });
 
 // The repair could once never start for a login that signs in and lands elsewhere.
