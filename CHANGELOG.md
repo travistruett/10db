@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.18.0](https://github.com/travistruett/10db/compare/v0.17.0...v0.18.0) (2026-12-30)
+
+
+### Features
+
+* 10db doesn't start a task whose work has already merged ([#1950](https://github.com/travistruett/10db/issues/1950)) ([3a0157c](https://github.com/travistruett/10db/commit/3a0157c60973d70b85492ed38e3cb476445b2e2b))
+* a message you send mid-turn reaches the session within seconds ([#1959](https://github.com/travistruett/10db/issues/1959)) ([f1aadd7](https://github.com/travistruett/10db/commit/f1aadd706c0e5281057bbf9f8a01e91bb1de783d))
+* chats can cancel runs, close tasks and set what a task waits on ([#1951](https://github.com/travistruett/10db/issues/1951)) ([6744cee](https://github.com/travistruett/10db/commit/6744cee686c4b6e175959ee212dce18f2a50f9a9))
+* choose how long a chat runs before it starts fresh ([#1966](https://github.com/travistruett/10db/issues/1966)) ([26ec1e4](https://github.com/travistruett/10db/commit/26ec1e4a360c71ce6980dcce600a9dd032b11304))
+* **daemon:** show a project's app to a paired device over the tailnet ([#1953](https://github.com/travistruett/10db/issues/1953)) ([e119571](https://github.com/travistruett/10db/commit/e1195717453af3b1494bec21e7dc81383daf985e))
+* **desktop:** calmer factory and goals, icebox cards and a context card that scans ([#1945](https://github.com/travistruett/10db/issues/1945)) ([14dfe91](https://github.com/travistruett/10db/commit/14dfe9138b153757e3b8243e60e8971d33424e46))
+* **desktop:** dictate inside 10db with Apple's newer engine ([#1975](https://github.com/travistruett/10db/issues/1975)) ([4499928](https://github.com/travistruett/10db/commit/44999281c72de331d3965fc1746800f01cdc7453))
+* **desktop:** give every three-dot button one quiet look ([#1972](https://github.com/travistruett/10db/issues/1972)) ([b21edb4](https://github.com/travistruett/10db/commit/b21edb496e1609e6ef491e2b2f53563512dfd8cd))
+* **desktop:** keep a card's side actions in one menu beside its answer ([#1946](https://github.com/travistruett/10db/issues/1946)) ([b681dac](https://github.com/travistruett/10db/commit/b681dacd66d4f90d7394d9ab052ec527d9607136))
+* **desktop:** keep a session's actions in one place by the message box ([#1948](https://github.com/travistruett/10db/issues/1948)) ([de68b99](https://github.com/travistruett/10db/commit/de68b999a160fb883c810a33e53516ac6eafb737))
+* **desktop:** open activity in place and close drawers on an outside press ([#1967](https://github.com/travistruett/10db/issues/1967)) ([8ee2ac1](https://github.com/travistruett/10db/commit/8ee2ac15737410de9ed475d0078c7c94bb459e2a))
+* **desktop:** put send now under the message box ([#1971](https://github.com/travistruett/10db/issues/1971)) ([99e4ca5](https://github.com/travistruett/10db/commit/99e4ca5292cc8700ac32a2bc0730a1aa3ab9e7ea))
+* **desktop:** send a waiting message now, archive from the row, a shield for access ([#1968](https://github.com/travistruett/10db/issues/1968)) ([d06e8d9](https://github.com/travistruett/10db/commit/d06e8d9fbbb95f9c0f61efe8f999c2df00b6d8ad))
+* **desktop:** show an account's sign-in check as one card ([#1981](https://github.com/travistruett/10db/issues/1981)) ([0db67ae](https://github.com/travistruett/10db/commit/0db67aea2f30579be28037829be8f7a4f4917314))
+* every message you send a session gets a reply you can see ([#1964](https://github.com/travistruett/10db/issues/1964)) ([129cb7b](https://github.com/travistruett/10db/commit/129cb7b92fcf6fb0645146666daec01bfaf38328))
+* fresh chats start from a real hand-off note ([#1949](https://github.com/travistruett/10db/issues/1949)) ([938fda3](https://github.com/travistruett/10db/commit/938fda325e4d1ffb21c22870c81d2ceddefc5413))
+* keep a session's subagents when it moves to a branch ([#1954](https://github.com/travistruett/10db/issues/1954)) ([a0e57b1](https://github.com/travistruett/10db/commit/a0e57b1733037f7a0a4124eb5e959bbec4a1b645))
+* keep a subagent's steps inside its own row ([#1958](https://github.com/travistruett/10db/issues/1958)) ([638a460](https://github.com/travistruett/10db/commit/638a46090a3bf84a18e56fb11246fda25b8cb7c3))
+* let a session read the output of its own background commands ([#1963](https://github.com/travistruett/10db/issues/1963)) ([4be8ac1](https://github.com/travistruett/10db/commit/4be8ac1859890cbc855625b8016fd608214fe0c6))
+* let a session see its pull request's checks ([#1960](https://github.com/travistruett/10db/issues/1960)) ([7517c66](https://github.com/travistruett/10db/commit/7517c6657dafaa01b9617a390a13e6fef2fbb2be))
+* log 10db's own friction and turn it into tasks ([#1955](https://github.com/travistruett/10db/issues/1955)) ([0d7dc0f](https://github.com/travistruett/10db/commit/0d7dc0fae0aaf46938ef1d329448d1fcbd5742e6))
+* make permission cards readable for 10db's own tools ([#1957](https://github.com/travistruett/10db/issues/1957)) ([6943ae5](https://github.com/travistruett/10db/commit/6943ae5d8f0d2cfc072916a26366760df96d4326))
+* one fix per class, one security review ([#1970](https://github.com/travistruett/10db/issues/1970)) ([50dd85e](https://github.com/travistruett/10db/commit/50dd85e8807ee42aa7a423258750b39ff6242ffd))
+* put right what dictation misheard with the project's own words and account ([#1976](https://github.com/travistruett/10db/issues/1976)) ([fccc513](https://github.com/travistruett/10db/commit/fccc513a07fa8764e636dbea046e7d09c0795749))
+* see a session's running subagents and open one to watch it ([#1961](https://github.com/travistruett/10db/issues/1961)) ([e79ea6c](https://github.com/travistruett/10db/commit/e79ea6c97382920bcf3985417db9235418d7f0ed))
+* show how a project is going in four figures ([#1973](https://github.com/travistruett/10db/issues/1973)) ([db1ef38](https://github.com/travistruett/10db/commit/db1ef385c786a1a42eba9d8888b1bc0f213d5349))
+* the daemon's messages stop saying "pass" ([#1962](https://github.com/travistruett/10db/issues/1962)) ([c2c431f](https://github.com/travistruett/10db/commit/c2c431f077d2bae0f858daeb51bc7ae0c9bb7527))
+
+
+### Bug Fixes
+
+* **daemon:** app setup no longer hangs on a dev server that keeps running ([#1979](https://github.com/travistruett/10db/issues/1979)) ([e95bda2](https://github.com/travistruett/10db/commit/e95bda2de42e580e4e710855ffe59ac548c2b2c5))
+* **daemon:** ask about a command outside the sandbox, not about a branch ([#1974](https://github.com/travistruett/10db/issues/1974)) ([73792bf](https://github.com/travistruett/10db/commit/73792bf4b688ac9255b52aa1a053f2d3a5385851))
+* **daemon:** know a started app whose command returned before it was read ([#1980](https://github.com/travistruett/10db/issues/1980)) ([82d96c7](https://github.com/travistruett/10db/commit/82d96c7f1cb2de7a8364fad1c57215946e7cb61b))
+* **daemon:** read the login shell again by itself before asking the builder ([#1943](https://github.com/travistruett/10db/issues/1943)) ([0f5f445](https://github.com/travistruett/10db/commit/0f5f445f63be78d5e398e4aa4d27aa765e9958ec))
+* **desktop:** give the Knowledge page's tree, groups and empty line room ([#1947](https://github.com/travistruett/10db/issues/1947)) ([995f1ba](https://github.com/travistruett/10db/commit/995f1bac1e49f4466b49cd5b549ca5a1e19ec163))
+* **desktop:** show what each Radar report asks for as three numbers ([#1978](https://github.com/travistruett/10db/issues/1978)) ([19fd103](https://github.com/travistruett/10db/commit/19fd1031781bbc3212c95020b5311364780ff30d))
+* **desktop:** tidy remote access, review links and the app setup steps ([#1977](https://github.com/travistruett/10db/issues/1977)) ([574284d](https://github.com/travistruett/10db/commit/574284d781a4d9b1ef7c8f3c051fdfc29ed5b604))
+* **desktop:** tidy the task drawer's edges, files and criteria ([#1956](https://github.com/travistruett/10db/issues/1956)) ([21ba193](https://github.com/travistruett/10db/commit/21ba193e424ee6fb4002e56794bf1e9b1a1e237e))
+
 ## [0.17.0](https://github.com/travistruett/10db/compare/v0.16.0...v0.17.0) (2026-12-29)
 
 
