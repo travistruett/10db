@@ -397,6 +397,8 @@ jobs:
   # never asked for twice. It asks other workflows because this job is part of the run: a run can't be rerun, and
   # the report can't count it, until it has finished. No ruleset requires it
   # (decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md).
+  # A job no runner took ends as "cancelled" in the API, but `needs` calls it "abandoned", which GitHub's docs
+  # leave out: the evaluated `if` in a run's log shows it.
   main-red:
     needs:
       [
@@ -413,7 +415,8 @@ jobs:
       ${{ always()
       && github.event_name == 'push'
       && github.ref == 'refs/heads/main'
-      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      || contains(needs.*.result, 'abandoned')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
