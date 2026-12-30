@@ -8,7 +8,8 @@ import { SET_ASIDE_LABELS, SIZE_LABELS, isFolded } from './run-words';
 
 const TAG_LABELS: Readonly<Record<ItemTag, string>> = {
   [ItemTag.Act]: 'Act',
-  [ItemTag.Try]: 'Try',
+  // "Try 3" would read as a third attempt.
+  [ItemTag.Try]: 'Worth trying',
   [ItemTag.Watch]: 'Watch',
   [ItemTag.SetAside]: 'Filtered',
 };
@@ -50,7 +51,7 @@ const GROUPS: readonly {
   readonly dot: string;
 }[] = [
   { tag: ItemTag.Act, gloss: 'do these', dot: 'var(--mantine-color-blue-4)' },
-  { tag: ItemTag.Try, gloss: 'worth a test', dot: 'var(--mantine-color-blue-4)' },
+  { tag: ItemTag.Try, gloss: null, dot: 'var(--mantine-color-blue-4)' },
   { tag: ItemTag.Watch, gloss: null, dot: 'var(--mantine-color-teal-4)' },
 ];
 
@@ -132,8 +133,8 @@ function ItemRow({
 }
 
 /**
- * A report's items as one raised list under section headers (Act, Try, Watch): each row says its title on up to
- * two lines and its size or outcome, and opens in the drawer. What the run set aside folds into one footer that
+ * A report's items as one raised list under section headers (Act, Worth trying, Watch): each row says its title on up
+ * to two lines and its size or outcome, and opens in the drawer. What the run set aside folds into one footer that
  * expands the filtered rows in place; a decided finding and a filtered item read dimmer.
  */
 export function FindingList({

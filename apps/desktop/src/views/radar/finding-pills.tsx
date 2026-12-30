@@ -1,6 +1,6 @@
 import { Badge, Group } from '@mantine/core';
 
-/** What a report holds that the builder acts on, tagged as the report tags it ("Act 2", "Try 1"), or "Nothing new". */
+/** What a report holds for the builder, in words that say what is counted ("2 to act on", "1 worth trying"), or "Nothing new". */
 export function FindingPills({
   act,
   tryCount,
@@ -15,9 +15,9 @@ export function FindingPills({
       </Badge>
     );
   return (
-    <Group gap={6} wrap="nowrap">
+    <Group gap={6}>
       {act === 0 ? null : (
-        <Badge size="sm" variant="light" color="blue" tt="none">{`Act ${String(act)}`}</Badge>
+        <Badge size="sm" variant="light" color="blue" tt="none">{`${String(act)} to act on`}</Badge>
       )}
       {tryCount === 0 ? null : (
         <Badge
@@ -25,7 +25,7 @@ export function FindingPills({
           variant="outline"
           color="blue"
           tt="none"
-        >{`Try ${String(tryCount)}`}</Badge>
+        >{`${String(tryCount)} worth trying`}</Badge>
       )}
     </Group>
   );

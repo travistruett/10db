@@ -1,7 +1,15 @@
-/* A report on Home: two lines, and what is open at the right. */
+/* By the list's own width, not the window's. */
+.list {
+  container-type: inline-size;
+}
+
+/*
+ * A report on Home: two lines, and what is open at the right, in a column that fits New, both counts and two digits
+ * in each.
+ */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 172px;
+  grid-template-columns: minmax(0, 1fr) 240px;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
@@ -21,6 +29,22 @@
 .row:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: -2px;
+}
+
+.state {
+  justify-content: flex-end;
+}
+
+/* Too narrow for the column beside a readable title: what is open goes under the words. */
+@container (max-width: 560px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .state {
+    justify-content: flex-start;
+  }
 }
 
 .headline {

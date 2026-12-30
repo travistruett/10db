@@ -2,6 +2,7 @@ import { ResearchRunState, type ResearchRunDto } from '@10db/contracts';
 import { Table, Text } from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { StackingTable } from '../../shell/record-table';
 import { fromNow, useNow } from '../../shell/relative';
 import { FindingPills } from './finding-pills';
 import { firstSentence, stateWords } from './run-words';
@@ -16,7 +17,10 @@ function reportWords(run: ResearchRunDto, now: number): { title: string; brief: 
   return { title, brief: run.brief.trim().slice(title.length).trim() };
 }
 
-/** A topic's reports, newest first, in fixed columns that truncate; the whole row opens its report. */
+/**
+ * A topic's reports, newest first, in fixed columns that truncate, or a card each where it is narrow; the whole row
+ * opens its report.
+ */
 export function TopicReports({ runs }: { readonly runs: readonly ResearchRunDto[] }) {
   const now = useNow();
   const navigate = useNavigate();
@@ -28,67 +32,69 @@ export function TopicReports({ runs }: { readonly runs: readonly ResearchRunDto[
     );
   return (
     <RaisedPanel>
-      <Table layout="fixed" highlightOnHover aria-label="Reports" verticalSpacing="xs">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Report</Table.Th>
-            <Table.Th w={150}>Findings</Table.Th>
-            <Table.Th w={150}>When</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {runs.map((run) => {
-            const { title, brief } = reportWords(run, now);
-            const filed =
-              run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
-            return (
-              <Table.Tr
-                key={run.id}
-                style={{ cursor: 'pointer' }}
-                onClick={() => {
-                  void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
-                }}
-              >
-                <Table.Td>
-                  <Text
-                    size="sm"
-                    c="var(--mantine-color-bright)"
-                    truncate
-                    style={{ display: 'block' }}
-                  >
-                    <Link
-                      to="/radar/runs/$runId"
-                      params={{ runId: run.id }}
-                      style={{ color: 'inherit', textDecoration: 'none' }}
+      <StackingTable minWidth={560}>
+        <Table layout="fixed" highlightOnHover aria-label="Reports" verticalSpacing="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Report</Table.Th>
+              <Table.Th w={210}>Findings</Table.Th>
+              <Table.Th w={150}>When</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {runs.map((run) => {
+              const { title, brief } = reportWords(run, now);
+              const filed =
+                run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
+              return (
+                <Table.Tr
+                  key={run.id}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
+                  }}
+                >
+                  <Table.Td data-lead>
+                    <Text
+                      size="sm"
+                      c="var(--mantine-color-bright)"
+                      truncate
+                      style={{ display: 'block' }}
                     >
-                      {title}
-                    </Link>
-                  </Text>
-                  {brief === '' ? null : (
-                    <Text size="xs" c="dimmed" truncate>
-                      {brief}
+                      <Link
+                        to="/radar/runs/$runId"
+                        params={{ runId: run.id }}
+                        style={{ color: 'inherit', textDecoration: 'none' }}
+                      >
+                        {title}
+                      </Link>
                     </Text>
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  {filed ? (
-                    <FindingPills act={run.tally.act} tryCount={run.tally.try} />
-                  ) : (
-                    <Text size="xs" c="dimmed">
-                      —
+                    {brief === '' ? null : (
+                      <Text size="xs" c="dimmed" truncate>
+                        {brief}
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td data-label="Findings">
+                    {filed ? (
+                      <FindingPills act={run.tally.act} tryCount={run.tally.try} />
+                    ) : (
+                      <Text size="xs" c="dimmed">
+                        —
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td data-label="When">
+                    <Text size="sm" c="dimmed" truncate>
+                      {fromNow(run.startedAt, now)}
                     </Text>
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm" c="dimmed" truncate>
-                    {fromNow(run.startedAt, now)}
-                  </Text>
-                </Table.Td>
-              </Table.Tr>
-            );
-          })}
-        </Table.Tbody>
-      </Table>
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </StackingTable>
     </RaisedPanel>
   );
 }

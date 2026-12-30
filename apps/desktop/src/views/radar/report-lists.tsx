@@ -58,7 +58,7 @@ export function HomeReports({
   const now = useNow();
   const names = useTopicNames();
   return (
-    <section aria-labelledby="radar-reports">
+    <section aria-labelledby="radar-reports" className={classes['list']}>
       <Text
         id="radar-reports"
         mb={8}
@@ -98,8 +98,8 @@ export function HomeReports({
                   {meta.join(' · ')}
                 </Text>
               </Box>
-              {/* Right-aligned, so Act and Try line up at the row's end whether or not New shows. */}
-              <Group gap={8} wrap="nowrap" justify="flex-end">
+              {/* At the row's end, so the counts line up whether or not New shows; under the words where it is narrow. */}
+              <Group gap={8} wrap="nowrap" className={classes['state']}>
                 {fresh ? (
                   <Badge size="sm" variant="filled" tt="none">
                     New
