@@ -546,7 +546,7 @@ export const McpToolInputs = {
       .max(MAX_STEP_FINDINGS)
       .default([])
       .describe(
-        "Review, plan review and QA steps only: every finding, sorted. Round 1: every blocker with blocking: true, and anything real that does not block with blocking: false. Round 2 on: a blocker names `earlier` (the number, counted over your earlier blocking findings, of the one it re-raises), sets fromFix: true when the fix's own changes caused it, or sets newRisk (security or data_loss) for a new problem of that kind; anything else you see is blocking: false. Reject if and only if at least one finding is blocking.",
+        "Review, plan review and QA steps only: every finding, sorted. Give each blocker a class, a short lowercase name such as missing-auth-check that every instance of the same defect shares, and send each instance as its own finding. Round 1: every blocker with blocking: true, and anything real that does not block with blocking: false. Round 2 on: a blocker names `earlier` (the number, counted over your earlier blocking findings, of the one it re-raises), sets fromFix: true when the fix's own changes caused it, sets newRisk (security or data_loss) for a new problem of that kind, or has the class of one you already sent back, for an instance you missed; anything else you see is blocking: false. Reject if and only if at least one finding is blocking.",
       ),
     followUps: z
       .array(FollowUpInput)

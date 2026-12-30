@@ -147,21 +147,29 @@ export function restartStep(
 
 /**
  * One more send-back on the step whose rejection sent the work back, for the board's count, with the
- * review rounds the rigor allows now.
+ * review rounds the rigor allows now. A rejection that `joined` a fix already asked for is counted apart.
  */
 export function countSendBack(
   steps: readonly WorkstreamStep[],
   from: number,
-  reviewRounds: number,
+  by: { readonly reviewRounds: number; readonly joined: boolean },
 ): WorkstreamStep[] {
-  return steps.map((s, i) => (i === from ? { ...s, sentBack: s.sentBack + 1, reviewRounds } : s));
+  const { reviewRounds, joined } = by;
+  return steps.map((s, i) => {
+    if (i !== from) return s;
+    return joined
+      ? { ...s, joinedFixes: (s.joinedFixes ?? 0) + 1, reviewRounds }
+      : { ...s, sentBack: s.sentBack + 1, reviewRounds };
+  });
 }
 
 /** A retry starts the attempts over, so no earlier send-back counts any more, the acceptance check's included; the rounds stay. */
 export function clearSendBacks(steps: readonly WorkstreamStep[]): WorkstreamStep[] {
   return steps.map((s) => {
-    if (s.sentBack === 0 && s.acceptanceSentBack === undefined) return s;
+    if (s.sentBack === 0 && s.joinedFixes === undefined && s.acceptanceSentBack === undefined)
+      return s;
     const cleared: WorkstreamStep = { ...s, sentBack: 0 };
+    delete cleared.joinedFixes;
     delete cleared.acceptanceSentBack;
     return cleared;
   });

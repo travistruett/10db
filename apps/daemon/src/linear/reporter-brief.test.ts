@@ -277,6 +277,7 @@ describe('the reporter brief says which stage gave each verdict, and claims no m
   it('keeps a plan review apart from code review and QA, with what is still open', () => {
     const noisy = {
       blocking: false,
+      class: null,
       location: null,
       text: 'The log line is noisy.',
       earlier: null,
@@ -348,6 +349,7 @@ describe('the reporter brief keeps what a run did not verify', () => {
         findings: [
           {
             blocking: false,
+            class: null,
             location: null,
             text: 'Browser sign-in returned 404.',
             earlier: null,

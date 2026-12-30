@@ -1,5 +1,6 @@
 import {
   blockingFindings,
+  joinsFix,
   nonBlockingFindings,
   REVIEW_ROLES,
   reviewRound,
@@ -142,7 +143,12 @@ export function sizeReviewRounds(runs: readonly ReviewedRun[]): SizedRounds {
       .flatMap((unit) =>
         unit.rounds.flatMap(({ number, result }, i) => {
           const next = unit.rounds[i + 1]?.result;
-          return number === limit + 1 && result.verdict === Verdict.Reject && next
+          // A rejection that joined a fix used no round, so it is not the one that hit the limit.
+          const joined = joinsFix(
+            result,
+            unit.rounds.slice(0, i).map((r) => r.result),
+          );
+          return number === limit + 1 && result.verdict === Verdict.Reject && !joined && next
             ? [{ rejected: result, next }]
             : [];
         }),

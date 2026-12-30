@@ -25,6 +25,7 @@ import { applyReviewRoundsSizing, readReviewRoundsReport, sizeReviewRounds } fro
 
 const blocker = (over: Partial<StepFinding>): StepFinding => ({
   blocking: true,
+  class: null,
   location: null,
   text: 'a defect',
   earlier: null,

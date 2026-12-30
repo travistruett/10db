@@ -40,9 +40,11 @@ import {
   type EvalDefinitionChangedData,
   type SessionActivityData,
   findingBody,
+  andList,
   blockingFindings,
   atRoundLimit,
-  reviewRound,
+  classesBeingFixed,
+  joinsFix,
   FixFresh,
   FixBy,
   FIX_ATTEMPT_LIMIT,
@@ -2278,9 +2280,9 @@ export function createRunner(opts: RunnerOptions): Runner {
                     role: step.role,
                     fixLimit: opts.limits.maxFixAttempts,
                     timedOutOnly,
-                    // `reviewRound` is one past the earlier rejections, which counts the current one.
-                    rejections: reviewRound(step),
-                    noFixRound: step.sentBack === 0,
+                    // Every rejection, the current one included, whether or not it used a round.
+                    rejections: 1 + step.earlier.filter((r) => r.verdict === Verdict.Reject).length,
+                    noFixRound: step.sentBack === 0 && step.joinedFixes === undefined,
                   }),
                 }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
@@ -3821,8 +3823,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           task.effectiveRigor,
           playbookInputs(db, row.projectId).playbook,
         );
-        if (atRoundLimit(step.sentBack, rounds)) {
-          const result = step.result;
+        // A rejection that only reports missed instances of classes already sent back joins their fix. It uses
+        // no round, so it has a cap of its own: a class that keeps growing ends the run too.
+        const result = step.result;
+        const joined = result !== null && joinsFix(result, step.earlier);
+        const joinedFixes = step.joinedFixes ?? 0;
+        if (atRoundLimit(joined ? joinedFixes : step.sentBack, rounds)) {
           const commits = await ownCommitCount(row);
           // An older row's rejection may carry no parsable finding; it still has the blocker the reviewer wrote.
           const blocking = result ? Math.max(1, blockingFindings(result).length) : 1;
@@ -3839,9 +3845,11 @@ export function createRunner(opts: RunnerOptions): Runner {
                   kind: WorkstreamFailure.RejectedAtLimit,
                   // Counted by what was sent back, not by the rounds the rigor allows.
                   reason:
-                    step.sentBack === 0
-                      ? `The ${step.role} step rejected the work with ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, and this task allows no fix round`
-                      : `The ${step.role} step still reports ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, after the work was sent back for changes ${String(step.sentBack)} time${step.sentBack === 1 ? '' : 's'} in this attempt`,
+                    joined && joinedFixes > 0
+                      ? `The ${step.role} step keeps finding missed instances of ${andList([...classesBeingFixed([result])])}, after ${String(joinedFixes)} more fix${joinedFixes === 1 ? '' : 'es'} of what it had already sent back`
+                      : step.sentBack === 0
+                        ? `The ${step.role} step rejected the work with ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, and this task allows no fix round`
+                        : `The ${step.role} step still reports ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, after the work was sent back for changes ${String(step.sentBack)} time${step.sentBack === 1 ? '' : 's'} in this attempt`,
                   ...(rejection ? { words: rejection.words } : {}),
                 },
             rejection?.review,
@@ -3906,6 +3914,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     findings: [
                       ...[...warned].map(([path, note]) => ({
                         blocking: true,
+                        class: null,
                         location: path.slice(0, 300),
                         text: `WARNING ${path}: ${note}`.slice(0, 600),
                         earlier: null,
@@ -3922,7 +3931,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             steps: countSendBack(
               sendBackSteps(rejecting, current.stepIndex, move.to, up.step, entryFor(ctx, id)),
               current.stepIndex,
-              rounds,
+              { reviewRounds: rounds, joined },
             ),
             stepIndex: move.to,
             nextAction: {

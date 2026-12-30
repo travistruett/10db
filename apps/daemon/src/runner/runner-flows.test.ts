@@ -534,6 +534,60 @@ describe('flows', () => {
     },
   );
 
+  it('fixes a class once: its instances go back together, one found later joins that fix without a round, and joined fixes stop at a cap of their own', async () => {
+    const instances = (opId: string, ...locations: string[]) => [
+      {
+        do: 'mcp' as const,
+        tool: 'complete_step',
+        args: {
+          opId,
+          summary: '1. A sudo spelling is missed.',
+          verdict: 'reject',
+          findings: locations.map((location) => ({
+            blocking: true,
+            class: 'sudo-spelling',
+            location,
+            text: 'This spelling runs sudo.',
+          })),
+        },
+      },
+      turn,
+    ];
+    engine = await createTestEngine({
+      Alpha: [
+        implement('op-class-0001'),
+        instances('op-class-0002', 'src/api/a.ts:1', 'src/api/b.ts:2', 'src/api/c.ts:3'),
+        [turn],
+        instances('op-class-0003', 'src/api/d.ts:4'),
+        [turn],
+        instances('op-class-0004', 'src/api/e.ts:5'),
+      ],
+    });
+    engine.state.write((ctx) =>
+      setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 1 }] }),
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
+    await until(workstream.id, () => step(workstream.id, 1)?.joinedFixes === 1);
+
+    // Three instances were one send-back, whose fix is told the class once and every instance.
+    const fix = engine.adapter.prompts[2]?.prompt ?? '';
+    expect(fix.match(/Class sudo-spelling/g)).toHaveLength(1);
+    expect(fix).toContain('Class sudo-spelling (3 instances)');
+    for (const at of ['1. src/api/a.ts:1', '2. src/api/b.ts:2', '3. src/api/c.ts:3'])
+      expect(fix).toContain(at);
+    expect(engine.adapter.prompts[3]?.prompt).toContain('Classes being fixed: sudo-spelling.');
+    // The one round this task allows was used already, and the missed instance did not need another.
+    expect(ws(workstream.id).state).not.toBe('FAILED');
+    expect(step(workstream.id, 1)).toMatchObject({ sentBack: 1, joinedFixes: 1 });
+
+    await until(workstream.id, (s) => s === 'FAILED');
+    expect(ws(workstream.id)).toMatchObject({
+      failureKind: 'rejected_at_limit',
+      failureReason:
+        'The review step keeps finding missed instances of sudo-spelling, after 1 more fix of what it had already sent back',
+    });
+  });
+
   describe('when the reviewer rejects an ordinary task at the retry limit', () => {
     const FINAL =
       '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.';
@@ -584,6 +638,7 @@ describe('flows', () => {
         structured: [
           {
             blocking: true,
+            class: null,
             earlier: null,
             fromFix: true,
             location: null,

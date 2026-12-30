@@ -12,10 +12,12 @@ import {
   ownedMeasureOf,
   type OwnedScope,
   blockingFindings,
+  classesBeingFixed,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
   EvidenceKind,
   findingNotes,
+  groupByClass,
   JudgeKind,
   MeasurementField,
   nonBlockingFindings,
@@ -1230,10 +1232,23 @@ export function reviserNotes(result: StepResult): string {
   return lines.join('\n');
 }
 
-/** The numbered list of blocking findings a reviewer or a fixer is shown, by the numbers `earlier` names. */
+/**
+ * The blocking findings a reviewer or a fixer is shown, by class and by the numbers `earlier` names. A class
+ * is one defect, so its heading asks for every instance, not only the ones listed.
+ */
 function numberedBlockers(result: StepResult): string {
-  return blockingFindings(result)
-    .map((f, n) => `${String(n + 1)}. ${f.location ? `${f.location} ` : ''}${f.text}`)
+  return groupByClass(blockingFindings(result))
+    .flatMap((group) => [
+      ...(group.class === null
+        ? []
+        : [
+            `Class ${group.class} (${String(group.instances.length)} instance${group.instances.length === 1 ? '' : 's'}): fix every instance, and look for others`,
+          ]),
+      ...group.instances.map(
+        ({ number, finding: f }) =>
+          `${String(number)}. ${f.location ? `${f.location} ` : ''}${f.text}`,
+      ),
+    ])
     .join('\n');
 }
 
@@ -1253,9 +1268,17 @@ function roundSection(
   if (!latest) {
     return [
       '',
-      'This is round 1 of your step. List every blocking finding you can see in one rejection, each in the findings of mcp__10db__complete_step with blocking: true, so the fix can address them together. A real problem that does not block goes in findings with blocking: false. Reject if and only if at least one finding blocks.',
+      'This is round 1 of your step. List every blocking finding you can see in one rejection, each in the findings of mcp__10db__complete_step with blocking: true, so the fix can address them together. Give each a `class`, a short lowercase name such as `missing-auth-check` that every instance of the same defect shares, and list every instance as its own finding: the fix is one per class. A real problem that does not block goes in findings with blocking: false. Reject if and only if at least one finding blocks.',
     ];
   }
+  const fixing = [...classesBeingFixed(earlierResults)];
+  const classes =
+    fixing.length === 0
+      ? []
+      : [
+          '',
+          `Classes being fixed: ${fixing.join(', ')}. An instance of one that you missed blocks too: send it with that exact \`class\`, and with no \`earlier\`. It joins that fix and uses no review round.`,
+        ];
   const round = String(reviewRound({ earlier: earlierResults }));
   const fixCommits =
     fix === null
@@ -1270,8 +1293,9 @@ function roundSection(
       'Findings that can wait (do not block on these):',
       numberedBlockers(latest),
       ...fixCommits,
+      ...classes,
       '',
-      'Mark a blocker with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Anything else you see is `blocking: false`. If the changes since broke nothing, approve.',
+      'Mark every other blocker with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Anything else you see is `blocking: false`. If the changes since broke nothing, approve.',
     ];
   return [
     '',
@@ -1282,8 +1306,9 @@ function roundSection(
       ? findingNotes(latest.summary)
       : numberedBlockers(latest),
     ...fixCommits,
+    ...classes,
     '',
-    'Mark a blocker with `earlier` (its number above), with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Anything else you see is `blocking: false`. If every earlier finding is fixed and the fix broke nothing, approve.',
+    'Mark every other blocker with `earlier` (its number above), with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Give each a `class`. Anything else you see is `blocking: false`. If every earlier finding is fixed and the fix broke nothing, approve.',
   ];
 }
 

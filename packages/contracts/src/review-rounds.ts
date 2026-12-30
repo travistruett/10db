@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cutWhole } from './entities';
+import { sendsBack } from './send-back';
 import { REVIEW_ROLES, StepRole, Verdict } from './states';
 import { FOLLOW_UPS_HEADING, StepFinding, type StepResult, type WorkstreamStep } from './steps';
 
@@ -129,9 +130,67 @@ export function reviewRounds(steps: readonly WorkstreamStep[]): ReviewRound[] {
   return rounds.reverse().sort((a, b) => b.result.at.localeCompare(a.result.at));
 }
 
-/** The round a review step is on: one more than the rejections it has already given. */
+/**
+ * The round a review step is on: one more than the rejections it has already given, leaving out the ones
+ * that joined a fix already asked for.
+ */
 export function reviewRound(step: { readonly earlier: readonly StepResult[] }): number {
-  return 1 + step.earlier.filter((result) => result.verdict === Verdict.Reject).length;
+  return (
+    1 +
+    step.earlier.filter(
+      (result, i) =>
+        result.verdict === Verdict.Reject && !joinsFix(result, step.earlier.slice(0, i)),
+    ).length
+  );
+}
+
+/** The classes a step's earlier rejections sent back to be fixed. */
+export function classesBeingFixed(earlier: readonly StepResult[]): ReadonlySet<string> {
+  return new Set(
+    earlier
+      // Blockers the judge let wait were never sent back, so nothing is fixing their class.
+      .filter(sendsBack)
+      .flatMap(blockingFindings)
+      .flatMap((finding) => (finding.class ? [finding.class] : [])),
+  );
+}
+
+/**
+ * Whether a rejection only reports instances missed of classes `earlier` already sent back: it joins that fix
+ * and uses no review round. A blocker that names an earlier one is a fix that failed, so it counts, and one
+ * blocker that counts makes the whole rejection a round.
+ */
+export function joinsFix(result: StepResult, earlier: readonly StepResult[]): boolean {
+  if (result.verdict !== Verdict.Reject) return false;
+  const fixing = classesBeingFixed(earlier);
+  const blockers = blockingFindings(result);
+  return blockers.length > 0 && blockers.every((finding) => isMissedInstance(finding, fixing));
+}
+
+const isMissedInstance = (finding: StepFinding, fixing: ReadonlySet<string>): boolean =>
+  finding.earlier === null && finding.class ? fixing.has(finding.class) : false;
+
+/** The blockers of one class, each with the number `earlier` names it by; a blocker with no class stands alone. */
+export interface FindingClass<F> {
+  readonly class: string | null;
+  readonly instances: readonly { readonly number: number; readonly finding: F }[];
+}
+
+/** A review's blockers by class, in the order each class first appears. */
+export function groupByClass<F extends { readonly class: string | null }>(
+  blockers: readonly F[],
+): FindingClass<F>[] {
+  const groups = new Map<string, { number: number; finding: F }[]>();
+  blockers.forEach((finding, i) => {
+    const number = i + 1;
+    // A class is lowercase and never starts with a digit, so a number is no class's key.
+    const key = finding.class ?? String(number);
+    groups.set(key, [...(groups.get(key) ?? []), { number, finding }]);
+  });
+  return [...groups.values()].map((instances) => ({
+    class: instances[0]?.finding.class ?? null,
+    instances,
+  }));
 }
 
 /**
@@ -144,6 +203,7 @@ export function blockingFindings(result: StepResult): StepFinding[] {
   if (result.verdict !== Verdict.Reject) return [];
   return parseFindings(result.summary).map((finding) => ({
     blocking: true,
+    class: null,
     location: finding.location,
     text: finding.text,
     earlier: null,
@@ -167,6 +227,8 @@ export function findingsRefusal(input: {
   readonly findings: readonly StepFinding[];
   readonly round: number;
   readonly earlierBlockers: number;
+  /** The classes already sent back: a missed instance of one is in scope on any round. */
+  readonly fixingClasses: ReadonlySet<string>;
 }): string | null {
   const { findings, round } = input;
   if (!REVIEW_ROLES.includes(input.role))
@@ -181,11 +243,15 @@ export function findingsRefusal(input: {
   const unscoped =
     round >= 2
       ? blockers.find(
-          ({ finding }) => finding.earlier === null && !finding.fromFix && finding.newRisk === null,
+          ({ finding }) =>
+            finding.earlier === null &&
+            !finding.fromFix &&
+            finding.newRisk === null &&
+            !isMissedInstance(finding, input.fixingClasses),
         )
       : undefined;
   if (unscoped)
-    return `Finding ${unscoped.number} blocks without saying why on round ${String(round)}; set earlier, fromFix or newRisk, or mark it blocking: false.`;
+    return `Finding ${unscoped.number} blocks without saying why on round ${String(round)}; set earlier, fromFix or newRisk, name a class already being fixed, or mark it blocking: false.`;
   for (const { finding, number } of numbered) {
     if (finding.earlier === null) continue;
     if (round < 2)
