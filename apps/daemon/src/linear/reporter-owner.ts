@@ -286,7 +286,7 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
   };
 
   return {
-    freshAtContextPct: FRESH_AT_CONTEXT_PCT,
+    freshAtContextPct: () => FRESH_AT_CONTEXT_PCT,
 
     ...runOwnerHooks({ runs: deps.runs, describe, build }),
 

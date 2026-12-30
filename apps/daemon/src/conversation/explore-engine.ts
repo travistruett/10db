@@ -165,6 +165,11 @@ export interface ExploreEngine {
    * what is queued and the session's background work. Throws `ConflictError` where there is nothing to hand off.
    */
   startFresh(id: ConversationId, by: Answerer): void;
+  /**
+   * Told once the owner stored another limit (`freshAtContextPct`). An idle session already past it writes its
+   * hand-off note now; a running turn finishes first, and its end asks again.
+   */
+  limitChanged(id: ConversationId): void;
   modelChanged(id: ConversationId, model: string | null): Promise<void>;
   holdStarts(id: ConversationId): void;
   /** Lets parked starters run; whether a turn began, which it doesn't when nothing waits or the update hold is on. */
@@ -1057,6 +1062,11 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       announceFresh(rt);
       turns.freshIfFull(rt);
     },
+    limitChanged(id) {
+      const rt = runtimeOf(id);
+      announceFresh(rt);
+      turns.freshIfFull(rt);
+    },
     async modelChanged(id, model) {
       const rt = runtimeOf(id);
       if (BUSY.has(rt.state)) throw new ConflictError('Stop first');
@@ -1153,6 +1163,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         model: conv.model,
         effort: conv.effort,
         contextPct: conv.contextPct,
+        freshAtPct: hooksOf(conv).freshAtContextPct(conv, capabilities),
         contextMakeup: rt.makeup,
         queued: unpushed(rt).length,
         costUsd: capabilities.costUsd ? (conversationCostUsd(state.db, id) ?? 0) : null,

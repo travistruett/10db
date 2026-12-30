@@ -245,7 +245,7 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
   };
 
   return {
-    freshAtContextPct: FRESH_AT_CONTEXT_PCT,
+    freshAtContextPct: () => FRESH_AT_CONTEXT_PCT,
 
     ...runOwnerHooks({ runs: deps.runs, describe, build }),
 

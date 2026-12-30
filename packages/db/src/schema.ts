@@ -8,6 +8,7 @@ import type {
   LandingDetail,
   WatchpointDetail,
   EvalCoverageDetail,
+  ChatContextLimit,
   ChatId,
   NestedKnows,
   ConversationFileId,
@@ -2149,6 +2150,11 @@ export const conversations = sqliteTable(
     /** §6.7; null for a task, whose state is the runner's. */
     state: text('state').$type<ConversationState>(),
     contextPct: real('context_pct'),
+    /**
+     * The window, in tokens, of the last reading, where its session was opened with the raised one; null where it was
+     * not. `context_pct` is a share of this window then, and the agent session is resumed with it.
+     */
+    raisedWindow: integer('raised_window'),
     /** The slash commands the agent last listed, so a cold conversation still offers them; null before any. */
     commands: text('commands', { mode: 'json' }).$type<
       { name: string; description: string; argumentHint: string | null }[]
@@ -2324,6 +2330,8 @@ export const chats = sqliteTable(
     workAskedAt: text('work_asked_at'),
     /** Whether the builder turned Full access on: the chat runs as Claude Code does in a terminal, outside the sandbox. */
     fullAccess: integer('full_access', { mode: 'boolean' }).notNull().default(false),
+    /** How much of its context the chat uses before it continues in a fresh session. */
+    contextLimit: text('context_limit').$type<ChatContextLimit>().notNull().default('standard'),
     /** The session this one is nested in; null for one that stands on its own. */
     parentChatId: text('parent_chat_id')
       .$type<ChatId>()

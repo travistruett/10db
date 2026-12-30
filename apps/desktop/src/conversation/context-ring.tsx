@@ -1,10 +1,25 @@
-import type { ContextMakeup, ContextParts, ConversationDto } from '@10db/contracts';
-import { Button, Popover, RingProgress, Stack, Text, UnstyledButton } from '@mantine/core';
+import {
+  ChatContextLimit,
+  type ContextMakeup,
+  type ContextParts,
+  type ConversationDto,
+} from '@10db/contracts';
+import {
+  Button,
+  Popover,
+  RingProgress,
+  SegmentedControl,
+  Stack,
+  Text,
+  UnstyledButton,
+} from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import classes from './context-ring.module.css';
 
-/** Past this share the ring warns: the next turn of a chat continues in a fresh session. */
-const WARN_AT_PCT = 70;
+const LIMITS = [
+  { value: ChatContextLimit.Standard, label: 'Standard' },
+  { value: ChatContextLimit.Longer, label: 'Longer' },
+];
 
 const shareText = (share: number): string =>
   share > 0 && share < 0.5 ? '<1%' : `${String(Math.round(share))}%`;
@@ -54,9 +69,32 @@ export interface ContextFreshStart {
   readonly pending: boolean;
 }
 
+/** How much of its context the chat uses before it continues in a fresh session. */
+export interface ContextLimitChoice {
+  readonly value: ChatContextLimit;
+  /** 10db raises the window the agent compacts at by itself (`capabilities.raisesContextWindow`). */
+  readonly raises: boolean;
+  /** Absent where it can't be changed. */
+  readonly onChange?: (limit: ChatContextLimit) => void;
+}
+
+/** When the chat starts fresh, and what may come first. */
+const limitNotes = (freshAt: number | null, limit: ContextLimitChoice, agent: string): string[] => [
+  freshAt === null
+    ? 'Longer starts with your next message, once nothing runs in the background.'
+    : `Past ${String(Math.round(freshAt))}%, the agent writes a hand-off note and the chat continues in a fresh session.`,
+  ...(limit.value === ChatContextLimit.Longer && !limit.raises
+    ? [`10db can’t raise ${agent}’s own compaction limit, so it may compact first.`]
+    : []),
+];
+
 export interface ContextRingProps {
   /** How full the session's context is, 0 to 100; null before the agent has reported any. */
   readonly percent: number | null;
+  /** The share the ring warns at, where the chat continues in a fresh session; null while no limit holds. */
+  readonly freshAt: number | null;
+  /** The chat's choice of that limit; absent for a conversation with none. */
+  readonly limit?: ContextLimitChoice;
   /** What it holds; null before the agent's first reading since 10db started. */
   readonly makeup: ContextMakeup | null;
   /** The agent's name, for what it doesn't report. */
@@ -82,14 +120,28 @@ function ShareRow({ share, fw }: { readonly share: Share; readonly fw?: number }
 }
 
 /** A very small ring of how much of the session's context is used, which opens a card of what it holds. */
-export function ContextRing({ percent, makeup, agent, more = [], freshStart }: ContextRingProps) {
+export function ContextRing({
+  percent,
+  freshAt,
+  limit,
+  makeup,
+  agent,
+  more = [],
+  freshStart,
+}: ContextRingProps) {
   const [opened, { toggle, close, set }] = useDisclosure(false);
   if (percent === null) return null;
   const used = Math.min(100, Math.max(0, percent));
   const total: Share = { pct: `${String(Math.round(used))}%`, of: 'of the context used' };
   const parts = makeup === null || makeup.parts === null ? [] : partShares(makeup.parts);
   const notes = [...makeupNotes(makeup, agent), ...more];
-  const spoken = [...[total, ...parts].map(({ pct, of }) => `${pct} ${of}`), ...notes].join('. ');
+  const limits = limit === undefined ? [] : limitNotes(freshAt, limit, agent);
+  const spoken = [
+    ...[total, ...parts].map(({ pct, of }) => `${pct} ${of}`),
+    ...notes,
+    ...limits,
+  ].join('. ');
+  const onLimit = limit?.onChange;
   const reason = freshStart === undefined ? null : FRESH_START_REASON[freshStart.state];
   return (
     // Opened by a press, so a finger and the keyboard reach it too; the focus goes in, so Esc closes it.
@@ -115,7 +167,9 @@ export function ContextRing({ percent, makeup, agent, more = [], freshStart }: C
           <RingProgress
             size={18}
             thickness={3}
-            sections={[{ value: used, color: used >= WARN_AT_PCT ? 'orange' : 'gray' }]}
+            sections={[
+              { value: used, color: freshAt !== null && used >= freshAt ? 'orange' : 'gray' },
+            ]}
           />
         </UnstyledButton>
       </Popover.Target>
@@ -137,6 +191,30 @@ export function ContextRing({ percent, makeup, agent, more = [], freshStart }: C
             </Stack>
           )}
         </Stack>
+        {limit === undefined ? null : (
+          <Stack gap={4} mt="sm">
+            {onLimit === undefined ? null : (
+              <>
+                <Text size="xs" fw={600}>
+                  Starts fresh
+                </Text>
+                <SegmentedControl
+                  aria-label="Starts fresh"
+                  size="xs"
+                  fullWidth
+                  data={LIMITS}
+                  value={limit.value}
+                  onChange={onLimit}
+                />
+              </>
+            )}
+            {limits.map((note) => (
+              <Text key={note} size="xs" opacity={0.75}>
+                {note}
+              </Text>
+            ))}
+          </Stack>
+        )}
         {freshStart === undefined ? null : (
           <Stack gap={4} mt="xs">
             <Button

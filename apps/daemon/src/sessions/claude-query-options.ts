@@ -66,6 +66,8 @@ export type ClaudeProfile =
       readonly setup: ClaudeProfileSetup;
       /** Whether Claude Code keeps each edited file's earlier versions, so the builder can rewind. */
       readonly fileCheckpointing?: boolean;
+      /** The window Claude Code compacts the session at, in tokens; absent leaves its own, or the builder's. */
+      readonly contextWindow?: number;
       /**
        * The attended policy as auto mode's rules where the session's judge is native (trust line §8):
        * it then runs in auto mode. Null keeps default mode, in which a call no rule covers is carded.
@@ -264,6 +266,12 @@ const agentsOf = (profile: Extract<ClaudeProfile, { kind: 'explore' }>) =>
     ]),
   );
 
+/** Compaction for a session the builder attends: always on, at Claude Code's own window unless the session names one. */
+const compactionSettings = ({ contextWindow }: Extract<ClaudeProfile, { kind: 'explore' }>) => ({
+  autoCompactEnabled: true,
+  ...(contextWindow === undefined ? {} : { autoCompactWindow: contextWindow }),
+});
+
 /** What a chat's or Plan's prompt carries after Claude Code's own: its own, the reply rule, the setup's. */
 const exploreAppend = (systemPrompt: string, setupAppend: string | null): string =>
   [systemPrompt, REPLY_RULE, setupAppend].filter(Boolean).join('\n\n');
@@ -292,13 +300,13 @@ function exploreOptions(
     ...SETTINGS_OFF_ARGV,
     settings: sandbox
       ? {
-          autoCompactEnabled: true,
+          ...compactionSettings(profile),
           permissions: { ask: [...sandbox.askRules] },
           ...autoMode,
           ...listing,
           ...hooks,
         }
-      : { autoCompactEnabled: true, ...autoMode, ...listing, ...hooks },
+      : { ...compactionSettings(profile), ...autoMode, ...listing, ...hooks },
     ...(sandbox ? { sandbox: sandbox.settings } : {}),
     systemPrompt: {
       type: 'preset',
@@ -341,7 +349,7 @@ export function fullAccessOptions(
     // `apiKeySource` out of the account it reports, by which `checkAccount` knows the helper is in use.
     settingsDelivery: 'argv',
     settings: {
-      autoCompactEnabled: true,
+      ...compactionSettings(profile),
       // The builder's settings hold the server 10db adds for their own sessions; a chat has 10db's tools already.
       // Claude Code joins this list with theirs.
       deniedMcpServers: [{ serverName: BUILDER_MCP_SERVER }],

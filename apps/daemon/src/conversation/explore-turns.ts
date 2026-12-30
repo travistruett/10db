@@ -135,7 +135,8 @@ export function createTurns(core: EngineCore): ExploreTurns {
   const pastContextLimit = (rt: Runtime): boolean => {
     const conv = core.conversation(rt.id);
     const pct = conv.contextPct;
-    return pct !== null && pct > core.hooksOf(conv).freshAtContextPct;
+    const limit = core.hooksOf(conv).freshAtContextPct(conv, core.capabilitiesOf(conv));
+    return pct !== null && limit !== null && pct > limit;
   };
 
   return {

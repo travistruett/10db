@@ -335,6 +335,11 @@ export type ExploreSessionSpec = AgentSessionCore & {
    * carries it as a flag alone: the mode, helper and scrub are Claude's.
    */
   readonly fullAccess?: FullAccessSettings;
+  /**
+   * The window, in tokens, past which the agent compacts the session itself; a smaller model window caps it. The
+   * agent's own where absent. Only an agent whose capabilities say `raisesContextWindow` reads it.
+   */
+  readonly contextWindow?: number;
 };
 export type AgentSessionSpec = LaneSessionSpec | ExploreSessionSpec;
 

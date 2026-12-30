@@ -1,5 +1,6 @@
 import {
   CHAT_DEFAULT_TITLE,
+  ChatContextLimit,
   ChatMode,
   ChatOriginKind,
   ChatTitleSource,
@@ -47,6 +48,7 @@ export interface ChatRowView {
   readonly lastReplyAt: string | null;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
+  readonly contextLimit: ChatContextLimit;
   readonly parent: ChatParent | null;
 }
 
@@ -379,6 +381,7 @@ export function insertChat(
     baseHead: null,
     workAskedAt: null,
     fullAccess: false,
+    contextLimit: ChatContextLimit.Standard,
     parentChatId: input.parent?.chatId ?? null,
     parentKnows: input.parent?.knows ?? null,
     parentSeq: null,
@@ -549,6 +552,7 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     lastReplyAt: reply?.at ?? null,
     work: workOf(row),
     fullAccess: row.fullAccess,
+    contextLimit: row.contextLimit,
     parent: parentOf(db, row),
   };
 }
@@ -559,6 +563,21 @@ export function setChatFullAccess(ctx: WriteContext, chatId: ChatId, on: boolean
   ctx.tx
     .update(schema.chats)
     .set({ fullAccess: on, updatedAt: ctx.now })
+    .where(eq(schema.chats.id, chatId))
+    .run();
+  changed(ctx, row);
+}
+
+/** Stores how much of its context the chat uses; the change event goes in the caller's write. */
+export function setChatContextLimit(
+  ctx: WriteContext,
+  chatId: ChatId,
+  limit: ChatContextLimit,
+): void {
+  const row = getChat(ctx.tx, chatId);
+  ctx.tx
+    .update(schema.chats)
+    .set({ contextLimit: limit, updatedAt: ctx.now })
     .where(eq(schema.chats.id, chatId))
     .run();
   changed(ctx, row);

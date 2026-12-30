@@ -1,4 +1,5 @@
 import type {
+  AgentCapabilitiesDto,
   BackgroundTaskDto,
   AccountId,
   ConversationState,
@@ -68,6 +69,11 @@ export interface ExploreLaunch {
   readonly localhost?: boolean;
   /** The project's notes folder the session was opened to write, or null for none; absent where Full access writes anywhere. */
   readonly notesFolder?: string | null;
+  /**
+   * Whether the session was opened with a raised compaction window (`spec.contextWindow`), so its readings are shares
+   * of that window; absent where the agent can't raise it.
+   */
+  readonly raisedWindow?: boolean;
   /** Ends what the session was prepared with; runs once, however often it is called. */
   release(): Promise<void>;
   /** Watches what runs under the agent's process, whose pid its start reports. */
@@ -163,7 +169,11 @@ export interface ExploreOwnerHooks {
    * counts; false where absent (the builder started it).
    */
   selfStarted?(conv: ConversationRow): boolean;
-  readonly freshAtContextPct: number;
+  /**
+   * The share of its context past which the conversation continues in a fresh session; null while no limit holds.
+   * Asked at every turn's end and every view, with what the agent it runs on now can do.
+   */
+  freshAtContextPct(conv: ConversationRow, capabilities: AgentCapabilitiesDto): number | null;
   /**
    * What asks the session for the note a fresh one starts from, and what the builder reads in the thread for it.
    * Where absent, a session past its limit is closed with no note and the next starts from the digest.
@@ -215,8 +225,9 @@ export interface ExploreOwnerHooks {
   ): boolean;
   /**
    * Why a session opened with `launch` no longer fits the conversation (a choice made during its turn, such as
-   * Full access, or a project setting its sandbox was built on), or null while it does. Asked before a turn is pushed to a warm session; a session that no longer
-   * fits is closed and the turn starts a fresh one from the digest.
+   * Full access, or a project setting its sandbox was built on), or null while it does. Asked before a turn is pushed
+   * to a warm session; a session that no longer fits is closed, and the turn opens another that resumes the same
+   * agent session.
    */
   launchStale?(conv: ConversationRow, launch: ExploreLaunch): string | null;
   /**

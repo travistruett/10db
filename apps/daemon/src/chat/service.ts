@@ -79,6 +79,7 @@ import {
   recentChats,
   searchChats,
   ensurePlanOfChat,
+  setChatContextLimit,
   setChatFullAccess,
   setChatTitle,
   setChatWork,
@@ -583,6 +584,13 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         }
       }
       if (fullAccess !== undefined) await changeFullAccess(chat, fullAccess);
+      const { contextLimit } = input;
+      if (contextLimit !== undefined && contextLimit !== chat.contextLimit) {
+        state.write((ctx) => {
+          setChatContextLimit(ctx, id, contextLimit);
+        });
+        engine.limitChanged(chat.conversationId);
+      }
       const wasClosed = getChat(state.db, id).tabPosition === null;
       state.write((ctx) => {
         if (input.title !== undefined) setChatTitle(ctx, id, input.title, ChatTitleSource.Builder);
