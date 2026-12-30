@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "app": {
+      "name": "Start the app",
+      "command": "pnpm --dir apps/desktop exec vite --port $PORT --strictPort --host 127.0.0.1",
+      "url": "http://localhost:${PORT}"
+    }
+  }
+}
