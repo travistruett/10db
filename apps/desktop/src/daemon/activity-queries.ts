@@ -78,7 +78,7 @@ export function pagedRows(
 
 /**
  * Notices newest first, 50 a page by the last page's cursor. The rows stay until a changed search or filter's
- * first page arrives. The return shape is `useInboxRows`'s, so `InboxRowList` takes it as is.
+ * first page arrives.
  */
 export function useActivityRows(list: ActivityList) {
   const { client } = useDaemon();
@@ -91,7 +91,11 @@ export function useActivityRows(list: ActivityList) {
     placeholderData: keepPreviousData,
   });
   const rows: readonly ActivityRow[] = (query.data?.pages ?? []).flatMap((page) => page.rows);
-  return { rows, ...pagedRows(query) };
+  // Each page names its own rows' tasks, so a row needs no project's task list.
+  const taskTitles: ActivityPageDto['taskTitles'] = Object.fromEntries(
+    (query.data?.pages ?? []).flatMap((page) => Object.entries(page.taskTitles)),
+  );
+  return { rows, taskTitles, ...pagedRows(query) };
 }
 
 /**

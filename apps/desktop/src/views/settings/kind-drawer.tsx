@@ -183,6 +183,8 @@ export function KindDrawer({
       onClose={onClose}
       label={kind === null ? 'Add Kind' : `Kind ${kind.label}`}
       title={kind === null ? 'Add Kind' : kind.label}
+      // Its fields are kept only on Save.
+      closeOnClickOutside={false}
     >
       <Stack gap="md">
         <TextInput

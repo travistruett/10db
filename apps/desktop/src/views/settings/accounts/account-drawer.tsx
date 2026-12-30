@@ -168,6 +168,8 @@ export function AccountDrawer({
       // The title is the label alone: the identity is in the table's row and the drawer's sign-in.
       title={account?.label ?? 'Account'}
       {...(account ? { showing: account.id } : {})}
+      // A sign-in under way and a typed secret live only while it is open.
+      closeOnClickOutside={false}
     >
       {account ? (
         <AccountDrawerBody
