@@ -375,6 +375,8 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
   let known: ProcessMember[] = [];
   /** The pid of the session's own process while no reading has given its start time. */
   let unread: number | null = null;
+  /** Set once a reading showed that a started app's command ended, unread, and left nothing in its group. */
+  let rootGone = false;
   let saved = '';
   /** Whether the session is being watched; `end` clears it while a sample may be in flight. */
   const watching = { on: false };
@@ -481,12 +483,27 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
    * Takes the session's own process from `rows` when its start time was not known; false while
    * `rows` don't list it. The session's process is the daemon's child and runs until the session
    * ends, and nothing is read for it after `end`, so its pid in a reading is its own.
+   *
+   * A started app's command (`keepRootGroup`) may return before the first reading is made, which a busy
+   * machine makes late. What is in the group it led is then the app: no process gets an id that a group
+   * still has. The oldest of them stands for the command's start, which was no later. A reading with
+   * neither the command nor its group is the last one looked at: its id is anyone's from then on.
    */
   function findRoot(rows: readonly ProcessRow[]): boolean {
     if (unread === null) return true;
+    if (rootGone) return false;
     const pid = unread;
     const row = rows.find((r) => r.pid === pid);
-    if (row === undefined) return false;
+    if (row === undefined) {
+      if (deps.keepRootGroup !== true) return false;
+      const left = rows.filter((r) => r.pgid === pid);
+      rootGone = left.length === 0;
+      if (rootGone) return false;
+      unread = null;
+      since = Math.min(...left.map((r) => Date.parse(r.startedAt)));
+      rootGroup = { pgid: pid, since };
+      return true;
+    }
     unread = null;
     since = Date.parse(row.startedAt);
     known = [{ pid: row.pid, startedAt: row.startedAt, pgid: row.pgid }];
