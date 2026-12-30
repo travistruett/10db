@@ -1,6 +1,7 @@
 import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
 import { Anchor, Box, Button, Group, Text, Tooltip } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useDictationTidy } from '../../daemon/dictation-queries';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { useStartWatch } from '../../daemon/radar-topic-queries';
 import { Composer } from '../../conversation/composer';
@@ -75,6 +76,7 @@ export function ResearchBox({
   const canStart = length > 0 && !tooLong && body !== null;
   // One check is one run on one account: the chip lists every account's models, and a pick carries its account.
   const { projectId: modelProject, accountId } = useRunAccount(body, null);
+  const tidy = useDictationTidy(modelProject);
   const [picked, setPick] = useState<CheckPick | null>(null);
   // Only a model from another account than the resolved one moves the run (and a weekly topic) off it.
   const otherAccount = picked !== null && picked.accountId !== accountId ? picked.accountId : null;
@@ -139,6 +141,7 @@ export function ResearchBox({
       {/* The composer insets its own card by the gutter; the box and the reports below share one edge. */}
       <Box mx="calc(var(--mantine-spacing-md) * -1)">
         <Composer
+          tidy={tidy}
           draft={draft}
           onDraft={(change: DraftChange) => {
             setFailure(null);

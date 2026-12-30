@@ -52,6 +52,7 @@ import {
   useConversationCards,
 } from '../../conversation/permission-request';
 import type { Streaming } from '../../conversation/working-line';
+import { useDictationTidy } from '../../daemon/dictation-queries';
 import { DaemonRequestError } from '../../daemon/client';
 import {
   fetchConversationFiles,
@@ -220,6 +221,7 @@ export function ChatTab({
   const { client } = useDaemon();
   const key = draftKey.chat(chat.id);
   const [draft, setDraft] = useSessionDraft(key);
+  const tidy = useDictationTidy(chat.projectId);
   const send = useSendConversationMessage();
   const stop = useStopConversation();
   const stopSubagent = useStopSubagent();
@@ -1031,6 +1033,7 @@ export function ChatTab({
               </>
             ) : (
               <Composer
+                tidy={tidy}
                 draft={draft}
                 onDraft={(next) => {
                   setSendError(null);

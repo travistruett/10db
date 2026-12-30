@@ -34,8 +34,11 @@ export interface Place {
   readonly selection: readonly [number, number] | null;
 }
 
-/** Puts words in the draft they were spoken in; `onScreen` while its composer is still drawn. */
-export type LandWords = (words: string, place: Place, onScreen: boolean) => void;
+/**
+ * Puts words in the draft they were spoken in; `onScreen` while its composer is still drawn, `final` when
+ * the recording ended well with them.
+ */
+export type LandWords = (words: string, place: Place, onScreen: boolean, final: boolean) => void;
 
 export interface DictationStart {
   readonly land: LandWords;
@@ -144,7 +147,7 @@ class Recorder {
     const { notice } = this.state;
     if (notice?.kind !== 'cancelled') return;
     this.forget();
-    land(notice.words, place, this.onScreen);
+    land(notice.words, place, this.onScreen, false);
   };
 
   /** An edit or a send: what was left to say is dropped. */
@@ -182,7 +185,7 @@ class Recorder {
       this.end(null);
       if (newest === this.overtaken) void dictationCancel().catch(ignore);
       // The final words never came, so a send that waited for them doesn't go.
-      this.deliver(recording, recording.words);
+      this.deliver(recording, recording.words, false);
     }, FINISH_WITHIN_MS);
   }
 
@@ -210,7 +213,7 @@ class Recorder {
       case 'failed': {
         const kind = event.code === 'engine' || event.code === 'helper' ? 'stopped' : event.code;
         this.end({ kind });
-        this.deliver(recording, recording.words);
+        this.deliver(recording, recording.words, false);
         return;
       }
     }
@@ -232,13 +235,13 @@ class Recorder {
   private complete(recording: Recording, words: string): void {
     // A screen that was left sends nothing: the words wait in its draft.
     if (recording.send !== null && this.onScreen) {
-      recording.send(words, recording.place ?? recording.takePlace(), true);
-    } else this.deliver(recording, words);
+      recording.send(words, recording.place ?? recording.takePlace(), true, true);
+    } else this.deliver(recording, words, true);
   }
 
-  private deliver(recording: Recording, words: string): void {
+  private deliver(recording: Recording, words: string, final: boolean): void {
     if (words.trim() === '') return;
-    recording.land(words, recording.place ?? recording.takePlace(), this.onScreen);
+    recording.land(words, recording.place ?? recording.takePlace(), this.onScreen, final);
   }
 
   private end(notice: DictationNotice | null): void {

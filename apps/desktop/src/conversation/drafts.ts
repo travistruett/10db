@@ -130,7 +130,7 @@ export function withWords(
   value: string,
   words: string,
   selection: readonly [number, number] | null,
-): { readonly value: string; readonly caret: number } {
+): { readonly value: string; readonly start: number; readonly caret: number } {
   const from = selection === null ? value.length : valueOffset(value, selection[0]);
   const to = selection === null ? value.length : Math.max(from, valueOffset(value, selection[1]));
   const before = value.slice(0, from);
@@ -139,6 +139,7 @@ export function withWords(
   const added = `${NEEDS_SPACE_AFTER.test(before) ? ' ' : ''}${said}`;
   return {
     value: `${before}${added}${NEEDS_SPACE_BEFORE.test(after) ? ' ' : ''}${after}`,
+    start: from + added.length - said.length,
     caret: mentionText(before).text.length + added.length,
   };
 }
@@ -168,4 +169,41 @@ export function aroundWords(
     words: said,
     after: shown.slice(next.caret),
   };
+}
+
+/** Spoken words where they are in a draft's value. They hold no mention, so they show as they are stored. */
+export interface Span {
+  /** The draft's text holding them. */
+  readonly value: string;
+  readonly start: number;
+  readonly words: string;
+}
+
+/** The shown text on either side of a span, and the span's words. */
+export function aroundSpan({ value, start, words }: Span) {
+  return {
+    before: mentionText(value.slice(0, start)).text,
+    words,
+    after: mentionText(value.slice(start + words.length)).text,
+  };
+}
+
+export function replaceSpan({ value, start, words }: Span, to: string): Span {
+  return {
+    value: `${value.slice(0, start)}${to}${value.slice(start + words.length)}`,
+    start,
+    words: to,
+  };
+}
+
+/**
+ * Where a caret at `at` in the shown text goes as a span's words become `to`: at the words' end it stays
+ * at their end, and elsewhere it stays by the text around them.
+ */
+export function caretAfterReplace(span: Span, to: string, at: number): number {
+  const from = aroundSpan(span).before.length;
+  const end = from + span.words.length;
+  if (at === end) return from + to.length;
+  if (at > end) return at + to.length - span.words.length;
+  return at <= from ? at : Math.min(at, from + to.length);
 }

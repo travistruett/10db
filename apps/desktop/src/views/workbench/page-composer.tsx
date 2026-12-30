@@ -1,5 +1,6 @@
 import type { ProjectId } from '@10db/contracts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useDictationTidy } from '../../daemon/dictation-queries';
 import { Composer } from '../../conversation/composer';
 import { hasContent, hasTyped, type Draft, type DraftChange } from '../../conversation/drafts';
 import { dropPreviewPicks } from '../../desktop/preview';
@@ -65,6 +66,7 @@ export function PageComposer({
   // The input empties as Send is pressed; until the message reaches the page the composer is drawn as
   // holding it, so Send stays the primary.
   const [sending, setSending] = useState(0);
+  const tidy = useDictationTidy(projectId);
   const picks = draft.picks ?? [];
   const reviewNotes = draft.reviewNotes ?? [];
   const { checking } = useClosedNotesDropped(draft, onDraft);
@@ -96,6 +98,7 @@ export function PageComposer({
   };
   return (
     <Composer
+      tidy={tidy}
       draft={draft}
       onDraft={onDraft}
       capabilities={{ images: PAGE_IMAGES }}

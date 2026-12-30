@@ -26,6 +26,7 @@ import {
   type Draft,
   type DraftChange,
 } from '../../conversation/drafts';
+import { useDictationTidy } from '../../daemon/dictation-queries';
 import { useChat, usePatchChat, useReadChat } from '../../daemon/chat-queries';
 import {
   useConversation,
@@ -242,6 +243,7 @@ export function DiscussionAsk({
   readonly askRef?: Ref<(question: string) => void>;
 }) {
   const readChat = useReadChat();
+  const tidy = useDictationTidy(chat?.projectId ?? scope.projectId);
   const [hidden, setHidden] = useDiscussionHidden(chat?.id ?? null);
   const send = useSendConversationMessage();
   const stop = useStopConversation();
@@ -380,6 +382,7 @@ export function DiscussionAsk({
         />
       ) : (
         <Composer
+          tidy={tidy}
           inputRef={input}
           draft={draft}
           onDraft={(change: DraftChange) => {

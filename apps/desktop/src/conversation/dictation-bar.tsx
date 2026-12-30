@@ -3,6 +3,7 @@ import { ActionIcon, Box, Button, Group, Loader, Text } from '@mantine/core';
 import { IconPlayerStopFilled } from '@tabler/icons-react';
 import { openInBrowser } from '../desktop/tauri';
 import type { DictationNotice, DictationView } from './dictation';
+import type { TidyNotice } from './tidy';
 import { LevelLine, type LevelLineProps } from './level-line';
 
 /** The widest the line of levels grows. */
@@ -60,18 +61,24 @@ const NOTICE = {
   no_microphone: 'No microphone found.',
   stopped: 'Dictation stopped.',
   cancelled: 'Dictation cancelled.',
+  tidied: 'Tidied up',
+  not_tidied: 'Not tidied up',
 } as const;
 
 export interface DictationNoticeLineProps {
-  readonly notice: DictationNotice;
+  readonly notice: DictationNotice | TidyNotice;
   readonly onPutBack: () => void;
+  readonly onUndo: () => void;
 }
 
-/** Why a recording ended without being asked to, or the way back from a Cancel. */
-export function DictationNoticeLine({ notice, onPutBack }: DictationNoticeLineProps) {
+/** Notices that report nothing wrong. */
+const CALM: ReadonlySet<keyof typeof NOTICE> = new Set(['cancelled', 'tidied', 'not_tidied']);
+
+/** Why a recording ended without being asked to, what the tidy-up did, or the way back from either. */
+export function DictationNoticeLine({ notice, onPutBack, onUndo }: DictationNoticeLineProps) {
   return (
     <Group gap="xs" pt={4} role="status">
-      <Text size="xs" c={notice.kind === 'cancelled' ? 'dimmed' : 'red'}>
+      <Text size="xs" c={CALM.has(notice.kind) ? 'dimmed' : 'red'}>
         {NOTICE[notice.kind]}
       </Text>
       {notice.kind === 'denied' ? (
@@ -88,6 +95,11 @@ export function DictationNoticeLine({ notice, onPutBack }: DictationNoticeLinePr
       {notice.kind === 'cancelled' ? (
         <Button variant="subtle" size="compact-xs" onMouseDown={keepFocus} onClick={onPutBack}>
           Put Back
+        </Button>
+      ) : null}
+      {notice.kind === 'tidied' ? (
+        <Button variant="subtle" size="compact-xs" onMouseDown={keepFocus} onClick={onUndo}>
+          Undo
         </Button>
       ) : null}
     </Group>

@@ -22,6 +22,7 @@ import {
   pendingAsks,
   useConversationCards,
 } from '../../conversation/permission-request';
+import { useDictationTidy } from '../../daemon/dictation-queries';
 import { useChatModels, usePatchChat } from '../../daemon/chat-queries';
 import {
   useConversation,
@@ -101,6 +102,7 @@ export function TopicConversation({
   const live = useConversationLive(chat.conversationId);
   const daemon = useDaemonStatus();
   const [draft, setDraft] = useSessionDraft(draftKey.chat(chat.id));
+  const tidy = useDictationTidy(chat.projectId);
   const send = useSendConversationMessage();
   const stop = useStopConversation();
   const sendNow = useSendNow();
@@ -170,6 +172,7 @@ export function TopicConversation({
             <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
           ) : (
             <Composer
+              tidy={tidy}
               inputRef={input}
               draft={draft}
               onDraft={(next) => {
