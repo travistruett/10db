@@ -15,7 +15,7 @@ A step reaches the builder's QA checklist for one of three reasons, and each ste
   the list whatever an agent says. A matter of taste is still a product call, asked during the run.
 - **No agent could.** A criterion that asks for a hand check, a sign-in or a browser is an agent's to try first. A build
   or QA step writes `Checked: <criterion> :: <what it did and saw>`, or `Checklist: <criterion> :: <why it could not,
-  and how the builder does>`. Only a `Checked:` line keeps the criterion off the list, and none counts from a run whose
+  and how the builder does>`. Only a `Checked:` line keeps the criterion off the list, and none counts from a run with a failed step, or whose
   review or QA ended refused. With neither line, the step says that no agent checked it.
 - **The builder asked.** A task's Have Me Check This (`builderChecks`, from the project's Have Me Check Every Task when
   the task is made) puts its criteria on the list when it lands, or at once when it has. Stopping takes the unticked

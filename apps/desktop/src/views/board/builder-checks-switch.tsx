@@ -20,7 +20,7 @@ export function BuilderChecksSwitch({ task }: { readonly task: TaskDto }) {
         label="Have Me Check This"
         description={
           on
-            ? `On your QA checklist ${task.status === TaskStatus.Done ? 'now' : 'once it lands'}. Nothing waits for you.`
+            ? `Goes on your QA checklist${task.status === TaskStatus.Done ? '' : ' once it lands'}. Nothing waits for you.`
             : 'Agents check it. You get only what they can’t.'
         }
         checked={on}

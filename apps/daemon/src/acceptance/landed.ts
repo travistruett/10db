@@ -196,20 +196,21 @@ function placedStepOf(
   steps: readonly WorkstreamStep[],
 ): QaChecklistStep | null {
   const { criterion, drafted } = result;
+  const said = agentCheckOf(steps, criterion);
   switch (cls) {
     case CriterionClass.Builder:
-      return tryItStep(criterion) === null
-        ? { step: `By hand: ${criterion}`, note: NO_AGENT_CHECKED }
-        : null;
+      return tryItStep(criterion) !== null || said?.checked === true
+        ? null
+        : { step: `By hand: ${criterion}`, note: said?.words ?? NO_AGENT_CHECKED };
     case CriterionClass.Outside:
-      return agentCheckOf(steps, criterion)?.checked === true
+      return said?.checked === true
         ? null
         : {
             step:
               drafted === undefined
                 ? `Outside this repository: ${criterion}`
                 : `${drafted} (${criterion})`,
-            note: 'Its proof is outside this repository.',
+            note: said?.words ?? 'Its proof is outside this repository.',
           };
     case CriterionClass.Code:
     case CriterionClass.Void:
@@ -345,16 +346,19 @@ function landedStepsOf(
  * the whole task where it names none. A criterion about later runs, checks or a process has nothing to try.
  */
 function askedStepsOf(
+  db: DbReader,
   row: WorkstreamRow,
   task: TaskDto,
   landed: ReadonlyMap<string, QaChecklistStep>,
 ): QaChecklistStep[] {
   const asked = 'You asked to check this.';
   if (task.acceptanceCriteria.length === 0) return [{ step: `Try it: ${task.title}`, note: asked }];
+  const listed = new Set(qaChecklistStepsOf(db, row.id).map((s) => s.step));
   return task.acceptanceCriteria
     .filter(
       (c) =>
         !landed.has(c) &&
+        !listed.has(couldNotProve(c)) &&
         deferredProof(c) === null &&
         criterionClassByTable(c) !== CriterionClass.Void,
     )
@@ -439,18 +443,31 @@ function settleEndedFix(
       ctx,
       source,
       task,
-      left.map((c) => {
-        const said = agentCheckOf(last.steps, c);
-        return {
-          step: couldNotProve(c),
-          note:
-            said === null || said.checked
-              ? `Agents tried ${String(tried.length + 1)} times and couldn't show it.`
-              : said.words,
-        };
-      }),
+      // One the builder asked to check is on the list in its own words already.
+      left
+        .filter((c) => !listed.has(c))
+        .map((c) => {
+          const said = agentCheckOf(last.steps, c);
+          return {
+            step: couldNotProve(c),
+            note:
+              said === null || said.checked
+                ? `Agents tried ${String(tried.length + 1)} times and couldn't show it.`
+                : said.words,
+          };
+        }),
     ),
   };
+}
+
+/**
+ * The nearest run up the chain from a fix task whose change is out: the one that says what comes next. A fix that
+ * built nothing never lands, so a chain through one settles from the run before it. Null when the task fixes no run.
+ */
+function landedSourceOf(db: DbReader, fixTaskId: TaskId): WorkstreamId | null {
+  const source = sourceRunOfFixTask(db, fixTaskId);
+  if (source === null || runLanded(db, source)) return source;
+  return landedSourceOf(db, getWorkstreamRow(db, source).taskId);
 }
 
 function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
@@ -467,10 +484,10 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     (hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId))
       ? 0
       : addSteps(ctx, row, task, [...landed.values()])) +
-    (task.builderChecks ? addSteps(ctx, row, task, askedStepsOf(row, task, landed)) : 0);
+    (task.builderChecks ? addSteps(ctx, row, task, askedStepsOf(ctx.tx, row, task, landed)) : 0);
 
   // A fix run that changed nothing proved nothing new: the run it was filed for says what comes next.
-  const source = sourceRunOfFixTask(ctx.tx, task.id);
+  const source = landedSourceOf(ctx.tx, task.id);
   if (source !== null && changedNothing(ctx.tx, workstreamId)) {
     const settled = settleRun(ctx, source);
     return { ...settled, steps: steps + settled.steps };
@@ -533,7 +550,7 @@ export function settleLandedRuns(
  * checks on the checklist at once, instead of at a sweep that may never look at the run again.
  */
 export function settleFixTaskSource(deps: LandedDeps, taskId: TaskId): Settled {
-  const source = sourceRunOfFixTask(deps.state.db, taskId);
+  const source = landedSourceOf(deps.state.db, taskId);
   return source === null ? NOTHING : settleLandedRuns(deps, [source]);
 }
 
@@ -550,6 +567,7 @@ export function settleBuilderChecks(deps: LandedDeps, taskId: TaskId): void {
     const row = getWorkstreamRow(ctx.tx, run.id);
     const task = getTask(ctx.tx, taskId);
     const asked = askedStepsOf(
+      ctx.tx,
       row,
       task,
       landedStepsOf(ctx.tx, row, task, placedResults(ctx.tx, row.id)),

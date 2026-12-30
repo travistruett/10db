@@ -11,6 +11,7 @@ import {
   StepRole,
   StepStatus,
   ToolAccess,
+  WorkstreamFailure,
   WorkstreamState,
   WorkstreamStep,
   type AcceptanceCriterionResult,
@@ -93,6 +94,8 @@ function landRun(
   commitShas: readonly string[] = ['c0ffee0123456789'],
   /** The results the acceptance check read, in place of the one not met and the unclear others. */
   results: readonly AcceptanceCriterionResult[] | null = null,
+  /** Why the run failed instead of finishing. */
+  failureKind: WorkstreamFailure | null = null,
 ): WorkstreamId {
   const run = base.write((ctx) =>
     insertWorkstream(ctx, taskId, {
@@ -125,9 +128,14 @@ function landRun(
     for (const to of [
       WorkstreamState.Starting,
       WorkstreamState.Verifying,
-      member?.leftOut ? WorkstreamState.Held : WorkstreamState.Done,
+      member?.leftOut
+        ? WorkstreamState.Held
+        : failureKind === null
+          ? WorkstreamState.Done
+          : WorkstreamState.Failed,
     ] as const)
       transitionWorkstream(ctx, run.id, { to, fence: null });
+    if (failureKind !== null) patchWorkstream(ctx, run.id, null, { failureKind });
     if (!member?.leftOut) return;
     patchWorkstream(ctx, run.id, null, {
       nextAction: {
@@ -401,6 +409,16 @@ describe('the sweep of changes that landed', () => {
     expect(sweep(seen)).toEqual({ steps: 0, followUps: 0 });
     expect(checklist(project.id)).toHaveLength(1);
     expect(openLines(other.id)).toEqual([]);
+
+    // A fix that failed with nothing built never lands: the check after it still settles the first task, at once.
+    const deps = { state, log: { warn: noop } };
+    const failing = seedTask(project.id, 'Answer 404 once more', [LANE]);
+    sweep(landRun(failing.id, LANE));
+    const nothing = WorkstreamFailure.NothingBuilt;
+    landRun(at(failing.id, 1), LANE, [], false, null, [], null, nothing);
+    expect(settleFixTaskSource(deps, at(failing.id, 1))).toEqual({ steps: 0, followUps: 1 });
+    landRun(at(failing.id, 2), LANE, [], false, null, []);
+    expect(settleFixTaskSource(deps, at(failing.id, 2))).toEqual({ steps: 1, followUps: 0 });
   });
 
   it('gives the builder only what no agent checked, and always what needs them', () => {
@@ -457,6 +475,17 @@ describe('the sweep of changes that landed', () => {
     expect(checklist(project.id)).toHaveLength(1);
     ask(true);
     expect(checklist(project.id)).toHaveLength(2);
+
+    // One they asked for that agents then can't prove is on the list once, in its own words.
+    const open = seedTask(project.id, 'Answer 404 later', [LANE]);
+    base.write((ctx) => patchTask(ctx, open.id, { builderChecks: true }));
+    expect(sweep(landRun(open.id, LANE))).toEqual({ steps: 1, followUps: 1 });
+    for (const index of [1, 2]) {
+      const fix = followUpChainOf(state.db, open.id)[index];
+      if (fix === undefined) throw new Error('no fix task');
+      expect(sweep(landRun(fix, LANE, [], false, null, [])).steps).toBe(0);
+    }
+    expect(checklist(project.id)).toHaveLength(3);
   });
 
   it('reads an owned measurement at landing: over its bound writes one row, no fix task and no card', () => {

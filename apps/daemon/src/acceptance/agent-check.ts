@@ -2,6 +2,7 @@ import {
   checkedTextOf,
   checklistTextOf,
   StepRole,
+  StepStatus,
   Verdict,
   type WorkstreamStep,
 } from '@10db/contracts';
@@ -17,16 +18,18 @@ export interface AgentCheck {
 /**
  * What the run's agents last said of trying `criterion`: the newest build report or approving QA verdict with a line
  * for it, `Checked: <criterion> :: …` or `Checklist: <criterion> :: …`. Null when none has one. A report holding both
- * counts as not checked, and so does a run whose review or QA ended refused: nobody stands behind its claims.
+ * counts as not checked, and so does a run with a failed step, or whose review or QA ended refused: nobody stands
+ * behind its claims.
  */
 export function agentCheckOf(
-  steps: readonly Pick<WorkstreamStep, 'role' | 'result' | 'report'>[],
+  steps: readonly Pick<WorkstreamStep, 'role' | 'status' | 'result' | 'report'>[],
   criterion: string,
 ): AgentCheck | null {
   const refused = steps.some(
     (s) =>
-      (s.role === StepRole.Review || s.role === StepRole.Qa) &&
-      s.result?.verdict === Verdict.Reject,
+      s.status === StepStatus.Failed ||
+      ((s.role === StepRole.Review || s.role === StepRole.Qa) &&
+        s.result?.verdict === Verdict.Reject),
   );
   for (const step of [...steps].reverse()) {
     const text =
