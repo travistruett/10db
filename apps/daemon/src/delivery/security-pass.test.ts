@@ -29,7 +29,8 @@ import {
 } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import type { ReviewDeps } from './review-question';
+import { NOTICE_KEY } from './notices';
+import { REVIEW_DIFF_BYTES, type ReviewDeps } from './review-question';
 
 // Core: what 10db lets out of the Mac. A batch that calls for a security review is asked about once, whole,
 // before its branch is pushed or landed, and nothing leaves while the question has no answer.
@@ -150,24 +151,60 @@ describe("a batch's security pass", () => {
     },
   );
 
-  it('pushes nothing when the model gives no readable answer twice, and asks again on Retry', async () => {
+  it('pushes nothing when the model gives no readable answer twice, asks again on Retry, and reads a commit made while it was asked', async () => {
     const answers = ['Looks fine to me.', '{}'];
-    let asked = 0;
+    const asks: Ask[] = [];
     h = createDeliveryHarness(
       {},
-      { review: () => Promise.resolve(answers[asked++] ?? '{"findings":[]}') },
+      {
+        review: (ask) => {
+          asks.push(ask);
+          if (asks.length === 3) h.commit('src/api/late.txt', 'late change\n');
+          return Promise.resolve(answers[asks.length - 1] ?? '{"findings":[]}');
+        },
+      },
     );
     const batch = await openBatch();
 
     expect((await finish(batch.id)).state).toBe(BatchState.Failed);
-    expect(asked).toBe(2);
+    expect(asks).toHaveLength(2);
     expect(pushed(batch)).toBe('');
     expect(h.only(h.cards()).body).toContain('security review');
 
     h.shipper.ship(batch.id);
     await h.jobs.idle();
     expect(getBatch(h.store.db, batch.id).state).toBe(BatchState.Shipped);
-    expect(asked).toBe(3);
+    expect(asks).toHaveLength(4);
+    expect(asks[2]?.prompt).not.toContain('+late change');
+    expect(asks[3]?.prompt).toContain('+late change');
+  });
+
+  it('reads a change longer than one question in more of them, and names the file it could not read whole', async () => {
+    const asks: Ask[] = [];
+    h = createDeliveryHarness(
+      {},
+      {
+        review: (ask) => {
+          asks.push(ask);
+          return Promise.resolve('{"findings":[]}');
+        },
+      },
+    );
+    const batch = await openBatch();
+    const lines = (bytes: number): string => 'filler\n'.repeat(Math.ceil(bytes / 7));
+    h.commit('src/api/long.txt', `long starts\n${lines(REVIEW_DIFF_BYTES / 2)}long ends\n`);
+    h.commit('src/ui/longer.txt', `longer starts\n${lines(REVIEW_DIFF_BYTES)}longer ends\n`);
+
+    expect((await finish(batch.id)).state).toBe(BatchState.Shipped);
+    expect(asks).toHaveLength(2);
+    expect(asks[0]?.prompt).toContain('+long ends');
+    expect(asks[1]?.prompt).toContain('+longer starts');
+    expect(asks[1]?.prompt).not.toContain('+alpha change');
+    const notice = getBatch(h.store.db, batch.id).notices.find(
+      (n) => n.key === NOTICE_KEY.securityUnread,
+    );
+    expect(notice?.body).toContain('src/ui/longer.txt');
+    expect(notice?.body).not.toContain('src/api/long.txt');
   });
 
   it('will not ship on its own without the fix it asked for: a fix left out fails the batch, and Retry asks again', async () => {

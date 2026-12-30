@@ -2,7 +2,9 @@
 
 - **Date:** 2026-12-29
 - **Amends:** `decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`
-  (what puts a later round's blocker in scope, and which rejections use a round)
+  (what puts a later round's blocker in scope, and which rejections use a round) and
+  `decisions/2026-12-06-review-rounds-are-sized-from-10dbs-own-runs.md` (how the night report counts a later
+  round's blockers, and which of them count toward one more default round)
 
 ## Decision
 
@@ -17,6 +19,8 @@
   makes the whole rejection a round.
 - Joined fixes have a cap of their own, the rigor's review rounds (`WorkstreamStep.joinedFixes`). Past it the run
   stops as `RejectedAtLimit`, and the card names the class.
+- The night report counts a missed instance on its own, not as unclassified. The rule that sizes the default review
+  rounds leaves out a rejection that joined a fix, and in any other counts a missed instance with the repeats.
 
 **One security pass per batch** (`delivery/security-pass.ts`).
 
@@ -30,6 +34,9 @@
 - Its blockers become one fix task in the batch, with a criterion per class. That task's own Review step checks the
   fix; the pass doesn't run again for it. A task that joins later and calls for a review brings a new pass over the
   whole batch.
+- What a pass covered is kept by task, not by commit. So 10db's later fix tasks (a failed ship check, the builder's
+  note) and the session that resolves a conflicted base merge ship with no second pass. The merge session has no
+  Review step either: only the ship check reads what it wrote.
 - With no readable answer after two tries the ship stops on its usual card, and Retry asks again.
 - The pass reads up to four questions of 400,000 bytes. A longer change still ships, with a warning that names the
   files not read in full.
@@ -51,6 +58,7 @@ over the batch sees both, once.
 Turned down:
 
 - **Shipping when the pass can't be answered.** Auto-merge could then land work nobody reviewed.
-- **A second pass over the fix.** It would bring back the stream of rounds this removes.
+- **A second pass over the fix,** or a record kept by commit, which every fix would make stale. Either would bring
+  back the stream of rounds this removes.
 - **Asking again by itself when the fix was left out.** A fix that keeps failing would loop through whole runs.
 - **Reading the guidance at the batch's head.** The change under review could loosen it.
