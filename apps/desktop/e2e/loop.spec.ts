@@ -526,8 +526,9 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
     .toBe(true);
   await page.keyboard.press('Escape');
   await expect(besideBoard).toBeHidden();
-  // The Board carries no acceptance counts; Factory's Metrics holds them. The finished task raised no
-  // card, and the e2e daemon runs with the judge off, so nothing is checking and the panel says why.
+  // The Board carries no figures; Factory's Metrics holds them. A figure opens the list behind it, and a task
+  // opened from the list closes back to it. The e2e daemon runs with the judge off, so acceptance isn't checking
+  // and the page says why.
   await expect(page.getByText(/last 7 days/)).toHaveCount(0);
   await open(page, 'Factory');
   await page
@@ -535,11 +536,18 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
     .getByRole('tab', { name: 'Metrics' })
     .click();
   await expect(
-    page.getByRole('table', { name: 'Completed runs' }).getByRole('button', { name: TASK }),
-  ).toBeVisible();
-  await expect(
     page.getByText("Acceptance isn't checking: no account can answer decisions"),
   ).toBeVisible();
+  await page.getByRole('button', { name: /tasks? finished/ }).click();
+  const finished = page.getByRole('dialog', { name: 'Finished Tasks' });
+  await finished.getByRole('button', { name: TASK }).click();
+  const fromMetrics = page.getByRole('dialog', { name: 'Task' });
+  await expect(fromMetrics).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(fromMetrics).toBeHidden();
+  await expect(finished).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(finished).toBeHidden();
   await page
     .getByRole('tablist', { name: 'Factory view' })
     .getByRole('tab', { name: 'Live' })
