@@ -8,7 +8,7 @@ import { spellWords } from './spell-words';
 import { checkTidied, readAnswer, tidyPrompt } from './tidy-prompt';
 
 /** How long the model has: the text is already in the draft, waiting to be sent. */
-const TIDY_TIMEOUT_MS = 8_000;
+const TIDY_TIMEOUT_MS = 12_000;
 
 /** A question ready to be put to the project's own account, or why that account can't take one. */
 export type DictationQuestion =
