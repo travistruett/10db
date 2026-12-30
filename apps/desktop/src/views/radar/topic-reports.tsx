@@ -1,11 +1,11 @@
 import { ResearchRunState, type ResearchRunDto } from '@10db/contracts';
-import { Table, Text } from '@mantine/core';
+import { Badge, Table, Text } from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { StackingTable } from '../../shell/record-table';
 import { fromNow, useNow } from '../../shell/relative';
 import { FindingPills } from './finding-pills';
-import { firstSentence, stateWords } from './run-words';
+import { firstSentence, isReadyToRead, stateWords } from './run-words';
 
 /** The report's title and its one-line brief: a filed one reads as its brief's first sentence, then the rest. */
 function reportWords(run: ResearchRunDto, now: number): { title: string; brief: string } {
@@ -76,8 +76,12 @@ export function TopicReports({ runs }: { readonly runs: readonly ResearchRunDto[
                     )}
                   </Table.Td>
                   <Table.Td data-label="Findings">
-                    {filed ? (
-                      <FindingPills act={run.tally.act} tryCount={run.tally.try} />
+                    {isReadyToRead(run) ? (
+                      <FindingPills act={run.openAct} tryCount={run.openTry} />
+                    ) : filed ? (
+                      <Badge size="sm" variant="light" color="gray" tt="none">
+                        {stateWords(run, now)}
+                      </Badge>
                     ) : (
                       <Text size="xs" c="dimmed">
                         —
