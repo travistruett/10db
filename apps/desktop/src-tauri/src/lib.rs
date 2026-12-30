@@ -357,7 +357,6 @@ pub fn run() {
             retry_daemon_start,
             update_tray,
             open_app_page,
-            dictation::start_dictation,
             dictation::dictation_start,
             dictation::dictation_stop,
             dictation::dictation_cancel,

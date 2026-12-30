@@ -14,7 +14,6 @@ fn main() {
             "retry_daemon_start",
             "update_tray",
             "open_app_page",
-            "start_dictation",
             "dictation_start",
             "dictation_stop",
             "dictation_cancel",

@@ -8,6 +8,7 @@ import {
 } from '@tabler/icons-react';
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -24,10 +25,25 @@ import {
   type HistoryWalk,
 } from './composer-history';
 import { ComposerInput, type ComposerMentions } from './composer-mentions';
+import { useDictation } from './dictation';
+import { DictationBar, DictationNoticeLine } from './dictation-bar';
 import { DictationButton } from './dictation-button';
 import type { ComposerPhase } from './composer-phase';
-import { afterFailedSend, afterSend, hasContent, type Draft, type DraftChange } from './drafts';
-import { isComposing, isNestedSendKey, isSendKey } from './escape';
+import {
+  afterFailedSend,
+  afterSend,
+  hasContent,
+  withWords,
+  type Draft,
+  type DraftChange,
+} from './drafts';
+import {
+  escapeHasOwner,
+  isComposing,
+  isNestedSendKey,
+  isSendKey,
+  WAITING_CARD_ATTRIBUTE,
+} from './escape';
 import { mentionText } from './mention-text';
 import { nameImage } from './dropped-files';
 import { pickerAccept, takesAsPicture, withPictures } from './pictures';
@@ -121,6 +137,15 @@ function suggestionsOpen(input: HTMLElement): boolean {
   return list !== null && document.getElementById(list) !== null;
 }
 
+/** A layer over the screen that keeps Esc for itself. */
+function layerIsOpen(): boolean {
+  return (
+    document.querySelector(
+      '[role="dialog"]:not([aria-modal="false"]), [role="menu"], [aria-expanded="true"][aria-haspopup]',
+    ) !== null || (document.activeElement?.closest(`[${WAITING_CARD_ATTRIBUTE}]`) ?? null) !== null
+  );
+}
+
 /** The draft as it goes: its text as the builder sees it, and the files its `@` mentions name. */
 function outgoing(draft: Draft): Draft {
   const { text, mentions } = mentionText(draft.text);
@@ -176,11 +201,12 @@ export function Composer({
   });
   // A walk through `history` and where the caret goes once its text is in the input.
   const walk = useRef<HistoryWalk | null>(null);
-  const caret = useRef<'start' | 'end' | null>(null);
+  const caret = useRef<'start' | 'end' | number | null>(null);
   useLayoutEffect(() => {
     const input = field.current;
     if (caret.current === null || input === null) return;
-    const at = caret.current === 'start' ? 0 : input.value.length;
+    const at =
+      caret.current === 'start' ? 0 : caret.current === 'end' ? input.value.length : caret.current;
     input.setSelectionRange(at, at);
     caret.current = null;
   });
@@ -193,8 +219,59 @@ export function Composer({
   const recall = (step: HistoryStep, place: 'start' | 'end'): void => {
     walk.current = step.walk;
     caret.current = place;
+    dictation.forget();
     onDraft((now) => ({ ...now, text: step.text, mentions: mentionText(step.text).mentions }));
   };
+  const dictation = useDictation();
+  const dictating = dictation.view.phase !== 'idle';
+  // Spoken words go in at the cursor as it is when they arrive; once this composer has left the screen,
+  // or shows another draft, at the end. `onDraft` is the one of the conversation they were spoken in.
+  const landWords = (words: string, onScreen: boolean): void => {
+    if (onScreen) walk.current = null;
+    onDraft((now) => {
+      const input = onScreen ? field.current : null;
+      const here = input !== null && input.value === mentionText(now.text).text;
+      const next = withWords(
+        now.text,
+        words,
+        here ? [input.selectionStart ?? 0, input.selectionEnd ?? 0] : null,
+      );
+      if (here) caret.current = next.caret;
+      return { ...now, text: next.value, mentions: mentionText(next.value).mentions };
+    });
+  };
+  const startDictating = (): void => {
+    setFailure(null);
+    dictation.start({
+      land: landWords,
+      onSystem: () => {
+        field.current?.focus();
+      },
+      onError: setFailure,
+    });
+  };
+  // While recording, Esc and ↩ are the recording's wherever focus is; in the input, its own handler takes
+  // them, after an open list and a history walk.
+  const onDictationKey = useEffectEvent((event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.target === field.current) return;
+    if (event.key === 'Escape' && !escapeHasOwner(event) && !layerIsOpen()) {
+      event.preventDefault();
+      dictation.cancel();
+    } else if (event.key === 'Enter' && !event.shiftKey && event.target === document.body) {
+      event.preventDefault();
+      dictation.done();
+    }
+  });
+  useEffect(() => {
+    if (!dictating) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      onDictationKey(event);
+    };
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+    };
+  }, [dictating]);
   // The screen's uploads still on their way.
   const uploading = useRef<Promise<unknown> | null>(null);
 
@@ -257,7 +334,7 @@ export function Composer({
     }
   };
   const send = (to: (draft: Draft) => Promise<void> | void = onSend): void => {
-    if (locked || disabledReason !== null || !filled) return;
+    if (locked || disabledReason !== null || !filled || dictating) return;
     // A plain Stop on its way doesn't hold a message back: it goes, or queues, as the agent takes it.
     // Stop and Redo is already carrying this draft.
     if (sendingNow.current || stoppingNow.current === 'redo') return;
@@ -266,6 +343,7 @@ export function Composer({
     if (listFirst) field.current?.blur();
   };
   const startSend = (action: () => Promise<void> | void, sent: Draft | null): void => {
+    dictation.forget();
     sendingNow.current = true;
     setSending(true);
     void run(action, sent, () => {
@@ -274,6 +352,7 @@ export function Composer({
     });
   };
   const startRedo = (action: () => Promise<void> | void): void => {
+    dictation.forget();
     stoppingNow.current = 'redo';
     setStopping('redo');
     void run(action, draft, () => {
@@ -295,6 +374,8 @@ export function Composer({
       setStopping(null);
     });
   };
+
+  const controlsHidden = quiet && !dictating && dictation.notice === null;
 
   const frame = (
     <Stack gap={4} px={listFirst ? 'sm' : 'md'} pb={quiet || listFirst ? 'xs' : 'md'} pt="xs">
@@ -324,6 +405,7 @@ export function Composer({
           value={draft.text}
           onValue={(text) => {
             walk.current = null;
+            dictation.forget();
             onDraft((now) => ({ ...now, text, mentions: mentionText(text).mentions }));
           }}
           mentions={mentions}
@@ -367,6 +449,20 @@ export function Composer({
                 return;
               }
             }
+            if (dictating && !suggestionsOpen(input)) {
+              if (plain && event.key === 'Escape') {
+                // It must not also stop the turn.
+                event.preventDefault();
+                dictation.cancel();
+                return;
+              }
+              // ↩ is Done, and never a send.
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                dictation.done();
+                return;
+              }
+            }
             const nests = onSendNested !== undefined && isNestedSendKey(event);
             if (!nests && !isSendKey(event)) return;
             // On the phone Return is a new line, as in its other chat apps, and Send is the button.
@@ -393,7 +489,15 @@ export function Composer({
             ))}
           </Group>
         )}
-        {quiet ? null : (
+        {dictation.notice === null ? null : (
+          <DictationNoticeLine
+            notice={dictation.notice}
+            onPutBack={() => {
+              dictation.putBack(landWords);
+            }}
+          />
+        )}
+        {controlsHidden ? null : (
           <Group
             justify="space-between"
             wrap="nowrap"
@@ -402,23 +506,31 @@ export function Composer({
             // The controls in the bar drop their words by its width, not the window's.
             style={{ containerType: 'inline-size' }}
           >
-            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-              {canAttach ? (
-                <ActionIcon
-                  variant="subtle"
-                  size="lg"
-                  aria-label={attachLabel}
-                  disabled={locked}
-                  onClick={() => {
-                    openPicker.current?.();
-                  }}
-                >
-                  <IconPaperclip size={18} stroke={1.5} />
-                </ActionIcon>
-              ) : null}
-              <DictationButton inputRef={field} disabled={locked} onError={setFailure} />
-              {modelControl}
-            </Group>
+            {dictation.view.phase === 'idle' ? (
+              <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                {canAttach ? (
+                  <ActionIcon
+                    variant="subtle"
+                    size="lg"
+                    aria-label={attachLabel}
+                    disabled={locked}
+                    onClick={() => {
+                      openPicker.current?.();
+                    }}
+                  >
+                    <IconPaperclip size={18} stroke={1.5} />
+                  </ActionIcon>
+                ) : null}
+                <DictationButton inputRef={field} disabled={locked} onStart={startDictating} />
+                {modelControl}
+              </Group>
+            ) : (
+              <DictationBar
+                view={dictation.view}
+                onCancel={dictation.cancel}
+                onDone={dictation.done}
+              />
+            )}
             <Group gap="xs" wrap="nowrap">
               {disabledReason !== null ? (
                 <Text size="xs" c="dimmed" lineClamp={2}>
@@ -458,7 +570,7 @@ export function Composer({
                     size="lg"
                     {...(listFirst ? { radius: 'xl' } : {})}
                     loading={sending}
-                    disabled={locked || disabledReason !== null || !filled}
+                    disabled={locked || disabledReason !== null || !filled || dictating}
                     aria-label="Send"
                     onClick={(event) => {
                       send(event.altKey && onSendNested !== undefined ? onSendNested : onSend);

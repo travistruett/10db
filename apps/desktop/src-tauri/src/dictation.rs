@@ -216,14 +216,6 @@ pub fn dictation_cancel(app: AppHandle) {
 }
 
 /// Asks the focused responder to start dictation. A no-op where there is no such responder chain.
-// Tauri hands command arguments over by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tauri::command]
-pub fn start_dictation(app: tauri::AppHandle) -> Result<(), String> {
-    app.run_on_main_thread(send_start_dictation)
-        .map_err(|error| error.to_string())
-}
-
 #[cfg(target_os = "macos")]
 // The one call into AppKit the shell makes; `sendAction:to:from:` is unsafe only because its
 // selector is unchecked, and `startDictation:` is the selector AppKit's own Edit menu sends.
