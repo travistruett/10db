@@ -55,6 +55,7 @@ export function QaChecklist({ projectId, goalId }: QaChecklistProps) {
           renderRoot={(props) => <Link {...props} to="." search={drawerSearch(item)} />}
           size="xs"
           c="dimmed"
+          underline="always"
         >
           {item.taskTitle}
         </Anchor>
