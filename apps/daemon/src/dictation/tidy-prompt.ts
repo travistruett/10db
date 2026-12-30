@@ -36,7 +36,6 @@ const spoken = (text: string): string[] =>
     .map(spellingKey)
     .filter((word) => word !== '');
 
-/** The answer when it is still the words that were said, else null. */
 /** What the answer holds between its tags; null when it is anything but that one pair. */
 export function readAnswer(answer: string): string | null {
   const inside = /^<corrected>([\s\S]*)<\/corrected>$/u.exec(answer.trim())?.[1];
