@@ -541,6 +541,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
   }
 
   async function sample(table: ProcessTable): Promise<void> {
+    const sought = unread;
     let rows: readonly ProcessRow[];
     try {
       rows = await table();
@@ -548,6 +549,8 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       report(LaneProcessFailure.Table, error);
       return;
     }
+    // A reading begun before the process now looked for was tracked says nothing of it.
+    if (unread !== null && unread !== sought) return;
     if (!watching.on || !findRoot(rows)) return;
     noteDaemonGroup(rows);
     // What is gone is forgotten; what is new is remembered.

@@ -241,8 +241,15 @@ describe('a lane process watch', () => {
 
   it('never takes a program that got the id of a started app’s command, once a reading found the command and its group gone', async () => {
     const { ticks, timers } = manualTimers();
+    // Each reading shows the machine as it was asked, and waits for its turn here when it has one.
+    const turns: Promise<null>[] = [];
+    const table: ProcessTable = async () => {
+      const rows = [...world.rows];
+      await turns.shift();
+      return rows;
+    };
     const watch = createLaneProcessWatch({
-      ...deps(),
+      ...deps({ table }),
       ledger: null,
       keepRootGroup: true,
       timers,
@@ -253,9 +260,18 @@ describe('a lane process watch', () => {
     ticks.shift()?.();
     await settle();
     expect(watch.members()).toEqual([]);
-    // A second command on the same watch, as an eval's stop command is, is looked for afresh.
+    // A second command on the same watch, as an eval's stop command is, is looked for afresh, and a sample
+    // under way since before it was started says nothing of it.
+    const before = Promise.withResolvers<null>();
+    const after = Promise.withResolvers<null>();
+    turns.push(before.promise, after.promise);
+    ticks.shift()?.();
     world.add(300, DAEMON, 300);
-    expect(await watch.track({ pid: 300, startedAt: null })).toBe(true);
+    const tracked = watch.track({ pid: 300, startedAt: null });
+    before.resolve(null);
+    await settle();
+    after.resolve(null);
+    expect(await tracked).toBe(true);
     await watch.end();
     expect([200, 201, 300].filter((pid) => world.has(pid))).toEqual([200, 201]);
   });
