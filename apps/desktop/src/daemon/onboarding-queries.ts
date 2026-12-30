@@ -179,10 +179,6 @@ export function useOnboardingActions(projectId: ProjectId) {
         ),
       onSettled: settled,
     }),
-    notNow: useMutation({
-      mutationFn: () => noContent(client.projects[':projectId'].onboarding['not-now'].$post(param)),
-      onSettled: settled,
-    }),
     speedUp: useMutation({
       mutationFn: (stops: AppTarget) =>
         noContent(

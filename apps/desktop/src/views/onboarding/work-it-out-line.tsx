@@ -25,7 +25,8 @@ export function workItOutLine(
   health: AppPreviewHealthState,
 ): { readonly words: string; readonly action: string } | null {
   if (isRunning(state)) return { words: 'Setting up the app.', action: 'Show App Setup' };
-  if (state === OnboardingState.Proved) return { words: 'Not committed.', action: 'Review' };
+  if (state === OnboardingState.Proved)
+    return { words: 'The app setup works. 10db.json is not committed yet.', action: 'Review' };
   if (state === OnboardingState.NoApp) return null;
   if (state === OnboardingState.Failed)
     return { words: 'App setup failed.', action: 'Set Up Again' };

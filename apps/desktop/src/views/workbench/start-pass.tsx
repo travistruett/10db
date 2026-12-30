@@ -7,7 +7,7 @@ import type {
   TaskDto,
   TaskId,
 } from '@10db/contracts';
-import { Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { ModelMenuItems } from '../../conversation/model-menu';
 import { chipLabel } from '../../conversation/model-menu-options';
@@ -48,12 +48,12 @@ export interface StartPassProps {
   } | null;
 }
 
-/** What runs until the builder picks a model for the whole pass. */
-const EACH_TASKS_MODEL = "Each Task's Model";
+/** What runs until the builder picks a model for the whole pass: what Settings › Playbook gives build work. */
+const PLAYBOOK_MODEL = 'Playbook Default';
 
 /**
  * The Workbench with no pass open (spec §4.2): the project's pages and open UI tasks to tick. Once something is
- * ticked, a bar floats at the foot with what is ticked and Start Pass, and nothing else.
+ * ticked, a bar at the foot has what is ticked and Start Pass, and nothing else.
  */
 export function StartPass(props: StartPassProps) {
   const { project, start, tasks, initial, goalId, now, onStart, starting, error, setUp } = props;
@@ -83,73 +83,79 @@ export function StartPass(props: StartPassProps) {
             })}
       />
       {count === 0 ? null : (
-        <Paper
+        <Box
           role="region"
           aria-label="Start a pass"
           data-start-bar
-          shadow="float"
-          radius="lg"
-          bg="var(--tendb-color-card)"
-          px="md"
-          py="xs"
-          // It floats at the panel's foot while the lists scroll under it, so Start Pass is always in view.
+          // Flat and edge to edge at the panel's foot, as a settings page's save bar is, while the lists scroll
+          // under it, so Start Pass is always in view.
           pos="sticky"
-          bottom={0}
-          mx="auto"
-          w="fit-content"
-          maw="100%"
-          style={{ zIndex: 'var(--mantine-z-index-app)' }}
+          mt="auto"
+          bottom="calc(var(--shell-content-padding-block) * -1)"
+          mb="calc(var(--shell-content-padding-block) * -1)"
+          mx="calc(var(--shell-content-padding-inline) * -1)"
+          px="var(--shell-content-padding-inline)"
+          py="sm"
+          bg="var(--mantine-color-body)"
+          style={{
+            borderTop: '1px solid var(--mantine-color-default-border)',
+            zIndex: 'var(--mantine-z-index-app)',
+          }}
         >
-          <Group gap="sm">
-            <Text size="sm" fw={500}>
-              {tickedWords(ticks)}
-            </Text>
-            <Button
-              variant="subtle"
-              color="gray"
-              size="compact-sm"
-              onClick={() => {
-                setTicks({ pages: [], tasks: [] });
-              }}
-            >
-              Clear
-            </Button>
-            {/* The model is said only once picked: until then each page runs its own. */}
-            {pick.model === null && pick.effort === null ? null : (
-              <Text size="sm" c="dimmed">
-                {chipLabel(pick.model, pick.effort, rows, EACH_TASKS_MODEL)}
+          <Group justify="space-between" gap="sm">
+            <Group gap="xs" wrap="nowrap">
+              <Text size="sm" fw={500}>
+                {tickedWords(ticks)}
               </Text>
-            )}
-            <SplitButton
-              // The daemon would refuse to open now, for the reason under the button.
-              disabledReason={start.refusal?.message ?? null}
-              loading={starting}
-              onClick={() => {
-                onStart(openRequest(ticks, goalId, project.areas, pick));
-              }}
-              menuLabel="Model and effort"
-              menu={
-                <ModelMenuItems
-                  offered={start.offered}
-                  default={null}
-                  automatic={EACH_TASKS_MODEL}
-                  picked={pick.model}
-                  effort={pick.effort}
-                  onPick={(model, effort) => {
-                    setPick({ model, effort });
-                  }}
-                />
-              }
-            >
-              Start Pass
-            </SplitButton>
+              <Button
+                variant="subtle"
+                color="gray"
+                size="compact-sm"
+                onClick={() => {
+                  setTicks({ pages: [], tasks: [] });
+                }}
+              >
+                Clear
+              </Button>
+            </Group>
+            <Group gap="sm" wrap="nowrap">
+              {/* The model is said only once picked: until then the playbook's runs. */}
+              {pick.model === null && pick.effort === null ? null : (
+                <Text size="sm" c="dimmed">
+                  {chipLabel(pick.model, pick.effort, rows, PLAYBOOK_MODEL)}
+                </Text>
+              )}
+              <SplitButton
+                // The daemon would refuse to open now, for the reason under the button.
+                disabledReason={start.refusal?.message ?? null}
+                loading={starting}
+                onClick={() => {
+                  onStart(openRequest(ticks, goalId, project.areas, pick));
+                }}
+                menuLabel="Model and effort"
+                menu={
+                  <ModelMenuItems
+                    offered={start.offered}
+                    default={null}
+                    automatic={PLAYBOOK_MODEL}
+                    picked={pick.model}
+                    effort={pick.effort}
+                    onPick={(model, effort) => {
+                      setPick({ model, effort });
+                    }}
+                  />
+                }
+              >
+                Start Pass
+              </SplitButton>
+            </Group>
           </Group>
           {refusal === null ? null : (
-            <Text size="sm" c="red" role="alert" maw={420} mt={4}>
+            <Text size="sm" c="red" role="alert" ta="right" mt={4}>
               {refusal}
             </Text>
           )}
-        </Paper>
+        </Box>
       )}
     </Stack>
   );

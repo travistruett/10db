@@ -17,8 +17,10 @@ buttons.
   latest five and Show All; an unknown line stays as written).
 - **Proof** (`proof.tsx`): the heading row has a green check, the heading and "Proved in 9 s"; under it the five
   worked-out lines as a bordered vertical table, beside the picture in a bordered 16:10 frame (a skeleton while it
-  loads) with its caption ("Home page · copy amber-fox at 843f148"); then a footer with the commit state on the left and
-  Not Now, See the File and Commit 10db.json on the right (Not Now and Commit on a proved run only). Inline on the
+  loads) with its caption ("Home page · copy amber-fox at 843f148"); then `10db.json`
+  in full with what it is for and every other file the setup changed, because Commit puts all of it in the
+  repository for good; then a footer that says how the commit lands (by the project's delivery) beside Commit, or, once
+  committed, where it is beside Set Up Again and View Pull Request. Inline on the
   Workbench the card closes itself (`onHide`, the ✕ named Hide App Setup), so the start bar's line shows only while
   it is closed. **Failure** (`failure.tsx`): where it stopped in a few words
   (`stopped-at.ts`, which the start page's setup card shares), the full sentence dimmed, the masked tail, Set Up

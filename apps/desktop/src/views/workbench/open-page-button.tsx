@@ -25,12 +25,19 @@ const MARK_UP = 'Mark Up Page';
  * desktop app has a Preview, else Open in Browser, which reads Copy Link once the page has been opened
  * in this pass. Its menu leads with the two ways to get changes said, Mark Up Page and Share for Review,
  * then under a divider the two ways only to look, Open in Browser and Copy Link, each with an icon and a
- * line saying what it does; Mark Up Page is off where there is no Preview, its line saying why. A
+ * line saying what it does. Mark Up Page is filled while it is the page's next step (`markUpLeads`); the ways
+ * only to look never are. Mark Up Page is off where there is no Preview, its line saying why. A
  * refusal is said by `OpenPageRefusal`. A window showing another Mac has no open control: the page's app
  * runs on that Mac, so a line says to open it there, beside Share for Review, which makes the link on the
  * Mac the window is showing.
  */
-export function OpenPageButton({ control }: { readonly control: OpenPageControl }) {
+export function OpenPageButton({
+  control,
+  markUpLeads,
+}: {
+  readonly control: OpenPageControl;
+  readonly markUpLeads: boolean;
+}) {
   const { preview, previewOff, share, sharing, setSharing } = control;
   const host = useRemoteHost();
   // ⌘L in a window showing another Mac always asks which reviewer and snapshot to share.
@@ -62,10 +69,12 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
     preview === null
       ? { label: browserLabel, run: () => void control.act() }
       : { label: MARK_UP, run: () => void preview() };
+  const filled = markUpLeads && preview !== null;
+  const variant = filled ? 'filled' : 'default';
   return (
     <Group gap={0} wrap="nowrap">
       <Button
-        variant="default"
+        variant={variant}
         size="xs"
         style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
         onClick={primary.run}
@@ -75,11 +84,16 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
       <Menu position="bottom-end" width={340}>
         <Menu.Target>
           <Button
-            variant="default"
+            variant={variant}
             size="xs"
             px={6}
             aria-label="More ways to open"
-            style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeftWidth: 0 }}
+            style={{
+              borderTopLeftRadius: 0,
+              borderBottomLeftRadius: 0,
+              // Filled, the seam is drawn in the body color, so it reads as a cut through one button.
+              borderLeft: filled ? '1px solid var(--mantine-color-body)' : 0,
+            }}
           >
             <IconChevronDown size={14} stroke={1.5} />
           </Button>
