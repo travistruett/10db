@@ -1,10 +1,11 @@
 import type { DictationTidyDto, DictationTidyInput, ProjectId } from '@10db/contracts';
-import type { DbReader } from '@10db/db';
+import { getProject, type DbReader } from '@10db/db';
 import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import { projectWords } from './project-words';
+import { createRepoNames, type RepoReader } from './repo-names';
 import { spellWords } from './spell-words';
-import { checkTidied, tidyPrompt } from './tidy-prompt';
+import { checkTidied, readAnswer, tidyPrompt } from './tidy-prompt';
 
 /** How long the model has: the text is already in the draft, waiting to be sent. */
 const TIDY_TIMEOUT_MS = 8_000;
@@ -42,10 +43,12 @@ type Outcome = (typeof Outcome)[keyof typeof Outcome];
  */
 export function createDictationTidy(deps: {
   readonly db: DbReader;
-  readonly clock: Pick<Clock, 'now'>;
+  readonly git: RepoReader;
+  readonly clock: Pick<Clock, 'now' | 'setTimeout'>;
   readonly question: (projectId: ProjectId) => DictationQuestion;
   readonly log: Logger;
 }): DictationTidy {
+  const repoNames = createRepoNames(deps);
   const ask = async (
     projectId: ProjectId,
     words: string,
@@ -55,11 +58,14 @@ export function createDictationTidy(deps: {
     try {
       const question = deps.question(projectId);
       if (question.kind === 'declined') return { outcome: Outcome.Declined, tidied: null };
-      const answer = await question.ask(tidyPrompt(words, terms), {
+      const { repoPath } = getProject(deps.db, projectId);
+      const names = new Set([...terms, ...(await repoNames(projectId, repoPath))]);
+      const answer = await question.ask(tidyPrompt(words, [...names]), {
         timeoutMs: TIDY_TIMEOUT_MS,
         ...(signal === undefined ? {} : { signal }),
       });
-      const tidied = checkTidied(words, answer);
+      const read = readAnswer(answer);
+      const tidied = read === null ? null : checkTidied(words, read);
       return { outcome: tidied === null ? Outcome.Refused : Outcome.Tidied, tidied };
     } catch {
       // The error is dropped: a harness's message can quote the prompt.

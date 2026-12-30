@@ -5035,6 +5035,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     tidyDictation: createDictationTidy({
       db: state.db,
+      git,
       clock,
       question: (projectId) => prepareProjectQuestion(projectQuestions, projectId),
       log: logger.child({ component: 'dictation' }),

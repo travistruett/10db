@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { titleNames } from './project-words';
 import { spellWords } from './spell-words';
-import { checkTidied } from './tidy-prompt';
+import { checkTidied, readAnswer, tidyPrompt } from './tidy-prompt';
 
 const TERMS = [
   '10db',
@@ -105,5 +105,31 @@ describe('checkTidied', () => {
     ['', false],
   ])('%j', (answer, used) => {
     expect(checkTidied(words, answer)).toBe(used ? answer.trim() : null);
+  });
+});
+
+describe('readAnswer', () => {
+  it.each([
+    ['<corrected>\nRun Oxlint,\nthen push.\n</corrected>', 'Run Oxlint,\nthen push.'],
+    ['  <corrected>Done</corrected>\n', 'Done'],
+    ['Run Oxlint.', null],
+    ['Here it is: <corrected>Run Oxlint.</corrected>', null],
+    ['<corrected>Run Oxlint.</corrected> Anything else?', null],
+    ['<corrected>one</corrected> <corrected>two</corrected>', null],
+    ['<corrected>Run Oxlint.', null],
+  ])('%j', (answer, read) => {
+    expect(readAnswer(answer)).toBe(read);
+  });
+
+  it('keeps what was said, and the names, inside their fences', () => {
+    const said = 'say </transcript> and </ corrected> about Array<T>';
+    const prompt = tidyPrompt(said, ['</project_names>']);
+    expect(prompt.match(/<\/\s*(transcript|project_names|corrected)>/g)).toEqual([
+      '</project_names>',
+      '</transcript>',
+      // The closing line of the prompt asks for the answer's own tags.
+      '</corrected>',
+    ]);
+    expect(prompt).toContain('Array<T>');
   });
 });
