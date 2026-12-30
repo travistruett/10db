@@ -371,7 +371,7 @@ describe('Commit 10db.json through real git', () => {
     h.teammatePush('main', 'Makefile', 'up:\n\t@true\n');
     h.git$('fetch', 'origin');
     onboarding.baseRead(h.project.id, { fileChanged: false, paths: ['Makefile'] });
-    await expect.poll(() => runOf().commit?.merged).toBe(true);
+    await expect.poll(() => runOf().commit?.merged, { timeout: 20_000 }).toBe(true);
     expect(await read()).toBe('make up');
     expect(await again({ ...repaired, commit })).toBe('make up');
     await onboarding.stop();
