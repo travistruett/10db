@@ -35,10 +35,11 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   box (`research-box.tsx`: the chat's `Composer` (model chip on the left; on the right a pair of `xs` buttons, Ideas bordered and Check filled, which keeps its fill, faded,
   while it can't start; Enter and ⌘↵ send, no Attach); Ideas opens New Topic), then Reports; the box and the list share one gutter. The title row says what waits ("2 reports to read"), not "Radar"
   (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
-  one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`). Every state
-  marker is an `sm` Badge (New filled; every other outlined, Act blue as "2 to act on", Try blue as "3 worth trying"), right-aligned in
-  a column of one fixed width with a slot for New, so the badges line up from row to row; in a narrow list they go under the row's words.
-  The Try verdict's label is "Worth trying": "Try 3" reads as a third attempt.
+  one to read is bright, with a dot before its title until opened). At a row's right are its open findings as three numbers
+  (`finding-counts.tsx`), in columns named once above the list, To do, To try and To watch: no badge or icon per row, a zero
+  dimmed, To do in the primary color, and hovering lists the findings' titles, read then. A run with no report says its state there.
+  A topic's page draws the same rows (`ReportRows`). In a narrow list a title takes two lines and the line under it the whole width.
+  The Try verdict is "Worth trying" on a finding and "To try" over a count, never "Try 3", which reads as a third attempt.
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief
   sits in a raised Summary, with a plain line only when the account limited the run (`searchNote`); the run's facts
