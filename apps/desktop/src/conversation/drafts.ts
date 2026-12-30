@@ -1,5 +1,5 @@
 import type { PagePick, ReviewNoteDto } from '@10db/contracts';
-import { mentionText } from './mention-text';
+import { mentionText, valueOffset } from './mention-text';
 
 /** A pick from a page's Preview waiting in its draft (Pick on Page spec §4), with its crop. */
 export interface DraftPick {
@@ -115,5 +115,57 @@ export function afterFailedSend(now: Draft, sent: Draft): Draft {
     pictures,
     ...(picks.length === 0 ? {} : { picks }),
     ...(reviewNotes.length === 0 ? {} : { reviewNotes }),
+  };
+}
+
+/** What a word can't touch on its left or its right without a space between. */
+const NEEDS_SPACE_AFTER = /[^\s([{]$/u;
+const NEEDS_SPACE_BEFORE = /^[\p{L}\p{N}([{@⦃⟦]/u;
+
+/**
+ * The input's value with spoken `words` over the selection, or at the end without one, spaced where two
+ * words would touch. `selection` and `caret` (just past the words) are positions in the shown text.
+ */
+export function withWords(
+  value: string,
+  words: string,
+  selection: readonly [number, number] | null,
+): { readonly value: string; readonly caret: number } {
+  const from = selection === null ? value.length : valueOffset(value, selection[0]);
+  const to = selection === null ? value.length : Math.max(from, valueOffset(value, selection[1]));
+  const before = value.slice(0, from);
+  const after = value.slice(to);
+  const said = words.trim();
+  const added = `${NEEDS_SPACE_AFTER.test(before) ? ' ' : ''}${said}`;
+  return {
+    value: `${before}${added}${NEEDS_SPACE_BEFORE.test(after) ? ' ' : ''}${after}`,
+    caret: mentionText(before).text.length + added.length,
+  };
+}
+
+/**
+ * The shown text on either side of where `words` go, as `withWords` puts them, for drawing them there
+ * before the draft takes them.
+ */
+export function aroundWords(
+  value: string,
+  words: string,
+  selection: readonly [number, number] | null,
+): { readonly before: string; readonly words: string; readonly after: string } {
+  const said = words.trim();
+  if (said === '') {
+    const at = selection === null ? value.length : valueOffset(value, selection[0]);
+    return {
+      before: mentionText(value.slice(0, at)).text,
+      words: '',
+      after: mentionText(value.slice(at)).text,
+    };
+  }
+  const next = withWords(value, said, selection);
+  const shown = mentionText(next.value).text;
+  return {
+    before: shown.slice(0, next.caret - said.length),
+    words: said,
+    after: shown.slice(next.caret),
   };
 }

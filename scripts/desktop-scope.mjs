@@ -37,6 +37,8 @@ const DESKTOP_PREFIXES = [
   'apps/daemon/src/review-tunnel/',
   // install-app.sh and installed-app.sh, which the self-update test runs.
   'scripts/release/',
+  // The stand-in programs the dictation helper's test compiles.
+  'tests/repo/fixtures/dictation-peer/',
 ];
 // Every Seatbelt test in the daemon, including one the job's vitest line does not name yet.
 const SEATBELT_TEST = /^apps\/daemon\/test\/[^/]+\.seatbelt\.test\.ts$/;
@@ -59,6 +61,7 @@ const DESKTOP_FILES = new Set([
   'apps/desktop/index.html',
   'apps/desktop/tsconfig.json',
   'apps/desktop/scripts/prepare-sidecar.ts',
+  'apps/desktop/scripts/build-dictation-helper.ts',
   'apps/daemon/package.json',
   'apps/daemon/vitest.config.ts',
   'apps/daemon/scripts/build.ts',
@@ -82,7 +85,8 @@ const DESKTOP_FILES = new Set([
   // Daemon test helpers the Seatbelt tests import.
   'apps/daemon/test/fixtures.ts',
   'apps/daemon/test/pinned-tarball.ts',
-  // The one repo test the job runs, what it imports, and the config that runs it.
+  // The repo tests the job runs, what they import, and the config that runs them.
+  'tests/repo/src/dictation-helper.test.ts',
   'tests/repo/src/self-update-real-processes.test.ts',
   'tests/repo/src/installed-app-sandbox.ts',
   'tests/repo/src/workspace.ts',

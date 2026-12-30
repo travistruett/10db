@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEVELOPER_TOOLS_SETTINGS_URL } from '@10db/contracts';
+import { DEVELOPER_TOOLS_SETTINGS_URL, MICROPHONE_SETTINGS_URL } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -28,9 +28,11 @@ function openerScope(): string[] {
 }
 
 describe('the desktop opener scope', () => {
-  it('opens https pages and the one Developer Tools pane, and nothing else', () => {
+  it('opens https pages and two System Settings panes, and nothing else', () => {
     const others = openerScope().filter((url) => !url.startsWith('https://'));
     // The glob reads `[?]` as a literal question mark.
-    expect(others).toEqual([DEVELOPER_TOOLS_SETTINGS_URL.replace('?', '[?]')]);
+    expect(others).toEqual(
+      [DEVELOPER_TOOLS_SETTINGS_URL, MICROPHONE_SETTINGS_URL].map((url) => url.replace('?', '[?]')),
+    );
   });
 });

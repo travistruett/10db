@@ -25,7 +25,9 @@ node "$root/scripts/release/fetch-catalogue.mjs" "$out/catalogue-snapshot.json"
 export TENDB_RELEASE_CATALOGUE_SNAPSHOT="$out/catalogue-snapshot.json"
 
 shopt -s nullglob
-pnpm --filter @10db/desktop tauri build --target "$target" --bundles dmg --no-sign
+# The dictation helper is bundled by a release only, so a build without the SDK it needs still works elsewhere.
+pnpm --filter @10db/desktop tauri build --target "$target" --bundles dmg --no-sign \
+  --config src-tauri/tauri.dictation.conf.json
 dmgs=("$bundle"/dmg/*.dmg)
 [ "${#dmgs[@]}" -eq 1 ] || fail "expected one DMG in $bundle/dmg, found ${#dmgs[@]}"
 dmg="$out/$(basename "${dmgs[0]}")"
@@ -48,6 +50,12 @@ binaries=("$app"/Contents/MacOS/*)
 for binary in "${binaries[@]}"; do
   [ "$(lipo -archs "$binary")" = arm64 ] || fail "$(basename "$binary") is not arm64-only"
 done
+helper="$app/Contents/Helpers/10db Dictation.app"
+[ -x "$helper/Contents/MacOS/dictation" ] ||
+  fail "the app has no dictation helper in Contents/Helpers; it needs the macOS 26 SDK or later to build"
+[ "$(lipo -archs "$helper/Contents/MacOS/dictation")" = arm64 ] || fail "the dictation helper is not arm64-only"
+plutil -extract NSMicrophoneUsageDescription raw -o - "$helper/Contents/Info.plist" > /dev/null ||
+  fail "the dictation helper's Info.plist does not say why it uses the microphone, so macOS would end it"
 copy="$work/$(basename "$app")"
 ditto "$app" "$copy"
 bash "$root/scripts/release/sign-app.sh" "$copy" -

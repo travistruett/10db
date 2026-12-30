@@ -30,6 +30,9 @@ const FILES_SHOWN = 8;
 /** An `@` query waits this long for the next key before it asks the daemon. */
 const FILES_DEBOUNCE_MS = 80;
 
+/** The rows the input grows to before it scrolls. */
+export const MAX_ROWS = 10;
+
 /** `/` opens the list only at the start of the input. */
 const COMMAND_TRIGGER = /^(\/(\S*))$/u;
 
@@ -122,6 +125,8 @@ export interface ComposerInputProps {
   readonly minRows: number;
   readonly placeholder: string;
   readonly disabled: boolean;
+  /** It keeps the focus and its keys, and takes no typing. */
+  readonly readOnly?: boolean;
   readonly inputRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null> | undefined;
   readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 }
@@ -136,6 +141,7 @@ export function ComposerInput({
   minRows,
   placeholder,
   disabled,
+  readOnly = false,
   inputRef,
   onKeyDown,
 }: ComposerInputProps) {
@@ -160,10 +166,11 @@ export function ComposerInput({
         // Under 16 px a phone zooms the page into a field it focuses.
         size={listFirst ? 'md' : 'sm'}
         minRows={minRows}
-        maxRows={10}
+        maxRows={MAX_ROWS}
         placeholder={placeholder}
         value={value}
         disabled={disabled}
+        readOnly={readOnly}
         suggestionsPlacement="above"
         onChange={({ value: next }) => {
           onValue(next);

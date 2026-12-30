@@ -3,6 +3,7 @@
 mod app_page;
 mod connection;
 mod dictation;
+mod dictation_helper;
 mod host_tokens;
 mod hosts;
 mod pick_files;
@@ -21,7 +22,8 @@ mod window_token;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
+use tauri::{AppHandle, Manager, RunEvent, State, Webview, Window, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 use connection::DaemonConnection;
@@ -294,6 +296,32 @@ fn external_daemon() -> bool {
     std::env::var("TENDB_EXTERNAL_DAEMON").is_ok_and(|value| value == "1")
 }
 
+/// A page loaded again no longer knows of its recording, so the recording ends.
+fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
+    if webview.label() == window_navigation::MAIN && payload.event() == PageLoadEvent::Started {
+        webview.state::<dictation::Dictation>().cancel();
+    }
+}
+
+fn on_window_event(window: &Window, event: &WindowEvent) {
+    if preview::is_preview(window.label()) {
+        // A preview closes for real; its picks already in a draft stay there.
+        if let WindowEvent::Destroyed = event {
+            preview::forget(&window.state::<preview::Previews>(), window.label());
+        }
+        return;
+    }
+    // Closing the window keeps work running (spec §3); Quit is in the menu bar.
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        api.prevent_close();
+        // What was said is kept for the draft; nothing records in a window nobody sees.
+        window.state::<dictation::Dictation>().stop();
+        if let Err(error) = window.hide() {
+            eprintln!("10db: could not hide the window: {error}");
+        }
+    }
+}
+
 /// Starts the shell and blocks until the app quits.
 ///
 /// # Panics
@@ -329,7 +357,9 @@ pub fn run() {
             retry_daemon_start,
             update_tray,
             open_app_page,
-            dictation::start_dictation,
+            dictation::dictation_start,
+            dictation::dictation_stop,
+            dictation::dictation_cancel,
             web_link::open_web_link,
             pick_files::pick_files_or_folders,
             pick_files::read_picked_file,
@@ -344,6 +374,8 @@ pub fn run() {
             preview::show_composer,
             preview::preview_dictation
         ])
+        .on_page_load(on_page_load)
+        .manage(dictation::Dictation::default())
         .setup(|app| {
             let items = tray::build(app.handle())?;
             app.manage(items);
@@ -376,22 +408,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if preview::is_preview(window.label()) {
-                // A preview closes for real; its picks already in a draft stay there.
-                if let WindowEvent::Destroyed = event {
-                    preview::forget(&window.state::<preview::Previews>(), window.label());
-                }
-                return;
-            }
-            // Closing the window keeps work running (spec §3); Quit is in the menu bar.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                if let Err(error) = window.hide() {
-                    eprintln!("10db: could not hide the window: {error}");
-                }
-            }
-        })
+        .on_window_event(on_window_event)
         .build(tauri::generate_context!())
         .expect("the 10db shell failed to start");
 
@@ -400,6 +417,7 @@ pub fn run() {
         RunEvent::Reopen { .. } => tray::show_main_window(handle),
         // A switch that is running finishes first, so the app never exits between its stop and its write.
         RunEvent::Exit => {
+            handle.state::<dictation::Dictation>().cancel();
             let sidecar = handle.state::<Sidecar>();
             sidecar.switches.quit(|| sidecar.stop());
         }

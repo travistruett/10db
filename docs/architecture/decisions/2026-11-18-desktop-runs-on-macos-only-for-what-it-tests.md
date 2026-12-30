@@ -50,7 +50,9 @@ The job still runs whenever the files cannot be known: a `merge_group` or `workf
 - the self-update test: `tests/repo/src/self-update-real-processes.test.ts`, what it imports
   (`installed-app-sandbox.ts`, `workspace.ts`), everything under `scripts/release/`, and the config that runs
   it: `tests/repo/vitest.config.ts`, `tests/repo/package.json`, the root `vitest.config.ts`,
-  `tests/max-workers.ts` and `tests/git-isolation.setup.ts`.
+  `tests/max-workers.ts` and `tests/git-isolation.setup.ts`;
+- the dictation helper's test: `tests/repo/src/dictation-helper.test.ts`, the programs it compiles in
+  `tests/repo/fixtures/dictation-peer/` and `apps/desktop/scripts/build-dictation-helper.ts`.
 
 `tests/repo/src/desktop-scope.test.ts` pins the list against the job: every path the `desktop` job's vitest
 steps name must give `desktop=true`, so a test added to the job's line without its module on the list fails.

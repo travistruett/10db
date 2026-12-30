@@ -40,7 +40,7 @@ export function TopicAssistant({
   return (
     <>
       {chat !== null ? (
-        <TopicConversation chat={chat} assistant={assistant} />
+        <TopicConversation key={chat.id} chat={chat} assistant={assistant} />
       ) : start.isError ? (
         <Stack p="md" gap="sm">
           <Alert color="red" title="Couldn't start the conversation">
