@@ -4,7 +4,6 @@ import {
   BrowserToolName,
   CHAT_MOVING,
   ChatToolName,
-  FirstChangeKind,
   JudgeKind,
   ShapeToolName,
   WAITING_FOR_CHOICE,
@@ -128,7 +127,7 @@ export interface ChatPlace {
    */
   readonly notes: NotesFolderCheck | null;
   /** The first change was asked for: records the question and the refused call, and stops the turn. */
-  firstChange(kind: FirstChangeKind, call: ChatCall): void;
+  firstChange(call: ChatCall): void;
 }
 
 /** What a chat's agent reads when it calls a tool after its turn ended, or from another session. */
@@ -150,20 +149,29 @@ export const CHAT_ONLY_RUNS_OUTSIDE =
 /** What a chat on its own branch reads when it asks to run a command outside the sandbox. */
 export const BRANCH_RUNS_INSIDE =
   "A chat on its own branch runs commands inside its sandbox. To see or picture the app's UI, use 10db's browser_open and browser_screenshot: no other browser starts here. Run anything else inside the sandbox, or say what it needs: the builder can turn on Full access for this chat.";
-/** What a session opened read-only reads when it asks to run a command outside the sandbox. */
+
+/** What a turn that opened read-only reads when it asks to run a command outside the sandbox once the checkout is free. */
 export const OUTSIDE_NEEDS_A_TURN =
-  'This session opened read-only, because something else held your checkout or the work had no place yet, so it cannot run a command outside the sandbox. The next turn can.';
+  'This turn opened read-only, because something else held your checkout, so it cannot run a command outside the sandbox. The next turn can.';
 
 /**
- * Why a chat's command may not run outside its sandbox right now, or null when it may: only while the
- * session works in the builder's checkout and its turn holds it. Read at the call and again at the builder's yes.
+ * Why the builder may not be asked about a chat's command outside its sandbox right now, or null when they may. A
+ * session that works in the checkout needs its turn to hold it. One with no place yet needs only that nothing keeps
+ * a turn out: the builder's yes takes the checkout for it (`UnsandboxedAsk.enter`).
  */
 export function outsideSandboxRefusal(folder: ChatPlace): string | null {
   if (folder.place === WorkPlace.Moving) return CHAT_MOVING;
   if (folder.place === WorkPlace.Branch) return BRANCH_RUNS_INSIDE;
-  if (folder.place !== WorkPlace.Here) return WAITING_FOR_CHOICE;
-  if (!folder.writable) return OUTSIDE_NEEDS_A_TURN;
-  return folder.holds() ? null : withoutHold(folder);
+  if (folder.place !== WorkPlace.Here) {
+    if (!folder.current()) return CHAT_TURN_ENDED;
+    const holder = folder.heldBy();
+    return holder === null ? null : chatFolderInUse(holder);
+  }
+  if (folder.holds()) return null;
+  // Nothing keeps it out any more, but a turn that opened read-only never took the checkout.
+  return !folder.writable && folder.current() && folder.heldBy() === null
+    ? OUTSIDE_NEEDS_A_TURN
+    : withoutHold(folder);
 }
 
 /** The path a file tool names, with `~` read as the home folder and the rest resolved from the call's directory. */
@@ -336,7 +344,7 @@ export function judgeChatCall(
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {
-      folder.firstChange(outside ? FirstChangeKind.Command : FirstChangeKind.Edit, call);
+      folder.firstChange(call);
       return deny(WAITING_FOR_CHOICE);
     }
   }

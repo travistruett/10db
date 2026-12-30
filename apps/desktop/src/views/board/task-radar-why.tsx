@@ -25,7 +25,7 @@ function Line({
         style={{ flex: 'none', marginTop: 2 }}
         aria-hidden
       />
-      <Text size="sm" c="dimmed" w={96} style={{ flex: 'none' }}>
+      <Text size="sm" c="dimmed" w={144} style={{ flex: 'none' }}>
         {kind}
       </Text>
       <div style={{ minWidth: 0, flex: 1 }}>{children}</div>

@@ -1,5 +1,6 @@
 import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
-import { Anchor, Box, Button, Group, Text, Tooltip } from '@mantine/core';
+import { Box, Button, Group, Text, Tooltip } from '@mantine/core';
+import { useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { useStartWatch } from '../../daemon/radar-topic-queries';
@@ -16,6 +17,10 @@ import { dropIdeaBox, keepIdeaBox } from './idea-box';
 import { CheckModelChip, type CheckPick } from './check-model-chip';
 import { ideaDraftBody, ideaQuestion, useCustomizeIdea, type TopicIdea } from './topic-idea';
 import { useRunAccount } from './run-account';
+import classes from './research-box.module.css';
+
+/** Under this width the bar has no room for an idea's own controls, so they go under the box. */
+const NARROW_PX = 560;
 
 /** Past this many characters a count shows under the field. */
 const COUNT_FROM = 80_000;
@@ -62,6 +67,9 @@ export function ResearchBox({
   /** The right end of the row above the box (the guide link). */
   readonly aside?: ReactNode;
 }) {
+  // The box's own width, not the window's; an unmeasured box reads 0 and is not narrow.
+  const { ref: sizeRef, width } = useElementSize();
+  const narrow = width > 0 && width < NARROW_PX;
   const start = useStartResearchRun();
   const startWatch = useStartWatch();
   const customize = useCustomizeIdea();
@@ -125,8 +133,53 @@ export function ResearchBox({
     }
   };
   const reason = tooLong ? TOO_LONG : body === null ? 'Pick a project to check against.' : null;
+  const ideaControls =
+    idea === null ? null : (
+      <Group gap={6} wrap="nowrap">
+        <Button
+          variant="default"
+          size="xs"
+          onClick={() => {
+            // With nothing checked the box already says to pick a project.
+            if (body === null || customizing.current) return;
+            customizing.current = true;
+            keepIdeaBox({ text, idea, checked });
+            customize(idea, body)
+              .catch((error: unknown) => {
+                dropIdeaBox();
+                setFailure(error instanceof Error ? error.message : String(error));
+              })
+              .finally(() => {
+                customizing.current = false;
+              });
+          }}
+        >
+          Customize…
+        </Button>
+        {/* A toggle button, not a switch (its off track is the composer's own colour and reads as a dot)
+          or a chip (its check icon shifts the text): the accent border and text say it is on. */}
+        <Button
+          variant="default"
+          size="xs"
+          aria-pressed={idea.watch}
+          style={
+            idea.watch
+              ? {
+                  borderColor: 'var(--mantine-primary-color-filled)',
+                  color: 'var(--mantine-primary-color-filled)',
+                }
+              : {}
+          }
+          onClick={() => {
+            onIdea({ ...idea, watch: !idea.watch });
+          }}
+        >
+          Watch weekly
+        </Button>
+      </Group>
+    );
   return (
-    <Box component="section" aria-label="Check">
+    <Box component="section" aria-label="Check" ref={sizeRef}>
       <Group justify="space-between" wrap="nowrap" pb={8}>
         <ProjectsField
           projects={projects}
@@ -162,78 +215,40 @@ export function ResearchBox({
           }
           actions={
             <>
-              {idea === null ? null : (
-                <Group gap="sm" wrap="nowrap">
-                  <Anchor
-                    component="button"
-                    type="button"
-                    size="sm"
-                    c="dimmed"
-                    onClick={() => {
-                      // With nothing checked the box already says to pick a project.
-                      if (body === null || customizing.current) return;
-                      customizing.current = true;
-                      keepIdeaBox({ text, idea, checked });
-                      customize(idea, body)
-                        .catch((error: unknown) => {
-                          dropIdeaBox();
-                          setFailure(error instanceof Error ? error.message : String(error));
-                        })
-                        .finally(() => {
-                          customizing.current = false;
-                        });
-                    }}
-                  >
-                    Customize…
-                  </Anchor>
-                  {/* A toggle button, not a switch (its off track is the composer's own colour and reads as a dot)
-                    or a chip (its check icon shifts the text): the accent border and text say it is on. */}
+              {narrow ? null : ideaControls}
+              {/* One pair, closer to each other than to what else is in the bar. */}
+              <Group gap={6} wrap="nowrap">
+                {secondary}
+                <Tooltip label="⌘↵" openDelay={500}>
                   <Button
-                    variant="default"
-                    size="sm"
-                    aria-pressed={idea.watch}
-                    style={
-                      idea.watch
-                        ? {
-                            borderColor: 'var(--mantine-primary-color-filled)',
-                            color: 'var(--mantine-primary-color-filled)',
-                          }
-                        : {}
-                    }
+                    variant="filled"
+                    size="xs"
+                    className={classes['check']}
+                    disabled={!canStart}
+                    loading={start.isPending || startWatch.isPending}
                     onClick={() => {
-                      onIdea({ ...idea, watch: !idea.watch });
+                      // As the composer sends: the words leave the input and come back if the run is refused.
+                      onText('');
+                      submit(draft).catch(() => {
+                        onText(afterFailedSend(latest.current, draft).text);
+                      });
                     }}
                   >
-                    Watch weekly
+                    Check
                   </Button>
-                </Group>
-              )}
-              {secondary}
-              <Tooltip label="⌘↵" openDelay={500}>
-                <Button
-                  variant="filled"
-                  size="sm"
-                  disabled={!canStart}
-                  loading={start.isPending || startWatch.isPending}
-                  onClick={() => {
-                    // As the composer sends: the words leave the input and come back if the run is refused.
-                    onText('');
-                    submit(draft).catch(() => {
-                      onText(afterFailedSend(latest.current, draft).text);
-                    });
-                  }}
-                >
-                  Check
-                </Button>
-              </Tooltip>
+                </Tooltip>
+              </Group>
             </>
           }
           notes={
-            length > COUNT_FROM && !tooLong ? (
-              <Text size="xs" c="dimmed" aria-live="polite">
-                {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
-              </Text>
-            ) : null
+            <>
+              {length > COUNT_FROM && !tooLong ? (
+                <Text size="xs" c="dimmed" aria-live="polite">
+                  {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
+                </Text>
+              ) : null}
+              {narrow ? ideaControls : null}
+            </>
           }
         />
       </Box>

@@ -34,8 +34,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - The acceptance pass after the last gate is in `acceptance/AGENTS.md`.
 - A task has one failed card (`inbox/failed-card.ts`, fold key `failed:<taskId>`): `flagFailedRun`, which the runner and
   startup recovery call, folds a later run's failure into the open card. The card then speaks for that run: its body,
-  options and detail are the new run's, its only target is that run, the earlier runs go to `releasedWorkstreams` (so
-  Factory's human-touch figures still count them), and `detail.failedRuns` counts the runs for the title. `markDone` and
+  options and detail are the new run's, its only target is that run, the earlier runs go to `releasedWorkstreams`, and `detail.failedRuns` counts the runs for the title. `markDone` and
   a pass page's sign-off withdraw it (`withdrawFailedCard`).
 - A plan that would wait for approval passes through `planGate` (`plan-approval.ts`;
   `decisions/2026-11-27-a-core-plan-goes-ahead-after-its-review-when-its-brief-needs-nothing.md`): it cards when the rule

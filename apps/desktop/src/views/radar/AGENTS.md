@@ -7,7 +7,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Radar follows the rail's project picker; there is no project filter and no `?project=` on Home, a report or a
   topic. `/radar/topics/new?project=` only names the project a blank draft starts in (else the rail's);
   `?from=<runId>` is Track This, `?starter=<id>` a template and `?help=1` opens Help Me Draft docked. `?task=` opens `RadarTaskDrawer` over a report.
-- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check; from Home it takes Home's project picker, not the rail's) is where a topic
+- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the button beside Check; from Home it takes Home's project picker, not the rail's) is where a topic
   starts from a blank form: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From
   Scratch. An idea's Watch weekly in the Check box also starts one (`useStartWatch`: draft, save, first run).
   A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
@@ -16,7 +16,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   (`topic-idea.ts`: `ideaQuestion`, worded against the pin, not its number, so a weekly topic's question stays true:
   "What's changed in Mantine since the version ampsio pins (9.8.0 today), and does any of it matter?", the parenthesis dropped
   when the version is unknown; a template's `question` is in `STARTER_CARDS`), sets the project picker to the idea's project and runs nothing. While
-  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled, over the box's projects; the editor then offers Back to Check, which
+  the box holds an idea its bar (in a narrow box, a row under it) shows Customize… (the draft and editor above, prefilled, over the box's projects; the editor then offers Back to Check, which
   drops the draft and returns to Home with the box as it was, text, idea, Watch weekly and projects, kept in `idea-box.ts`
   and given back only through that Back) and a Watch weekly toggle button (`aria-pressed`; a switch's off track vanishes on the
   composer and a chip's check icon shifts the text, so on is the accent border and text colour at one width);
@@ -32,12 +32,14 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   for a topic. Search adds `GET /radar/search` hits.
 - Home (`radar-home.tsx`): a row with the project picker (`ProjectsField`, which starts on the rail's
   project; a row picks one project, its tick adds more) and the right-aligned "How Radar works" link, the only help, over the Check
-  box (`research-box.tsx`: the chat's `Composer` (model chip on the left, Ideas, a bordered button, and a filled (primary) Check on the right,
-  the same height; Enter and ⌘↵ send, no Attach); Ideas opens New Topic), then Reports; the box and the list share one gutter. The title row says what waits ("2 reports to read"), not "Radar"
+  box (`research-box.tsx`: the chat's `Composer` (model chip on the left; on the right a pair of `xs` buttons, Ideas bordered and Check filled, which keeps its fill, faded,
+  while it can't start; Enter and ⌘↵ send, no Attach); Ideas opens New Topic), then Reports; the box and the list share one gutter. The title row says what waits ("2 reports to read"), not "Radar"
   (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
-  one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`). Every state
-  marker is an `sm` Badge (New filled, Act light blue, Try blue outline, the rest light), right-aligned in a column of one fixed width with a
-  slot for New, so the badges line up from row to row.
+  one to read is bright, with a dot before its title until opened). At a row's right are its open findings as three numbers
+  (`finding-counts.tsx`), in columns named once above the list, To do, To try and To watch: no badge or icon per row, a zero
+  dimmed, To do in the primary color, and hovering lists the findings' titles, read then. A run with no report says its state there.
+  A topic's page draws the same rows (`ReportRows`). In a narrow list a title takes two lines and the line under it the whole width.
+  The Try verdict is "Worth trying" on a finding and "To try" over a count, never "Try 3", which reads as a third attempt.
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief
   sits in a raised Summary, with a plain line only when the account limited the run (`searchNote`); the run's facts
@@ -45,7 +47,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   the last tool call in the conversation's items, already read for Watch It Work. The skeleton cards stay still and dim.
   `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
   filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it as one raised list under section headers
-  (Act, Try, Watch: a dot in the verdict's colour, Try's a ring, the name, "· N" and a dim gloss; a group with no rows is skipped;
+  (Act, Worth trying, Watch: a dot in the verdict's colour, Worth trying's a ring, the name, "· N" and, for Act, a dim gloss; a group with no rows is skipped;
   rows carry no tag and Act titles are bright at weight 500). Filtered items fold into one footer button (`aria-expanded`,
   "Show N filtered" with the reasons counted); it opens them in place under a "Filtered · N" header and becomes "Hide filtered".
   `report-body.tsx` keeps that open state per report, collapsed until the footer is pressed. There are no filter chips.

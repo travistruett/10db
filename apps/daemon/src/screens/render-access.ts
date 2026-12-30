@@ -50,14 +50,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   // A selected question's last messages. A database read.
   { route: '/inbox/:id/context' },
   { route: '/projects/:projectId/proposals' },
-  // Factory draws it: cards per task and minutes work waited on a person, per day. Database reads only.
-  { route: '/projects/:projectId/human-touch' },
-  // Factory draws it: per Inbox card type, how many were raised, acted on, dismissed and withdrawn.
-  // Database reads only.
-  { route: '/projects/:projectId/card-types' },
-  // Factory draws it: the work per done task by rigor over a period. Database reads only.
-  { route: '/projects/:projectId/rigor-figures' },
-  { route: '/projects/:projectId/acceptance-figures' },
+  // Factory draws it: a period's figures beside the period before. Database reads only.
+  { route: '/projects/:projectId/metrics' },
   // Evals draws them: eval files at HEAD (git's object store) and result files from the project's checkout,
   // never a link out of it, kept in memory. Nothing is written or run.
   { route: '/projects/:projectId/evals' },

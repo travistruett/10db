@@ -1,5 +1,4 @@
 import {
-  AcceptanceFiguresQuery,
   AreaProposalInput,
   FolderInspectInput,
   FrictionLogDto,
@@ -7,7 +6,7 @@ import {
   OneWayPathsDto,
   ProjectInput,
   RepoPathInput,
-  RigorFiguresQuery,
+  MetricsQuery,
   ShapeJevSettingDto,
   SmallProposalLimitDto,
 } from '@10db/contracts';
@@ -104,27 +103,11 @@ export const PROJECTS_ACTIONS = {
     says: "List the files that more than one of a project's areas covers",
     who: Who.Agent,
   },
-  'GET /projects/:projectId/human-touch': {
-    name: 'projects.get-human-touch',
-    says: 'See how often work in a project needed a person over the last 14 days',
+  'GET /projects/:projectId/metrics': {
+    name: 'projects.get-metrics',
+    says: "See a project's finished tasks, send-backs, sessions per task and Inbox cards beside the period before",
     who: Who.Agent,
-  },
-  'GET /projects/:projectId/card-types': {
-    name: 'projects.get-card-types',
-    says: 'See what became of each type of Inbox card a project raised',
-    who: Who.Agent,
-  },
-  'GET /projects/:projectId/rigor-figures': {
-    name: 'projects.get-rigor-figures',
-    says: "See what a project's finished tasks took, by rigor",
-    who: Who.Agent,
-    query: RigorFiguresQuery,
-  },
-  'GET /projects/:projectId/acceptance-figures': {
-    name: 'projects.get-acceptance-figures',
-    says: 'See how acceptance checks turned out in a project',
-    who: Who.Agent,
-    query: AcceptanceFiguresQuery,
+    query: MetricsQuery,
   },
   'GET /projects/:projectId/auto-ceiling': {
     name: 'projects.get-daily-ceiling',

@@ -6,7 +6,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
 - `ShowAllFold` (`show-all-fold.tsx`) is every Show All: long text cut at `maxHeight`, folded only when it would
   hide about three lines or more, so text a little past the cut shows whole and Show All always reveals something.
 - `StatTile` (`stat-tile.tsx`) is one raised figure: a count (a dash when there is none to count), an optional note,
-  and a mark with its label. Factory's `GlanceTiles` are made of it.
+  and a mark with its label, a button when it is given `onOpen`. Factory's `GlanceTiles` and Metrics are made of it.
 - `WhereWorkRuns` (`where-work-runs.tsx`) is the one line that says, before tasks are made, where they will run
   (separate copies or Your Folder) and how they land (pull requests, commits on the base branch, or in Your Folder
   the branch you have out), from the project's `workspaceMode`, `delivery` and `baseBranch`. Accept Plan and New
@@ -148,8 +148,7 @@ jsdom has no layout, so a component that draws into the frame or measures itself
   `<Paper variant="raised">`, flush and clipped for a table drawn transparent inside it, `padded` for a chart.
   The variant itself is drawn by `paper.module.css` from `theme.ts`'s two elevation tokens.
 - `scroll-edges.tsx`: `ScrollPane` (a pane that scrolls its own content) and `EdgeShadows`, a faint inner shadow (4 px, the `edge` level's shade, `SCROLL_EDGE_SHADE`, which `form-modal.tsx`'s header and footer shadows share) on the top or bottom edge shown only while content is hidden past it (`useHiddenEdges`); A board column's list and a conversation fade their ends instead, with `ScrollArea`'s `scrollFade`: it masks the content, so it needs no surface colour.
-- `app-status-mark.tsx` draws a project's app mark from `GET /app-status` (refetched on `onboarding.changed`) in the project
-  switcher's row, its dropdown rows and, with the rail on icons, on the tile, only while the app is being set up: a
-  progress ring, named in a tooltip. A failed setup shows only on the Workbench's start page, so a builder who never
+- `app-status-mark.tsx` draws a project's app mark from `GET /app-status` (refetched on `onboarding.changed`) on the
+  UI Workbench link (`WorkbenchBadge`), only while the app is being set up: a progress ring, named in a tooltip. A failed setup shows only on the Workbench's start page, so a builder who never
   uses the Workbench is not told their app is broken; an app that works, or no app, shows nothing. The New Project modal keeps open after Create as the
   checklist (`views/onboarding/AGENTS.md`).

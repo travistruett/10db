@@ -240,8 +240,8 @@ export function chatWorld(
       backgroundTasks: (conversationId) => engine.backgroundTasks(conversationId),
       composeServices: () => Promise.resolve(null),
       readCommitted: () => null,
-      firstChange: (chatId, kind, call) => {
-        work.firstChange(chatId, kind, call);
+      firstChange: (chatId, call) => {
+        work.firstChange(chatId, call);
       },
     }),
   );

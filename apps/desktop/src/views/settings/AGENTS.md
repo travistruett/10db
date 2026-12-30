@@ -53,7 +53,8 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
   A control the daemon refuses a paired device is never drawn there: Get Certificate, Turn on Tailscale and the Cloudflare
   sign-in (`review-links-setup.tsx` says where to do it and takes an address and key; `useRouterSetup` isn't read).
 - `remote-access-section.tsx` draws `GET /sharing`: no steps means no Tailscale CLI (an `EmptyState` with Get
-  Tailscale and the guide, `remote-access-guide.tsx`); else the checklist, or once Ready the address. It polls every 10 s and follows `sharing.changed`.
+  Tailscale and the guide, `remote-access-guide.tsx`); else the checklist, or once Ready the address
+  with Tailscale and the two ports behind Connection and Ports. It polls every 10 s and follows `sharing.changed`.
 - `host-power-cards.tsx`, in every state, no Tailscale included: Open at Login (installed app only, and
   never in a remote window, whose login item is its own Mac's: `useOpenAtLoginOffered`), Stay Reachable, and After a Restart or a Power Cut (`GET /sharing/power`). Keep-Awake
   names Stay Reachable when `reachable`. `always-on-host-card.tsx`, above them, has seven rows read from other

@@ -31,13 +31,12 @@ export function couldChange(call: Pick<ChatCall, 'toolName' | 'input'>): boolean
 }
 
 /**
- * Whether a call is a first change: an edit, a command run outside the sandbox (it can write anywhere), or a
- * git tool that changes the checkout, by the agent or by one of its subagents. Everything else, a push, a
- * pull request and a merge included, is not.
+ * Whether a call is a first change: an edit, or a git tool that changes the checkout, by the agent or by one of its
+ * subagents. Everything else, a push, a pull request and a merge included, is not. Nor is a command run outside the
+ * sandbox: the builder is asked about that command alone, and a yes holds the checkout for it.
  */
 export function firstChangeOf(call: Pick<ChatCall, 'toolName' | 'input'>): 'edit' | 'git' | null {
   if (isEditTool(call.toolName)) return 'edit';
-  if (call.toolName === 'Bash' && runsOutsideSandbox(call.input)) return 'edit';
   if (call.toolName.startsWith(OWN_PREFIX) && GIT_TOOLS.has(call.toolName.slice(OWN_PREFIX.length)))
     return 'git';
   return null;

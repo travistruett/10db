@@ -1,6 +1,7 @@
 # A session's first change asks where the work happens
 
 - **Date:** 2026-11-17
+- **Amended by:** `decisions/2026-12-29-a-command-outside-the-sandbox-asks-only-about-itself.md`, a command outside the sandbox is no longer a first change
 - **Amends:** `decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md` (a chat
   holds the checkout only after it chose Here)
 
