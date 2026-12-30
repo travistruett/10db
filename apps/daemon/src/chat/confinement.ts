@@ -19,6 +19,7 @@ import {
   stringField,
   type FileAccessJudge,
 } from '../guard';
+import type { NotesFolderCheck } from '../projects';
 import type { PatchedFile, ShapeVerdict } from '../sessions';
 import { closedNotesPart, expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
@@ -121,10 +122,11 @@ export interface ChatPlace {
   /** The builder's checkout. */
   readonly checkout: string;
   /**
-   * The project's notes folder by its real path, the one place outside `root` this session's edits land; null
-   * when it has none. Fixed for the session, as its sandbox's grant is.
+   * The project's notes folder by its real path, the one place outside `root` this session's edits land, or why
+   * the one the project names can't be written; null when it names none. Fixed for the session, as its sandbox's
+   * grant is.
    */
-  readonly notes: string | null;
+  readonly notes: NotesFolderCheck | null;
   /** The first change was asked for: records the question and the refused call, and stops the turn. */
   firstChange(kind: FirstChangeKind, call: ChatCall): void;
 }
@@ -182,17 +184,21 @@ function editRefusal(path: string, judge: FileAccessJudge): string | null {
 }
 
 /** Where a session's edits may land, said when one is refused for lying elsewhere. */
-const whereItWrites = (folder: ChatPlace): string =>
-  folder.notes === null
-    ? `It writes in ${folder.root}. For notes kept elsewhere, the builder can name a notes folder in the project's Settings › General.`
-    : `It writes in ${folder.root} and in the project's notes folder, ${folder.notes}.`;
+function whereItWrites({ root, notes }: ChatPlace): string {
+  if (notes === null)
+    return `It writes in ${root}. For notes kept elsewhere, the builder can name a notes folder in the project's Settings › General.`;
+  return notes.why === undefined
+    ? `It writes in ${root} and in the project's notes folder, ${notes.folder}.`
+    : `It writes in ${root}. The notes folder named in the project's Settings › General can't be used: ${notes.why}`;
+}
 
 /** The path an edit names inside the project's notes folder, or null for any other call. */
 function notesPathOf(call: ChatCall, access: ShapeAccess, folder: ChatPlace): string | null {
-  if (folder.notes === null || !isEditTool(call.toolName)) return null;
+  const notes = folder.notes?.folder;
+  if (notes === undefined || !isEditTool(call.toolName)) return null;
   const path = editedPath(call, access);
   // Every reading must land inside: a link or a `..` out of the folder is judged as any other path.
-  return path !== null && isWithinOnEveryReading(folder.notes, path) ? path : null;
+  return path !== null && isWithinOnEveryReading(notes, path) ? path : null;
 }
 
 /** What a session reads when its patch would delete or move a note and no judge can read the call. */

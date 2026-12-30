@@ -12,8 +12,9 @@ the refusal names the folders it may write.
 - **Only the builder names it.** It is an app setting whose route takes the builder's word alone, not a key of
   `10db.json`.
 - **It is checked when saved and as each session starts** (`projects/notes-folder.ts`), and fixed for that
-  session. The folder must exist, and may not be or hold the home folder, lie in a `.git` folder, or overlap a
-  project's folder, 10db's own files or files a session may never read. One that no longer passes opens nothing.
+  session. The folder must exist, and may not be or hold the home folder, lie in a folder with one of the closed
+  names below, or overlap a project's folder, 10db's own files or files a session may never read. One that no
+  longer passes opens nothing, and a refusal says why it can't be used.
 - **An open session follows a change at its next message.** The check runs again before each message, and a
   session whose folder comes out different is closed and started again with the new one (`launchStale` in
   `chat/hooks.ts`), so a builder who names the folder after a refusal can go on in the same chat.

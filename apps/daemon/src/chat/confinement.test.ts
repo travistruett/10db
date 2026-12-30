@@ -264,7 +264,7 @@ describe('a session’s edits in the project’s notes folder', () => {
     ...placeOf(over),
     root: checkout,
     checkout,
-    notes,
+    notes: { folder: notes },
   });
   const inTurn = { place: 'here', holds: () => true, writable: true } as const;
 
@@ -346,6 +346,11 @@ describe('a session’s edits in the project’s notes folder', () => {
     const unset = judgeChatCall(outside, access, holding);
     expect('reason' in unset && unset.reason).toContain(checkout);
     expect('reason' in unset && unset.reason).toContain('Settings › General');
+    // The project names one that is gone: told to name one, the builder would find it already named.
+    const why = '~/gone doesn’t exist.';
+    const gone = judgeChatCall(outside, access, placeOf({ ...inTurn, notes: { why } }));
+    expect('reason' in gone && gone.reason).toContain(checkout);
+    expect('reason' in gone && gone.reason).toContain(why);
   });
 });
 

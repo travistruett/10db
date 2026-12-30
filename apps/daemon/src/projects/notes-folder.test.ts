@@ -23,6 +23,7 @@ it('takes a folder of its own and refuses one a session must not write', () => {
     join(checkout, 'docs'),
     join(home, 'notes', 'app'),
     join(home, 'notes', '.git', 'hooks'),
+    join(home, 'notes', '.claude', 'plans'),
     join(home, '.claude', 'skills'),
     join(home, 'data'),
   ])
@@ -39,6 +40,11 @@ it('takes a folder of its own and refuses one a session must not write', () => {
     ['a folder holding a checkout', join(home, 'work'), /a project's folder/],
     ['a link into a checkout', join(home, 'linked'), /a project's folder/],
     ['a git folder', join(home, 'notes', '.git', 'hooks'), /inside a \.git folder/],
+    [
+      'a folder’s Claude config',
+      join(home, 'notes', '.claude', 'plans'),
+      /inside a \.claude folder/,
+    ],
     ['the builder’s Claude config', join(home, '.claude', 'skills'), /may never read/],
     ['10db’s data', join(home, 'data'), /10db's data/],
   ];

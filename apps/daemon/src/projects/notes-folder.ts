@@ -2,8 +2,14 @@ import { statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { ProjectId } from '@10db/contracts';
 import { getNotesFolder, listNotesFolders, type DbReader } from '@10db/db';
-import { hasGitPart, realPathOf } from '../guard';
-import { expandHome, isEqualOrUnder, isSandboxPath, protectedReads } from '../sandbox';
+import { realPathOf } from '../guard';
+import {
+  closedNotesPart,
+  expandHome,
+  isEqualOrUnder,
+  isSandboxPath,
+  protectedReads,
+} from '../sandbox';
 
 // The folder a project names for its notes (Settings › General): the one place outside its checkout that a
 // session without Full access writes. It is checked when it is saved and again as each session starts, since
@@ -46,7 +52,6 @@ export function checkNotesFolder(named: string, places: NotesFolderPlaces): Note
   if (!isSandboxPath(real))
     return { why: `${named} can't be opened in a sandbox. Use a path without * ? [ ] { } or \\.` };
   const spelled = [resolve(path), real];
-  if (spelled.some(hasGitPart)) return { why: `${named} is inside a .git folder.` };
   if (readings(places.home).some((home) => spelled.some((p) => isEqualOrUnder(home, p))))
     return { why: `${named} is or holds your home folder. Name a folder inside it.` };
   const closed = [
@@ -62,9 +67,15 @@ export function checkNotesFolder(named: string, places: NotesFolderPlaces): Note
       spelled.some((p) => isEqualOrUnder(p, other) || isEqualOrUnder(other, p)),
     ),
   );
-  return overlap === undefined
+  if (overlap !== undefined)
+    return { why: `${named} is, holds or is inside ${overlap.what} (${overlap.at}).` };
+  // The edit rule refuses these names anywhere in a path, and a command could write what such a folder holds.
+  const inside = spelled.map(closedNotesPart).find((name) => name !== null);
+  return inside === undefined
     ? { folder: real }
-    : { why: `${named} is, holds or is inside ${overlap.what} (${overlap.at}).` };
+    : {
+        why: `${named} is inside a ${inside} folder, which a session may not write. Name a folder outside it.`,
+      };
 }
 
 /** What the folder the project names for its notes comes to now (`checkNotesFolder`); null when it names none. */

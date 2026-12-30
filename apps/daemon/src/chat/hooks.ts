@@ -971,7 +971,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             : null,
         root,
         checkout: launch.cwd,
-        notes,
+        notes: named,
         firstChange: (kind, call) => deps.firstChange?.(chat.id, kind, call),
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
