@@ -45,7 +45,7 @@ export function QaChecklist({ projectId, goalId }: QaChecklistProps) {
           tick.mutate({ id: item.id, done: event.currentTarget.checked });
         }}
       />
-      <Text size="xs" c="dimmed" pl={26} lineClamp={1}>
+      <Text size="xs" c="dimmed" pl={28} lineClamp={1}>
         <Anchor
           renderRoot={(props) => <Link {...props} to="." search={drawerSearch(item)} />}
           size="xs"
