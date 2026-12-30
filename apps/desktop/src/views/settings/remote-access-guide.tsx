@@ -1,5 +1,5 @@
-import { Box, Button, Group, Stack, Text } from '@mantine/core';
-import { IconCheck, IconDeviceDesktop, IconDeviceMobile } from '@tabler/icons-react';
+import { Box, Group, Stack, Text } from '@mantine/core';
+import { IconCheck, IconCopy, IconDeviceDesktop, IconDeviceMobile } from '@tabler/icons-react';
 import { PageGuide, STILL_SURFACE, type PageGuideHandle } from '../../shell/page-guide';
 import { SharingIcon } from '../../shell/sharing-indicator';
 
@@ -68,9 +68,7 @@ function AddressPicture() {
         <Text size="xs" ff="monospace" truncate style={{ flex: 1, minWidth: 0 }}>
           {ADDRESS}
         </Text>
-        <Button size="compact-xs" variant="default" tabIndex={-1}>
-          Copy
-        </Button>
+        <IconCopy size={14} stroke={1.5} color="var(--mantine-color-dimmed)" />
       </Group>
       <Group gap={6} wrap="nowrap">
         <SharingIcon size={14} stroke={1.8} color="var(--mantine-color-green-6)" />

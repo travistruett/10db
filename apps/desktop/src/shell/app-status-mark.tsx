@@ -21,12 +21,14 @@ function Ring({ projectId }: { readonly projectId: ProjectId }) {
       roundCaps
       sections={[{ value, color: 'blue' }]}
       rootColor="var(--mantine-color-default-border)"
+      // Inline, the svg sits on a text baseline, a pixel below the row's centre.
+      styles={{ svg: { display: 'block' } }}
     />
   );
 }
 
 /**
- * A project's app mark in the sidebar while its setup runs, with its words on hover. A failed setup shows on the
+ * A project's app mark on the sidebar's UI Workbench link while its setup runs, with its words on hover. A failed setup shows on the
  * Workbench's start page and nowhere else, so a builder who never uses the Workbench is not told their app is broken.
  */
 export function AppStatusMark({ projectId }: { readonly projectId: ProjectId }) {
