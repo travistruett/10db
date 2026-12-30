@@ -363,6 +363,8 @@ import type {
   DecisionEdit,
   DecisionItem,
   DecisionWrite,
+  DictationTidyDto,
+  DictationTidyInput,
   KnowledgeDryRunDto,
   KnowledgeListDto,
   KnowledgeListQuery,
@@ -1719,6 +1721,12 @@ export interface ApiServices extends PlanRecordServices {
     query: AppliesQuery,
     signal?: AbortSignal,
   ): Promise<AppliesDto>;
+  /** Dictated text spelled as the project spells it, and its account's tidied version when asked for. */
+  tidyDictation(
+    projectId: ProjectId,
+    input: DictationTidyInput,
+    signal?: AbortSignal,
+  ): Promise<DictationTidyDto>;
   /** What records could be tagged with, asked of the project's own account; writes nothing. */
   suggestTags(
     projectId: ProjectId,

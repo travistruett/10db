@@ -107,6 +107,7 @@ export * from './sandbox-env-names';
 export * from './mcp-tools';
 export * from './page-story';
 export * from './design-check';
+export * from './dictation';
 export * from './sign-in-setup';
 export * from './read-request';
 export * from './mockup-document';
