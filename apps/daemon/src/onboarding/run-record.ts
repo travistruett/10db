@@ -45,6 +45,8 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   tip: z.string().nullable().default(null),
   /** The last commit whose start took over a stack that stood before its copy: no repair proves it again unchanged. */
   tookOverAt: z.string().nullable().default(null),
+  /** The last proof of the base found that a copy would touch the builder's own stack or data, or left something behind. */
+  unsafe: z.boolean().default(false),
   /** Accepted from a stored record that has it, which a strict object would otherwise refuse whole; nothing reads it. */
   tookOver: z.boolean().optional(),
   /** The Board task Open as a Task made of this run; one a run. */
@@ -192,6 +194,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     tip: _tip,
     tookOverAt: _tookOverAt,
     tookOver: _tookOver,
+    unsafe: _unsafe,
     notNow: _notNow,
     openedTask: _openedTask,
     pending: _pending,

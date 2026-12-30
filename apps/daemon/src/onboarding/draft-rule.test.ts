@@ -152,6 +152,7 @@ describe('draftProjectFile', () => {
           problem: null,
           from: 'base',
           proposal: null,
+          provedAt: null,
         },
         makeTargets: ['up'],
         settings: {
@@ -173,6 +174,7 @@ describe('draftProjectFile', () => {
             problem: null,
             from: 'base',
             proposal: null,
+            provedAt: null,
           },
         }),
       ).fromFile,
@@ -189,6 +191,7 @@ describe('draftProjectFile', () => {
           problem: 'It is not valid JSON.',
           from: 'base',
           proposal: null,
+          provedAt: null,
         },
         settings: {
           appStartCommand: 'make dev',

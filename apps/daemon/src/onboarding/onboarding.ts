@@ -35,6 +35,7 @@ import {
   type OnboardingFailure,
   type OnboardingRunDto,
   type ProjectFileActions,
+  type ProjectFileSnapshot,
   type ProjectAppStatusDto,
   type ProjectId,
   type TaskId,
@@ -58,7 +59,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { githubRepoOf, PrState } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
-import { PROPOSAL_BRANCH, withDraftFile } from '../project-file';
+import { PROPOSAL_BRANCH, withDraftFile, type ProjectFileProof } from '../project-file';
 import {
   abandonDraftCommit,
   draftFileText,
@@ -160,6 +161,11 @@ export interface Onboarding extends OnboardingToolHost {
   keepJudgedHosts(projectId: ProjectId): OnboardingRunDto;
   /** The file the builder's commit proposes while the base has none; null when no commit is waiting on the base. */
   proposal(projectId: ProjectId): CommittedProposal | null;
+  /** What the run says of a file's commands: when it proved them, or that a copy of them is unsafe. */
+  fileProof(
+    projectId: ProjectId,
+    file: Pick<ProjectFileSnapshot, 'actions' | 'copy'>,
+  ): ProjectFileProof;
   /** The commit 10db landed in the folder for the builder's Commit; null when there is none. */
   landedCommit(projectId: ProjectId): string | null;
   /** Called by the 10db.json refresh: the base's file changed, or base moved over these paths. */
@@ -226,6 +232,10 @@ export const NO_PROOF_SENTENCE = 'The setup session ended without a proof';
 export const OUT_OF_TIME_SENTENCE = 'The setup session ran out of time';
 
 const shortSha = (sha: string): string => sha.slice(0, 10);
+
+/** The files the run changed beside `10db.json`. */
+const otherChanges = (record: OnboardingRecord): readonly string[] =>
+  record.branchChanges.filter((path) => path !== PROJECT_FILE_NAME);
 
 /** The run's commit when it is the file alone, landed in the folder and not pushed; else null. */
 function unpushedLanding(record: OnboardingRecord): OnboardingRecord['landed'] {
@@ -540,6 +550,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         wait: null,
         failure: { ...result.failure, repairBlocked: blocked },
         tookOverAt: result.tookOver ? current.sha : null,
+        unsafe: result.unsafe,
       });
       tellEnded(projectId, current);
       return;
@@ -613,7 +624,11 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   function startRepair(
     projectId: ProjectId,
     current: OnboardingRecord,
-    result: { readonly failure: OnboardingFailure; readonly tookOver: boolean },
+    result: {
+      readonly failure: OnboardingFailure;
+      readonly tookOver: boolean;
+      readonly unsafe: boolean;
+    },
   ): TaskId | null {
     if (deps.repair === undefined || current.sha === null) return null;
     let taskId: TaskId;
@@ -634,6 +649,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       wait: null,
       failure: result.failure,
       tookOverAt: result.tookOver ? current.sha : null,
+      unsafe: result.unsafe,
       repair: { taskId, wait: null },
       rows: fixingRows(current.rows, result.failure.step),
     });
@@ -1094,11 +1110,26 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     return { sha, text: await fileTextAt(project.repoPath, sha) };
   }
 
+  /** Whether the base has every file the run changed beside `10db.json`, as the run left it. */
+  async function holdsOtherChanges(
+    projectId: ProjectId,
+    record: OnboardingRecord,
+    base: string,
+  ): Promise<boolean> {
+    const others = otherChanges(record);
+    if (others.length === 0) return true;
+    if (record.tip === null) return false;
+    const { repoPath } = getProject(deps.state.db, projectId);
+    const differ = await deps.git.filesChangedBetween(repoPath, record.tip, base);
+    return !others.some((path) => differ.includes(path));
+  }
+
   /** What the base now says to the run: its file holds the draft (merged), or another file, or a path it reads moved. */
   async function readBase(
     projectId: ProjectId,
     paths: readonly string[],
     fileChanged: boolean,
+    pullRequestMerged = false,
   ): Promise<void> {
     const record = readRecord(deps.state.db, projectId);
     // A file the base changed under a session that works: it ends, its branch is kept, and Notice reads the
@@ -1120,7 +1151,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       IN_FLIGHT.includes(record.state)
     )
       return;
-    if (fileChanged) {
+    // A commit that changed other files too can merge and leave the file's own text as it was.
+    const mayHaveMerged = record.commit?.merged === false && otherChanges(record).length > 0;
+    if (fileChanged || mayHaveMerged) {
       const base = await baseFile(projectId);
       if (base.text === null) return;
       const parsed = parseProjectFile(base.text);
@@ -1130,7 +1163,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         Object.keys(record.draft).length > 0 &&
         isDeepStrictEqual(parsed.actions, record.draft)
       ) {
-        if (record.state === OnboardingState.Proved || waiting)
+        if (
+          (record.state === OnboardingState.Proved || waiting) &&
+          (pullRequestMerged || (await holdsOtherChanges(projectId, record, base.sha)))
+        )
           recordCommit(projectId, {
             kind: record.commit?.kind ?? OnboardingCommitKind.Folder,
             url: record.commit?.url ?? null,
@@ -1140,6 +1176,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           });
         return;
       }
+      if (!fileChanged) return;
       // Another file is the base's, and a base the run has not seen: it wins, the commit waiting on it is
       // dropped with the run, and the app is proved again in the background.
       if (record.baseSha !== base.sha && record.state !== OnboardingState.NoApp) {
@@ -1206,6 +1243,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         noApp: false,
         tip: null,
         tookOverAt: null,
+        unsafe: false,
         notNow: false,
         openedTask: null,
         pending: null,
@@ -1415,6 +1453,24 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         usable: onlyFile || record.commit.kind === OnboardingCommitKind.Folder,
       };
     },
+    fileProof(projectId, file) {
+      const record = readRecord(deps.state.db, projectId);
+      if (
+        record === null ||
+        !isDeepStrictEqual(file.actions, record.draft) ||
+        !isDeepStrictEqual(file.copy, record.profile)
+      )
+        return { kind: 'unknown' };
+      if (record.state === OnboardingState.Proved || record.state === OnboardingState.Committed) {
+        if (record.proof === null) return { kind: 'unknown' };
+        // A copy is cut from the base: a proof that needed more than the file says nothing good of it until it merges.
+        return record.commit?.merged === true || otherChanges(record).length === 0
+          ? { kind: 'proved', at: record.proof.at }
+          : { kind: 'unsafe' };
+      }
+      // A start that failed says the app is broken, not that a copy of it harms anything.
+      return { kind: record.unsafe ? 'unsafe' : 'unknown' };
+    },
     landedCommit(projectId) {
       const record = readRecord(deps.state.db, projectId);
       const commit = record?.commit ?? record?.landed?.commit;
@@ -1458,7 +1514,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (pr.state === PrState.Merged) {
         // The proposal stays laid over until the base read holds the file: the base is fetched, then read.
         await deps.git.fetch(project.repoPath, project.baseBranch, net);
-        await readBase(projectId, [], true);
+        await readBase(projectId, [], true, true);
         return;
       }
       // Closed unmerged: the proposal is dropped, the run goes back to proved, and the branch's tip is kept so the

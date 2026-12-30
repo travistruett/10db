@@ -83,6 +83,11 @@
     display: none;
   }
 
+  /* A ticked row paints each cell; apart on a card, those show as boxes over the row's own color. */
+  .frame tbody tr[data-selected] td {
+    background: none;
+  }
+
   .frame tbody td[data-lead] {
     order: 0;
     flex: 1 1 0;

@@ -147,6 +147,7 @@ export function passAppProject(db: DbReader, passId: PassId, project: ProjectDto
     problem: null,
     from: ProjectFileFrom.Base,
     proposal: null,
+    provedAt: null,
   };
   return {
     ...project,

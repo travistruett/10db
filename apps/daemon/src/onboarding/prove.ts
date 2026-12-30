@@ -59,6 +59,8 @@ export type Proved =
       readonly failure: OnboardingFailure;
       /** Set when the start took over a stack of the builder's, which no repair may try again as it was. */
       readonly tookOver: boolean;
+      /** Set when a copy of these commands would touch the builder's own stack or data, or left something behind. */
+      readonly unsafe: boolean;
       /** Set when the project's files can't fix it: the machine or 10db's own environment (no browser, no Docker). */
       readonly environment: boolean;
       /**
@@ -322,6 +324,7 @@ export function createProver(deps: ProverDeps): Prover {
       sentence: string,
       tail: string,
       tookOver = false,
+      unsafe = tookOver,
     ): Proved => ({
       ok: false,
       failure: failure(
@@ -330,6 +333,7 @@ export function createProver(deps: ProverDeps): Prover {
         tail,
       ),
       tookOver,
+      unsafe,
       environment: dockerRefused || deps.browserRefused?.() === true,
       refusalFailed: false,
     });
@@ -343,7 +347,7 @@ export function createProver(deps: ProverDeps): Prover {
       say(OnboardingStep.Copy, OnboardingRowState.Failed);
       for (const step of STEPS.slice(STEPS.indexOf(OnboardingStep.Setup)))
         say(step, OnboardingRowState.Skipped);
-      return failed(OnboardingStep.Copy, refusal, '');
+      return failed(OnboardingStep.Copy, refusal, '', false, true);
     }
 
     // No copy of an earlier try stands in for this one.
@@ -498,8 +502,8 @@ export function createProver(deps: ProverDeps): Prover {
     if (left.length > 0) {
       say(OnboardingStep.CleanUp, OnboardingRowState.Failed, leftoverSentence(left));
       return result?.ok === false
-        ? result
-        : failed(OnboardingStep.CleanUp, leftoverSentence(left), '');
+        ? { ...result, unsafe: true }
+        : failed(OnboardingStep.CleanUp, leftoverSentence(left), '', false, true);
     }
     say(OnboardingStep.CleanUp, OnboardingRowState.Passed, 'nothing left after teardown');
     if (result !== null && !result.ok) return result;

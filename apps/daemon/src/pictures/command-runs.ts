@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   AppCommandIntent,
   CommandRunDto,
+  CommandRunPlace,
   copySignInCommand,
   copyStartCommand,
   type ProjectCommandsDto,
@@ -81,9 +82,30 @@ export function createCommandRecorder(
   };
 }
 
+/** The setup's proof as a run of each command the proved file names; null for one it does not name. */
+function provedRun(
+  file: ProjectDto['repoFile'],
+  names: (file: NonNullable<ProjectDto['repoFile']>) => boolean,
+): CommandRunDto | null {
+  if (file == null || file.provedAt === null || !names(file)) return null;
+  return {
+    ok: true,
+    at: file.provedAt,
+    where: CommandRunPlace.Copy,
+    problem: null,
+    output: '',
+    step: null,
+    sha: null,
+  };
+}
+
+const laterOf = (a: CommandRunDto | null, b: CommandRunDto | null): CommandRunDto | null =>
+  a === null || (b !== null && Date.parse(b.at) > Date.parse(a.at)) ? b : a;
+
 /**
  * Each intent's last run of the command as it is saved now, or as a copy runs it (a copy profile builds its
- * own); null when that command has not run.
+ * own); null when that command has not run. The setup's proof of the project's 10db.json counts as a run of the
+ * commands it names.
  */
 export function lastCommandRuns(
   db: TendbDatabase,
@@ -114,11 +136,24 @@ export function lastCommandRuns(
     const { ok, at, where, problem, output, step, sha } = stored.data;
     return { ok, at, where, problem, output, step, sha };
   };
+  const file = project.repoFile;
   return {
-    setup: read(AppCommandIntent.Setup, project.repoFile?.actions.setup?.command ?? null),
-    start: read(AppCommandIntent.Start, project.appStartCommand, copyStartCommand(project)),
-    signIn: read(AppCommandIntent.SignIn, project.devLoginCommand, copySignInCommand(project)),
-    teardown: read(AppCommandIntent.Teardown, project.copyTeardownCommand),
+    setup: laterOf(
+      read(AppCommandIntent.Setup, file?.actions.setup?.command ?? null),
+      provedRun(file, (f) => f.actions.setup !== undefined),
+    ),
+    start: laterOf(
+      read(AppCommandIntent.Start, project.appStartCommand, copyStartCommand(project)),
+      provedRun(file, (f) => f.actions.app !== undefined || f.copy !== null),
+    ),
+    signIn: laterOf(
+      read(AppCommandIntent.SignIn, project.devLoginCommand, copySignInCommand(project)),
+      provedRun(file, (f) => f.actions.signIn !== undefined || f.copy?.signIn !== undefined),
+    ),
+    teardown: laterOf(
+      read(AppCommandIntent.Teardown, project.copyTeardownCommand),
+      provedRun(file, (f) => f.actions.teardown !== undefined || f.copy !== null),
+    ),
   };
 }
 

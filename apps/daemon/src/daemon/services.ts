@@ -43,6 +43,7 @@ import {
   SharedChoiceKind,
   ProjectLanding,
   type ProjectDto,
+  type ProjectFileSnapshot,
   type ProjectPatch,
   WorkstreamState,
   type SystemCheckDto,
@@ -725,7 +726,16 @@ export function createServices(deps: {
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
   const db = deps.state.db;
   const { projectApp } = deps;
-  const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
+  // What the sweep knows of the file, so one just committed counts as soon as Settings or a share asks.
+  const projectFiles = {
+    state: deps.state,
+    git: deps.git,
+    logger: deps.log,
+    proposal: (projectId: ProjectId) => deps.onboarding.proposal(projectId),
+    landed: (projectId: ProjectId) => deps.onboarding.landedCommit(projectId),
+    proof: (projectId: ProjectId, file: Pick<ProjectFileSnapshot, 'actions' | 'copy'>) =>
+      deps.onboarding.fileProof(projectId, file),
+  };
   const setupActionOf = (passId: PassId): string | null => deps.passApps.setupAction(passId);
   const effectiveWatchpointsOf = (projectId: ProjectId): ProjectWatchpointsDto => {
     getProject(db, projectId);

@@ -35,6 +35,10 @@ the file and records it on the project
   and clears the proposal. A reader that passes no `proposal` leaves a proposed snapshot as it is, so a pass
   opening between sweeps never drops it. While an unpushed folder landing is proved again, or after that proof
   failed, `onboarding.proposal` and `landedCommit` still answer with it.
+- **`provedAt`** is when a setup run last proved the file's commands (`onboarding.fileProof`). With it a file that names
+  `app` turns copies running the app on without a teardown, and `lastCommandRuns` counts it as a run
+  (`decisions/2026-12-30-a-proof-that-a-copy-cleans-up-lets-copies-run-the-app.md`). A reader that passes no `proof` keeps it while
+  the commands are the same. The onboarding's `ended` reads the file again, so a commit counts at once.
 - **`baseRead`** tells the onboarding run what the base did since the last read: its file changed (the first
   look after a start does not count), or it moved over these paths (`Git.filesChangedBetween`). The run
   marks its commit merged when the base's file holds the draft, and proves again in the background when

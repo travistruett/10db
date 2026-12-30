@@ -1,6 +1,9 @@
 import {
   ConflictError,
+  copyStartCommand,
+  OnboardingCommitKind,
   OnboardingState,
+  OnboardingStep,
   OnboardingWhy,
   parseProjectFile,
   type ProjectFileActions,
@@ -13,6 +16,7 @@ import { FakeCamera } from '../../test/fake-camera';
 import { createFolderHold } from '../folder-hold';
 import { GhError, PrState } from '../github';
 import { silentLogger } from '../log';
+import { lastCommandRuns } from '../pictures';
 import { refreshProjectFile } from '../project-file';
 import { makeDraftCommit } from './branch';
 import { commitOnboarding, FOREIGN_BRANCH_SENTENCE, type CommitDeps } from './commit';
@@ -69,6 +73,7 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     noApp: false,
     tip: made.tip,
     tookOverAt: null,
+    unsafe: false,
     notNow: false,
     openedTask: null,
     pending: null,
@@ -284,6 +289,91 @@ describe('Commit 10db.json through real git', () => {
       pending: null,
       closedSha: pushed,
     });
+    await onboarding.stop();
+  });
+
+  it('lets copies run a proved app that needs no clean-up, until a later proof finds one unsafe', async () => {
+    h = createDeliveryHarness({ delivery: 'pull_request' }, { trigger: false });
+    h.teammatePush('main', '10db.json', JSON.stringify({ actions: DRAFT }));
+    h.git$('fetch', 'origin');
+    const base = h.git$('rev-parse', 'refs/remotes/origin/main');
+    const onboarding = restarted();
+    const read = async () => {
+      await refreshProjectFile(
+        {
+          state: h.state,
+          git: h.git,
+          logger: silentLogger,
+          proof: (id, file) => onboarding.fileProof(id, file),
+        },
+        h.project.id,
+      );
+      return copyStartCommand(project());
+    };
+    expect(await read()).toBeNull();
+
+    const at = '2026-12-08T10:05:00.000Z';
+    const proof = {
+      at,
+      sha: base,
+      copyName: 'amber-fox',
+      route: '/',
+      elapsedMs: 9_000,
+      worked: {
+        app: '`make up`',
+        signIn: 'no sign-in needed',
+        copies: 'each copy has its own folder and port',
+        pages: '/ loaded',
+        cleanUp: 'nothing left after teardown',
+      },
+    };
+    const commit = {
+      kind: OnboardingCommitKind.PullRequest,
+      url: 'https://github.com/acme/widgets/pull/1',
+      sha: base,
+      at,
+      merged: true,
+    };
+    const { record } = await provedRun(base, { state: OnboardingState.Committed, commit, proof });
+    expect(await read()).toBe('make up');
+    expect(lastCommandRuns(h.state.db, project()).start).toMatchObject({ ok: true, at });
+
+    // The base moved, so it is proved again: the last proof stands while that runs, and while the app is only broken.
+    const again = (patch: Partial<OnboardingRecord>) => {
+      h.state.write((ctx) => {
+        writeRecord(ctx, { ...record, ...patch });
+      });
+      return read();
+    };
+    expect(await again({ state: OnboardingState.Proving, proof: null, draft: {} })).toBe('make up');
+    const failure = { sentence: 'It failed', tail: '', repairBlocked: null, blockedHosts: [] };
+    const failed = (unsafe: boolean) =>
+      again({
+        state: OnboardingState.Failed,
+        proof: null,
+        unsafe,
+        failure: { ...failure, step: OnboardingStep.Start, headline: null, decide: null },
+      });
+    expect(await failed(false)).toBe('make up');
+    expect(await failed(true)).toBeNull();
+
+    // A repair that changed another file proves the app only with that file, which the base has once it merges.
+    const repaired = { branchChanges: ['10db.json', 'Makefile'] };
+    expect(await again({ ...repaired, state: OnboardingState.Proved, commit: null })).toBeNull();
+    expect(await again({ ...repaired, commit: { ...commit, merged: false } })).toBeNull();
+    // The base's 10db.json was the draft all along, so a restart does not read it as the merge.
+    const tip = h.teammatePush('10db/work-out-app', 'Makefile', 'up:\n\t@true\n');
+    h.git$('fetch', 'origin');
+    await again({ ...repaired, tip, commit: { ...commit, merged: false } });
+    await onboarding.recover();
+    expect(runOf().commit?.merged).toBe(false);
+    // It merges: only the Makefile moves on the base, and the proof counts.
+    h.teammatePush('main', 'Makefile', 'up:\n\t@true\n');
+    h.git$('fetch', 'origin');
+    onboarding.baseRead(h.project.id, { fileChanged: false, paths: ['Makefile'] });
+    await expect.poll(() => runOf().commit?.merged, { timeout: 20_000 }).toBe(true);
+    expect(await read()).toBe('make up');
+    expect(await again({ ...repaired, commit })).toBe('make up');
     await onboarding.stop();
   });
 

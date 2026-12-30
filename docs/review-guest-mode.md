@@ -13,8 +13,9 @@ They can go through every page, save things, press **Select on Page**, click an 
 - **The code** is the page's work as Sign Off would land it, cut as a commit when you press Make Link. Later
   edits need another link.
 - **The app** is started by the same command that starts any copy of the project (Settings › App Preview › App
-  Commands, or `10db.json`), then signed in with its sign-in command. A project whose copies can't start their
-  own app can't be shared, and Share says so with a link to App Preview.
+  Commands, or `10db.json`), then signed in with its sign-in command. Once
+  **Set Up the App** has worked and its `10db.json` is committed, a project can be shared. Until then Share names the one
+  step that is missing and links to it.
 - **The data** is whatever that command gives a copy. If it points a copy at your own dev database, so does a share:
   give copies data of their own first (Copies Run Their Own App, in the same card).
 - **Other hosts** are out of the running app's reach. Installing packages and setting up may still use the

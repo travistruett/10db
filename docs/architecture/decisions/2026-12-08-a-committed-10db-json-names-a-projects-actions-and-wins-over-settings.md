@@ -2,6 +2,8 @@
 
 - **Date:** 2026-12-08
 - **Amends:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`
+- **Amended by:** `decisions/2026-12-30-a-proof-that-a-copy-cleans-up-lets-copies-run-the-app.md`, for when a file that names
+  `app` turns Copies Run Their Own App on
 
 ## Decision
 

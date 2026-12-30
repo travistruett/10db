@@ -83,6 +83,7 @@ describe('copiesOnTheirWay', () => {
           noApp: false,
           tip: null,
           tookOverAt: null,
+          unsafe: false,
           openedTask: null,
           notNow: false,
           pending: null,

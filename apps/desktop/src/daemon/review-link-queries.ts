@@ -36,6 +36,8 @@ export const reviewLinkKeys = {
   /** Where a query with no link to read sits; it is never enabled. */
   none: ['review-links-none'] as const,
   one: (id: ReviewLinkId) => ['review-links', 'snapshots', 'one', id] as const,
+  /** What Share would refuse, for every page. */
+  shares: ['review-links', 'share'] as const,
   share: (taskId: TaskId) => ['review-links', 'share', taskId] as const,
   url: (id: ReviewLinkId) => ['review-links', 'url', id] as const,
   notes: (id: ReviewLinkId) => ['review-links', 'notes', id] as const,
