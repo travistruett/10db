@@ -1,5 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import {
   findingBody,
   parseFindings,
@@ -11,7 +9,6 @@ import {
   type AreaDef,
   type Finding,
   type PassId,
-  type ProjectDto,
   type TaskDto,
   type TaskId,
   type WorkstreamStep,
@@ -32,7 +29,6 @@ import {
 } from '@10db/db';
 import { passReviewPrompt } from '../briefing';
 import { classifyPath } from '../guard';
-import type { AgentAdapter } from '../sessions';
 import { planTaskWith, readStepPlanInputs } from '../team';
 import type { DeliveryContext } from './context';
 import {
@@ -43,41 +39,17 @@ import {
   type DiffSince,
   type ReviewLeft,
 } from './review-left';
+import { askReview, REVIEW_DIFF_BYTES, type ReviewDeps } from './review-question';
 
 // Workbench spec §8.3, D21: a pass runs no review step per turn. When its pull request is opened, one
 // review step reads the pull request's diff once, beside the gate, and each finding is
 // offered to the page whose file it names (D19: offered, never sent).
-
-/** How long the one review may take: a pull request's diff is longer than a one-line question. */
-export const PASS_REVIEW_TIMEOUT_MS = 10 * 60_000;
-
-/** How much of the diff the review reads; a longer one is cut and the review says so. */
-const PASS_REVIEW_DIFF_BYTES = 400_000;
 
 /** How the ids of the header's review findings start. */
 const FINDING_NOTICE = 'finding:';
 
 /** The header notice that says the last review read only part of its diff. */
 export const REVIEW_CUT_NOTICE = 'review-cut';
-
-/** One question to the model, as the adapter takes it. */
-type CompletionAsk = Parameters<AgentAdapter['complete']>[0];
-
-/** What the review needs that delivery does not own: the model, and where it asks. */
-export interface PassReviewDeps {
-  readonly adapter: Pick<AgentAdapter, 'complete'>;
-  /** The launch of `model` on the project's account and harness: what the question runs as (the launcher's `session`). */
-  launch(
-    project: ProjectDto,
-    model: string,
-  ): {
-    readonly model: string;
-    readonly env: Readonly<Record<string, string>>;
-    readonly expect: CompletionAsk['account'];
-  };
-  /** Where each question gets an empty folder of its own to start in. */
-  readonly scratchRoot: string;
-}
 
 /** A page of the pass and the page areas it holds, as a finding's owner is matched against. */
 export interface ReviewPage {
@@ -152,7 +124,7 @@ function noticeLine(finding: Finding): string {
 /** The `review-cut` notice's words for what is left unread. */
 function cutText(sha: string, left: ReviewLeft): string {
   const said = [
-    `The diff to ${sha.slice(0, 7)} was longer than the review reads (${String(PASS_REVIEW_DIFF_BYTES / 1000)} kB).`,
+    `The diff to ${sha.slice(0, 7)} was longer than the review reads (${String(REVIEW_DIFF_BYTES / 1000)} kB).`,
   ];
   const n = left.files.length;
   if (n > 0)
@@ -177,7 +149,7 @@ function cutText(sha: string, left: ReviewLeft): string {
  * asks again.
  */
 export async function reviewPassTip(
-  deps: Pick<DeliveryContext, 'state' | 'git' | 'logger' | 'clock'> & PassReviewDeps,
+  deps: Pick<DeliveryContext, 'state' | 'git' | 'logger' | 'clock'> & ReviewDeps,
   input: {
     readonly passId: PassId;
     readonly sha: string;
@@ -206,8 +178,8 @@ export async function reviewPassTip(
   const fresh =
     last === input.sha
       ? null
-      : await deps.git.diffSince(repo, from, input.sha, PASS_REVIEW_DIFF_BYTES, { except: unread });
-  const room = PASS_REVIEW_DIFF_BYTES - Buffer.byteLength(fresh?.diff ?? '');
+      : await deps.git.diffSince(repo, from, input.sha, REVIEW_DIFF_BYTES, { except: unread });
+  const room = REVIEW_DIFF_BYTES - Buffer.byteLength(fresh?.diff ?? '');
   const rest =
     left === null || unread.length === 0 || room <= 0
       ? null
@@ -228,7 +200,7 @@ export async function reviewPassTip(
     files.length === 0 && partial.size === 0
       ? null
       : { from: left?.from ?? from, files, partial: [...partial].sort() };
-  const answer = await ask(deps, project, step, {
+  const answer = await askReview(deps, project, step, {
     prompt: passReviewPrompt({
       passName: pass.name,
       pages: tasks.map((t) => t.title),
@@ -307,28 +279,4 @@ export async function reviewPassTip(
     'pass pull request reviewed',
   );
   return targets.length === 0 ? 'reviewed' : 'found';
-}
-
-async function ask(
-  deps: Pick<DeliveryContext, 'state'> & PassReviewDeps,
-  project: ProjectDto,
-  step: WorkstreamStep,
-  question: { readonly prompt: string; readonly signal: AbortSignal },
-): Promise<string> {
-  const launch = deps.launch(project, step.model);
-  const cwd = await mkdtemp(join(deps.scratchRoot, 'pass-review-'));
-  try {
-    return await deps.adapter.complete({
-      cwd,
-      prompt: question.prompt,
-      model: launch.model,
-      env: launch.env,
-      account: launch.expect,
-      effort: step.effort,
-      timeoutMs: PASS_REVIEW_TIMEOUT_MS,
-      signal: question.signal,
-    });
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
 }

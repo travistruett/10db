@@ -16,6 +16,7 @@ import {
   isParkChoice,
   PARK_TASK_OPTION,
   blockingFindings,
+  classesBeingFixed,
   findingsRefusal,
   FollowUpHarm,
   KnowledgeKindFilter,
@@ -2533,12 +2534,14 @@ export function createToolHandlers(
           findings: input.findings,
           round: reviewRound(step),
           earlierBlockers: newestRejection ? blockingFindings(newestRejection).length : 0,
+          fixingClasses: classesBeingFixed(step.earlier),
         });
         if (refusal !== null) throw new InvalidError(refusal);
         const findings = [
           ...input.findings,
           ...input.followUps.map((followUp) => ({
             blocking: false,
+            class: null,
             location: null,
             text: `${followUp.title}: ${followUp.description}`.slice(0, 600),
             earlier: null,

@@ -3,6 +3,7 @@ import { BuilderCall, MAX_BUILDER_CALLS } from './card-decider';
 import { ModelSetting } from './catalogue';
 import { WatchpointNotes } from './watchpoint-hit';
 import { ModelProfileId, PersonaId, SessionId, TaskId } from './ids';
+import { HyphenatedKey } from './keys';
 import { Rigor } from './rigor';
 import { Effort, StepRole, StepStatus, ToolAccess, Verdict } from './states';
 
@@ -25,10 +26,16 @@ export type NewRisk = (typeof NewRisk)[keyof typeof NewRisk];
 /**
  * One finding of a review, sorted by the reviewer into blocking or not. From round 2 a blocker says why it
  * is in scope: it re-raises an earlier blocker (`earlier`, that blocker's number), the fix's own changes
- * caused it (`fromFix`), or it is a new security or data-loss problem (`newRisk`).
+ * caused it (`fromFix`), it is a new security or data-loss problem (`newRisk`), or it is an instance the
+ * reviewer missed of a `class` already being fixed.
  */
 export const StepFinding = z.object({
   blocking: z.boolean(),
+  /**
+   * The defect's class, a short name every instance of it shares; one finding is one instance. A result stored
+   * without classes has none, not even a null.
+   */
+  class: HyphenatedKey.nullable().default(null),
   location: z.string().max(300).nullable().default(null),
   text: z.string().min(1).max(600),
   earlier: z.int().min(1).nullable().default(null),
@@ -166,6 +173,11 @@ export const WorkstreamStep = z.object({
   earlier: z.array(StepResult).default([]),
   /** Times this step's rejection sent the work back since the attempts last started over; a retry sets it to 0. */
   sentBack: z.int().min(0).default(0),
+  /**
+   * Times a rejection of this step joined a fix it had already asked for (`joinsFix`), which `sentBack` leaves
+   * out; a retry clears it. Absent until one has.
+   */
+  joinedFixes: z.int().min(0).optional(),
   /**
    * The review rounds the task's rigor allowed when this reviewing step was last written, for the card's
    * "sent back N of R". The limit itself is read live at each rejection. Absent on a step stored without it.

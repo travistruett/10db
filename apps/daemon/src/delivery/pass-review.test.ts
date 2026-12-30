@@ -20,7 +20,8 @@ import { tempDir, writeIn } from '../../test/fixtures';
 import type { AgentAdapter } from '../sessions';
 import { resolveStepPlan } from '../team';
 import type { PutBackKeptWork } from './index';
-import { findingTargets, passHasReview, reviewPassTip, type PassReviewDeps } from './pass-review';
+import { findingTargets, passHasReview, reviewPassTip } from './pass-review';
+import type { ReviewDeps } from './review-question';
 import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §8.3, D19, D21: the one review of a pass's pull request reads its diff once, and
@@ -96,7 +97,7 @@ interface Asked {
 }
 
 function setup(answer: string): {
-  deps: PassReviewDeps & Pick<DeliveryHarness['ctx'], 'state' | 'git' | 'logger' | 'clock'>;
+  deps: ReviewDeps & Pick<DeliveryHarness['ctx'], 'state' | 'git' | 'logger' | 'clock'>;
   asked: Asked[];
 } {
   h = createDeliveryHarness({ areas: AREAS } satisfies Partial<ProjectInput>);

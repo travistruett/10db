@@ -1,6 +1,8 @@
 # A review finding is blocking or not, and a later round's blockers name their cause
 
 - **Date:** 2026-12-05
+- **Amended by:** `decisions/2026-12-29-one-fix-per-class-and-one-security-pass-per-batch.md`, what puts a later
+  round's blocker in scope, and which rejections use a round
 - **Amends:** `decisions/2026-10-30-later-review-rounds-check-only-earlier-findings.md` (its round briefs and
   the scope of a later round)
 - **Supersedes:** the follow-up filing of `decisions/2026-10-30-later-review-rounds-check-only-earlier-findings.md`,

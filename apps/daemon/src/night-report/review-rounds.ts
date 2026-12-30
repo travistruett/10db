@@ -1,5 +1,8 @@
 import {
   blockingFindings,
+  classesBeingFixed,
+  isMissedInstance,
+  joinsFix,
   nonBlockingFindings,
   REVIEW_ROLES,
   reviewRound,
@@ -9,7 +12,6 @@ import {
   type NightReportReviewRound,
   type NightReportReviewRounds,
   type Rigor,
-  type StepFinding,
   type StepResult,
   type TaskId,
 } from '@10db/contracts';
@@ -39,6 +41,8 @@ const ENOUGH_PAST_THE_LIMIT = 5;
 interface Round {
   readonly number: number;
   readonly result: StepResult;
+  /** The classes the verdicts before this one sent back. */
+  readonly fixing: ReadonlySet<string>;
 }
 
 /** One task's verdicts from one reviewing role, across its runs, oldest first. */
@@ -78,20 +82,23 @@ function reviewedBy(runs: readonly ReviewedRun[]): Reviewed[] {
       rounds: ordered.map((result, i) => ({
         number: reviewRound({ earlier: ordered.slice(0, i) }),
         result,
+        fixing: classesBeingFixed(ordered.slice(0, i)),
       })),
     };
   });
 }
 
 /** Blockers by what the reviewer said of each; one it said nothing of is unclassified. */
-function origins(findings: readonly StepFinding[]) {
-  const counts = { repeat: 0, fromFix: 0, newRisk: 0, unclassified: 0 };
-  for (const finding of findings) {
-    if (finding.earlier !== null) counts.repeat += 1;
-    else if (finding.fromFix) counts.fromFix += 1;
-    else if (finding.newRisk !== null) counts.newRisk += 1;
-    else counts.unclassified += 1;
-  }
+function origins(rounds: readonly Round[]) {
+  const counts = { repeat: 0, fromFix: 0, newRisk: 0, missed: 0, unclassified: 0 };
+  for (const { result, fixing } of rounds)
+    for (const finding of blockingFindings(result)) {
+      if (finding.earlier !== null) counts.repeat += 1;
+      else if (finding.fromFix) counts.fromFix += 1;
+      else if (finding.newRisk !== null) counts.newRisk += 1;
+      else if (isMissedInstance(finding, fixing)) counts.missed += 1;
+      else counts.unclassified += 1;
+    }
   return counts;
 }
 
@@ -101,11 +108,11 @@ function roundRows(units: readonly Reviewed[]): NightReportReviewRound[] {
       const of = units.filter((unit) => unit.role === role && unit.rigor === rigor);
       return Array.from({ length: LAST_ROUND_ROW }, (_, i) => i + 1).flatMap((round) => {
         const inRow = (r: Round): boolean => Math.min(r.number, LAST_ROUND_ROW) === round;
-        const results = of.flatMap((unit) => unit.rounds.filter(inRow).map((r) => r.result));
+        const rounds = of.flatMap((unit) => unit.rounds.filter(inRow));
+        const results = rounds.map((r) => r.result);
         if (results.length === 0) return [];
         const last = of.flatMap((unit) => unit.rounds.slice(-1).filter(inRow));
         const rejected = (r: StepResult): boolean => r.verdict === Verdict.Reject;
-        const blockers = results.flatMap(blockingFindings);
         return [
           {
             role,
@@ -113,11 +120,11 @@ function roundRows(units: readonly Reviewed[]): NightReportReviewRound[] {
             round,
             verdicts: results.length,
             rejections: results.filter(rejected).length,
-            blocking: blockers.length,
+            blocking: results.flatMap(blockingFindings).length,
             nonBlocking: results.flatMap(nonBlockingFindings).length,
             stopped: last.length,
             endedRejected: last.filter((r) => rejected(r.result)).length,
-            ...origins(round === 1 ? [] : blockers),
+            ...origins(round === 1 ? [] : rounds),
           },
         ];
       });
@@ -128,8 +135,8 @@ function roundRows(units: readonly Reviewed[]): NightReportReviewRound[] {
 /**
  * A rigor gets one more default round only where its reviews past the shipped limit (a retry, 10db's own or the
  * builder's, gave the extra round) mostly then approved, and the rejection at the limit was mostly about
- * earlier findings or breakage from the fix. Measured at the shipped default, so a raise does not move its own
- * bar.
+ * earlier findings, their classes' missed instances or breakage from the fix. Measured at the shipped default,
+ * so a raise does not move its own bar.
  */
 export function sizeReviewRounds(runs: readonly ReviewedRun[]): SizedRounds {
   const units = reviewedBy(runs).filter((unit) => WORK_ROLES.includes(unit.role));
@@ -140,21 +147,27 @@ export function sizeReviewRounds(runs: readonly ReviewedRun[]): SizedRounds {
     const past = units
       .filter((unit) => unit.rigor === rigor)
       .flatMap((unit) =>
-        unit.rounds.flatMap(({ number, result }, i) => {
+        unit.rounds.flatMap((round, i) => {
+          const { number, result } = round;
           const next = unit.rounds[i + 1]?.result;
-          return number === limit + 1 && result.verdict === Verdict.Reject && next
-            ? [{ rejected: result, next }]
+          // A rejection that joined a fix used no round, so it is not the one that hit the limit.
+          const joined = joinsFix(
+            result,
+            unit.rounds.slice(0, i).map((r) => r.result),
+          );
+          return number === limit + 1 && result.verdict === Verdict.Reject && !joined && next
+            ? [{ rejected: round, next }]
             : [];
         }),
       );
     const approved = past.filter((c) => c.next.verdict === Verdict.Approve).length;
-    const blockers = past.flatMap((c) => blockingFindings(c.rejected));
-    const { repeat, fromFix } = origins(blockers);
+    const blockers = past.flatMap((c) => blockingFindings(c.rejected.result));
+    const { repeat, fromFix, missed } = origins(past.map((c) => c.rejected));
     if (
       limit < MOST_REVIEW_ROUNDS &&
       past.length >= ENOUGH_PAST_THE_LIMIT &&
       approved * 2 > past.length &&
-      (repeat + fromFix) * 2 > blockers.length
+      (repeat + fromFix + missed) * 2 > blockers.length
     )
       sized[rigor] = limit + 1;
   }

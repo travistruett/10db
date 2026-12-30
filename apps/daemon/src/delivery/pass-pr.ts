@@ -34,14 +34,10 @@ import { createPassChecks } from './pass-checks';
 import { projectAtCheckout } from './checkout';
 import { passCheckout } from './pass-copy';
 import type { PassSlackPost } from './slack-picture-post';
-import {
-  passHasReview,
-  REVIEW_CUT_NOTICE,
-  reviewPassTip,
-  type PassReviewDeps,
-} from './pass-review';
+import { passHasReview, REVIEW_CUT_NOTICE, reviewPassTip } from './pass-review';
 import { PASS_PR_CLOSED_NOTICE } from './pass-watch';
 import { reviewHasUnread } from './review-left';
+import type { ReviewDeps } from './review-question';
 import { readPrTemplate } from './pr-template';
 import {
   imagePath,
@@ -97,7 +93,7 @@ export interface PassPullRequestDeps extends ScratchGateDeps, DeliveryContext {
   /** True while a waiting update drains the factory: no gate starts. */
   readonly holdShips?: () => boolean;
   /** The one review's model; null runs no review. */
-  readonly review: PassReviewDeps | null;
+  readonly review: ReviewDeps | null;
   /** Posts the pass's pictures to Slack; absent or null with Slack off. */
   readonly slack?: PassSlackPost | null;
 }

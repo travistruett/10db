@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-06
 - **Amended by:** `decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md`, for where the verdicts past the limit come from
+- **Amended by:** `decisions/2026-12-29-one-fix-per-class-and-one-security-pass-per-batch.md`, for missed instances of a class being fixed
 - **Amends:** `decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md`: a rigor's default review rounds
   can now be raised from 10db's own runs
 
