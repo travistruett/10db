@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Menu, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu } from '@mantine/core';
 import { IconDots, IconX } from '@tabler/icons-react';
 
 /**
@@ -30,11 +30,9 @@ export function FailureActions({
       {canClose ? (
         <Menu position="bottom-end" withinPortal>
           <Menu.Target>
-            <Tooltip label="More actions">
-              <ActionIcon variant="subtle" color="gray" aria-label="More actions" loading={closing}>
-                <IconDots size={16} stroke={1.5} />
-              </ActionIcon>
-            </Tooltip>
+            <ActionIcon variant="subtle" color="gray" aria-label="More actions" loading={closing}>
+              <IconDots size={16} stroke={1.5} />
+            </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Item
