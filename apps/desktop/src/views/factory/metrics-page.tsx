@@ -164,8 +164,8 @@ function WorthALookPanel({
       )}
       {cardTypes.length === 0 ? null : (
         <Stack gap={8}>
-          <ListTitle>Cards that keep closing without you</ListTitle>
-          <CardTypeRows label="Cards that keep closing without you" cardTypes={cardTypes} />
+          <ListTitle>Cards that keep closing unanswered</ListTitle>
+          <CardTypeRows label="Cards that keep closing unanswered" cardTypes={cardTypes} />
         </Stack>
       )}
     </Stack>
@@ -190,7 +190,7 @@ function FigureList({
     return (
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          {`${within}, by type of card. The ones you didn't answer were closed by 10db, answered by someone else, or are still open.`}
+          {`${within}, by type of card. The ones you didn't answer were dismissed, closed by 10db, answered by someone else, or are still open.`}
         </Text>
         {metrics.cardTypes.length === 0 ? null : (
           <CardTypeRows label={label} cardTypes={metrics.cardTypes} />
@@ -214,14 +214,21 @@ function FigureList({
       tasks: metrics.tasks.sessions,
       fact: TaskFact.Sessions,
       about: 'the most sessions first',
-      of: metrics.now.finished,
+      // The list leaves out a task that ran no session, so the finished count is not its whole.
+      of: null,
     },
   }[figure];
-  const cut = tasks.length === METRICS_LIST_LIMIT && of > tasks.length;
+  const shown = String(tasks.length);
+  const cut =
+    tasks.length < METRICS_LIST_LIMIT || of === tasks.length
+      ? ''
+      : of === null
+        ? ` (the top ${shown})`
+        : ` (the first ${shown} of ${String(of)})`;
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
-        {`${within}, ${about}${cut ? ` (the first ${String(tasks.length)} of ${String(of)})` : ''}.`}
+        {`${within}, ${about}${cut}.`}
       </Text>
       {tasks.length === 0 ? null : (
         <TaskRows label={label} tasks={tasks} fact={fact} now={now} onOpen={onOpenTask} />
@@ -268,7 +275,7 @@ export function MetricsPage({
             }}
           />
           <Text size="xs" c="dimmed">
-            {`vs the ${String(days)} days before`}
+            {`vs the ${String(metrics?.days ?? days)} days before`}
           </Text>
         </Group>
         {read.isError ? (
