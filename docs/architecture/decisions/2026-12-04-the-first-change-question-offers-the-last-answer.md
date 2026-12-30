@@ -1,6 +1,7 @@
 # The first-change question offers the builder's last answer in that project
 
 - **Date:** 2026-12-04
+- **Amended by:** `decisions/2026-12-29-a-command-outside-the-sandbox-asks-only-about-itself.md`, the exception for a command outside the sandbox
 - **Amends:** `2026-11-17-a-sessions-first-change-asks-where-the-work-happens.md`
 
 ## Decision

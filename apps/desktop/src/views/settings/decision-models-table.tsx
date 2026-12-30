@@ -182,6 +182,7 @@ export function DecisionModelsTable({
         horizontalSpacing="md"
         highlightOnHover
         {...pagerProps({ ...paging, page, total: sorted.length }, TABLE_PAGE_SIZES)}
+        customRowAttributes={() => ({ 'data-keeps-drawer': '' })}
         onRowClick={({ record }) => {
           onOpen(record);
         }}

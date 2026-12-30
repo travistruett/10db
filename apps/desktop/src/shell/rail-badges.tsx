@@ -1,9 +1,11 @@
 import type { ProjectId } from '@10db/contracts';
+import { Group } from '@mantine/core';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useOpenInboxCount } from '../views/inbox/inbox-count';
 import { useSessionsNeedingYou } from '../views/sessions/needing-you-count';
 import { nextNeeding } from '../views/sessions/session-keys';
 import { useWorkbenchWaitingCount } from '../views/workbench/workbench-count';
+import { AppStatusMark } from './app-status-mark';
 import { CountBadge, CountTone } from './count-badge';
 import { useRailMode } from './rail-mode';
 
@@ -77,12 +79,13 @@ export function SessionsBadge() {
   );
 }
 
-/** The pages of the project's pass that wait on the builder; nothing when none does. */
+/** A ring while the project's app is being set up, and the pages of its pass that wait on the builder; nothing when neither. */
 export function WorkbenchBadge({ projectId }: { readonly projectId: ProjectId }) {
   const count = useWorkbenchWaitingCount(projectId);
   const compact = !useRailMode().labels;
-  if (count === 0) return null;
-  return (
+  const ring = <AppStatusMark projectId={projectId} />;
+  if (count === 0) return ring;
+  const waiting = (
     <CountBadge
       count={count}
       tone={CountTone.Attention}
@@ -90,5 +93,13 @@ export function WorkbenchBadge({ projectId }: { readonly projectId: ProjectId })
       compact={compact}
       phrase={`${String(count)} page${count === 1 ? '' : 's'} waiting`}
     />
+  );
+  // An icon's corner has room for one, and what waits on the builder wins.
+  if (compact) return waiting;
+  return (
+    <Group gap={6} wrap="nowrap">
+      {ring}
+      {waiting}
+    </Group>
   );
 }

@@ -121,7 +121,7 @@ export interface ShapeAccess {
   /** Who judges the session's calls (`capabilities.judge`); today's rules where absent. */
   readonly judge?: JudgeKind;
   /**
-   * A chat working in the checkout may run one command outside its sandbox after the builder's yes: a
+   * A chat in the checkout, only reading included, may run one command outside its sandbox after the builder's yes: a
    * flagged command is asked about, after the guard that judges every command. Absent, it is refused.
    */
   readonly unsandboxed?: 'ask';

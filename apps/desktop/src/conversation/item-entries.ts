@@ -23,6 +23,7 @@ import { formatElapsed } from './elapsed';
 import { type ConversationEntry, MessageSender } from './entry';
 import type { LiveCall, LiveItems } from './live-items';
 import { MentionChips } from './mention-chips';
+import { MessageWait } from './message-wait';
 
 // A conversation's stored items, then what streams now, as the kit's entries. The kinds every
 // conversation has are mapped here; a screen maps its own (Plan's events, a task's rows) before or after.
@@ -144,11 +145,13 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
   const waits = held ? 'Held until you hand back' : onCard ? 'Waits for your answer' : null;
   const files = item.attached ?? [];
   const extra =
-    files.length === 0 && item.mentions.length === 0 && !held && !last
+    files.length === 0 && item.mentions.length === 0
       ? null
-      : createElement(MentionChips, {
-          files,
-          paths: item.mentions,
+      : createElement(MentionChips, { files, paths: item.mentions });
+  const below =
+    !held && !last
+      ? undefined
+      : createElement(MessageWait, {
           waits,
           sendNow:
             last && !onCard
@@ -166,6 +169,7 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
     text: agentWordsOf(item.text),
     sender: senderOf(item.text),
     extra,
+    below,
   };
 }
 

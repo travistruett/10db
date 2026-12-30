@@ -3285,8 +3285,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       judge,
       composeServices: (project) => readComposeServices(git, project),
       readCommitted: (project, checkout) => readCommitted(git, project, checkout),
-      firstChange: (chatId, kind, call) => {
-        chatWork.firstChange(chatId, kind, call);
+      firstChange: (chatId, call) => {
+        chatWork.firstChange(chatId, call);
       },
       ...(laneBrowsers === null ? {} : { endLaneBrowser: (id) => laneBrowsers.end(id) }),
     }),

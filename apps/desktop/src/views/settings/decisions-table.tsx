@@ -171,6 +171,9 @@ export function DecisionsTable({
         verticalSpacing="xs"
         horizontalSpacing="sm"
         highlightOnHover
+        customRowAttributes={(record) =>
+          record.kind === 'decision' ? { 'data-keeps-drawer': '' } : {}
+        }
         onRowClick={({ record }) => {
           if (record.kind === 'decision') onOpen(record.decision);
         }}

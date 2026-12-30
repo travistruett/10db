@@ -63,6 +63,7 @@ describe('prBody', () => {
               reviewerNote: '✓ safe on existing rows',
             },
           ],
+          review: null,
         },
       ],
       // The criteria that ask for a measurement: one recorded, in the session's words, one with nothing, and one

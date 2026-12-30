@@ -74,6 +74,10 @@ export const CARD_OPENS = 'opens';
 export const DEVELOPER_TOOLS_SETTINGS_URL =
   'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_DevTools';
 
+/** Privacy & Security › Microphone, where the builder allows 10db Dictation; the opener's scope holds it too. */
+export const MICROPHONE_SETTINGS_URL =
+  'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone';
+
 export const CardOpens = z.discriminatedUnion('to', [
   /** A pane of macOS System Settings, by its key; the app maps each key to its one address. */
   z.object({

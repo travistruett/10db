@@ -1,8 +1,7 @@
-import type { ProjectId } from '@10db/contracts';
+import type { ActivityRow, ProjectId } from '@10db/contracts';
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Box,
   Button,
   Indicator,
@@ -11,11 +10,11 @@ import {
   Text,
   TextInput,
   Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconHistory, IconSearch } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import {
   useActivityAttention,
   useActivityRows,
@@ -23,10 +22,10 @@ import {
 } from '../../daemon/activity-queries';
 import { useNow } from '../../shell/relative';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
-import { ActivityContent } from './activity-content';
-import { activityRowOf, ActivityRowItem } from './activity-row-item';
-import classes from './activity-drawer.module.css';
 import { ControlSize } from '../../shell/control-size';
+import classes from './activity-drawer.module.css';
+import { activityRowKey, ActivityItem } from './activity-row-item';
+import { dayOf } from './activity-words';
 
 /** How many notices show at first, and how many more each Show More adds. */
 const FIRST_SHOWN = 20;
@@ -35,8 +34,9 @@ const MORE_SHOWN = 20;
 /**
  * The Factory's Activity button and its drawer: the notices that tell the builder something and ask nothing (a
  * deleted empty branch, work skipped while they were away), newest first, for the project the Factory shows or
- * every project. Most of the time none of it matters, so it waits behind the button rather than on the page. A
- * row opens its notice in the drawer, with a way back to the list, and a search narrows the list. It is a log, never counted and never answered.
+ * every project. Most of the time none of it matters, so it waits behind the button rather than on the page. The
+ * rows stand under their day, a press opens one in place, and a search narrows the list. It is a log, never
+ * counted and never answered.
  */
 export function ActivityButton({ project }: { readonly project: ProjectId | null }) {
   const [opened, setOpened] = useState(false);
@@ -54,6 +54,8 @@ export function ActivityButton({ project }: { readonly project: ProjectId | null
             color="gray"
             aria-label={dot ? 'Activity, something changed' : 'Activity'}
             aria-expanded={opened}
+            // A press on it while the drawer is open closes the drawer once, by the click.
+            data-keeps-drawer
             onClick={() => {
               if (!opened && attention) seen.mutate();
               setOpened((was) => !was);
@@ -69,6 +71,7 @@ export function ActivityButton({ project }: { readonly project: ProjectId | null
           setOpened(false);
         }}
         label="Activity"
+        title="Activity"
       >
         {opened ? <ActivityList project={project} /> : null}
       </SurfaceDrawer>
@@ -88,8 +91,21 @@ const SHOWN = [
 /** How long the search waits after the last keystroke before it asks again. */
 const SEARCH_PAUSE_MS = 250;
 
+/** The rows in their order, cut where the day changes. */
+function byDay(rows: readonly ActivityRow[], now: number) {
+  const days: { readonly day: string; readonly rows: ActivityRow[] }[] = [];
+  for (const row of rows) {
+    const day = dayOf(row.at, now);
+    const last = days.at(-1);
+    if (last?.day === day) last.rows.push(row);
+    else days.push({ day, rows: [row] });
+  }
+  return days;
+}
+
 function ActivityList({ project }: { readonly project: ProjectId | null }) {
   const now = useNow();
+  const navigate = useNavigate({ from: '/factory' });
   const [text, setText] = useState('');
   const [typed] = useDebouncedValue(text.trim(), SEARCH_PAUSE_MS);
   const [kept, setKept] = useState<Shown>(Shown.All);
@@ -100,46 +116,11 @@ function ActivityList({ project }: { readonly project: ProjectId | null }) {
     ...(kept === Shown.Agents ? { agents: 'true' as const } : {}),
   });
   const [limit, setLimit] = useState(FIRST_SHOWN);
-  // The open notice is looked up by key on each render, so a repeat that joins it shows at once.
-  const [openKey, setOpenKey] = useState<string | null>(null);
-  const [backTo, setBackTo] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const all = rows.rows.map(activityRowOf);
-  const open = openKey === null ? null : (all.find((row) => row.key === openKey) ?? null);
-  // Focus follows the switch between the list and a notice, so it never falls out of the drawer (where Esc
-  // closes it): to the way back when a notice opens, and to the row it came from on the way back. It runs only
-  // on the switch (the keys are strings), never on a render that keeps the same view.
-  useEffect(() => {
-    const target =
-      openKey !== null
-        ? root.current?.querySelector<HTMLElement>('[data-activity-back]')
-        : backTo === null
-          ? null
-          : root.current?.querySelector<HTMLElement>(`[data-activity-key="${CSS.escape(backTo)}"]`);
-    target?.focus();
-  }, [openKey, backTo]);
-  if (open !== null)
-    return (
-      <Stack gap="md" ref={root}>
-        <Anchor
-          component="button"
-          size="sm"
-          data-activity-back
-          onClick={() => {
-            setBackTo(open.key);
-            setOpenKey(null);
-          }}
-          style={{ alignSelf: 'flex-start' }}
-        >
-          All Activity
-        </Anchor>
-        <ActivityContent key={open.key} row={open.row} />
-      </Stack>
-    );
+  const all = rows.rows;
   const shown = all.slice(0, limit);
   const more = all.length > limit || rows.hasMore;
   return (
-    <Stack gap="sm" ref={root}>
+    <Stack gap="sm">
       <TextInput
         size="xs"
         placeholder="Search"
@@ -181,20 +162,30 @@ function ActivityList({ project }: { readonly project: ProjectId | null }) {
         </Text>
       ) : null}
       {shown.length > 0 ? (
-        <Box component="ul" className={classes['list']}>
-          {shown.map((row) => (
-            <li key={row.key} className={classes['item']}>
-              <UnstyledButton
-                className={classes['row']}
-                data-activity-key={row.key}
-                onClick={() => {
-                  setBackTo(null);
-                  setOpenKey(row.key);
-                }}
-              >
-                <ActivityRowItem row={row} now={now} />
-              </UnstyledButton>
-            </li>
+        <Box mx={-12}>
+          {byDay(shown, now).map(({ day, rows: ofDay }) => (
+            <section key={day} aria-label={day}>
+              <h3 className={classes['day']}>{day}</h3>
+              <ul className={classes['list']}>
+                {ofDay.map((row) => (
+                  <ActivityItem
+                    key={activityRowKey(row)}
+                    row={row}
+                    title={row.taskId === null ? null : (rows.taskTitles[row.taskId] ?? null)}
+                    showProject={project === null}
+                    // The task opens over Factory's live page, so closing it comes back to the open row.
+                    onViewTask={(task) => {
+                      void navigate({
+                        search: (prev) => ({
+                          ...(prev.project === undefined ? {} : { project: prev.project }),
+                          task,
+                        }),
+                      });
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
           ))}
         </Box>
       ) : null}

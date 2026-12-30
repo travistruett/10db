@@ -169,6 +169,33 @@ export function FactoryOverview({
   ) {
     return <PageLoading shape={PageLoadingShape.List} rows={4} label="Loading the runs" />;
   }
+  // Activity opens a task over this page, so its drawer shows with nothing running too.
+  const taskOverlays = (
+    <>
+      {openTask && openProject ? (
+        <ProjectTaskDrawer
+          key={openTask.id}
+          project={openProject}
+          taskId={openTask.id}
+          onCancelRun={setCancelling}
+          onOpenWorkbench={() => {
+            openPass(openProject.id);
+          }}
+          onOpenBoard={() => {
+            select(openProject.id);
+            void navigate({ to: '/board', search: { task: openTask.id } });
+          }}
+          onClose={closeTask}
+        />
+      ) : null}
+      <CancelRunModal
+        run={cancelling}
+        onClose={() => {
+          setCancelling(null);
+        }}
+      />
+    </>
+  );
   const goalsFailed = goalLists.find((q) => q.isError)?.error;
   const anyGoals = goalLists.some((q) => (q.data?.goals.length ?? 0) > 0);
   if (
@@ -179,13 +206,16 @@ export function FactoryOverview({
     goalsFailed == null
   ) {
     return (
-      <EmptyState
-        icon={IconBuildingFactory2}
-        title="Nothing is running"
-        action={{ label: 'New Session', icon: IconPlus, onClick: newSession }}
-      >
-        Start a ready task from the Board, or plan new work in a session.
-      </EmptyState>
+      <>
+        <EmptyState
+          icon={IconBuildingFactory2}
+          title="Nothing is running"
+          action={{ label: 'New Session', icon: IconPlus, onClick: newSession }}
+        >
+          Start a ready task from the Board, or plan new work in a session.
+        </EmptyState>
+        {taskOverlays}
+      </>
     );
   }
 
@@ -262,28 +292,7 @@ export function FactoryOverview({
           onOpenPass={openPass}
         />
       </Stack>
-      {openTask && openProject ? (
-        <ProjectTaskDrawer
-          key={openTask.id}
-          project={openProject}
-          taskId={openTask.id}
-          onCancelRun={setCancelling}
-          onOpenWorkbench={() => {
-            openPass(openProject.id);
-          }}
-          onOpenBoard={() => {
-            select(openProject.id);
-            void navigate({ to: '/board', search: { task: openTask.id } });
-          }}
-          onClose={closeTask}
-        />
-      ) : null}
-      <CancelRunModal
-        run={cancelling}
-        onClose={() => {
-          setCancelling(null);
-        }}
-      />
+      {taskOverlays}
     </Container>
   );
 }

@@ -548,6 +548,7 @@ describe("a chat's command outside the sandbox", () => {
           unsandboxed: {
             agent: Provider.Claude,
             mayRun: () => refusal,
+            enter: () => refusal,
             changes: () => changes,
             bump: () => {
               changes += 1;

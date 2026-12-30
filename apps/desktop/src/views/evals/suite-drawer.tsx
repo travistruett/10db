@@ -340,7 +340,6 @@ export function SuiteDrawer({
       }}
       label="Suite"
       widthPx={560}
-      closeOnClickOutside
       {...(suiteKey === null ? {} : { showing: suiteKey })}
     >
       {detail.data ? (

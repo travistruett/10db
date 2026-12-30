@@ -73,7 +73,6 @@ export function sentRow(row: InboxRow): OpenRow {
 const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 
 export function Lines({
-  mark = null,
   title,
   count,
   age,
@@ -82,10 +81,8 @@ export function Lines({
   titleLines = 1,
   unread,
 }: {
-  /** How many lines the title may take before it is cut; Activity's rows keep one. */
+  /** How many lines the title may take before it is cut. */
   readonly titleLines?: 1 | 2;
-  /** A mark before the title, where it tells rows apart (a warning in Activity); most rows have none. */
-  readonly mark?: ReactNode;
   readonly title: string;
   readonly count: number;
   readonly age: string | null;
@@ -100,7 +97,6 @@ export function Lines({
         {unread === true ? (
           <span className={classes['unread']} role="img" aria-label="Unread" />
         ) : null}
-        {mark}
         <Text
           fz={13}
           fw={unread === undefined ? 500 : unread ? 600 : 400}

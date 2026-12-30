@@ -8,7 +8,7 @@ import {
   type TaskId,
   counted,
 } from '@10db/contracts';
-import { ActionIcon, Box, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDots } from '@tabler/icons-react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
@@ -195,6 +195,7 @@ function LoadedReport({
                       <Button
                         variant="default"
                         size="sm"
+                        data-keeps-drawer
                         onClick={() => {
                           setSessionOpen(true);
                         }}
@@ -210,11 +211,9 @@ function LoadedReport({
                   <>
                     <Menu position="bottom-end" withinPortal width={HINTED_MENU_WIDTH}>
                       <Menu.Target>
-                        <Tooltip label="More" openDelay={500}>
-                          <ActionIcon variant="default" size="input-sm" aria-label="More">
-                            <IconDots size={16} stroke={1.5} />
-                          </ActionIcon>
-                        </Tooltip>
+                        <ActionIcon variant="subtle" color="gray" aria-label="More">
+                          <IconDots size={16} stroke={1.5} />
+                        </ActionIcon>
                       </Menu.Target>
                       <Menu.Dropdown>
                         <Menu.Item

@@ -132,7 +132,10 @@ import { ParkedError, type AskOwner, type InboxService } from './service';
 
 /** What the broker needs to ask the builder about a command that runs outside the sandbox. */
 export interface UnsandboxedAsk {
+  /** Why the builder may not be asked about it now; null when they may. */
   readonly mayRun: () => string | null;
+  /** Read as an allowed command is about to run: why it may not, or null once the chat's turn holds the checkout. */
+  readonly enter: () => string | null;
   /**
    * The session's count of calls that could change something, which also moves when its turn ends or another
    * chat joins the checkout: a remembered command lasts until it moves. `toolUseId` is the asking call's,
@@ -200,8 +203,8 @@ type BrokerContext = AskOwner & {
     readonly hostsWait?: true;
     /**
      * Present for an attended chat that may run one command outside its sandbox (`dangerouslyDisableSandbox`):
-     * the builder is asked about that exact command. `mayRun` says why it may not run now (null: it may), at
-     * the call and again at the builder's yes. Absent, such a call is refused.
+     * the builder is asked about that exact command. `mayRun` says why they may not be asked now, and `enter`, at
+     * the builder's yes, why it may not run. Absent, such a call is refused.
      */
     readonly unsandboxed?: UnsandboxedAsk & {
       /** The agent that asks, named on the card. */
@@ -577,10 +580,10 @@ export function createPermissionBroker(
   // Each with the session's change count and the checkout's state when it was last allowed.
   const chatAllowed = new Map<string, { readonly changes: number; readonly checkout: string }>();
   const isChat = ctx.chat === true;
-  /** Why the chat's command may not run outside the sandbox now; null when it may. */
-  const outsideRefusal = (): string | null => {
+  /** Why the chat's command may not run outside the sandbox now, or may not be asked about yet; null when it may. */
+  const outsideRefusal = (at: 'mayRun' | 'enter'): string | null => {
     const outside = ctx.sandbox?.unsandboxed;
-    return outside === undefined ? OUTSIDE_NOT_AVAILABLE : outside.mayRun();
+    return outside === undefined ? OUTSIDE_NOT_AVAILABLE : outside[at]();
   };
   const denied = (toolName: string, summary: string, given: Refusal): string =>
     isChat ? chatDenialMessage(toolName, summary, given) : denialMessage(toolName, summary, given);
@@ -756,7 +759,7 @@ export function createPermissionBroker(
         outside !== undefined &&
         (await outside.checkoutState()) === seen.checkout &&
         unchanged();
-      const refusal = outsideRefusal();
+      const refusal = outsideRefusal(remembered ? 'enter' : 'mayRun');
       if (refusal !== null) return { behavior: 'deny', message: refusal, by: DeniedBy.TenDb };
       if (remembered) return { behavior: 'allow' };
     }
@@ -927,7 +930,7 @@ export function createPermissionBroker(
     if (ALLOWING.includes(result.choice)) {
       if (chatOnce) {
         // The turn may have ended or the checkout moved while the card waited: the yes is read again.
-        const refusal = outsideRefusal();
+        const refusal = outsideRefusal('enter');
         if (refusal !== null) return { behavior: 'deny', message: refusal, by: DeniedBy.TenDb };
         // A command allowed now may change anything, so what was remembered before it asks again.
         const outside = ctx.sandbox?.unsandboxed;

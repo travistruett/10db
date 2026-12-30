@@ -1,5 +1,6 @@
 import {
   EvidenceKind,
+  ReviewerVerdict,
   TaskId,
   WatchpointChange,
   WatchpointFileStatus,
@@ -7,14 +8,17 @@ import {
   WorkstreamState,
   type WatchpointDetail,
 } from '@10db/contracts';
-import { insertEvidence, insertWorkstream, transitionWorkstream } from '@10db/db';
+import { getTask, insertEvidence, insertWorkstream, transitionWorkstream } from '@10db/db';
 import { z } from 'zod';
+import { announceWatchpointReading } from '../src/watchpoints';
 import { openSeed } from './open-seed';
 
 /**
  * Seeds a finished run with a Migrations watchpoint reading for each task named, as a run's reading leaves it: one
- * hit on one file, classed `risky` or `additive`. The rows are written straight into the database file of a daemon
- * that is idle, for the end-to-end check of the Inbox's Updates. Usage: seed-watchpoint-readings.ts <database> <json>
+ * hit on one file, classed `risky` or `additive`, told in Activity. `cleared` makes the watchpoint one set to Review,
+ * whose reviewer cleared the change with those words. The rows are written straight into the database file of a daemon
+ * that is idle, for the end-to-end check of the Inbox's Updates and Activity.
+ * Usage: seed-watchpoint-readings.ts <database> <json>
  */
 const Seed = z.object({
   readings: z.array(
@@ -22,6 +26,7 @@ const Seed = z.object({
       taskId: TaskId,
       change: z.enum(WatchpointChange),
       path: z.string().min(1),
+      cleared: z.string().min(1).optional(),
     }),
   ),
 });
@@ -48,7 +53,8 @@ store.write((ctx) => {
             label: 'Migrations',
             why: 'A revert cannot undo a migration that ran.',
             guidance: 'Check that the migration can run on existing data.',
-            loudness: WatchpointLoudness.Show,
+            loudness:
+              reading.cleared === undefined ? WatchpointLoudness.Show : WatchpointLoudness.Review,
           },
           files: [
             {
@@ -65,6 +71,13 @@ store.write((ctx) => {
       ],
       head: '1'.repeat(40),
       skipped: null,
+      ...(reading.cleared === undefined
+        ? {}
+        : {
+            reviews: [
+              { key: 'migrations', verdict: ReviewerVerdict.Clean, reason: reading.cleared },
+            ],
+          }),
     };
     insertEvidence(ctx, {
       workstreamId: workstream.id,
@@ -75,6 +88,15 @@ store.write((ctx) => {
       logPath: null,
       commitShas: [],
       detail,
+    });
+    const task = getTask(ctx.tx, reading.taskId);
+    announceWatchpointReading(ctx, {
+      workstreamId: workstream.id,
+      projectId: task.projectId,
+      taskId: task.id,
+      taskTitle: task.title,
+      detail,
+      landing: null,
     });
   }
 });

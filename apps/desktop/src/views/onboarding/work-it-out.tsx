@@ -175,6 +175,7 @@ export function WorkItOut({ projectId, onBackground, onHide }: WorkItOutProps) {
         <Group gap="sm">
           {onBackground === undefined ? null : (
             <Button
+              size="xs"
               variant="default"
               loading={actions.background.isPending}
               onClick={() => {
@@ -186,8 +187,8 @@ export function WorkItOut({ projectId, onBackground, onHide }: WorkItOutProps) {
             </Button>
           )}
           <Button
-            variant="subtle"
-            color="gray"
+            size="xs"
+            variant="default"
             loading={actions.stop.isPending}
             onClick={() => {
               actions.stop.mutate();

@@ -16,6 +16,7 @@ import {
   WatchpointLoudness,
   ReviewerVerdict,
   WatchpointHoldReason,
+  watchpointNoticeKey,
   type BatchId,
   type CardBrief,
   type CardResolution,
@@ -47,20 +48,11 @@ import {
 } from '@10db/db';
 import { fitSentence, fitTitle, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
-import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
+import { finishedWarnings, newestWatchpointRow, reviewOf, warningsOnHits } from './notes';
 
 /** The hits of a reading that keep a pull request from merging: those of a watchpoint set to Hold. */
 export const holdingHits = (detail: WatchpointDetail | null): WatchpointHit[] =>
   detail?.hits.filter((h) => h.watchpoint.loudness === WatchpointLoudness.Hold) ?? [];
-
-/** A Review hit's reviewer answer, when one was taken. */
-const reviewOf = (
-  detail: WatchpointDetail | null,
-  hit: WatchpointHit,
-): ReviewerAnswer | undefined =>
-  hit.watchpoint.loudness === WatchpointLoudness.Review
-    ? detail?.reviews?.find((r) => r.key === hit.watchpoint.key)
-    : undefined;
 
 /** What the reviewer said of a hit, for the notice: its verdict in words, its reason and its notes. */
 function reviewerWords(answer: ReviewerAnswer): string {
@@ -136,7 +128,7 @@ export function announceWatchpointReading(
     postNotice(ctx, {
       projectId: input.projectId,
       taskId: input.taskId,
-      key: `watchpoint:${input.workstreamId}`,
+      key: watchpointNoticeKey(input.workstreamId),
       tone: 'info',
       line: `${input.taskTitle} touched ${labelsOf(shows)}`,
       body: shows

@@ -299,6 +299,7 @@ export function ModelsTable({
             No model matches these filters.
           </Text>
         }
+        customRowAttributes={() => ({ 'data-keeps-drawer': '' })}
         onRowClick={({ record }) => {
           onOpen(record);
         }}

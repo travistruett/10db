@@ -12,7 +12,7 @@ const answered: Partial<ApiServices> = {
   listWorkstreams: () => [],
   listWorkstreamSkips: () => [],
   listInbox: () => [],
-  pageActivity: () => ({ rows: [], next: null }),
+  pageActivity: () => ({ rows: [], taskTitles: {}, next: null }),
   activityAttention: () => ({ since: null }),
   ruleStats: () => ({ since: new Date(0).toISOString(), rules: [] }),
   tellAgentChange: () => () => undefined,

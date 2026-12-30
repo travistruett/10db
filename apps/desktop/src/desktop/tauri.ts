@@ -1,5 +1,5 @@
 import { clipText, InboxKind, type InboxItemDto } from '@10db/contracts';
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   isPermissionGranted,
@@ -7,6 +7,7 @@ import {
   sendNotification,
 } from '@tauri-apps/plugin-notification';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { z } from 'zod';
 import { confirmWebLink } from '../conversation/link-confirm';
 import { mcpReview } from '../views/inbox/mcp-approval';
 
@@ -241,11 +242,46 @@ export async function notifyText(title: string, body: string): Promise<void> {
   sendNotification({ title, body });
 }
 
+const DictationEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('preparing'), what: z.enum(['permission', 'download']) }),
+  z.object({ type: z.literal('listening') }),
+  z.object({ type: z.literal('level'), value: z.number() }),
+  /** Everything heard so far. */
+  z.object({ type: z.literal('words'), text: z.string() }),
+  /** The last event; empty when nothing was heard. */
+  z.object({ type: z.literal('done'), text: z.string() }),
+  /** The last event. */
+  z.object({
+    type: z.literal('failed'),
+    code: z.enum(['denied', 'no_microphone', 'engine', 'helper']),
+  }),
+]);
+export type DictationEvent = z.infer<typeof DictationEvent>;
+
+const DictationStarted = z.enum(['recording', 'system']);
+
 /**
- * Starts macOS Dictation in the focused field, as Edit > Start Dictation does; the shell sends the
- * action down the responder chain, so no Accessibility permission is asked. A plain browser has no
- * such shell, and the caller shows no button there.
+ * Records through 10db's dictation helper and passes on what it says; answers `system` where the shell
+ * started macOS Dictation in the focused field instead. The handler is attached before the shell is asked,
+ * since a `done` may arrive before the answer.
  */
-export async function startDictation(): Promise<void> {
-  if (isTauri()) await invoke('start_dictation');
+export async function dictationStart(
+  onEvent: (event: DictationEvent) => void,
+): Promise<z.infer<typeof DictationStarted>> {
+  const channel = new Channel();
+  channel.onmessage = (message) => {
+    const event = DictationEvent.safeParse(message);
+    if (event.success) onEvent(event.data);
+  };
+  return DictationStarted.parse(await invoke('dictation_start', { onEvent: channel }));
+}
+
+/** Finishes the recording, keeping its words: a `done` follows. */
+export async function dictationStop(): Promise<void> {
+  await invoke('dictation_stop');
+}
+
+/** Ends the recording and drops its words: no event follows. */
+export async function dictationCancel(): Promise<void> {
+  await invoke('dictation_cancel');
 }

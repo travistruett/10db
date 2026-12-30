@@ -8,9 +8,9 @@ buttons.
 - **One component, three places.** `WorkItOut`: the New Project modal after Create
   (`shell/new-project-modal.tsx`: closing it posts `background`; `onBackground` shows Continue), the Workbench start page inline (`work-it-out-line.tsx`
   is its line: Set Up the App, Review, Show App Setup; `?workItOut=true` opens it), and the top of Settings › App Preview.
-- **Rows** (`rows.tsx`) are a Mantine `Accordion` (multiple, chevron right): each control has the step's mark, name, a
-  one-line dimmed summary and its time; the panel holds the detail (facts under Read the repository, the live last line,
-  Show What It's Doing, which reads `…/log` every 2 s only while open). A running, fixing or failed step opens by
+- **Rows** (`rows.tsx`) are a Mantine `Accordion` (multiple, chevron right): each control has the step's mark, name and
+  time, and under the name a one-line dimmed summary while the step is closed; the panel holds the detail (facts under
+  Read the repository; a running step's live log in a box that scrolls, read from `…/log` every 2 s only while open). A running, fixing or failed step opens by
   itself, a done one stays closed, and what the builder opens or closes is kept by step so a refetch never resets it.
   A `fixing` row's setup-session steps (`repair-log.tsx`) are worded as the conversation words tools
   (`repair-words.ts` parses the daemon's `Tool: subject` lines with zod, paths inside the copy, repeats folded, the
@@ -24,7 +24,7 @@ buttons.
   (`stopped-at.ts`, which the start page's setup card shares), the full sentence dimmed, the masked tail, Set Up
   Again and Open as a Task (`POST …/onboarding/task`, then the Board with the task open). A step whose panel has nothing to show stays closed and has no chevron. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
 - **Never blocking.** Setup runs on when the checklist closes; a new project's Continue posts `background`. While
-  it runs the sidebar shows a ring (`shell/app-status-mark.tsx`, from `GET /app-status`); its end reaches one Inbox item (`opens.to === 'onboarding'` opens the start
+  it runs the sidebar's UI Workbench link shows a ring (`shell/app-status-mark.tsx`, from `GET /app-status`); its end reaches one Inbox item (`opens.to === 'onboarding'` opens the start
   page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the
   project's checklist is drawn). Nothing goes in the header.
 - **A set-up app never gates again.** Once an app has been set up (`ProjectAppStatusDto.setUpBefore`), a later run

@@ -1,9 +1,9 @@
-import { Anchor, Box, Code, List, Table, Text, Title } from '@mantine/core';
+import { Box, Code, List, Table, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { Components, ExtraProps } from 'streamdown';
-import { openWebLink } from '../desktop/tauri';
 import { CodeBlock } from './code-block';
 import classes from './markdown.module.css';
+import { WebLink } from './web-link';
 
 // One Mantine element per markdown tag. A link never navigates the window: a click asks the
 // builder to confirm its host, then opens it in the browser (`openWebLink`), and its address is
@@ -70,50 +70,9 @@ function NotShown({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** Whether a link's confirm is open: a second click or Enter while it is asks nothing more. */
-let asking = false;
-
-function open(href: string): void {
-  if (asking) return;
-  asking = true;
-  openWebLink(href)
-    .catch((error: unknown) => {
-      console.warn('10db: the link did not open', error);
-    })
-    .finally(() => {
-      asking = false;
-    });
-}
-
-/**
- * An `https:` link (10db's safety step has unwrapped every other kind). Its address lives only in
- * this closure and in its title, never in an `href`, so a middle-click, a context menu's Open or a
- * drag has nothing to open; a click or Enter asks the builder through `openWebLink`.
- */
 function Link({ href, children }: { readonly href: unknown; readonly children: ReactNode }) {
   if (typeof href !== 'string') return <>{children}</>;
-  return (
-    <Anchor
-      role="link"
-      tabIndex={0}
-      // Underlined, so a link in a sentence never relies on color alone (WCAG 1.4.1).
-      underline="always"
-      title={href}
-      style={{ cursor: 'pointer' }}
-      onClick={(event) => {
-        event.preventDefault();
-        open(href);
-      }}
-      onKeyDown={(event) => {
-        // A held Enter repeats; only its first press opens.
-        if (event.key !== 'Enter' || event.repeat) return;
-        event.preventDefault();
-        open(href);
-      }}
-    >
-      {children}
-    </Anchor>
-  );
+  return <WebLink href={href}>{children}</WebLink>;
 }
 
 export const MARKDOWN_ELEMENTS: Components = {

@@ -1,3 +1,12 @@
+/* A day's heading stands clear of the rows above it, in line with their icons. */
+.day {
+  margin: 0;
+  padding: 12px 12px 4px;
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 /* Activity's rows take the Inbox list's row box (inbox-row-list.module.css): 12 px side padding, radius md,
    a hairline inset 12 px that gives way beside a hovered row, whose fill already parts it. */
 .list {
@@ -21,26 +30,53 @@
 }
 
 .item:last-child::after,
-.item:hover::after,
-.item:has(+ .item:hover)::after {
+.item:not([data-open]):has(> .row:hover)::after,
+.item:has(+ .item > .row:hover)::after {
   display: none;
 }
 
+/* The icon's column, the words, and the time at the right edge. */
 .row {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
   width: 100%;
-  min-height: 64px;
-  padding: 10px 12px;
+  padding: 12px;
   border-radius: var(--mantine-radius-md);
-}
-
-/* A short row still reaches the edge, where its time stands. */
-.row > * {
-  flex: 1;
-  min-width: 0;
 }
 
 .row:hover {
   background: var(--mantine-color-default-hover);
+}
+
+.mark {
+  display: flex;
+  height: 20px;
+  align-items: center;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.under {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* What a row opens to stands under its words. */
+.details {
+  padding: 4px 12px 20px 40px;
 }

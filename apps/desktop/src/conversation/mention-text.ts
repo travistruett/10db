@@ -12,6 +12,7 @@ const COMMAND_OPEN = '⟦';
 const COMMAND_CLOSE = '⟧';
 
 const FILE_MARKUP = /⦃([^⦄]*)⦄/gu;
+const ANY_MARKUP = /⦃[^⦄]*⦄|⟦[^⟧]*⟧/gu;
 const COMMAND_MARKUP = /⟦([^⟧]*)⟧/gu;
 
 function serializer(id: string, open: string, close: string, pattern: RegExp): MentionSerializer {
@@ -43,4 +44,19 @@ export function mentionText(value: string): { text: string; mentions: string[] }
     })
     .replace(COMMAND_MARKUP, (_markup, name: string) => `/${name}`);
   return { text, mentions };
+}
+
+/**
+ * Where `shown`, a position in the text the input shows, falls in its value: a mention's markup is one
+ * character longer than what shows. A position inside a mention answers its end.
+ */
+export function valueOffset(value: string, shown: number): number {
+  let extra = 0;
+  for (const match of value.matchAll(ANY_MARKUP)) {
+    const start = match.index - extra;
+    if (shown <= start) break;
+    if (shown < start + match[0].length - 1) return match.index + match[0].length;
+    extra += 1;
+  }
+  return shown + extra;
 }

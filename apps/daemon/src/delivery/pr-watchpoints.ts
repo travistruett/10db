@@ -25,6 +25,7 @@ export function watchpointsOfRuns(
       merged.set(hit.watchpoint.key, {
         watchpoint: hit.watchpoint,
         files: [...kept, ...hit.files],
+        review: hit.review,
       });
     }
   }

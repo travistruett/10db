@@ -232,7 +232,6 @@ export function WatchpointDrawer({
       onClose={onClose}
       label={watchpoint === null ? 'New Watchpoint' : `Watchpoint ${watchpoint.label}`}
       title={watchpoint === null ? 'New Watchpoint' : watchpoint.label}
-      closeOnClickOutside
       footer={
         <>
           {onRemove === undefined || watchpoint === null ? null : (

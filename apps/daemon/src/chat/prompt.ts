@@ -133,7 +133,7 @@ const FULL_ACCESS_BROWSER_LINE = browserLine('');
 const ESCALATION_LINE: Readonly<Record<Provider, readonly string[]>> = {
   [Provider.Claude]: [],
   [Provider.Codex]: [
-    "When the sandbox blocks a command you need while you work in the builder's checkout, run it again asking to run it outside the sandbox, with a one-line justification: the builder is asked, and a refusal says why. A command run this way can read and write nearly anywhere the builder can, but it stays on the network allowlist, so never ask to run a command outside the sandbox to reach the network. Never ask for a command that runs in the background. On your own branch, say so instead and tell the builder they can turn on Full access for this chat.",
+    "When the sandbox blocks a command you need in the builder's checkout, even while you only read there, run it again asking to run it outside the sandbox, with a one-line justification: the builder is asked, and a refusal says why. A command run this way can read and write nearly anywhere the builder can, but it stays on the network allowlist, so never ask to run a command outside the sandbox to reach the network. Never use one to change a file in the checkout: an edit tool does that. Never ask for a command that runs in the background. On your own branch, say so instead and tell the builder they can turn on Full access for this chat.",
   ],
 };
 
