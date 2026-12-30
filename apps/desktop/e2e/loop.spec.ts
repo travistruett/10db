@@ -631,8 +631,9 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await factoryProject.getByRole('button', { name: /^QA checklist.*1 open/ }).click();
   const deviceStep = factoryProject.getByRole('checkbox', { name: DEVICE_STEP });
   await expect(deviceStep).not.toBeChecked();
-  // The ticked step stays where it was, ticked; the Done fold takes it when the list is next opened.
-  await deviceStep.check();
+  // The ticked step stays where it was, ticked; the Done fold takes it when the list is next opened. The box is
+  // controlled and shows its tick a moment after the click, which `check()` would read as no change.
+  await deviceStep.click();
   await expect(factoryProject.getByRole('button', { name: /^QA checklist.*0 open/ })).toBeVisible();
   await expect(deviceStep).toBeChecked();
 });
