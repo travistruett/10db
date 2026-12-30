@@ -669,6 +669,8 @@
         background: rgba(255, 255, 255, 0.025);
       }
       .ttab.on {
+        /* The open tab always shows its whole name; the others give up the room. */
+        min-width: max-content;
         color: var(--fg1);
         background: var(--bg0);
         box-shadow: 0 0 0 1px var(--bg1);
@@ -1298,9 +1300,6 @@
         }
         .ttab.on {
           flex-grow: 3;
-        }
-        .ttab.on .run {
-          display: none;
         }
         .scrollback {
           font-size: 12px;
