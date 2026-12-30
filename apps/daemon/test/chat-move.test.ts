@@ -164,7 +164,7 @@ describe('a session that moves while its subagent reads', () => {
     await w.work.choose(chat.id, 'here', Answerer.Builder);
     await w.engine.settled(chat.conversationId);
     expect(notices(chat)).toContain(
-      '10db stopped the turn, which stopped a background job: Research the docs. The agent may start a subagent again.',
+      'The turn was stopped, which stopped a background job: Research the docs. The agent may start a subagent again.',
     );
     expect(startedWith(1)).toContain(STOPPED);
 
