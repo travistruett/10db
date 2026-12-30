@@ -1222,7 +1222,8 @@ function actionSection(input: PromptInput): string {
 export function reviserNotes(result: StepResult): string {
   if (result.findings === undefined || result.findings.length === 0)
     return findingNotes(result.summary);
-  const lines = [numberedBlockers(result)];
+  // A class is one defect, so the fix covers every instance, not only the ones listed.
+  const lines = [numberedBlockers(result, ' fix every instance, and look for others')];
   const rest = nonBlockingFindings(result);
   if (rest.length > 0)
     lines.push(
@@ -1234,16 +1235,16 @@ export function reviserNotes(result: StepResult): string {
 }
 
 /**
- * The blocking findings a reviewer or a fixer is shown, by class and by the numbers `earlier` names. A class
- * is one defect, so its heading asks for every instance, not only the ones listed.
+ * The blocking findings a reviewer or a fixer is shown, by class and by the numbers `earlier` names. `ask` ends
+ * each class's heading with what its reader does about the class; a reviewer only checks the list.
  */
-function numberedBlockers(result: StepResult): string {
+function numberedBlockers(result: StepResult, ask = ''): string {
   return groupByClass(blockingFindings(result))
     .flatMap((group) => [
       ...(group.class === null
         ? []
         : [
-            `Class ${group.class} (${String(group.instances.length)} instance${group.instances.length === 1 ? '' : 's'}): fix every instance, and look for others`,
+            `Class ${group.class} (${String(group.instances.length)} instance${group.instances.length === 1 ? '' : 's'}):${ask}`,
           ]),
       ...group.instances.map(
         ({ number, finding: f }) =>

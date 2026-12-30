@@ -572,10 +572,14 @@ describe('flows', () => {
     // Three instances were one send-back, whose fix is told the class once and every instance.
     const fix = engine.adapter.prompts[2]?.prompt ?? '';
     expect(fix.match(/Class sudo-spelling/g)).toHaveLength(1);
-    expect(fix).toContain('Class sudo-spelling (3 instances)');
+    expect(fix).toContain('Class sudo-spelling (3 instances): fix every instance');
     for (const at of ['1. src/api/a.ts:1', '2. src/api/b.ts:2', '3. src/api/c.ts:3'])
       expect(fix).toContain(at);
-    expect(engine.adapter.prompts[3]?.prompt).toContain('Classes being fixed: sudo-spelling.');
+    // The reviewer checks the same list, and is not told to fix it.
+    const recheck = engine.adapter.prompts[3]?.prompt ?? '';
+    expect(recheck).toContain('Classes being fixed: sudo-spelling.');
+    expect(recheck).toContain('Class sudo-spelling (3 instances):');
+    expect(recheck).not.toContain('fix every instance');
     // The one round this task allows was used already, and the missed instance did not need another.
     expect(ws(workstream.id).state).not.toBe('FAILED');
     expect(step(workstream.id, 1)).toMatchObject({ sentBack: 1, joinedFixes: 1 });
