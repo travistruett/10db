@@ -32,8 +32,8 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
 - `qa-checklist.tsx` (`QaChecklist`, props `projectId` and `goalId: GoalId | null`) is the steps only the builder can try, read with
   `useQaChecklist` (`GET /projects/:projectId/qa-checklist?goalId=`, `daemon/qa-checklist-queries.ts`) and ticked with
   `useSetQaChecklistItemDone` (`PATCH /qa-checklist/:itemId`, which invalidates the list; the tick appends no event). Each step is a
-  Mantine `Checkbox` with its task's title under it as a link that opens the task's drawer (`?task=`); ticked steps sit behind
-  a "Done (n)" fold; with no steps it draws nothing. The goal page wraps it in a "QA Checklist" section, which is not drawn
+  Mantine `Checkbox` with its task's title under it as a link that opens the task's drawer (`?task=`); a step ticked here
+  stays in place until the list is next opened, and the ones done before sit behind a "Done (n)" fold; with no steps it draws nothing. The goal page wraps it in a "QA Checklist" section, which is not drawn
   while the list is empty; with `goalId` null it is the project's steps in no goal, which Factory shows. Nothing waits on a tick.
   The landed sweep adds the steps (`acceptance/landed.ts`), and `task` and `workstream` events refresh the lists.
 - `discuss-button.tsx` is Discuss: `useDiscussGoal` (`POST /goals/:goalId/discuss`), then the new session. The one that
