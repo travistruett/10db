@@ -4,24 +4,19 @@ import { createListeners } from '../shell/listeners';
 import type { Span } from './drafts';
 import { readTidyUp } from './tidy-switch';
 
-// The tidy-up of dictated words once they are in the draft: the request, the italics while it is out,
-// and what is said afterwards. Any other change to the draft drops it.
+// The tidy-up of dictated words once they are in the draft: the request, and the italics while it is
+// out. Any other change to the draft drops it.
 
 /** How long the model's answer is waited for, a little over the daemon's own limit. */
 const MODEL_LIMIT_MS = 12_500;
 /** How long a send waits for the project's names to be spelled. */
 const NAMES_LIMIT_MS = 1000;
 
-export interface TidyNotice {
-  readonly kind: 'tidied' | 'not_tidied';
-  /** What Undo puts back; null when nothing changed. Names can be spelled though the model failed. */
-  readonly heard: string | null;
-}
-
 export type TidyState =
   | { readonly phase: 'idle' }
   | {
-      readonly phase: 'waiting' | 'done';
+      /** `failed`: the model gave no version of the words, which is said until the draft changes. */
+      readonly phase: 'waiting' | 'failed';
       /** The words where they are in the draft. */
       readonly span: Span;
       /** The draft's text before it came to hold them, which a screen may still be drawing. */
@@ -30,7 +25,8 @@ export type TidyState =
       readonly italics: boolean;
       /** While waiting: a send goes when the answer is in. */
       readonly sends: boolean;
-      readonly notice: TidyNotice | null;
+      /** Whether the model was asked, which can take seconds; the names alone take none. */
+      readonly model: boolean;
     };
 
 /** Puts `to` where the span's words are, and answers where it now is. */
@@ -65,7 +61,7 @@ class Tidy {
     this.request = request;
     const sends = send !== undefined;
     const tidy = !sends && readTidyUp();
-    const waiting = { phase: 'waiting', span, was, italics: true, sends, notice: null } as const;
+    const waiting = { phase: 'waiting', span, was, italics: true, sends, model: tidy } as const;
     this.publish(waiting);
     const limit = window.setTimeout(
       () => {
@@ -89,19 +85,15 @@ class Tidy {
           return;
         }
         const failed = tidy && (answer === null || answer.tidied === null);
-        const notice: TidyNotice | null =
-          failed || changed
-            ? { kind: failed ? 'not_tidied' : 'tidied', heard: changed ? span.words : null }
-            : null;
         this.publish(
-          notice === null
-            ? IDLE
-            : { ...waiting, phase: 'done', span: after, was: changed ? span.value : was, notice },
+          failed
+            ? { ...waiting, phase: 'failed', span: after, was: changed ? span.value : was }
+            : IDLE,
         );
       });
   };
 
-  /** Gives up the request and what was said about the last one. */
+  /** Gives up the request, or stops saying that the last one failed. */
   readonly drop = (): void => {
     const { request } = this;
     this.request = null;
@@ -113,13 +105,6 @@ class Tidy {
   readonly look = (): void => {
     if (this.state.phase === 'waiting' && this.state.italics)
       this.publish({ ...this.state, italics: false });
-  };
-
-  readonly undo = (swap: Swap): void => {
-    const { state } = this;
-    if (state.phase !== 'done' || state.notice === null || state.notice.heard === null) return;
-    this.publish(IDLE);
-    swap(state.span, state.notice.heard);
   };
 
   /** The draft as it is drawn now: one changed from elsewhere drops the tidy-up. */
@@ -144,6 +129,6 @@ export function useTidy(text: string) {
     tidy.draftIs(text);
   }, [tidy, text]);
   useEffect(() => tidy.drop, [tidy]);
-  const { start, drop, look, undo } = tidy;
-  return { state, start, drop, look, undo };
+  const { start, drop, look } = tidy;
+  return { state, start, drop, look };
 }

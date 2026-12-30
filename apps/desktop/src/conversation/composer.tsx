@@ -28,7 +28,7 @@ import {
 import { ComposerInput, MAX_ROWS, type ComposerMentions } from './composer-mentions';
 import type { TidyAsk } from '../daemon/dictation-queries';
 import { useDictation, type LandWords, type Place } from './dictation';
-import { DictationBar, DictationNoticeLine } from './dictation-bar';
+import { DictationBar, DictationNoticeLine, TidyStatus } from './dictation-bar';
 import { DictationButton } from './dictation-button';
 import type { ComposerPhase } from './composer-phase';
 import {
@@ -505,8 +505,8 @@ export function Composer({
     });
   };
 
-  const notice = dictation.notice ?? (tidying.state.phase === 'done' ? tidying.state.notice : null);
-  const controlsHidden = quiet && !dictating && notice === null;
+  const { notice } = dictation;
+  const controlsHidden = quiet && !dictating && notice === null && tidying.state.phase === 'idle';
 
   // What is drawn in the input's place: words being spoken, or landed ones being tidied.
   const mirrored =
@@ -684,9 +684,6 @@ export function Composer({
         {notice === null ? null : (
           <DictationNoticeLine
             notice={notice}
-            onUndo={() => {
-              tidying.undo(swap);
-            }}
             onPutBack={() => {
               scrolled.current = null;
               tidying.drop();
@@ -739,6 +736,7 @@ export function Composer({
                   {failure ?? error}
                 </Text>
               )}
+              <TidyStatus state={tidying.state} />
               {reading}
               {/* The turn's Stop looks like the recording's, so only one of them shows. */}
               {phase.stop === null || dictating ? null : (

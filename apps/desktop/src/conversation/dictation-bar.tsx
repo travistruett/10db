@@ -3,8 +3,10 @@ import { ActionIcon, Box, Button, Group, Loader, Text } from '@mantine/core';
 import { IconPlayerStopFilled } from '@tabler/icons-react';
 import { openInBrowser } from '../desktop/tauri';
 import type { DictationNotice, DictationView } from './dictation';
-import type { TidyNotice } from './tidy';
+import classes from './dictation-bar.module.css';
 import { LevelLine, type LevelLineProps } from './level-line';
+import type { TidyState } from './tidy';
+import { LineWords } from './working-line';
 
 /** The widest the line of levels grows. */
 const LINE_WIDTH = 320;
@@ -56,29 +58,41 @@ export function DictationBar({ view, onLevel, onStop }: DictationBarProps) {
   );
 }
 
+/** What the tidy-up is doing, where the line of levels was. Once the words are tidied it says nothing. */
+export function TidyStatus({ state }: { readonly state: TidyState }) {
+  if (state.phase === 'idle' || !state.model) return null;
+  const waiting = state.phase === 'waiting';
+  return (
+    <Text
+      size="xs"
+      c="dimmed"
+      truncate
+      role="status"
+      className={waiting ? classes['tidying'] : undefined}
+      style={{ minWidth: 0 }}
+    >
+      {waiting ? <LineWords words="Tidying up…" /> : 'Not tidied up'}
+    </Text>
+  );
+}
+
 const NOTICE = {
   denied: "10db Dictation can't use the microphone.",
   no_microphone: 'No microphone found.',
   stopped: 'Dictation stopped.',
   cancelled: 'Dictation cancelled.',
-  tidied: 'Tidied up',
-  not_tidied: 'Not tidied up',
 } as const;
 
 export interface DictationNoticeLineProps {
-  readonly notice: DictationNotice | TidyNotice;
+  readonly notice: DictationNotice;
   readonly onPutBack: () => void;
-  readonly onUndo: () => void;
 }
 
-/** Notices that report nothing wrong. */
-const CALM: ReadonlySet<keyof typeof NOTICE> = new Set(['cancelled', 'tidied', 'not_tidied']);
-
-/** Why a recording ended without being asked to, what the tidy-up did, or the way back from either. */
-export function DictationNoticeLine({ notice, onPutBack, onUndo }: DictationNoticeLineProps) {
+/** Why a recording ended without being asked to, or the way back from a cancel. */
+export function DictationNoticeLine({ notice, onPutBack }: DictationNoticeLineProps) {
   return (
     <Group gap="xs" pt={4} role="status">
-      <Text size="xs" c={CALM.has(notice.kind) ? 'dimmed' : 'red'}>
+      <Text size="xs" c={notice.kind === 'cancelled' ? 'dimmed' : 'red'}>
         {NOTICE[notice.kind]}
       </Text>
       {notice.kind === 'denied' ? (
@@ -95,11 +109,6 @@ export function DictationNoticeLine({ notice, onPutBack, onUndo }: DictationNoti
       {notice.kind === 'cancelled' ? (
         <Button variant="subtle" size="compact-xs" onMouseDown={keepFocus} onClick={onPutBack}>
           Put Back
-        </Button>
-      ) : null}
-      {'heard' in notice && notice.heard !== null ? (
-        <Button variant="subtle" size="compact-xs" onMouseDown={keepFocus} onClick={onUndo}>
-          Undo
         </Button>
       ) : null}
     </Group>

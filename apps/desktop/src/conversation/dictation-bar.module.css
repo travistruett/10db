@@ -1,0 +1,16 @@
+/* A quick tidy-up is over before this shows, so its words never flash. */
+.tidying {
+  animation: appear 150ms ease-out 500ms both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tidying {
+    animation-duration: 1ms;
+  }
+}
