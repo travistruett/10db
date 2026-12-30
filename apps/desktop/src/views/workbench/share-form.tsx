@@ -29,6 +29,7 @@ import { useProjects } from '../../daemon/queries';
 import { useCreateReviewLink } from '../../daemon/review-link-queries';
 import { SettingsSectionKey } from '../settings/sections';
 import { ModalActions } from '../../shell/modal-actions';
+import { ExternalLink } from '../board/pull-request-link';
 import { SettingsLink } from '../settings/settings-link';
 
 export interface ShareTarget {
@@ -50,10 +51,14 @@ const EXPIRY = [
 const PASSWORD_MIN = 8;
 
 /** The one step the app's setup still needs before a page of it can be shared, and what its link says. */
-function setupStep(run: OnboardingRunDto | null): {
-  readonly words: string;
+function setupStep(run: OnboardingRunDto | null | undefined): {
+  readonly words: string | null;
   readonly label: string;
+  /** The page outside 10db the step is on; absent for one App Preview has. */
+  readonly url?: string | null;
 } {
+  // Setup could not be read, so only the daemon's own words are known to be true.
+  if (run === undefined) return { words: null, label: 'Open App Preview' };
   switch (run?.state) {
     case undefined:
       return {
@@ -76,16 +81,23 @@ function setupStep(run: OnboardingRunDto | null): {
       if (run.commit?.merged === true)
         return {
           words:
-            '10db.json changed since setup. Set the app up again, then you can share this page.',
+            "Setup hasn't proved this app as it is now. Run it again, then you can share this page.",
           label: 'Set up again',
         };
       return {
         words: "Setup's pull request isn't merged yet. Once it is, you can share this page.",
-        label: 'See the pull request',
+        label: 'View the pull request',
+        url: run.commit?.url ?? null,
       };
     case OnboardingState.Failed:
+      if (run.failure?.stopReason !== undefined)
+        return {
+          words:
+            'Setup was stopped before it finished. Run it again, then you can share this page.',
+          label: 'Set up again',
+        };
       return {
-        words: "Setup couldn't start this app in a copy, so there is nothing to share yet.",
+        words: "Setup didn't work yet, so there is nothing to share.",
         label: 'See what went wrong',
       };
     case OnboardingState.NoApp:
@@ -100,7 +112,7 @@ function setupStep(run: OnboardingRunDto | null): {
  * Where the one fix for a refusal is, or null when there is none. Where the dialog links the fix, it says the
  * problem in its own words (`words`, or the daemon's when null) and names the place only once, in the link.
  */
-function fixOf(code: ShareRefusalCode, run: OnboardingRunDto | null) {
+function fixOf(code: ShareRefusalCode, run: OnboardingRunDto | null | undefined) {
   switch (code) {
     case ShareRefusalCode.NoRouter:
       return {
@@ -145,6 +157,8 @@ function Refusal({
           <Button size="xs" onClick={onSetUp}>
             {fix.label}
           </Button>
+        ) : 'url' in fix && fix.url != null ? (
+          <ExternalLink url={fix.url} label={fix.label} />
         ) : (
           <SettingsLink section={fix.section} onClick={onClose}>
             {fix.label}
@@ -225,7 +239,7 @@ export function ShareForm({
       {refusal === null || (refusal.code === ShareRefusalCode.NoApp && setup.isPending) ? null : (
         <Refusal
           words={refusal.words}
-          fix={fixOf(refusal.code, setup.data ?? null)}
+          fix={fixOf(refusal.code, setup.data)}
           onSetUp={onSetUp}
           onClose={onClose}
         />

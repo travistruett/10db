@@ -272,7 +272,10 @@ export function AppCommandsCard({
   // Setup ran the app without these, so an empty one is an answer, not a gap to fill.
   const proved = (file?.provedAt ?? null) !== null;
   const notNeeded = (key: 'devLoginCommand' | 'copyTeardownCommand'): boolean =>
-    proved && project[key] === null && values[key].trim() === '';
+    proved &&
+    project[key] === null &&
+    values[key].trim() === '' &&
+    !(key === 'devLoginCommand' && profile?.signIn !== undefined);
   const command = (
     label: string,
     key: 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand',

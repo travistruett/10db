@@ -23,7 +23,10 @@ const PROJECT_FILE_RECHECK_MS = 60_000;
 /** What a project's setup run says of the file's own commands. */
 export type ProjectFileProof =
   | { readonly kind: 'proved'; readonly at: string }
-  /** A run found that a copy of these would touch the builder's own stack, or leaves something behind. */
+  /**
+   * A run found that a copy of these would touch the builder's own stack or leaves something behind, or that they
+   * work only with changes the base does not have yet.
+   */
   | { readonly kind: 'unsafe' }
   /** No run of these commands has ended, or it says nothing of either. */
   | { readonly kind: 'unknown' };

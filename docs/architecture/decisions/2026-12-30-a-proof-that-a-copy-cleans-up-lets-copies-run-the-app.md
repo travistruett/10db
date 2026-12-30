@@ -12,6 +12,8 @@
   ran, through the proofs that run again as the base moves. A changed command drops it until it is proved. So does a later
   run that finds a copy would touch the builder's own stack or leaves something behind; a run in which the app only fails to start does
   not.
+- **A proof counts once the base has all it ran.** A repair that also changed another file, such as a `Makefile`, proves
+  the app only with that change, and copies are cut from the base. Until the base has it, the switch stays off.
 - **The proof counts as the last run** of each command the file names, so App Preview doesn't say a proved command was never
   tried.
 - **Nothing is written into the teardown.** Settings says the sign-in and the teardown are not needed when setup found so.
