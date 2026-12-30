@@ -1122,6 +1122,68 @@
       { "do": "hang" }
     ]
   ],
+  "Chat: Map the long refactor": [
+    [
+      { "do": "consume" },
+      { "do": "say", "text": "The refactor has three parts." },
+      { "do": "context", "percentage": 40, "maxTokens": 400000 },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ],
+    [
+      { "do": "consume" },
+      { "do": "say", "text": "Part one is mapped." },
+      { "do": "context", "percentage": 72, "maxTokens": 1000000 },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "Map part two" },
+      { "do": "consume" },
+      { "do": "say", "text": "Part two is mapped." },
+      { "do": "context", "percentage": 76, "maxTokens": 1000000 },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "hand-off note for it now" },
+      { "do": "consume" },
+      {
+        "do": "say",
+        "text": "Goal: map the refactor.\n\nDecided: three parts, login first.\n\nOpen: nothing.\n\nFiles that matter: src/login.ts is part three.\n\nTried and failed: nothing yet.\n\nNext step: map part three."
+      },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ],
+    [
+      { "do": "await_prompt", "contains": "src/login.ts is part three" },
+      { "do": "consume" },
+      { "do": "say", "text": "Part three is left, in src/login.ts." },
+      { "do": "context", "percentage": 5, "maxTokens": 1000000 },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ]
+  ],
+  "Chat: Trace the slow sign-in": [
+    [
+      { "do": "consume" },
+      { "do": "say", "text": "The slow part is the token." },
+      { "do": "context", "percentage": 20, "maxTokens": 400000 },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ],
+    [
+      { "do": "consume" },
+      { "do": "say", "text": "Reading every caller." },
+      { "do": "context", "percentage": 60, "maxTokens": 1000000 },
+      { "do": "await_message", "contains": "Name the slowest" },
+      { "do": "consume" },
+      { "do": "say", "text": "The slowest caller is the retry." },
+      { "do": "turn_complete" },
+      { "do": "await_message", "contains": "hand-off note for it now" },
+      { "do": "consume" },
+      {
+        "do": "say",
+        "text": "Goal: make sign-in fast.\n\nDecided: the retry is the slowest caller.\n\nOpen: nothing.\n\nFiles that matter: src/login.ts holds the retry.\n\nTried and failed: nothing yet.\n\nNext step: time the retry."
+      },
+      { "do": "turn_complete" },
+      { "do": "hang" }
+    ]
+  ],
   "Chat: Watch the login tests": [
     [
       { "do": "consume" },
