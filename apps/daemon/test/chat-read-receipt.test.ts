@@ -172,6 +172,39 @@ describe('Send Now on a message the running step has not read', () => {
   });
 });
 
+describe('Send Now before the turn has answered anything', () => {
+  it('leaves the message the turn began with to be answered', async () => {
+    w = chatWorld();
+    const chat = w.open();
+    let answer: () => void = () => undefined;
+    let stopped = false;
+    w.adapter.shapeBehaviour = async (turn) => {
+      turn.signal.addEventListener('abort', () => {
+        stopped = true;
+      });
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return { text: 'Answered.' };
+    };
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
+    await vi.waitFor(
+      () => {
+        expect(w.engine.view(chat.conversationId).state).toBe(ConversationState.Running);
+      },
+      { timeout: 10_000 },
+    );
+
+    w.chat.sendNow(chat.conversationId, Answerer.Builder);
+    expect(w.engine.view(chat.conversationId).state).toBe(ConversationState.Running);
+    answer();
+    await w.engine.settled(chat.conversationId);
+
+    expect(stopped).toBe(false);
+    expect(JSON.stringify(listItems(w.state.db, chat.conversationId, {}))).toContain('Answered.');
+  });
+});
+
 describe('a chat message a crash cut off before it was seen taken', () => {
   it('is delivered at the next start when the agent’s own thread holds it, not handed back', async () => {
     const crashed = chatWorld();

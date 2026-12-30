@@ -36,7 +36,7 @@ import {
   type PanelGroup,
   type PanelRow,
 } from './panel-order';
-import { foldedState, type RowState } from './row-state';
+import { foldedState, RowMark, type RowState } from './row-state';
 import { SessionRow } from './session-row';
 import classes from './session-row.module.css';
 import { SessionMenuItems } from './session-menu';
@@ -262,7 +262,8 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
           props.onClose(row);
         }}
         onArchive={
-          IN_TURN_STATES.has(row.chat.conversation.state)
+          // A turn, or work that outlives it: archiving would stop either.
+          IN_TURN_STATES.has(row.chat.conversation.state) || state?.mark === RowMark.Working
             ? null
             : () => {
                 props.onArchive(row);

@@ -2,23 +2,24 @@ import { Button, Code, Group, Text, Tooltip } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 
 /**
- * Under a builder message: a chip for each attached file, its `@` mentions as mono chips, and, until the agent has
- * read it, Send Now, which says by being there that the message waits.
+ * Under a builder message: a chip for each attached file, its `@` mentions as mono chips, and, on the last one the
+ * agent has not read, what it waits for or Send Now, which says by being there that it waits.
  */
 export function MentionChips({
   files,
   paths,
-  held,
+  waits,
   sendNow,
 }: {
   readonly files: readonly { readonly id: string; readonly name: string }[];
   readonly paths: readonly string[];
-  /** The session is in the builder's terminal, and the message waits for Hand Back. */
-  readonly held: boolean;
+  /** What the message waits for where only the builder can end the wait: Hand Back, or a card's answer. */
+  readonly waits: string | null;
   /** Stops the running step so the message is read now: the agent's name, what runs, and the action. */
   readonly sendNow: {
     readonly label: string;
     readonly behind: string | undefined;
+    readonly sending: boolean;
     readonly send: () => void;
   } | null;
 }) {
@@ -46,11 +47,11 @@ export function MentionChips({
           ))}
         </Group>
       )}
-      {held ? (
+      {waits === null ? null : (
         <Text size="xs" c="dimmed" pt={4}>
-          Held until you hand back
+          {waits}
         </Text>
-      ) : null}
+      )}
       {sendNow === null ? null : (
         <Group pt={6}>
           <Tooltip
@@ -60,7 +61,12 @@ export function MentionChips({
             position="bottom-start"
             label={`${sendNow.label} reads this when the current step ends. Send Now stops ${sendNow.behind ?? 'the step'} so it reads it right away.`}
           >
-            <Button size="compact-xs" variant="default" onClick={sendNow.send}>
+            <Button
+              size="compact-xs"
+              variant="default"
+              loading={sendNow.sending}
+              onClick={sendNow.send}
+            >
               Send Now
             </Button>
           </Tooltip>

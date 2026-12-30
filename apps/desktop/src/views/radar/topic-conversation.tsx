@@ -14,7 +14,7 @@ import { composerPhase } from '../../conversation/composer-phase';
 import { ConversationLayout } from '../../conversation/conversation-layout';
 import { hasContent, type Draft } from '../../conversation/drafts';
 import type { ConversationEntry } from '../../conversation/entry';
-import { itemEntries } from '../../conversation/item-entries';
+import { itemEntries, turnAhead } from '../../conversation/item-entries';
 import { streamingOf } from '../../conversation/live-items';
 import {
   DockedAsk,
@@ -132,7 +132,8 @@ export function TopicConversation({
     label: caps.label,
     receipts: caps.receipts,
     working,
-    stoppable: conversation.state === ConversationState.Running,
+    ahead: turnAhead(conversation),
+    sending: sendNow.isPending,
     cards: open,
     own: ownItem,
   });

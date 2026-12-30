@@ -2,11 +2,10 @@ import {
   type ChatDto,
   type ConversationDto,
   type ConversationItemDto,
-  ConversationState,
   IN_TURN_STATES,
 } from '@10db/contracts';
 import { toolDoing, type ConversationEntry } from '../../conversation';
-import { itemEntries } from '../../conversation/item-entries';
+import { itemEntries, turnAhead } from '../../conversation/item-entries';
 import { useConversationCards } from '../../conversation/permission-request';
 import { streamingOf } from '../../conversation/live-items';
 import type { Streaming } from '../../conversation/working-line';
@@ -73,7 +72,8 @@ export function useDiscussionEntries(
     // Said beside the work, not where only the words are drawn.
     receipts: caps.receipts && !words,
     working,
-    stoppable: conversation.state === ConversationState.Running,
+    ahead: turnAhead(conversation),
+    sending: sendNow.isPending,
     cards,
   });
   const now = streamingOf(live, stored);

@@ -125,8 +125,9 @@ export function ChatAccessControl({
         trapFocus
         returnFocus
       >
-        <Popover.Target>
-          <Tooltip label={word} openDelay={300} disabled={carded}>
+        {/* Outside the target: inside it, the tooltip would keep what the popover tells the button about its card. */}
+        <Tooltip label={word} openDelay={300} disabled={carded}>
+          <Popover.Target>
             <ActionIcon
               variant="subtle"
               color={color}
@@ -138,8 +139,8 @@ export function ChatAccessControl({
             >
               {shield}
             </ActionIcon>
-          </Tooltip>
-        </Popover.Target>
+          </Popover.Target>
+        </Tooltip>
         <Popover.Dropdown>
           {explained}
           <Button

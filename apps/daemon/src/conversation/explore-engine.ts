@@ -92,7 +92,7 @@ export const HAND_BACK_NOTICE =
   "Turns from your terminal are in the agent's memory; they aren't shown here.";
 /** What stopped a session's background jobs, as the words a notice of it opens with. */
 const SESSION_CLOSED = 'The session closed';
-const TURN_STOPPED = '10db stopped the turn';
+const TURN_STOPPED = 'The turn was stopped';
 /**
  * What a chat reads when background jobs ended with what ran them: a session that closed with them still running,
  * or a turn 10db stopped.
@@ -1042,8 +1042,12 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         if (rt.note !== null && rt.starters.includes(rt.note))
           throw new ConflictError('The session is writing its hand-off note');
         if (holding(rt)) throw new ConflictError('Nothing can run while 10db holds new turns');
-        if (queuedNow(rt) === 0) throw new ConflictError('It has been read already');
-        reduce(rt, { type: 'stop', own: true });
+        // What began this turn is being answered: stopping for it would leave it read and never answered. A press that
+        // lands just after its message was read has what it asked for.
+        const behind = [...unpushed(rt), ...handed(rt)].some(
+          (item) => !rt.starters.includes(item.id),
+        );
+        if (behind) reduce(rt, { type: 'stop', own: true });
         return;
       }
       if (openTurnMarker(state.db, id) === null)
