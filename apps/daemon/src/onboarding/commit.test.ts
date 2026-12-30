@@ -367,6 +367,12 @@ describe('Commit 10db.json through real git', () => {
     await again({ ...repaired, tip, commit: { ...commit, merged: false } });
     await onboarding.recover();
     expect(runOf().commit?.merged).toBe(false);
+    // It merges: only the Makefile moves on the base, and the proof counts.
+    h.teammatePush('main', 'Makefile', 'up:\n\t@true\n');
+    h.git$('fetch', 'origin');
+    onboarding.baseRead(h.project.id, { fileChanged: false, paths: ['Makefile'] });
+    await expect.poll(() => runOf().commit?.merged).toBe(true);
+    expect(await read()).toBe('make up');
     expect(await again({ ...repaired, commit })).toBe('make up');
     await onboarding.stop();
   });

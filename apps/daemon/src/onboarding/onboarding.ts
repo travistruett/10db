@@ -1151,7 +1151,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       IN_FLIGHT.includes(record.state)
     )
       return;
-    if (fileChanged) {
+    // A commit that changed other files too can merge and leave the file's own text as it was.
+    const mayHaveMerged = record.commit?.merged === false && otherChanges(record).length > 0;
+    if (fileChanged || mayHaveMerged) {
       const base = await baseFile(projectId);
       if (base.text === null) return;
       const parsed = parseProjectFile(base.text);
@@ -1174,6 +1176,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           });
         return;
       }
+      if (!fileChanged) return;
       // Another file is the base's, and a base the run has not seen: it wins, the commit waiting on it is
       // dropped with the run, and the app is proved again in the background.
       if (record.baseSha !== base.sha && record.state !== OnboardingState.NoApp) {

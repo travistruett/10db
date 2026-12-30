@@ -55,7 +55,7 @@ function setupStep(run: OnboardingRunDto | null | undefined): {
   readonly words: string | null;
   readonly label: string;
   /** The page outside 10db the step is on; absent for one App Preview has. */
-  readonly url?: string | null;
+  readonly url?: string;
 } {
   // Setup could not be read, so only the daemon's own words are known to be true.
   if (run === undefined) return { words: null, label: 'Open App Preview' };
@@ -84,10 +84,16 @@ function setupStep(run: OnboardingRunDto | null | undefined): {
             "Setup hasn't proved this app as it is now. Run it again, then you can share this page.",
           label: 'Set up again',
         };
+      if (run.commit?.url == null)
+        return {
+          words:
+            "Setup's changes aren't on your base branch yet. Once they are, you can share this page.",
+          label: 'Open App Preview',
+        };
       return {
         words: "Setup's pull request isn't merged yet. Once it is, you can share this page.",
         label: 'View the pull request',
-        url: run.commit?.url ?? null,
+        url: run.commit.url,
       };
     case OnboardingState.Failed:
       if (run.failure?.stopReason !== undefined)
@@ -157,7 +163,7 @@ function Refusal({
           <Button size="xs" onClick={onSetUp}>
             {fix.label}
           </Button>
-        ) : 'url' in fix && fix.url != null ? (
+        ) : 'url' in fix ? (
           <ExternalLink url={fix.url} label={fix.label} />
         ) : (
           <SettingsLink section={fix.section} onClick={onClose}>
