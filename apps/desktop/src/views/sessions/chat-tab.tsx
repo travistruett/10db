@@ -33,7 +33,7 @@ import { composerPhase } from '../../conversation/composer-phase';
 import { afterFailedSend, EMPTY_DRAFT, hasContent, type Draft } from '../../conversation/drafts';
 import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
 import { focusAtEnd } from '../../conversation/focus-at-end';
-import { itemEntries } from '../../conversation/item-entries';
+import { itemEntries, turnAhead } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
 import {
@@ -591,6 +591,8 @@ export function ChatTab({
       label: caps.label,
       receipts: caps.receipts,
       working,
+      ahead: turnAhead(conversation),
+      sending: sendNow.isPending,
       inTerminal,
       cards: [...(resolved.data?.items ?? []), ...open],
       openTask: (task) => {

@@ -2,12 +2,14 @@ import {
   agentWordsOf,
   Answerer,
   CARD_CALL_NAME_DETAIL,
+  ConversationState,
   InboxState,
   isFromAgent,
   isFromTenDb,
   OUTPUT_TAIL_CHARS,
   PermissionChoice,
   ToolCallStatus,
+  type ConversationDto,
   type ConversationItemDto,
   type InboxItemDto,
   type TaskId,
@@ -27,8 +29,24 @@ import { MentionChips } from './mention-chips';
 
 type Item<K extends ConversationItemDto['kind']> = Extract<ConversationItemDto, { kind: K }>;
 
+/** The turn a message sent now waits behind: when it began, and whether it waits on a card rather than runs a step. */
+export interface TurnAhead {
+  readonly since: string;
+  readonly onCard: boolean;
+}
+
+/** The turn that runs or waits on a card; null where none does, as one that starts or stops is about to take what waits. */
+export function turnAhead({
+  state,
+  turnStartedAt,
+}: Pick<ConversationDto, 'state' | 'turnStartedAt'>): TurnAhead | null {
+  const onCard = state === ConversationState.WaitingCard;
+  if (turnStartedAt === null || (state !== ConversationState.Running && !onCard)) return null;
+  return { since: turnStartedAt, onCard };
+}
+
 export interface ItemEntryOptions {
-  /** Sends what waited under the Send now line. */
+  /** Sends what waits: under the Send Now line after a stop, or behind the running step, which it stops. */
   readonly sendNow: () => void;
   /** The agent's name as its capabilities give it. */
   readonly label: string;
@@ -36,6 +54,12 @@ export interface ItemEntryOptions {
   readonly receipts: boolean;
   /** A turn is under way. */
   readonly working: boolean;
+  /** The turn a message not yet read waits behind (`turnAhead`); without it no message shows that it waits. */
+  readonly ahead?: TurnAhead | null;
+  /** A press of Send Now is on its way. */
+  readonly sending?: boolean;
+  /** The message Send Now stands under, the last of those that wait since it sends them all; `itemEntries` sets it. */
+  readonly sendNowUnder?: string;
   /** What the session is running, which a message not yet read waits behind; `itemEntries` sets it. */
   readonly waitingOn?: string;
   /** The session is in the builder's terminal: a message not yet sent waits for Hand Back. */
@@ -114,20 +138,28 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
   // said: the builder reads `shown`.
   if (item.purpose === 'carry_on' || item.purpose === 'handoff')
     return { kind: 'notice', id: item.id, text: item.shown ?? item.text, tone: 'info' };
-  const unsent = item.deliveredAt === null;
-  const held = opts.inTerminal === true && unsent;
-  const waiting = opts.working && opts.receipts && unsent;
-  const behind = opts.waitingOn === undefined ? '' : `. Running now: ${opts.waitingOn}`;
-  const line = held
-    ? 'Held until you hand back'
-    : waiting
-      ? `Waiting for ${opts.label} to read it${behind}`
-      : null;
+  const held = opts.inTerminal === true && item.deliveredAt === null;
+  const last = !held && opts.sendNowUnder === item.id;
+  const onCard = last && opts.ahead?.onCard === true;
+  const waits = held ? 'Held until you hand back' : onCard ? 'Waits for your answer' : null;
   const files = item.attached ?? [];
   const extra =
-    files.length === 0 && item.mentions.length === 0 && line === null
+    files.length === 0 && item.mentions.length === 0 && !held && !last
       ? null
-      : createElement(MentionChips, { files, paths: item.mentions, waiting: line });
+      : createElement(MentionChips, {
+          files,
+          paths: item.mentions,
+          waits,
+          sendNow:
+            last && !onCard
+              ? {
+                  label: opts.label,
+                  behind: opts.waitingOn,
+                  sending: opts.sending === true,
+                  send: opts.sendNow,
+                }
+              : null,
+        });
   return {
     kind: 'builder',
     id: item.id,
@@ -331,6 +363,19 @@ function runningNow(calls: readonly ToolCallView[]): string | undefined {
   return more.length === 0 ? first : `${first} and ${String(more.length)} more`;
 }
 
+/** The last message the agent has not read and the turn did not begin with: a turn's own are being answered. */
+function lastWaiting(
+  items: readonly ConversationItemDto[],
+  { ahead, receipts }: ItemEntryOptions,
+): string | undefined {
+  if (!receipts || ahead === null || ahead === undefined) return undefined;
+  const began = Date.parse(ahead.since);
+  return items.findLast(
+    (item) =>
+      item.kind === 'message' && item.deliveredAt === null && Date.parse(item.createdAt) > began,
+  )?.id;
+}
+
 /** The entries a conversation draws as: its stored items in `seq` order, then what streams. */
 export function itemEntries(
   items: readonly ConversationItemDto[],
@@ -345,7 +390,12 @@ export function itemEntries(
       held.kind === 'tool_call' && held.call !== null && !stored.has(id) ? [held.call] : [],
     ),
   ]);
-  const shown = waitingOn === undefined ? opts : { ...opts, waitingOn };
+  const under = lastWaiting(items, opts);
+  const shown = {
+    ...opts,
+    ...(waitingOn === undefined ? {} : { waitingOn }),
+    ...(under === undefined ? {} : { sendNowUnder: under }),
+  };
   const closing = (item: ConversationItemDto): ConversationEntry[] => {
     const length = lengths.get(item.id);
     return length === undefined
