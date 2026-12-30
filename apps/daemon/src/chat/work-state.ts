@@ -16,7 +16,7 @@ import { GitError, type Git } from '../git';
 import { githubRepoOf, PrMergeable, PrState, type Gh, type GhCall } from '../github';
 import { baseRefOf, branchBase } from './branch-base';
 import { blockingHolder, checkoutHolderWords } from './checkout-words';
-import { readAskedFor, readLastChoice } from './last-choice';
+import { readLastChoice } from './last-choice';
 import { nextGitStep } from './next-git-step';
 import { touchedPaths } from './touched-paths';
 import { chatRoot } from './work-root';
@@ -238,7 +238,6 @@ export function createChatWorkStateReader(deps: ChatWorkStateDeps): ChatWorkStat
         refusal: step.refusal,
         holder,
         lastChoice: readLastChoice(db, chat.projectId),
-        askedFor: readAskedFor(db, chatId),
       };
     },
   };

@@ -105,7 +105,7 @@ export interface ShapePrepareInput {
   readonly relayOnly?: true;
   /**
    * Set only by a chat that is not Full access: its sandbox lets a command ask to run outside it, the
-   * broker asks the builder, and `mayRun` says why the call may not (null: it may) at the call and at the yes.
+   * broker asks the builder, `mayRun` says why they may not be asked and `enter`, at the yes, why it may not run.
    */
   readonly unsandboxedAsk?: UnsandboxedAsk;
 }

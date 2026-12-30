@@ -1,4 +1,4 @@
-import { FirstChangeKind, WorkPlace, type ChatWork, type ChatWorkStateDto } from '@10db/contracts';
+import { WorkPlace, type ChatWork, type ChatWorkStateDto } from '@10db/contracts';
 import { Box, Button, Code, Group, Text, Tooltip } from '@mantine/core';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { WAITING_BORDER, WaitingDot } from '../../conversation/waiting-mark';
@@ -61,16 +61,13 @@ export function WorkBar({
   const bar = useRef<HTMLDivElement | null>(null);
   // Whether the bar itself, not one of its buttons, holds focus: only then is Enter the bar's.
   const [focused, setFocused] = useState(false);
-  // A command outside the sandbox cannot run on a branch, so it is the checkout's alone: no earlier answer is offered.
-  // A state read before the ask (its place is not yet choosing) carries the schema's default `askedFor`, so it counts as
-  // unread too: the bar may open on a cached one.
+  // A state read before the ask (its place is not yet choosing) counts as unread: the bar may open on a cached one,
+  // from before the builder's last answer.
   const read = state?.place === WorkPlace.Choosing;
-  const command = read && state.askedFor === FirstChangeKind.Command;
-  const last = read && !command ? (state.lastChoice ?? null) : null;
-  // The filled button is the offered answer; with no earlier answer, a new branch is, unless only the checkout can run it.
-  // Until the work state of this ask is read nothing is offered: its command flag decides the default, and a default
-  // drawn first would flip.
-  const offered = !read ? null : command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
+  const last = read ? (state.lastChoice ?? null) : null;
+  // The filled button is the offered answer; with no earlier answer, a new branch is. Until the work state of this ask
+  // is read nothing is offered: a default drawn first would flip.
+  const offered = read ? (last ?? WorkPlace.Branch) : null;
   const hereWords = 'Your Checkout';
   const branchWords = 'A New Branch';
   useEffect(() => {
@@ -132,9 +129,7 @@ export function WorkBar({
         <b>
           {!read
             ? `${agentLabel} needs a place to work.`
-            : command
-              ? `${agentLabel} wants to run a command outside its sandbox.`
-              : `${agentLabel} is about to start changing files.`}
+            : `${agentLabel} is about to start changing files.`}
         </b>{' '}
         Where should this work happen?
       </Text>
@@ -143,12 +138,7 @@ export function WorkBar({
           Your checkout is on <Code>{branch}</Code>
         </Text>
       )}
-      {command ? (
-        <Text size="xs" c="dimmed">
-          A New Branch can’t run a command outside its sandbox, so this one needs your checkout.
-        </Text>
-      ) : null}
-      {uncommitted === 0 || command ? null : (
+      {uncommitted === 0 ? null : (
         <Text size="xs" c="dimmed">
           A New Branch starts from your last commit. Your {files(uncommitted)} stay in your
           checkout.
@@ -201,11 +191,7 @@ export function WorkBar({
           multiline
           w={260}
           openDelay={300}
-          label={
-            command
-              ? 'Works on its own branch in a separate folder, which can’t run a command outside its sandbox. Your checkout stays as it is.'
-              : 'Works on its own branch in a separate folder. Your checkout stays as it is.'
-          }
+          label="Works on its own branch in a separate folder. Your checkout stays as it is."
         >
           <Button
             size="xs"

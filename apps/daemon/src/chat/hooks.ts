@@ -33,7 +33,6 @@ import {
   type ProjectId,
   type TrustPolicy,
   type ChatId,
-  type FirstChangeKind,
   WorkPlace,
 } from '@10db/contracts';
 import {
@@ -141,6 +140,8 @@ import {
   isJudgedBrowserTool,
   judgeChatCall,
   judgeFullAccessCall,
+  CHAT_TURN_ENDED,
+  chatFolderInUse,
   outsideSandboxRefusal,
   type ChatCall,
   type ChatPlace,
@@ -401,7 +402,7 @@ export interface ChatHooksDeps {
   /** Where the chat's tools find the session that calls them. */
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
-  readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind, call: ChatCall) => void;
+  readonly firstChange?: (chatId: ChatId, call: ChatCall) => void;
   /** Closes a session's browser once the session ends; absent, no chat has one. */
   readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
 }
@@ -709,6 +710,17 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     return taken;
   };
 
+  // The chats whose turn took Your folder for a command the builder let out of the sandbox, not for where they work.
+  const heldForCommand = new Set<ChatId>();
+
+  /**
+   * Gives back what a turn took for such a command. Nothing else would where the next message follows at once: no
+   * state between two turns releases it, and a turn that takes nothing of its own keeps what it finds.
+   */
+  const releaseCommandHold = (chat: ChatRow): void => {
+    if (heldForCommand.delete(chat.id) && !takesHold(chat)) deps.folderHold.releaseTurn(chat.id);
+  };
+
   /** The chat's turn holds Your folder; one the agent began while something else had it takes it once it is free. */
   const holdsFolder = (chat: ChatRow): boolean => {
     if (awaitsFolder.has(chat.id) && takeFolder(chat).taken) awaitsFolder.delete(chat.id);
@@ -765,6 +777,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // Only a session working in the builder's checkout takes the hold. One that reads or is being asked holds
       // nothing, and one on its own branch writes its own worktree. A Full access chat has no kernel to keep
       // its shell in its worktree, so it takes the hold wherever it works.
+      releaseCommandHold(chat);
       if (!takesHold(chat)) {
         notices.set(chat.id, []);
         return { writes: writesNow(chat, getProject(state.db, conv.projectId).repoPath) };
@@ -998,7 +1011,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         root,
         checkout: launch.cwd,
         notes: named,
-        firstChange: (kind, call) => deps.firstChange?.(chat.id, kind, call),
+        firstChange: (call) => deps.firstChange?.(chat.id, call),
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
       // Claude's flagged command, or Codex's sandbox escalation. Full access has no sandbox.
@@ -1046,6 +1059,21 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           ? {
               unsandboxedAsk: {
                 mayRun: () => outsideSandboxRefusal(folder),
+                enter: () => {
+                  const refusal = outsideSandboxRefusal(folder);
+                  if (refusal !== null || folder.place === WorkPlace.Here) return refusal;
+                  // A session with no place yet takes the checkout for the rest of its turn, whose end gives it back:
+                  // with no turn running, nothing would.
+                  if (!running.has(chat.id)) return CHAT_TURN_ENDED;
+                  if (deps.folderHold.holdsTurn(chat.id)) return null;
+                  const taken = takeFolder(getChat(state.db, chat.id));
+                  if (!taken.taken)
+                    return chatFolderInUse(
+                      taken.blockers.map((b) => holderWords(b.holder)).join(' and '),
+                    );
+                  heldForCommand.add(chat.id);
+                  return null;
+                },
                 changes: (toolUseId) =>
                   toolUseId !== null && toolUseId === lastChangeBy ? changes - 1 : changes,
                 bump: () => {
@@ -1811,6 +1839,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const chat = chatOf(conv);
       // The builder's yes to run a command again outside the sandbox lasts for the turn it was given in.
       outsideForget.get(chat.id)?.forget();
+      releaseCommandHold(chat);
       state.write((ctx) => {
         touchChat(ctx, chat.id, deps.now().toISOString());
       });
