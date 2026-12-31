@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.20.0](https://github.com/travistruett/10db/compare/v0.19.1...v0.20.0) (2026-12-31)
+
+
+### Features
+
+* **ci:** deploy the review router from main when it changes ([#1999](https://github.com/travistruett/10db/issues/1999)) ([f0dfd08](https://github.com/travistruett/10db/commit/f0dfd083e70667042f1b99bdef57d365e532c2a1))
+* **router:** lift the phone notes sheet off the app it covers ([#1998](https://github.com/travistruett/10db/issues/1998)) ([77dbe74](https://github.com/travistruett/10db/commit/77dbe74ab6b7b6594e120655ee03e03ef385b8f5))
+* settings says when reviewers still see an older page ([#1997](https://github.com/travistruett/10db/issues/1997)) ([8d50d0a](https://github.com/travistruett/10db/commit/8d50d0ab7bbc3d3d868568f14b124c75d752c00b))
+
 ## [0.19.1](https://github.com/travistruett/10db/compare/v0.19.0...v0.19.1) (2026-12-31)
 
 
