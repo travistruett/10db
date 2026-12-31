@@ -26,8 +26,19 @@ export async function reviewInBrowser(
     if (mode === 'phone') await page.getByRole('button', { name: 'Write a Note' }).click();
     if (mode === 'pick') {
       await page.getByRole('button', { name: 'Select', exact: true }).click();
+      const picked = page.locator('#pick-chip');
+      // Safari on an iPhone can send a tap's click to the app with no press before it.
+      const box = await heading.boundingBox();
+      if (box === null) throw new Error('The heading is not on the page');
+      await heading.dispatchEvent('click', {
+        clientX: box.x + 4,
+        clientY: box.y + 4,
+        detail: 1,
+      });
+      await picked.waitFor();
+      await page.getByRole('button', { name: 'Remove the selection' }).click();
       await heading.click();
-      await page.locator('#pick-chip').waitFor();
+      await picked.waitFor();
     }
     await page.getByRole('textbox').fill('Please rename the heading.');
     await page.getByRole('button', { name: 'Add Note' }).click();
