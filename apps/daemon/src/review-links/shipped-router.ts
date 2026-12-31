@@ -27,9 +27,9 @@ export async function shippedRouterBuild(): Promise<RouterBuild> {
 /**
  * Whether the deployed router is older than `shipped`. One that reports no build was deployed before routers
  * did. Of two that differ, the one from the earlier commit is older, so a router deployed from a newer checkout
- * than this 10db's is not.
+ * than this 10db's is not, nor is one from the same commit, whose order can't be told.
  */
 export function routerIsOlder(deployed: RouterBuild | null, shipped: RouterBuild): boolean {
   if (deployed === null) return true;
-  return deployed.digest !== shipped.digest && deployed.committedAt <= shipped.committedAt;
+  return deployed.digest !== shipped.digest && deployed.committedAt < shipped.committedAt;
 }

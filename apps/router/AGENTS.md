@@ -76,7 +76,7 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   with the checkout's commit time, carried in the `10db:shell-assets` module so every deploy has it. The daemon compares it
   with its own (`apps/daemon/src/review-links/shipped-router.ts`). `@10db/contracts` and zod are left out on purpose: the
   Worker's bundle holds all of the contracts, so a digest over it moved with most changes to 10db. A change that reaches
-  reviewers through the contracts alone therefore isn't noticed. A new fact about the router goes in a call of its own or
+  reviewers through the contracts or `wrangler.jsonc` alone therefore isn't noticed. A new fact about the router goes in a call of its own or
   in `/build`, never in `/check`: its answer is strict, so an older 10db would fail its Test.
 - `wrangler`, `miniflare` and `workerd` are pinned together: `miniflare` at the version this `wrangler`
   depends on, so one `workerd` runs in `wrangler dev` and in the tests. `workerd`'s install script is allowed

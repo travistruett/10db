@@ -138,7 +138,7 @@ the router again; updating 10db does not do it. Each time you open the Review Li
 which build it runs and compares it with the one 10db was built with. While the router's is older the card says so.
 Links keep working.
 
-To update it, bring your checkout of 10db up to date, then run the same command as above:
+To update it, bring your checkout of 10db up to date on `main`, then run the same command as above:
 
 ```sh
 node apps/router/scripts/deploy.ts --account <account id> --domain <preview domain>
