@@ -176,7 +176,7 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
 
   // A press anywhere else finishes the recording, and its click waits for the last words, which come a
   // moment later: a Save has them all.
-  const waitingClick = useRef<Element | null>(null);
+  const waitingClick = useRef<MouseEvent | null>(null);
   const listening = heard !== null;
   const { done } = dictation;
   useEffect(() => {
@@ -192,7 +192,7 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
       if (!outside(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      waitingClick.current = event.target;
+      waitingClick.current = event;
       done();
     };
     const stop = new AbortController();
@@ -201,12 +201,13 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
     document.addEventListener('click', onClick, first);
     return () => {
       stop.abort();
-      const target = waitingClick.current;
+      const click = waitingClick.current;
       waitingClick.current = null;
-      if (target === null) return;
-      // The words land just after the recording ends.
+      const target = click?.target;
+      if (click === null || !(target instanceof Element)) return;
+      // The words land just after the recording ends. The click is the same one, ⌘ and all.
       window.setTimeout(() => {
-        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        target.dispatchEvent(new MouseEvent('click', click));
       });
     };
   }, [listening, done]);
@@ -237,7 +238,7 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
   const takesKey = (event: KeyboardEvent<FieldElement>): boolean => {
     if (!dictating || isComposing(event)) return false;
     if (event.key === 'Escape') cancel();
-    else if (event.key === 'Enter' && !event.shiftKey) dictation.done();
+    else if (event.key === 'Enter' && !event.shiftKey && heard !== null) dictation.done();
     else return false;
     event.preventDefault();
     // Neither is also the form's.

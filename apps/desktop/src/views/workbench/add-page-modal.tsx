@@ -93,6 +93,7 @@ export function AddPageModal({
             inPass={view.pages.map((page) => page.area)}
           />
           <DictatedTextarea
+            projectId={project.id}
             label="First Message"
             description="Sent to each new page. Left empty, each waits for yours."
             autosize
