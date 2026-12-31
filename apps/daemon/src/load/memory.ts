@@ -37,6 +37,8 @@ export interface MemoryHold {
   holding(): boolean;
   /** The last readings and the floor, as Factory and Settings show them. */
   reading(): MemoryReading;
+  /** Reads the memory again now, for someone waiting on it; joins a read in flight. */
+  read(): Promise<void>;
   start(): void;
   stop(): void;
 }
@@ -92,7 +94,7 @@ export function memoryHolds(input: {
 
 /**
  * Holds new lanes while memory is short (`memoryHolds`), sampled every 30 seconds on a timer of its
- * own and never while the last sample is in flight. It does not hold gates, ships or teardowns:
+ * own, and at once when `read` asks; two never run together. It does not hold gates, ships or teardowns:
  * those free memory. Under a standing warning the hold lifts when the last lane ends, the next tick
  * launches up to the cap, and it holds again: a burst throttle, not a bound. A hold that lasts
  * `CARD_AFTER_MS` with nothing of 10db's running raises one card opening Capacity, withdrawn when
@@ -108,7 +110,7 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
   let idleSince: number | null = null;
   let timer: Timer | null = null;
   let running = false;
-  let inFlight = false;
+  let inFlight: Promise<void> | null = null;
 
   const card = createCapacityCard({
     name: 'memory',
@@ -158,25 +160,26 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
     return held;
   }
 
-  async function sample(): Promise<void> {
-    if (inFlight) return;
-    inFlight = true;
-    try {
-      const [pressure, engine] = await Promise.all([
-        opts.pressure().catch(() => null),
-        opts.engine().catch(() => null),
-      ]);
-      // A sample that ends after stop() touches nothing: the inbox and the database may be closed.
-      if (!running) return;
-      latest = {
-        pressure,
-        engineFreeBytes: engine?.freeBytes ?? null,
-        engineTotalBytes: engine?.totalBytes ?? null,
-      };
-      evaluate();
-    } finally {
-      inFlight = false;
-    }
+  function sample(): Promise<void> {
+    inFlight ??= take().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  }
+
+  async function take(): Promise<void> {
+    const [pressure, engine] = await Promise.all([
+      opts.pressure().catch(() => null),
+      opts.engine().catch(() => null),
+    ]);
+    // A sample that ends after stop() touches nothing: the inbox and the database may be closed.
+    if (!running) return;
+    latest = {
+      pressure,
+      engineFreeBytes: engine?.freeBytes ?? null,
+      engineTotalBytes: engine?.totalBytes ?? null,
+    };
+    evaluate();
   }
 
   function schedule(): void {
@@ -193,6 +196,7 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
   return {
     holding: evaluate,
     reading,
+    read: sample,
     start() {
       if (running) return;
       running = true;

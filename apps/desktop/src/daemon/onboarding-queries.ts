@@ -186,5 +186,10 @@ export function useOnboardingActions(projectId: ProjectId) {
         ),
       onSettled: settled,
     }),
+    startAnyway: useMutation({
+      mutationFn: () =>
+        noContent(client.projects[':projectId'].onboarding['start-anyway'].$post(param)),
+      onSettled: settled,
+    }),
   };
 }

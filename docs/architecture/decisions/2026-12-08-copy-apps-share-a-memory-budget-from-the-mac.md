@@ -1,6 +1,7 @@
 # Copy apps share a memory budget taken from the Mac
 
 - **Date:** 2026-12-08
+- **Amended by:** `decisions/2026-12-31-a-start-that-waits-for-memory-says-why-and-can-start-anyway.md`, what a wait looks at and when
 
 ## Decision
 

@@ -2038,6 +2038,10 @@ export function createServices(deps: {
       getProject(db, projectId);
       await deps.onboarding.speedUp(projectId, stops);
     },
+    startOnboardingAnyway: (projectId) => {
+      getProject(db, projectId);
+      deps.onboarding.startAnyway(projectId);
+    },
     onboardingPicture: (projectId) => {
       getProject(db, projectId);
       const picture = deps.onboarding.picture(projectId);

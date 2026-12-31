@@ -34,8 +34,8 @@ and the project's own app running in a copy at that commit. Designed: a link tha
     five same-origin redirects, framing) and in the pinned browser (`GuestPageCheck`: blank, missing-page and
     sign-in pages). A restart skips both. A route that needs a sign-in which left no cookie fails in words.
   - A look every 10 s asks `holdsPort` again; every doubt is a no, asked twice. A no takes the app out of the door and starts
-    it again in the same copy within `restart-budget.ts`'s budget (waits of 2, 30, then 120 s). A restart waits
-    for memory (`untilRoom`) and never fails for it; a first start with no room fails in the runtime's words. Past the budget it is
+    it again in the same copy within `restart-budget.ts`'s budget (waits of 2, 30, then 120 s). Every start
+    waits for memory (`untilRoom`) and never fails for it; `waiting` says why, for the link's `waits`. Past the budget it is
     `onLost`.
   - `clear` removes the copy with everything reviewers did in it and keeps the review commit (Start Over); `end` removes
     both and marks the generation Ended. Each waits for a start under way, and is safe to repeat.

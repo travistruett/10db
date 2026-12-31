@@ -52,7 +52,7 @@ import {
   openOnboardingTasks,
 } from '@10db/db';
 import { readAppPreviewHealth } from '../app-preview-health';
-import type { AppRuntime } from '../app-runtime';
+import type { AppRuntime, AppWait } from '../app-runtime';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
@@ -142,6 +142,8 @@ export interface Onboarding extends OnboardingToolHost {
   halt(projectId: ProjectId): Promise<OnboardingRunDto | null>;
   /** Stops another copy's app so the proof's wait can go on; one that refuses to stop is left running. */
   speedUp(projectId: ProjectId, stops: AppTarget): Promise<void>;
+  /** Starts the app of a proof that waits for room with the room there is; nothing for one that does not wait. */
+  startAnyway(projectId: ProjectId): void;
   get(projectId: ProjectId): OnboardingRunDto | null;
   statuses(): readonly ProjectAppStatusDto[];
   /** Whether a pass can take pictures: an effective 10db.json or a working health, and no failed run. */
@@ -257,6 +259,16 @@ interface Live {
   done: Promise<void>;
   /** The log of the setup action or start now running; in memory only. */
   logPath: string | null;
+  /** Starts the app without the room it waits for; null when it does not wait. */
+  startAnyway: (() => void) | null;
+}
+
+/** How a proof's wait for room reads on the checklist; `entry` keeps the way to end it. */
+function waitOf(entry: Live | undefined, wait: AppWait | null): OnboardingRunDto['wait'] {
+  if (entry !== undefined) entry.startAnyway = wait?.startAnyway ?? null;
+  return wait === null
+    ? null
+    : { sentence: `Waiting for room. ${wait.ask.sentence}`, ask: wait.ask };
 }
 
 /** The last non-empty line of a log, masked; empty when it cannot be read. */
@@ -513,7 +525,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         onWait: (wait) => {
           const current = readRecord(deps.state.db, projectId);
           if (current !== null && current.state === OnboardingState.Proving)
-            save({ ...current, wait });
+            save({ ...current, wait: waitOf(entry, wait) });
         },
         onLog: (path) => {
           if (entry !== undefined) entry.logPath = path;
@@ -903,7 +915,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             },
             onWait: (wait) => {
               const current = readRecord(deps.state.db, projectId);
-              if (current?.state === OnboardingState.Repairing) save({ ...current, wait });
+              if (current?.state === OnboardingState.Repairing)
+                save({ ...current, wait: waitOf(entry, wait) });
             },
             onLog: (path) => {
               entry.logPath = path;
@@ -1007,7 +1020,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     fromBranch = false,
   ): void {
     const controller = new AbortController();
-    const entry: Live = { controller, done: Promise.resolve(), logPath: null };
+    const entry: Live = { controller, done: Promise.resolve(), logPath: null, startAnyway: null };
     const work = (): Promise<void> => {
       if (from === 'notice') return notice(projectId, controller.signal, fromBranch);
       if (from === 'prove') return prove(projectId, controller.signal);
@@ -1345,6 +1358,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       // Only a proof that is waiting for room offers an app to stop.
       if (found === null || found.wait === null) return;
       await deps.runtime.stop(stops);
+    },
+    startAnyway(projectId) {
+      live.get(projectId)?.startAnyway?.();
     },
     get(projectId) {
       const found = readRecord(deps.state.db, projectId);

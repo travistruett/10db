@@ -19,6 +19,8 @@ export function copyAppRuntime(
     readonly clock?: Clock;
     readonly copyContainers?: DeliveryContext['copyContainers'];
     readonly memory?: Parameters<typeof createAppRuntime>[0]['memory'];
+    /** Told each time the runtime asks for the memory to be read again. */
+    readonly readMemory?: Parameters<typeof createAppRuntime>[0]['readMemory'];
     /** The browser that takes the first page's picture; absent, a picture is refused. */
     readonly camera?: Parameters<typeof createAppRuntime>[0]['camera'];
     /** Told each command the runtime runs, as the gate runner receives it. */
@@ -102,6 +104,7 @@ export function copyAppRuntime(
     memory:
       extra.memory ??
       (() => ({ pressure: 1, engineFreeBytes: null, engineTotalBytes: null, floorBytes: 0 })),
+    readMemory: extra.readMemory ?? (() => Promise.resolve()),
     processes: { rows: () => Promise.resolve([]), files: () => Promise.resolve(new Map()) },
     containerMemory: () => Promise.resolve(0),
   });

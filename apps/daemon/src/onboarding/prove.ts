@@ -8,13 +8,11 @@ import {
   VerifyStep,
   RunHostReason,
   VerifyThrough,
-  type AppBudgetAsk,
   type AppTarget,
   type CopyProfile,
   type OnboardingFailure,
   type OnboardingProof,
   type OnboardingRow,
-  type OnboardingRunDto,
   type ProjectDto,
   type ProjectFileActions,
   type RunHost,
@@ -22,7 +20,7 @@ import {
   andList,
 } from '@10db/contracts';
 import { verdictSentence } from '../app-verify';
-import type { AppRuntime, RetiredCopy } from '../app-runtime';
+import type { AppRuntime, AppWait, RetiredCopy } from '../app-runtime';
 import type { Clock } from '../clock';
 import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
 import { checkConcreteHost, familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from '../permissions';
@@ -45,7 +43,8 @@ export interface ProveInput {
   readonly fixedComposeName: string | null;
   readonly teardownRisk: string | null;
   readonly onRow: (row: RowUpdate) => void;
-  readonly onWait: (wait: OnboardingRunDto['wait']) => void;
+  /** Told why the start waits for room and what ends the wait, and null once it goes on. */
+  readonly onWait: (wait: AppWait | null) => void;
   /** The live log of the setup action or the start, while one runs. */
   readonly onLog: (path: string) => void;
   /** The hosts the proof has allowed for itself so far, told whenever a round adds some and empty when it begins. */
@@ -234,31 +233,6 @@ const leftoverSentence = (names: readonly string[]): string =>
 export function createProver(deps: ProverDeps): Prover {
   const at = (): string => deps.clock.now().toISOString();
 
-  /** How the memory wait reads, with the apps the builder could stop to speed it up. */
-  function waitOf(): OnboardingRunDto['wait'] {
-    const resources = deps.runtime.resources();
-    const free = resources.apps
-      .filter((app) => app.refusesStop === null)
-      .sort((a, b) => b.idleMs - a.idleMs);
-    const gb = (bytes: number): string => (bytes / 1024 ** 3).toFixed(1);
-    const sentence = `Waiting for room: the apps running now use ${gb(resources.inUseBytes)} of the ${gb(resources.budgetBytes)} GB 10db allows for copies.`;
-    const ask: AppBudgetAsk = {
-      needBytes: 0,
-      inUseBytes: resources.inUseBytes,
-      budgetBytes: resources.budgetBytes,
-      sentence,
-      options: [
-        { choice: AppStartChoice.Wait, stops: null, label: 'Keep waiting' },
-        ...free.map((app) => ({
-          choice: AppStartChoice.StopApp,
-          stops: app.target,
-          label: `Stop ${app.label}`,
-        })),
-      ],
-    };
-    return { sentence, ask };
-  }
-
   async function attempt(
     input: ProveInput,
     signal: AbortSignal,
@@ -371,13 +345,11 @@ export function createProver(deps: ProverDeps): Prover {
             phases.last = phase;
             // The runs from here on are this step's: a step that fails before its command runs has none.
             if (placed.copy !== null) deps.runHosts.step(placed.copy.copyId, phaseStep(phase));
-            if (phase === AppPhase.Wait) {
-              input.onWait(waitOf());
-              return;
-            }
+            if (phase === AppPhase.Wait) return;
             input.onWait(null);
             enter(phaseStep(phase));
           },
+          onWait: input.onWait,
           onLog: input.onLog,
           onPlaced: (copy) => {
             placed.copy = copy;

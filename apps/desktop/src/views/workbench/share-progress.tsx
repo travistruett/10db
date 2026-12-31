@@ -82,6 +82,12 @@ function Subtitle({ link }: { readonly link: ReviewLinkDto }) {
   );
 }
 
+/** What a link that waits for memory says; null for one that does not wait. */
+const waitWords = (link: ReviewLinkDto): string | null =>
+  link.waits === null
+    ? null
+    : `Waiting for room. ${link.waits} It starts by itself once there is room.`;
+
 /** The three steps of a link being made, from `progress`; a failure turns the step it stopped at red. */
 export function ShareBuilding({
   link,
@@ -114,7 +120,8 @@ export function ShareBuilding({
             label={step.label}
             detail={
               step.state === ShareStepState.Running
-                ? `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'} so far`
+                ? (waitWords(link) ??
+                  `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'} so far`)
                 : step.state === ShareStepState.Failed
                   ? (link.failure ?? 'It stopped.')
                   : null
@@ -249,7 +256,9 @@ export function ShareReady({
           {starting ? (
             <Group gap="xs">
               <Loader size={16} />
-              <Text size="sm">Its app is starting. The address stays the same.</Text>
+              <Text size="sm">
+                {`${waitWords(link) ?? 'Its app is starting.'} The address stays the same.`}
+              </Text>
             </Group>
           ) : url === null ? null : (
             <Ok>{`${link.name} can open it now.`}</Ok>

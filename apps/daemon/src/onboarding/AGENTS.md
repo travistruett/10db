@@ -27,8 +27,8 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **`noApp`** ends the run `no_app` with one sentence and no card or notification.
 - **One run per project.** `onboarding.ts` owns it; every start goes through `start`, which joins a run in flight.
   `stop()` aborts the runs and waits. A run that was aborted stays `noticing` until `recover()` starts it again.
-- **Prove** (`prove.ts`) holds an onboarding target through the runtime (`through: Picture`, never asking: over
-  budget it waits and names the apps that could stop), maps the hold's phases and its verdict to rows (`app_*` to Start,
+- **Prove** (`prove.ts`) holds an onboarding target through the runtime (`through: Picture`, never asking: with no
+  room it waits, saying what is short in the runtime's words, and names the apps that could stop; `startAnyway` ends the wait), maps the hold's phases and its verdict to rows (`app_*` to Start,
   `sign_in_*` to SignIn, `page_*` and `picture` to Page), then releases, retires the copy and looks for what is
   left (`leftovers.ts`: a listener on its port, a process working in its folder, a container of a stack started
   from it). It never starts a stack whose draft has a `fixedComposeName`.

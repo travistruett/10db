@@ -3885,6 +3885,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     camera: passAppCamera,
     daemonPort: () => listenPort ?? opts.port,
     memory: () => memoryHold.reading(),
+    readMemory: () => memoryHold.read(),
     processes: systemProcessSnapshot(),
     containerMemory: containerMemory(),
     openLedger: () =>

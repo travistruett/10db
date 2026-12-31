@@ -25,6 +25,8 @@ export function loadFailure(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   const code = /\bnet::ERR_[A-Z0-9_]+/.exec(text)?.[0];
   if (code !== undefined) return code;
-  if (/Timeout \d+ms exceeded/.test(text)) return 'the page took longer than 30 s to load';
+  const ranOut = /Timeout (\d+)ms exceeded/.exec(text)?.[1];
+  if (ranOut !== undefined)
+    return `the page took longer than ${String(Math.round(Number(ranOut) / 1000))} s to load`;
   return 'the page did not load';
 }

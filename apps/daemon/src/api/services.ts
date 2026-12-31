@@ -936,6 +936,8 @@ export interface ApiServices extends PlanRecordServices {
   stopOnboarding(projectId: ProjectId): Promise<OnboardingRunDto | null>;
   /** Stops another copy's app so a proof waiting for room goes on. */
   speedUpOnboarding(projectId: ProjectId, stops: AppTarget): Promise<void>;
+  /** Starts the app of a proof that waits for room without it. */
+  startOnboardingAnyway(projectId: ProjectId): void;
   /** The proof's picture; NotFoundError when there is none. */
   onboardingPicture(projectId: ProjectId): Uint8Array<ArrayBuffer>;
   /** The draft as a file, and its change to the base's; NotFoundError when there is no draft. */

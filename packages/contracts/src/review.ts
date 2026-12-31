@@ -486,6 +486,8 @@ export const ReviewLinkDto = z.strictObject({
   routerToldAt: Timestamp.nullable(),
   /** Null unless the link is Creating. */
   progress: z.enum(ReviewLinkProgress).nullable(),
+  /** Why its app has not started yet, while it waits for memory; null otherwise. */
+  waits: z.string().nullable(),
   /** The page's own label, or its task's title. */
   pageLabel: z.string(),
   openNotes: z.int().nonnegative(),

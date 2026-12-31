@@ -82,6 +82,9 @@ export interface AdmitInput {
   readonly holdFor: HoldFor;
 }
 
+/** What a start that was given up for want of room says first; a start that waits for it leaves it off. */
+export const NOT_STARTED = 'Not started: ';
+
 const gigabytes = (bytes: number): string => (bytes / GB).toFixed(1);
 
 const minutes = (ms: number): number => Math.max(1, Math.round(ms / 60_000));
@@ -117,7 +120,7 @@ export function admitStart(i: AdmitInput): Admission {
   const why = critical
     ? 'The Mac is critically short of memory.'
     : engineShort > 0 && budgetShort === 0
-      ? `The container engine has ${gigabytes(free ?? 0)} GB free and needs to keep ${gigabytes(i.floorBytes)} GB.`
+      ? `Docker has ${gigabytes(free ?? 0)} GB of its ${gigabytes(total ?? 0)} GB free. Starting this takes about ${gigabytes(i.needContainerBytes)} GB, and 10db keeps ${gigabytes(i.floorBytes)} GB free so Docker doesn't run out and stop your own apps.`
       : `Starting this needs about ${gigabytes(i.needBytes)} GB; ${gigabytes(i.inUseBytes)} GB are in use by ${String(using)} ${using === 1 ? 'copy' : 'copies'}.`;
 
   if (i.holdFor === HoldFor.Work) {
@@ -139,7 +142,7 @@ export function admitStart(i: AdmitInput): Admission {
       kind: AdmissionKind.Skip,
       stops: [],
       ask: null,
-      sentence: `Not started: ${why}${warning}`,
+      sentence: `${NOT_STARTED}${why}${warning}`,
     };
   }
 
