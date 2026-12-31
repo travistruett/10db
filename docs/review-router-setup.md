@@ -137,8 +137,30 @@ R2b changes the Worker: the shell takes the picker's messages, and the Worker's 
 needs. A Worker deployed before R2b keeps working for a link without the picker, but Select on Page does nothing
 on it. Redeploy with the same command as above, after updating 10db on the Mac (a newer Worker tells the door's
 own refusal from the app's by a mark an older door doesn't add). The keys are kept, no setup key is printed, and
-the deploy token is the one in step 3; re-set the narrow token for the Worker as step 4 says and revoke the wide
-one afterwards. No card of the build deploys: it is one command by the person who holds the token.
+the deploy token is the one in step 3.
+
+### Deploying from GitHub
+
+`.github/workflows/review-router.yml` redeploys the router whenever a push to `main` changes it. It needs the router
+deployed once from a Mac, as above, and three secrets in the repository's `review` environment. Run
+`make github-settings` first: it makes that environment and lets only `main` use it. Then copy the deploy token from
+your Keychain, so it never shows on the screen or in your shell history:
+
+```sh
+security find-generic-password -s cloudflare-review -a api-token -w | tr -d '\n' | gh secret set CLOUDFLARE_API_TOKEN --env review
+```
+
+```sh
+gh secret set CLOUDFLARE_ACCOUNT_ID --env review --body <account id>
+```
+
+```sh
+gh secret set REVIEW_DOMAIN --env review --body <preview domain>
+```
+
+Then run the workflow once by hand (`gh workflow run review-router.yml`): from there a push deploys only what changed
+since. Give the deploy token a far end date: when it ends, the workflow fails until you store another. Never store the
+router's narrow token there. These runs keep every key and print none; `--rotate` stays on the Mac.
 
 ## 6. The free plan
 

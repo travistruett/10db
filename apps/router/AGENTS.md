@@ -35,7 +35,7 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   answers the reload page (409).
 - **At 760 px and under** the app has the whole screen and the panel is a bar with one button that opens it as a
   sheet (`panel-open`). Select on Page closes the sheet, since the page must be in sight to be picked from, and a
-  pick opens it again. A shell change reaches reviewers only when the builder runs the deploy.
+  pick opens it again. A shell change reaches reviewers with the deploy, not with an update of 10db.
 - **The shell's files** are the module `10db:shell-assets`, declared in `src/shell-assets.d.ts` and built from
   `src/shell/` by `scripts/build-shell.ts` (into `dist/shell/assets.js`, which `wrangler.jsonc`'s alias names,
   or in memory for the stand-in). `shell.html` takes `%APP_ORIGIN%`, replaced per link. `src/shell/` has its own
@@ -72,6 +72,8 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   missing, deploys with the one route, sets each of the three keys only when the Worker has none (`--rotate
   <name>` replaces one) and sets `CF_API_TOKEN` to `router-token` when stored. Without one it leaves the token the
   Worker has, and only a first deploy falls back to the deploy token, with a warning. It prints the setup key only when it makes one.
+  `--update` is the deploy from `main` (`.github/workflows/review-router.yml`): the token comes from the environment, and
+  since its log is public it touches no key and refuses a router that lacks one.
 - `wrangler`, `miniflare` and `workerd` are pinned together: `miniflare` at the version this `wrangler`
   depends on, so one `workerd` runs in `wrangler dev` and in the tests. `workerd`'s install script is allowed
   in `pnpm-workspace.yaml`.
