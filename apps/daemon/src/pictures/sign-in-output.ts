@@ -85,7 +85,8 @@ const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
   new RegExp(
     `^The dev login command printed an address on ${LOOPBACK_ORIGIN}, not on ${LOOPBACK_ORIGIN}: it signs in to another app than this one$`,
   ),
-  /^The browser could not sign in at the address the dev login printed$/,
+  // The reasons a `SignInError` gives.
+  /^The browser could not sign in at the address the dev login printed(?:: (?:the app answered \d{3}|the app did not answer|the page did not load|the page took longer than \d+ s to load|net::ERR_[A-Z0-9_]+))?$/,
   /^The project has no app address$/,
   /^The copy is gone$/,
   /^10db no longer holds the copy's app$/,
