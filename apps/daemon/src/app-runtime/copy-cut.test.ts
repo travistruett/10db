@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CopyId, CopyName } from '@10db/contracts';
-import { patchProject } from '@10db/db';
+import { listAppSettings, patchProject } from '@10db/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { engines, withProfile } from '../../test/profile-stack';
@@ -168,6 +168,23 @@ describe('retiring a made copy with no copy profile', () => {
     await madeCopy();
     const { removals } = await retire({ teardownCommand: 'touch torn' });
     expect(removals).toEqual([{ teardownRan: true }]);
+  });
+
+  it('still removes the copy when Docker hangs, and notes the stack for a later sweep', async () => {
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+    await madeCopy();
+    const hung: CopyStacks = {
+      containersOf: () => Promise.reject(new Error('timed out')),
+      stackOnPort: () => Promise.resolve([]),
+    };
+    const result = await retireCut(
+      { ...h.ctx, copyStacks: hung, composeEngine: noCompose, dataDir: h.dataDir },
+      { ...journalOf(folder()), teardownCommand: null },
+      { tearDown: true, signal: new AbortController().signal },
+    );
+    expect(result).toBe('removed');
+    expect(existsSync(folder())).toBe(false);
+    expect(listAppSettings(h.state.db, 'orphan-stack:')).toHaveLength(1);
   });
 
   it('leaves a stack that runs from another folder, and asks nothing with Docker off', async () => {

@@ -15,14 +15,16 @@ volumes, when the copy is retired:
   stood before the copy and was taken over by it is left alone, as is any stack under another name.
 - **A proof still fails its clean-up** when 10db had to remove the stack: `RetiredCopy.leftStack` names it.
 - **Docker not running** leaves a note for the later sweep, and an Inbox line only for a project with a profile.
+  A Docker that hangs or errors is treated the same without a profile, since there may be nothing to remove.
 
 This holds for every account kind: no session takes part.
 
 ## Why
 
 A project that is still being set up has no teardown command, and setting it up takes several tries. Each try
-left its stack running with its folder already deleted: three tries of an eight-service project held 2.5 GB of an
-8 GB Docker, and the next start waited for memory those copies held.
+left its stack behind with its folder already deleted: three tries of an eight-service project left 16 containers
+running, about 0.2 GB of Docker's memory (the services that read the folder had stopped) and 5.2 GB of volumes.
+A stack that does not need its folder would keep all of its memory, which the next start waits for.
 
 Passing the proof once 10db has cleaned up was turned down: a lane's own copy is removed only by the project's
 teardown, so the proof would call a setup clean that leaves a stack behind on every task.

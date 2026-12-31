@@ -130,6 +130,7 @@ async function removeOwnStack(
 ): Promise<'removed' | 'none' | 'kept'> {
   if (deps.copyStacks === undefined || deps.composeEngine === undefined) return 'none';
   const stackProject = composeProjectFor(journal.copyId, journal.copyName);
+  const profiled = project.repoFile?.copy != null;
   const removed = await removeCopyStack(
     { stacks: deps.copyStacks, compose: deps.composeEngine },
     { project: stackProject, folder: journal.path },
@@ -143,7 +144,7 @@ async function removeOwnStack(
     case 'engine_down':
       recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
       // Only a profile says the copy has a stack; for any other project there may be nothing to remove.
-      if (project.repoFile?.copy != null)
+      if (profiled)
         deps.inbox.notice({
           projectId: project.id,
           taskId: null,
@@ -159,6 +160,12 @@ async function removeOwnStack(
         { copyId: journal.copyId, failures: removed.failures },
         'a made copy’s stack was not removed',
       );
+      // An engine that hangs or errors says nothing of a stack, and most projects have none: the copy still goes,
+      // and the later sweep looks once the engine answers.
+      if (!profiled && removed.unread === true) {
+        recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
+        return 'none';
+      }
       deps.inbox.notice({
         projectId: project.id,
         taskId: null,

@@ -6,7 +6,7 @@ import { removeCopyStack, type CopyStacks } from '../sandbox';
 import type { DeliveryContext } from './context';
 
 /**
- * The compose stacks of profile copies that were retired while Docker was down: each is noted when its copy
+ * The compose stacks of copies that were retired while Docker could not be read: each is noted when its copy
  * goes, and removed once the engine answers again.
  */
 const OrphanStack = z.object({ copyId: CopyId, project: z.string().min(1) });
