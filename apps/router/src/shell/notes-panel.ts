@@ -439,6 +439,8 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
             drop([message.id]);
             break;
           }
+          // On to the next thing: words written about the last one are its note, not this one's.
+          if (half !== null && box.value.trim() !== '') addDraft();
           if (drafts.length >= SEND_NOTES_MAX) {
             sendText.textContent = FULL;
             drop([message.id]);

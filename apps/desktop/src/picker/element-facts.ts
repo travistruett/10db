@@ -13,6 +13,8 @@ const startOf = (text: string, max: number): string =>
   text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
 const TEXT_MAX = 200;
+/** How many elements are looked through for words: a drawing can hold thousands and no word. */
+const ELEMENTS_MAX = 2_000;
 
 /**
  * The words the element shows, as they read on the page: `textContent` runs a heading into the count and the
@@ -24,16 +26,19 @@ export const textOf = (element: Element): string => {
   if (element instanceof HTMLInputElement)
     return element.type === 'password' ? '' : startOf(element.value.trim(), TEXT_MAX);
   let words = '';
+  let elements = 0;
   const add = (text: string) => {
     words = (words + text).replace(/\s+/g, ' ').trimStart();
   };
   const read = (node: Node) => {
     for (const child of node.childNodes) {
-      if (words.length > TEXT_MAX) return;
+      if (words.length > TEXT_MAX || elements > ELEMENTS_MAX) return;
       if (child instanceof Text) add(child.data);
+      else if (child instanceof HTMLBRElement) add(' ');
       else if (child instanceof Element) {
-        const { display } = getComputedStyle(child);
-        if (display === 'none') continue;
+        elements += 1;
+        const { display, visibility } = getComputedStyle(child);
+        if (display === 'none' || visibility === 'hidden') continue;
         const box = display !== 'inline' && display !== 'contents';
         if (box) add(' ');
         read(child);

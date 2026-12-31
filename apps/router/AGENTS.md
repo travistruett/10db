@@ -34,7 +34,8 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   variable takes its default. The shell's three POSTs need its exact `Origin`; an unknown `v` from the shell
   answers the reload page (409).
 - **A switch says what a click on the app does.** Browse uses the app; Select picks what a note is about and stays
-  on for the next one, until Browse, Esc or a Send that leaves nothing. It never moves, and Select also shows on the
+  on for the next one, until Browse, Esc or a Send that leaves nothing. A pick made with words still in the box adds them
+  as the last pick's note first. It never moves, and Select also shows on the
   app itself (a frame round it, a hint that fades), since a click that does nothing in the app reads as a broken
   app. Both lie over the frame and let clicks through, so neither changes the app's size.
 - **At 760 px and under** the app has the whole screen and the panel is a bar with the switch and one button that
