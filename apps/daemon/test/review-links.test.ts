@@ -636,7 +636,7 @@ describe('review links', () => {
     expect(open.body).toBe(appOf(on, second));
     if (browserPath) {
       const { reviewInBrowser } = await import('./review-browser');
-      await reviewInBrowser(browserPath, second.url, 'plain');
+      await reviewInBrowser(browserPath, second.url, 'phone');
       await until('the plain note arrives', () => on.links.get(second.link.id).openNotes === 1);
       expect(on.links.notes(second.link.id)).toMatchObject([
         {
