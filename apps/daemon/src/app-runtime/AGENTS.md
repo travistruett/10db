@@ -38,6 +38,10 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
     Docker switch (`daemon/auto-docker.ts`). Not covered: a start that both reuses a standing stack as it was and
     runs a container of its own, a copy that proves nothing, and a daemon whose gate has no sandbox, where nothing
     keeps a command from Docker.
+  - **A retired copy's own stack always goes.** With a copy profile `retireCut` removes it before the teardown. Without
+    one, and with the project's Docker on, it removes what the teardown left (all of it, with no teardown command):
+    only a stack that has the copy's own name and runs from its folder, never one a proof took over. `retire` names
+    it in `leftStack`, and a proof still fails its clean-up on it, since a lane's copy has only the project's teardown.
   - `sweep` retires every journal a dead daemon left (`app-copy:`), except a
     share's that `isKeptShare` (`share-copy.ts`).
   - A share's copy holds what its reviewers did in the app, so it is the one made copy that outlives a daemon: its

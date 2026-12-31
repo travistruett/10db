@@ -177,6 +177,8 @@ export type StackRemoved =
       readonly failures: readonly string[];
       /** Containers a part-way removal did take away, so a later wake does not start them. */
       readonly ids: readonly string[];
+      /** Set when the stack could not even be listed, so there may be none. */
+      readonly unread?: true;
     };
 
 /**
@@ -198,6 +200,7 @@ export async function removeCopyStack(
         `listing ${copy.project}: ${error instanceof Error ? error.message : String(error)}`,
       ],
       ids: [],
+      unread: true,
     };
   }
   if (listing.engineDown) return { kind: 'engine_down' };

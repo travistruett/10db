@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-08
 - **Amends:** `decisions/2026-12-08-a-committed-10db-json-names-a-projects-actions-and-wins-over-settings.md`
+- **Amended by:** `decisions/2026-12-31-a-made-copys-own-stack-goes-without-a-profile-too.md`, when a copy with no profile has its stack removed
 
 ## Decision
 
