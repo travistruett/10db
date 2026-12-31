@@ -5,6 +5,7 @@ import type {
   ReviewPick,
   ShellPickerMessage,
 } from '@10db/contracts';
+import { closeOnSwipeDown } from './sheet-swipe';
 import { element } from './shell-markup';
 import {
   NOTE_TEXT_MAX,
@@ -108,12 +109,16 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
 
   function renderToggle(): void {
     const open = panel.classList.contains('panel-open');
+    const picking = selecting && available;
+    panel.classList.toggle('panel-selecting', picking);
     panelToggle.setAttribute('aria-expanded', String(open));
     panelToggle.textContent = open
-      ? 'Show the Page'
-      : selecting && available
-        ? 'Tap What You Mean'
-        : 'Write a Note';
+      ? 'Close'
+      : picking
+        ? 'Cancel'
+        : drafts.length === 0
+          ? 'Write a Note'
+          : `${String(drafts.length)} Not Sent`;
   }
 
   function renderPicker(): void {
@@ -163,6 +168,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
         return item;
       }),
     );
+    renderToggle();
     add.disabled = drafts.length >= SEND_NOTES_MAX;
     sendButton.disabled = sending;
     sendButton.textContent = sending ? 'Sending…' : 'Send feedback';
@@ -281,8 +287,20 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     setOpen(!selecting);
   });
   panelToggle.addEventListener('click', () => {
-    setOpen(!panel.classList.contains('panel-open'));
+    const open = panel.classList.contains('panel-open');
+    if (!open && selecting) setSelecting(false);
+    setOpen(!open);
   });
+  const close = () => {
+    setOpen(false);
+  };
+  element('scrim', HTMLDivElement).addEventListener('click', close);
+  closeOnSwipeDown(panel, element('panel-top', HTMLDivElement), close);
+  // The app ends where the closed bar starts, and a notice makes the bar taller.
+  const bar = element('panel-bar', HTMLDivElement);
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--bar', `${String(bar.offsetHeight)}px`);
+  }).observe(bar);
   chipRemove.addEventListener('click', () => {
     if (half === null) return;
     drop([half.id]);

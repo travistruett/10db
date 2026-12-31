@@ -279,46 +279,299 @@ button.toggle[aria-pressed='true'] {
   color: var(--muted);
 }
 
-.panel-toggle {
+/* A wide screen lays the panel's own children out in one column, as if these weren't there. */
+.panel-top,
+.panel-bar,
+.panel-body {
+  display: contents;
+}
+
+.panel-toggle,
+.picking,
+.scrim {
   display: none;
 }
 
 @media (max-width: 760px) {
   .review {
+    position: relative;
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+
+  /* The app ends where the closed bar starts (`--bar`, its measured height). The open sheet lies over the app,
+     so opening it never lays the app out again. */
+  .stage {
+    padding-bottom: var(--bar, 57px);
+  }
+
+  .scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    background: rgb(15 23 30 / 26%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms ease-out;
+  }
+
+  .review:has(.panel-open) .scrim {
+    opacity: 1;
+    pointer-events: auto;
   }
 
   .panel {
-    max-height: 70dvh;
-    gap: 12px;
-    padding: 8px 12px;
-    padding-bottom: calc(8px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    border-left: 0;
+    position: absolute;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 0fr);
+    gap: 0;
+    max-height: 78dvh;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: #ffffff;
+    box-shadow:
+      0 0 0 1px rgb(31 35 40 / 7%),
+      0 -4px 16px rgb(31 35 40 / 10%);
+    transition:
+      grid-template-rows 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      border-radius 280ms ease-out,
+      box-shadow 280ms ease-out;
   }
 
-  .panel:not(.panel-open) > :not(.panel-head, .notice) {
-    display: none;
+  .panel.panel-open {
+    grid-template-rows: auto minmax(0, 1fr);
+    border-radius: 18px 18px 0 0;
+    box-shadow:
+      0 0 0 1px rgb(31 35 40 / 6%),
+      0 -2px 8px rgb(31 35 40 / 10%),
+      0 -16px 48px rgb(31 35 40 / 28%);
+  }
+
+  /* The sheet follows the finger, so nothing eases until it lets go. */
+  .panel.panel-dragged {
+    transition: none;
+  }
+
+  .panel-top {
+    display: block;
+    position: relative;
+    padding-top: 0;
+    transition: padding-top 280ms ease-out;
+  }
+
+  .panel-open .panel-top {
+    padding-top: 12px;
+    touch-action: none;
+  }
+
+  .panel-top::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--line);
+    opacity: 0;
+    transition: opacity 280ms ease-out;
+  }
+
+  .panel-open .panel-top::before {
+    opacity: 1;
+  }
+
+  /* As tall open as closed: the app's own height follows it. */
+  .panel-bar {
+    display: block;
+    padding: 8px 16px;
   }
 
   .panel-head {
-    flex-wrap: wrap;
+    justify-content: flex-start;
+    min-height: 40px;
+  }
+
+  .panel-head h1 {
+    font-size: 17px;
   }
 
   .panel-toggle {
     display: block;
-    min-height: 40px;
+    order: 1;
     margin-left: auto;
+    white-space: nowrap;
+  }
+
+  .panel-bar .notice {
+    margin-top: 8px;
+  }
+
+  .panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    transition: visibility 0s 280ms;
+  }
+
+  .panel-open .panel-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    visibility: visible;
+    transition: none;
+  }
+
+  /* Space at the body's own edges would keep a closed one open by that much. */
+  .panel-body > * {
+    margin-inline: 16px;
+  }
+
+  .panel-body > :first-child {
+    margin-top: 4px;
+  }
+
+  .panel-body > :last-child {
+    margin-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  button {
+    min-height: 40px;
+    padding-inline: 14px;
+    border-radius: 10px;
+    font-weight: 500;
+  }
+
+  button:active:not(:disabled) {
+    filter: brightness(0.94);
+  }
+
+  button.pill-new {
+    min-height: 32px;
+    padding-inline: 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .panel:not(.panel-open) .panel-toggle {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  /* While the page waits for a tap, the bar says so and offers the way back. */
+  .picking {
+    font-weight: 600;
+  }
+
+  .panel-selecting:not(.panel-open) {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .panel-selecting:not(.panel-open) .panel-head > :not(.picking, .panel-toggle) {
+    display: none;
+  }
+
+  .panel-selecting:not(.panel-open) .picking {
+    display: block;
+  }
+
+  .panel-selecting:not(.panel-open) .panel-toggle {
+    border-color: rgb(255 255 255 / 45%);
+    background: transparent;
+  }
+
+  .compose {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .compose > * {
+    grid-column: 1 / -1;
+  }
+
+  /* The bar already says these are notes. */
+  .compose label,
+  .sent:has(#sent-empty:not([hidden])) {
+    display: none;
   }
 
   .compose button {
-    min-height: 40px;
+    min-height: 44px;
+  }
+
+  .compose #add-note {
+    grid-column: 1;
+    justify-self: stretch;
+  }
+
+  /* Beside Add Note, with the notes it sends under both. */
+  .compose #send {
+    grid-column: 2;
+  }
+
+  .compose #drafts,
+  .compose #send-text {
+    order: 1;
+  }
+
+  .compose .pick-chip {
+    padding: 4px 4px 4px 12px;
+    border-color: #b6d4fb;
+    border-radius: 10px;
+    background: #eef6ff;
+    font-size: 14px;
+  }
+
+  .pick-chip .quiet-button {
+    min-height: 36px;
+    padding: 0 12px;
+    border-color: transparent;
+    background: transparent;
+    font-size: 18px;
+  }
+
+  .notes li {
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--wash);
+  }
+
+  .compose #drafts li {
+    grid-template-columns: 1fr auto;
+    column-gap: 12px;
+  }
+
+  .compose #drafts p {
+    grid-column: 1;
+  }
+
+  .compose #drafts .quiet-button {
+    grid-area: 1 / 2 / span 2;
+    align-self: center;
+    min-height: 32px;
   }
 
   /* A phone zooms into a field whose text is smaller than this, and stays there. */
   input,
   textarea {
+    padding: 10px 12px;
+    border-radius: 10px;
     font-size: 16px;
+  }
+
+  textarea {
+    resize: none;
+  }
+
+  .gate-card {
+    border-radius: 16px;
+    box-shadow: 0 8px 32px rgb(31 35 40 / 10%);
   }
 }
