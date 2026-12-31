@@ -844,11 +844,12 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           setupReads: [...setupReads, ...planReads],
           loopback: input.project.sandboxLoopback,
           dockerSockets: docker?.sockets ?? [],
-          // The budget's and the engine's variables are off the allowlist, and the sandbox set them itself.
+          // The sandbox set the budget's and the engine's variables itself, off the allowlist. The engine's is
+          // filtered out after, since its name reads like a secret's, which `deniedEnvNames` always denies.
           deniedEnvNames: deniedEnvNames(
             { ...input.env, ...env },
-            new Set([...(dockerNames ?? []), ...Object.keys(budget), ...Object.keys(engineEnv)]),
-          ),
+            new Set([...(dockerNames ?? []), ...Object.keys(budget)]),
+          ).filter((name) => !(name in engineEnv)),
         };
         const closedSettings = buildLaneProfile(profile);
         let openReads: OpenReads | null = null;

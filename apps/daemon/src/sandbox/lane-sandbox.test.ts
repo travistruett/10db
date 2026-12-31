@@ -248,6 +248,12 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       expect(on.spec.shellEnv['DOCKER_HOST']).toBe('unix:///var/run/docker.sock');
       expect(on.spec.shellEnv['COMPOSE_PROJECT_NAME']).toBe('amps');
       expect(on.spec.settings.credentials.envVars.map((v) => v.name)).not.toContain('DOCKER_HOST');
+      // Its name reads like a secret's, which would block it from Claude's shell.
+      const engineFetches = 'BUILDKIT_NO_CLIENT_TOKEN';
+      expect(on.spec.settings.credentials.envVars.map((v) => v.name)).not.toContain(engineFetches);
+      expect(readFileSync(on.spec.env['CLAUDE_ENV_FILE'] ?? '', 'utf8')).toContain(engineFetches);
+      expect(on.spec.shellEnv[engineFetches]).toBe('1');
+      expect(off.spec.shellEnv[engineFetches]).toBeUndefined();
 
       expect(off.spec.settings.network.allowUnixSockets).toEqual([off.tmpDir]);
       expect(off.spec.shellEnv['DOCKER_HOST']).toBeUndefined();
