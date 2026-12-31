@@ -31,8 +31,10 @@ The picker that runs inside a project's Preview window (Pick on Page spec
 - **The reviewer's build** is a second bundle of `browser-main.ts`, emitted by `vite.app.config.ts` through
   `reviewPickerAsset` (in `picker-source.ts`) as `dist-app/review-picker.js`, which the review door serves as
   `/__10db/picker.js` after a prefix declaring `__tendbReview` (the contract's `v` and the shell's origin).
-  `browser-picker.ts` only reports: Select outlines the element under the pointer, a click is swallowed and
-  becomes a numbered badge (at most 8) and a `picked` message; it has no pill, note, dictation or crop. It builds
+  `browser-picker.ts` only reports: Select sets a crosshair and outlines the element under the pointer with its words,
+  never its tag, a press is kept from the page and
+  becomes a numbered badge (at most 8) and a `picked` message (never its click, which Safari on a phone sends only
+  for what it takes to be clickable); it has no pill, note, dictation or crop. It builds
   nodes from `createElement` and `textContent` only, so a page that requires Trusted Types leaves it working.
   Before it, `quiet-sockets.ts` puts a socket of its own in place of the live-reload one a development app's
   framework makes (Next by path, Vite by protocol): no socket passes a link, and Next's client loads the page again
