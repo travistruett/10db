@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
     <meta name="referrer" content="no-referrer" />
     <meta name="tendb-app-origin" content="%APP_ORIGIN%" />
     <title>Review</title>
@@ -38,55 +41,63 @@
           <p id="asleep-text"></p>
         </div>
       </main>
+      <div id="scrim" class="scrim"></div>
       <aside id="panel" class="panel">
-        <header class="panel-head">
-          <h1>Notes</h1>
-          <span id="version" class="pill"></span>
-          <button
-            id="panel-toggle"
-            type="button"
-            class="panel-toggle"
-            aria-expanded="false"
-            aria-controls="panel"
-          >
-            Write a Note
-          </button>
-          <button id="reload" type="button" class="pill pill-new" hidden>
-            New Version: Reload
-          </button>
-        </header>
-        <p id="notice" class="notice" role="status" hidden></p>
-        <section class="compose">
-          <label for="note-text">Write a note</label>
-          <button id="select" type="button" class="toggle" aria-pressed="false" disabled>
-            Select on Page
-          </button>
-          <p id="select-text" class="quiet" hidden></p>
-          <div id="pick-chip" class="pick-chip" hidden>
-            <span id="pick-chip-text"></span>
-            <button
-              id="pick-chip-remove"
-              type="button"
-              class="quiet-button"
-              aria-label="Remove the selection"
-            >
-              ×
-            </button>
+        <div id="panel-top" class="panel-top">
+          <div id="panel-bar" class="panel-bar">
+            <header class="panel-head">
+              <h1>Notes</h1>
+              <span id="version" class="pill"></span>
+              <p class="picking">Tap what you mean</p>
+              <button
+                id="panel-toggle"
+                type="button"
+                class="panel-toggle"
+                aria-expanded="false"
+                aria-controls="panel"
+              >
+                Write a Note
+              </button>
+              <button id="reload" type="button" class="pill pill-new" hidden>
+                New Version: Reload
+              </button>
+            </header>
+            <p id="notice" class="notice" role="status" hidden></p>
           </div>
-          <textarea id="note-text" rows="4"></textarea>
-          <button id="add-note" type="button">Add Note</button>
-          <ol id="drafts" class="notes"></ol>
-          <button id="send" type="button" class="primary">Send feedback</button>
-          <p id="send-text" class="send-text" role="status"></p>
-        </section>
-        <section class="sent">
-          <h2>Sent</h2>
-          <p id="sent-empty" class="quiet">Nothing sent yet.</p>
-          <ol id="sent" class="notes"></ol>
-        </section>
-        <p class="quiet footnote">
-          Live connections inside the app (WebSockets) aren't carried yet.
-        </p>
+        </div>
+        <div class="panel-body">
+          <section class="compose">
+            <label for="note-text">Write a note</label>
+            <button id="select" type="button" class="toggle" aria-pressed="false" disabled>
+              Select on Page
+            </button>
+            <p id="select-text" class="quiet" hidden></p>
+            <div id="pick-chip" class="pick-chip" hidden>
+              <span id="pick-chip-text"></span>
+              <button
+                id="pick-chip-remove"
+                type="button"
+                class="quiet-button"
+                aria-label="Remove the selection"
+              >
+                ×
+              </button>
+            </div>
+            <textarea id="note-text" rows="4" placeholder="What should change?"></textarea>
+            <button id="add-note" type="button">Add Note</button>
+            <ol id="drafts" class="notes"></ol>
+            <button id="send" type="button" class="primary">Send feedback</button>
+            <p id="send-text" class="send-text" role="status"></p>
+          </section>
+          <section class="sent">
+            <h2>Sent</h2>
+            <p id="sent-empty" class="quiet">Nothing sent yet.</p>
+            <ol id="sent" class="notes"></ol>
+          </section>
+          <p class="quiet footnote">
+            Live connections inside the app (WebSockets) aren't carried yet.
+          </p>
+        </div>
       </aside>
     </div>
   </body>

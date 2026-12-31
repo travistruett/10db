@@ -4,7 +4,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ReviewTunnelState, type ReviewRoadTestDto } from '@10db/contracts';
+import { ReviewTunnelState, type ReviewRoadTestDto, type RouterBuild } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -12,7 +12,11 @@ import { ManualClock } from '../src/clock';
 import { createEventBus, createStateStore } from '../src/events';
 import { silentLogger } from '../src/log';
 import { createDoorHost } from '../src/review-door';
-import { createControlClient, createRouterConnection } from '../src/review-links';
+import {
+  createControlClient,
+  createRouterConnection,
+  type RouterConnection,
+} from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import { createMemoryKeychain } from './fixtures';
 import {
@@ -50,6 +54,8 @@ describe('the review road', () => {
   let router: ChildProcess;
   let tunnel: Tunnel;
   let world: RoadWorld;
+  /** This Mac's connection as a 10db built with another router than the checkout's would hold it. */
+  let builtWith: (shipped: RouterBuild) => RouterConnection;
   let apps: Server[];
   let appPorts: number[];
   let closeStore: () => void;
@@ -105,16 +111,19 @@ describe('the review road', () => {
       lookup: (host) =>
         Promise.resolve(host.startsWith('region1') ? ['198.41.192.7'] : ['198.41.200.13']),
     });
+    const connectionDeps = {
+      state: createStateStore(made.store, createEventBus()),
+      keychain,
+      tunnel,
+      doorSocket: door.socketPath,
+      clock,
+      logger: silentLogger,
+      client: createControlClient({ keychain, lookup: standinLookup }),
+    };
+    builtWith = (shipped) =>
+      createRouterConnection({ ...connectionDeps, shippedBuild: () => Promise.resolve(shipped) });
     world = {
-      connection: createRouterConnection({
-        state: createStateStore(made.store, createEventBus()),
-        keychain,
-        tunnel,
-        doorSocket: door.socketPath,
-        clock,
-        logger: silentLogger,
-        client: createControlClient({ keychain, lookup: standinLookup }),
-      }),
+      connection: createRouterConnection(connectionDeps),
       keychain,
       tunnel,
       door,
@@ -139,6 +148,21 @@ describe('the review road', () => {
 
   it('connects this Mac, carries signed requests to the door and nothing else, and disconnects', async () => {
     await roadFlow(world, async () => {
+      // The stand-in is this checkout's router, so it is not older than this 10db; it is than a later 10db with
+      // another router, not than an earlier one, and a router with no `/build` always is.
+      expect(await world.connection.build()).toEqual({ older: false });
+      const digest = 'f'.repeat(64);
+      const later = builtWith({ digest, committedAt: Math.floor(Date.now() / 1000) + 60 });
+      expect(await later.build()).toEqual({ older: true });
+      expect(await builtWith({ digest, committedAt: 1 }).build()).toEqual({ older: false });
+      const beforeBuilds = createControlClient({
+        keychain: world.keychain,
+        fetch: () => Promise.resolve(Response.json({ error: 'not_found' }, { status: 404 })),
+      });
+      const { install } = world.connection.status();
+      if (install === null) throw new Error('this Mac is not connected');
+      expect(await beforeBuilds.build('https://router.example', install)).toBeNull();
+
       // Two links on the road, each to its own app, while the road is held.
       const letGo = tunnel.hold();
       await roadRunning(tunnel);

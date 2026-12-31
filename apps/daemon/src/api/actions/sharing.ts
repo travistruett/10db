@@ -110,6 +110,11 @@ export const SHARING_ACTIONS = {
     says: 'See whether this Mac can make review links',
     who: Who.Agent,
   },
+  'GET /review-router/build': {
+    name: 'sharing.get-review-router-build',
+    says: 'See whether the router that serves review links is older than this 10db',
+    who: Who.Agent,
+  },
   'POST /review-router/connect': {
     name: 'sharing.connect-review-router',
     says: 'Connect this Mac to the router that serves review links',

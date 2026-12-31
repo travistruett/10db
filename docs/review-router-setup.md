@@ -131,6 +131,26 @@ and stops the tunnel again. What it can say:
 **Disconnect** deletes this Mac's tunnel and its DNS name at Cloudflare and removes the three Keychain items.
 When the router couldn't be told, it says what was left; step 8 removes it.
 
+### When 10db says reviewers still see an older page
+
+The page a reviewer opens is served by the router, so a change to it reaches reviewers only when the router is
+deployed again; updating 10db does not do it. Each time you open the Review Links card, 10db asks the router
+which build it runs and compares it with the one 10db was built with. While the router's is older the card says so.
+Links keep working.
+
+If this repository deploys the router from GitHub (below), the line clears by itself a few minutes after a change
+merges. If it stays, the last `review-router` run failed or was skipped: read it, then run it again with
+`gh workflow run review-router.yml`. Otherwise bring your checkout of 10db up to date on `main` and run the same
+command as above:
+
+```sh
+node apps/router/scripts/deploy.ts --account <account id> --domain <preview domain>
+```
+
+It keeps the keys, every link and every connected Mac. Open the card again and the line is gone. A router deployed
+before it could say its build always counts as older, so the line shows until the next deploy. A router deployed
+from a newer checkout than your 10db is not called older, and one that can't be reached says nothing here: Test does.
+
 ### Redeploying for R2b (the coordinator's step)
 
 R2b changes the Worker: the shell takes the picker's messages, and the Worker's path serves what the picker
@@ -159,7 +179,7 @@ gh secret set REVIEW_DOMAIN --env review --body <preview domain>
 ```
 
 Then run the workflow once by hand (`gh workflow run review-router.yml`): from there a push deploys only what changed
-since. Give the deploy token a far end date: when it ends, the workflow fails until you store another. Never store the
+since. Give the deploy token a far end date or none: when it ends, the workflow fails until you store another. Never store the
 router's narrow token there. These runs keep every key and print none; `--rotate` stays on the Mac.
 
 ## 6. The free plan

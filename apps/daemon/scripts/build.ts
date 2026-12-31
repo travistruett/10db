@@ -29,6 +29,7 @@ for (const name of [
   'app',
   'better_sqlite3.node',
   'build-info.json',
+  'router-build.json',
   'release',
   'catalogue-snapshot.json',
   restoreGuide,
@@ -162,6 +163,12 @@ if (commit) {
 } else {
   console.warn('No commit found for this build: the app will show none and never update itself.');
 }
+// The review router a deploy of this checkout would send, which the daemon compares with the deployed one
+// (src/review-links/shipped-router.ts).
+writeFileSync(
+  resolve(outDir, 'router-build.json'),
+  execFileSync(process.execPath, [resolve(root, '../router/scripts/print-router-build.ts')]),
+);
 cpSync(sqliteAddonPath(), resolve(outDir, 'better_sqlite3.node'));
 // The daemon's pinned playwright-core, where node resolves it from daemon.mjs; pnpm's own
 // node_modules inside the package (its .bin links) is left out.
