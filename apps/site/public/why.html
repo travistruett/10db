@@ -267,11 +267,23 @@
       @media (max-width: 900px) {
         .story {
           grid-template-columns: 1fr;
-          gap: 36px;
+          gap: 32px;
+          padding-top: 28px;
         }
+        /* In one column the portrait is a byline: small, the name beside it, so the story starts on the first screen. */
         .portrait {
           position: static;
-          max-width: 320px;
+          display: grid;
+          grid-template-columns: 112px 1fr;
+          gap: 18px;
+          align-items: end;
+          max-width: 620px;
+          border-bottom: 1px solid var(--bg2);
+        }
+        .portrait figcaption {
+          margin: 0;
+          padding: 0 0 10px;
+          border: 0;
         }
         .split {
           grid-template-columns: 1fr;

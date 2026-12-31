@@ -6,7 +6,7 @@
     <title>10db: the control plane for modern product engineering</title>
     <meta
       name="description"
-      content="10db runs your coding agents with the right process, saved decisions, and evals. When the work needs an expert, you step in to make the calls, steer the code, and finish the product."
+      content="10db runs your coding agents with the right process, saved decisions, and evals. When the work needs your judgment, you step in to make the calls, steer the code, and finish the product."
     />
     <link rel="canonical" href="https://10db.app/" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -19,7 +19,7 @@
     <meta property="og:title" content="10db: the control plane for modern product engineering" />
     <meta
       property="og:description"
-      content="10db runs your coding agents with the right process, saved decisions, and evals. When the work needs an expert, you step in to make the calls, steer the code, and finish the product."
+      content="10db runs your coding agents with the right process, saved decisions, and evals. When the work needs your judgment, you step in to make the calls, steer the code, and finish the product."
     />
     <meta property="og:image" content="https://10db.app/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -29,7 +29,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"
     />
     <link rel="stylesheet" href="/site.css" />
     <script>
@@ -180,6 +180,7 @@
       .hero-copy {
         padding-block: 48px 64px;
         min-width: 0;
+        container-type: inline-size;
       }
       .kicker {
         display: inline-flex;
@@ -200,23 +201,25 @@
         border-radius: 999px;
         padding: 1px 8px;
       }
+      /* Sized to its column, so the last line, "product engineering" and its cursor, fills it and never breaks. */
       h1 {
         margin: 0 0 24px;
         color: var(--fg1);
         font-weight: 600;
-        font-size: clamp(2.7rem, 5.6vw, 4.6rem);
-        line-height: 1;
+        font-size: 9.4cqi;
+        line-height: 1.08;
         letter-spacing: -0.045em;
       }
-      /* The last two words are made in front of you: a pointer drags out a frame with "product" in it, then a
-   caret types "engineering.". The script at the end plays it once. Until it starts the words are hidden, and if it
-   never does they show by themselves. */
-      h1 {
-        position: relative;
-      }
+      /* The last two words are the two halves of the work: "product" is a selected layer in a design tool, "engineering"
+   is typed at a terminal. The script at the end makes them in front of you, once. Until it starts they are hidden,
+   and if it never does they show by themselves. */
       h1 .w {
         display: inline-block;
+        position: relative;
         white-space: nowrap;
+      }
+      h1 .w > span {
+        display: inline-block;
       }
       @media (prefers-reduced-motion: no-preference) {
         .js h1:not(.play) .w {
@@ -229,14 +232,11 @@
           visibility: visible;
         }
       }
-      .frame,
-      .pointer,
-      .caret {
+      h1 .frame {
         position: absolute;
-        pointer-events: none;
-      }
-      .frame {
+        inset: 0.06em -0.13em -0.03em -0.1em;
         border: 1.5px solid var(--cyan);
+        pointer-events: none;
       }
       .frame i {
         position: absolute;
@@ -247,21 +247,30 @@
         background: var(--bg0);
       }
       .pointer {
+        position: absolute;
         left: 0;
         top: 0;
         width: 19px;
         height: 26px;
         overflow: visible;
+        pointer-events: none;
         fill: var(--fg1);
         stroke: var(--bg0);
         stroke-width: 1.6;
         stroke-linejoin: round;
       }
-      .caret {
-        width: 0.075em;
-        height: 0.92em;
-        border-radius: 1px;
+      h1 .typed {
+        margin-left: 0.12em;
+        font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        letter-spacing: -0.06em;
+      }
+      h1 .cursor {
+        width: 0.5em;
+        height: 0.74em;
+        margin-left: 0.1em;
+        vertical-align: -0.02em;
         background: var(--cyan);
+        opacity: 0.38;
       }
       .byline {
         margin: 0 0 34px;
@@ -1242,6 +1251,15 @@
           display: none;
         }
       }
+      /* One column, but a wide one: the headline takes two lines. */
+      @media (min-width: 641px) and (max-width: 900px) {
+        h1 {
+          font-size: 7.2cqi;
+        }
+        h1 .narrow {
+          display: none;
+        }
+      }
       @media (max-width: 800px) {
         .fr svg.i {
           display: none;
@@ -2031,13 +2049,21 @@
           <div class="hero-copy">
             <span class="kicker"><b>Open Source</b>Free, on Your Mac</span>
             <h1>
-              The control plane for modern <span class="w">product</span>
-              <span class="w">engineering.</span>
+              The control plane <br class="narrow" />for modern<br />
+              <span class="w"
+                ><span>product</span
+                ><i class="frame" aria-hidden="true"
+                  ><i style="left: 0; top: 0"></i><i style="right: 0; top: 0"></i
+                  ><i style="left: 0; bottom: 0"></i><i style="right: 0; bottom: 0"></i></i
+              ></span>
+              <span class="w typed"
+                ><span>engineering</span><i class="cursor" aria-hidden="true"></i
+              ></span>
             </h1>
             <p class="byline">
               10db runs your coding agents with the right process, saved decisions, and evals.
-              <b>When the work needs an expert,</b> you step in to make the calls, steer the code,
-              and finish the product.
+              <b>When the work needs your judgment,</b> you step in to make the calls, steer the
+              code, and finish the product.
             </p>
             <div class="cta">
               <a class="btn pri" href="/download"
@@ -3040,38 +3066,32 @@
         addEventListener('resize', track);
         track();
 
-        // The headline, one hand at a time: a pointer frames "product" and leaves, then a caret types "engineering.".
+        // The headline, one hand at a time: a pointer frames "product" and leaves, then a cursor types "engineering".
+        // Both end where the CSS rests them, so finishing is only letting go of the inline styles.
         var h1 = document.querySelector('h1'),
-          product = h1.querySelector('.w'),
-          engineering = h1.querySelector('.w + .w'),
-          // Milliseconds in: the pointer comes, "product" is framed, the pointer has left and the caret shows.
+          product = h1.querySelector('.w > span'),
+          frame = h1.querySelector('.frame'),
+          engineering = h1.querySelector('.typed > span'),
+          cursor = h1.querySelector('.cursor'),
+          // Milliseconds in: the pointer comes, "product" is framed, the pointer has left and the cursor shows.
           COMES = 600,
           FRAMED = 1450,
           LEFT = 1850,
-          // Milliseconds before each key, uneven as typing is; the full stop comes after a beat.
-          KEYS = [0, 110, 75, 65, 90, 60, 70, 85, 60, 65, 80, 190];
+          // Milliseconds before each key, uneven as typing is.
+          KEYS = [200, 110, 75, 65, 90, 60, 70, 85, 60, 65, 80];
         function part(t, from, to) {
           var k = Math.min(1, Math.max(0, (t - from) / (to - from)));
           return k < 0.5 ? 2 * k * k : 1 - Math.pow(2 - 2 * k, 2) / 2;
         }
         function playHeadline() {
-          var em = parseFloat(getComputedStyle(h1).fontSize),
-            origin = h1.getBoundingClientRect(),
-            p = product.getBoundingClientRect(),
-            e = engineering.getBoundingClientRect(),
-            // The frame, around the word: a little wider than it, and tall enough for the d and the p.
-            left = p.left - origin.left - 6,
-            top = p.top - origin.top + em * 0.095,
-            wide = p.width + 14,
-            tall = em * 0.96,
-            keyed = KEYS.map(function (_, n) {
-              var r = document.createRange();
-              r.setStart(engineering.firstChild, n);
-              r.setEnd(engineering.firstChild, n + 1);
-              return r.getBoundingClientRect().right - e.left;
-            }),
-            typing = LEFT + 200,
-            due = typing,
+          var word = product.getBoundingClientRect(),
+            box = frame.getBoundingClientRect(),
+            left = box.left - word.left,
+            top = box.top - word.top,
+            wide = box.width,
+            tall = box.height,
+            typedWidth = engineering.getBoundingClientRect().width,
+            due = LEFT,
             keys = KEYS.map(function (ms) {
               return (due += ms);
             }),
@@ -3080,16 +3100,8 @@
             made = document.createElement('span');
           made.setAttribute('aria-hidden', 'true');
           made.innerHTML =
-            '<span class="frame"><i style="left:0;top:0"></i><i style="right:0;top:0"></i>' +
-            '<i style="left:0;bottom:0"></i><i style="right:0;bottom:0"></i></span>' +
-            '<span class="caret"></span><svg class="pointer">' +
-            '<path d="M0 0L0 21L5.6 16L9.4 24.4L13.2 22.7L9.5 14.6L17 14.2Z" /></svg>';
-          var frame = made.querySelector('.frame'),
-            caret = made.querySelector('.caret'),
-            pointer = made.querySelector('.pointer');
-          frame.style.left = left + 'px';
-          frame.style.top = top + 'px';
-          caret.style.top = e.top - origin.top + em * 0.075 + 'px';
+            '<svg class="pointer"><path d="M0 0L0 21L5.6 16L9.4 24.4L13.2 22.7L9.5 14.6L17 14.2Z" /></svg>';
+          var pointer = made.firstChild;
           function draw(now) {
             start = start === null ? now : start;
             var t = now - start,
@@ -3101,12 +3113,11 @@
               typed = keys.filter(function (at) {
                 return t >= at;
               }).length,
-              x = typed ? keyed[typed - 1] : 0,
-              rest = t - due;
-            if (rest > 1100) return finish();
+              untyped = typedWidth * (1 - typed / KEYS.length);
+            if (t > due) return finish();
             frame.style.width = w + 'px';
             frame.style.height = h + 'px';
-            frame.style.opacity = drag ? 1 - leave : 0;
+            frame.style.opacity = drag ? 1 : 0;
             pointer.style.transform =
               'translate(' +
               (left + w - 46 * (1 - arrive) + 34 * leave) +
@@ -3115,23 +3126,31 @@
               'px)';
             pointer.style.opacity = Math.min(arrive, 1 - leave);
             product.style.clipPath =
-              'inset(0 ' + (p.width + 6 - w) + 'px ' + (em * 0.905 - h) + 'px -6px)';
-            engineering.style.clipPath = 'inset(-0.3em ' + (e.width - x) + 'px -0.3em 0)';
-            caret.style.left = e.left - origin.left + x + em * 0.045 + 'px';
-            // It holds steady while it types, then blinks once and goes.
-            caret.style.opacity = t < LEFT || (rest > 420 && rest < 700) ? 0 : 0.9;
+              'inset(-1em ' +
+              (word.width - left - w) +
+              'px ' +
+              (word.height - top - h) +
+              'px -1em)';
+            engineering.style.clipPath = 'inset(-1em ' + untyped + 'px -1em -1em)';
+            cursor.style.transform = 'translateX(' + -untyped + 'px)';
+            // It holds steady while it types; the blink starts when the word is done.
+            cursor.style.animation = 'none';
+            cursor.style.opacity = t < LEFT ? 0 : '';
             requestAnimationFrame(draw);
           }
           function finish() {
             made.remove();
-            product.style.clipPath = engineering.style.clipPath = '';
+            [product, frame, engineering, cursor].forEach(function (el) {
+              el.style.cssText = '';
+            });
           }
           addEventListener('resize', function () {
             if (innerWidth !== width) start = -1e6;
           });
-          h1.append(made);
-          h1.classList.add('play');
+          frame.parentNode.append(made);
           product.style.clipPath = engineering.style.clipPath = 'inset(0 100% 0 0)';
+          frame.style.opacity = cursor.style.opacity = 0;
+          h1.classList.add('play');
           requestAnimationFrame(draw);
         }
         if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -3140,7 +3159,10 @@
             slow = null;
             h1.classList.add('play');
           }, 1800);
-          document.fonts.load('600 60px Geist').then(function () {
+          Promise.all([
+            document.fonts.load('600 60px Geist'),
+            document.fonts.load('600 60px "Geist Mono"'),
+          ]).then(function () {
             if (!slow) return;
             clearTimeout(slow);
             playHeadline();

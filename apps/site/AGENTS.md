@@ -6,7 +6,9 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
 - **`public/index.html` is the home page**, hand-written HTML with its script and its own CSS inline: no build
   step, no framework. It commits to Selenized light; the product views inside it are Selenized dark, as
   the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data. The headline
-  stays in Geist alone: setting its words in `/why`'s serif and mono was tried and doesn't work.
+  ends on one line, "product" as a selected layer in a design tool and "engineering" in Geist Mono with a
+  terminal's cursor, and its size comes from its column so that line fits at every width. The rest stays in
+  Geist: `/why`'s serif was tried for "product" and doesn't work.
 - **`public/guide.html` is `/guide`**, the Field Guide: a vendor-neutral explainer of the AI coding
   stack, linked from every page's nav. Its tokens, base, header and footer are
   `public/site.css`, which all three pages link. Its product names are dated ("Updated December 2026"): the field renames
