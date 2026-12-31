@@ -7,7 +7,7 @@
     ":semanticCommitScope(deps)"
   ],
   "timezone": "America/Los_Angeles",
-  "schedule": ["before 6am on monday"],
+  "schedule": ["on monday"],
   "minimumReleaseAge": "3 days",
   "rangeStrategy": "pin",
   "lockFileMaintenance": {

@@ -15,6 +15,9 @@ overrides:
   # playwright-core and its Page type no longer matches @playwright/test's. It moves together with the
   # e2e's @playwright/test pin.
   '@axe-core/playwright>playwright-core': 1.66.1
+  # miniflare, the Workers simulator behind wrangler and the router's tests, pins a ws with known
+  # denial-of-service flaws. Drop this once it depends on 8.23.4 or later.
+  'miniflare>ws': 8.23.4
 strictDepBuilds: true
 allowBuilds:
   # Its install script fetches the platform binary.
