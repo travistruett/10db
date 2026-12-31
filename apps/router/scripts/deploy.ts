@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { z } from 'zod';
@@ -9,9 +10,12 @@ import { buildShellModule, SHELL_ASSETS_FILE } from './build-shell.ts';
 
 // Deploys the review router to a Cloudflare account used for nothing else:
 //   node apps/router/scripts/deploy.ts --account <id> --domain <name> [--rotate LABEL_KEY|SESSION_KEY|SETUP_KEY]
-// The deploy token is read from the login Keychain (service `cloudflare-review`, account `api-token`) and
-// reaches only the `wrangler` child's environment and this script's own API calls; it is never printed or
-// written. This is the only code in the repo that reads a Cloudflare API token. Setup:
+//   node apps/router/scripts/deploy.ts --account <id> --domain <name> --update
+// The deploy token is read from the login Keychain (service `cloudflare-review`, account `api-token`), or with
+// `--update`, which `.github/workflows/review-router.yml` runs, from CLOUDFLARE_API_TOKEN. It reaches only the
+// `wrangler` child's environment and this script's own API calls; it is never printed or written. `--update`
+// only redeploys a router that is already set up: its log is public, so it makes and prints no key.
+// This is the only code in the repo that reads a Cloudflare API token. Setup:
 // `docs/review-router-setup.md`.
 
 class DeployError extends Error {
@@ -38,6 +42,7 @@ const Args = z.object({
       '--domain takes a name like example.com',
     ),
   rotate: z.enum(KEYS).optional(),
+  update: z.boolean().default(false),
 });
 
 const execFileAsync = promisify(execFile);
@@ -138,23 +143,60 @@ function wrangler(
         WRANGLER_WRITE_LOGS: 'false',
         WRANGLER_LOG_SANITIZE: 'true',
       },
-      stdio: ['pipe', options.capture === true ? 'pipe' : 'inherit', 'inherit'],
+      // No pipe when there is nothing to send: a child that exits without reading one breaks the write.
+      stdio: [
+        options.stdin === undefined ? 'ignore' : 'pipe',
+        options.capture === true ? 'pipe' : 'inherit',
+        'inherit',
+      ],
     });
     let out = '';
+    let unread = false;
     child.stdout?.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
     child.on('error', reject);
     child.on('close', (code) => {
-      if (code === 0) resolve(out);
+      if (code === 0 && !unread) resolve(out);
       else
         reject(
-          new DeployError(`wrangler ${args[0] ?? ''} ${args[1] ?? ''} exited ${String(code)}`),
+          new DeployError(
+            `wrangler ${args[0] ?? ''} ${args[1] ?? ''} exited ${String(code)}${unread ? ' without reading its input' : ''}`,
+          ),
         );
     });
-    child.stdin?.end(options.stdin ?? '');
+    // Its exit code, on close, says why.
+    child.stdin?.on('error', () => (unread = true));
+    child.stdin?.end(options.stdin);
   });
 }
 
 const SecretList = z.array(z.object({ name: z.string() }));
+
+async function secretNames(token: string, account: string): Promise<Set<string>> {
+  const listed = await wrangler(token, account, ['secret', 'list', '--format', 'json'], {
+    capture: true,
+  });
+  // wrangler may print a banner before the JSON.
+  const secrets = SecretList.parse(JSON.parse(listed.slice(listed.indexOf('['))));
+  return new Set(secrets.map((secret) => secret.name));
+}
+
+/** A Worker can upload cleanly and still fail every request; its control host answers 401 to a stranger. */
+async function expectAnswer(domain: string): Promise<void> {
+  let last = 'no answer';
+  for (let tries = 0; tries < 6; tries += 1) {
+    if (tries > 0) await delay(5_000);
+    try {
+      const { status } = await fetch(`https://control.${domain}/`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (status === 401) return;
+      last = String(status);
+    } catch {
+      last = 'no answer';
+    }
+  }
+  throw new DeployError(`The router was deployed, but its control host gives ${last}, not 401.`);
+}
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -162,19 +204,33 @@ async function main(): Promise<void> {
       account: { type: 'string' },
       domain: { type: 'string' },
       rotate: { type: 'string' },
+      update: { type: 'boolean' },
     },
   });
   const args = Args.safeParse(values);
   if (!args.success)
     throw new DeployError(args.error.issues.map((issue) => issue.message).join('\n'));
-  const { account, domain, rotate } = args.data;
+  const { account, domain, rotate, update } = args.data;
+  if (update && rotate !== undefined)
+    throw new DeployError('--update keeps every key; run --rotate from a Mac.');
 
-  const token = await keychainToken('api-token');
+  const token = update
+    ? (z.string().min(1).safeParse(process.env['CLOUDFLARE_API_TOKEN']).data ?? null)
+    : await keychainToken('api-token');
   if (token === null)
     throw new DeployError(
-      `No deploy token: store it as ${KEYCHAIN_SERVICE}/api-token (docs/review-router-setup.md).`,
+      update
+        ? 'No deploy token: --update reads it from CLOUDFLARE_API_TOKEN.'
+        : `No deploy token: store it as ${KEYCHAIN_SERVICE}/api-token (docs/review-router-setup.md).`,
     );
-  const routerToken = await keychainToken('router-token');
+  if (update) {
+    const present = await secretNames(token, account);
+    const missing = [...KEYS, 'CF_API_TOKEN'].filter((name) => !present.has(name));
+    if (missing.length > 0)
+      throw new DeployError(
+        `This router isn’t set up yet: it has no ${missing.join(', ')}. Deploy it once from a Mac (docs/review-router-setup.md).`,
+      );
+  }
 
   const zones = Zones.parse(
     await api(token, 'GET', `/zones?name=${encodeURIComponent(domain)}&account.id=${account}`),
@@ -201,14 +257,14 @@ async function main(): Promise<void> {
     '--var',
     `CF_ZONE_ID:${zone.id}`,
   ]);
+  if (update) {
+    await expectAnswer(domain);
+    process.stdout.write('The router is updated and answers.\n');
+    return;
+  }
 
-  const listed = await wrangler(token, account, ['secret', 'list', '--format', 'json'], {
-    capture: true,
-  });
-  // wrangler may print a banner before the JSON.
-  const present = new Set(
-    SecretList.parse(JSON.parse(listed.slice(listed.indexOf('[')))).map((s) => s.name),
-  );
+  const routerToken = await keychainToken('router-token');
+  const present = await secretNames(token, account);
   const secrets: Record<string, string> = {};
   for (const key of KEYS) {
     if (rotate === key) process.stdout.write(`${ROTATE_WARNING[key]}\n`);

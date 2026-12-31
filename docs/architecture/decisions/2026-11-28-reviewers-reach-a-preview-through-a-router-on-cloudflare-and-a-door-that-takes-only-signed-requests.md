@@ -5,6 +5,7 @@
 - **Amends:** `decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`
 - **Amended by:** `decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`, for the tunnel's sandbox and where its ingress is written
 - **Amended by:** `decisions/2026-12-22-one-sign-in-to-cloudflare-connects-this-mac-to-its-router.md`, for the access token the Mac holds while it is set up
+- **Amended by:** `decisions/2026-12-31-the-review-router-deploys-itself-from-main.md`, for where the deploy token is kept
 
 ## Decision
 

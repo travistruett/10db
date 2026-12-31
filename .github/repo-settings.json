@@ -47,6 +47,10 @@
         { "name": "main", "type": "branch" }
       ]
     },
+    "review": {
+      "reviewers": [],
+      "deploymentPolicies": [{ "name": "main", "type": "branch" }]
+    },
     "site": {
       "reviewers": [],
       "deploymentPolicies": [{ "name": "main", "type": "branch" }]

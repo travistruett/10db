@@ -133,12 +133,15 @@ When the router couldn't be told, it says what was left; step 8 removes it.
 
 ### When 10db says reviewers still see an older page
 
-The page a reviewer opens is served by the router, so a change to it reaches reviewers only when someone deploys
-the router again; updating 10db does not do it. Each time you open the Review Links card, 10db asks the router
+The page a reviewer opens is served by the router, so a change to it reaches reviewers only when the router is
+deployed again; updating 10db does not do it. Each time you open the Review Links card, 10db asks the router
 which build it runs and compares it with the one 10db was built with. While the router's is older the card says so.
 Links keep working.
 
-To update it, bring your checkout of 10db up to date on `main`, then run the same command as above:
+If this repository deploys the router from GitHub (below), the line clears by itself a few minutes after a change
+merges. If it stays, the last `review-router` run failed or was skipped: read it, then run it again with
+`gh workflow run review-router.yml`. Otherwise bring your checkout of 10db up to date on `main` and run the same
+command as above:
 
 ```sh
 node apps/router/scripts/deploy.ts --account <account id> --domain <preview domain>
@@ -154,8 +157,30 @@ R2b changes the Worker: the shell takes the picker's messages, and the Worker's 
 needs. A Worker deployed before R2b keeps working for a link without the picker, but Select on Page does nothing
 on it. Redeploy with the same command as above, after updating 10db on the Mac (a newer Worker tells the door's
 own refusal from the app's by a mark an older door doesn't add). The keys are kept, no setup key is printed, and
-the deploy token is the one in step 3; re-set the narrow token for the Worker as step 4 says and revoke the wide
-one afterwards. No card of the build deploys: it is one command by the person who holds the token.
+the deploy token is the one in step 3.
+
+### Deploying from GitHub
+
+`.github/workflows/review-router.yml` redeploys the router whenever a push to `main` changes it. It needs the router
+deployed once from a Mac, as above, and three secrets in the repository's `review` environment. Run
+`make github-settings` first: it makes that environment and lets only `main` use it. Then copy the deploy token from
+your Keychain, so it never shows on the screen or in your shell history:
+
+```sh
+security find-generic-password -s cloudflare-review -a api-token -w | tr -d '\n' | gh secret set CLOUDFLARE_API_TOKEN --env review
+```
+
+```sh
+gh secret set CLOUDFLARE_ACCOUNT_ID --env review --body <account id>
+```
+
+```sh
+gh secret set REVIEW_DOMAIN --env review --body <preview domain>
+```
+
+Then run the workflow once by hand (`gh workflow run review-router.yml`): from there a push deploys only what changed
+since. Give the deploy token a far end date or none: when it ends, the workflow fails until you store another. Never store the
+router's narrow token there. These runs keep every key and print none; `--rotate` stays on the Mac.
 
 ## 6. The free plan
 
