@@ -2,12 +2,13 @@ import {
   AreaRole,
   SettingField,
   withoutPages,
+  setupAreasProblem,
   type AreaDef,
   type WorkbenchSetupDto,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  addPagesPatch,
+  addPages,
   dismissPagePatch,
   areasChanged,
   leftOutAfter,
@@ -275,9 +276,9 @@ describe('settledSetup', () => {
   });
 });
 
-describe('addPagesPatch', () => {
+describe('addPages', () => {
   it('keeps the current areas and adds only the named page', () => {
-    const patch = addPagesPatch(SETUP, CURRENT, ['board']);
+    const { patch } = addPages(SETUP, CURRENT, ['board']);
     expect(patch).toEqual({ areas: [...CURRENT, PROPOSED[1]], workbenchRevision: SETUP.revision });
     expect(dismissPagePatch(SETUP, 'inbox')).toEqual({
       leftOutPages: ['inbox'],
@@ -286,6 +287,50 @@ describe('addPagesPatch', () => {
   });
 
   it('sends nothing when the page is already an area as proposed', () => {
-    expect(addPagesPatch(SETUP, [...CURRENT, ...PROPOSED.slice(1, 2)], ['board'])).toBeNull();
+    expect(addPages(SETUP, [...CURRENT, ...PROPOSED.slice(1, 2)], ['board']).patch).toBeNull();
+  });
+
+  it('adds screens found inside a page of the project, and takes no other page’s files', () => {
+    const page = (name: string, ...globs: string[]): AreaDef => ({
+      name,
+      globs,
+      role: AreaRole.Page,
+    });
+    const settings = page('settings', 'app/(app)/settings/**', 'src/settings/**');
+    const people = page('people', 'app/people/**', 'src/people/**');
+    const form = page('form', 'app/changes/form.tsx');
+    const current = [...CURRENT, settings, people, form];
+    const users = page('users', 'app/(app)/settings/users/**', 'src/people/list.tsx');
+    const roles = page('roles', 'app/(app)/settings/roles/**', 'src/settings/roles.tsx');
+    const changes = page('changes', 'app/changes/**');
+    const setup = {
+      ...SETUP,
+      areas: { ...SETUP.areas, proposed: [...CURRENT, users, roles, changes] },
+    };
+    const added = addPages(setup, current, ['users', 'roles', 'changes']);
+    expect(added.patch?.areas).toEqual([
+      ...CURRENT,
+      { ...settings, role: AreaRole.Shared },
+      people,
+      form,
+      { ...users, globs: ['app/(app)/settings/users/**'] },
+      roles,
+    ]);
+    expect(setupAreasProblem(added.patch?.areas ?? [], [])).toBeNull();
+    expect(added.folded).toEqual([settings]);
+    expect(added.refused).toEqual([{ page: changes, holder: form }]);
+
+    // A parent with a screen of its own stays a page, on that screen, with its address and label.
+    const own = { ...settings, route: '/settings', label: 'Account' };
+    const narrowed = { ...own, globs: ['app/(app)/settings/page.tsx', 'src/people/me.tsx'] };
+    const routed = { ...setup, areas: { ...setup.areas, proposed: [...CURRENT, narrowed, users] } };
+    const beside = addPages(routed, [own, people], ['users']);
+    expect(beside.patch?.areas).toEqual([
+      { ...own, globs: ['app/(app)/settings/page.tsx'] },
+      people,
+      { ...users, globs: ['app/(app)/settings/users/**'] },
+    ]);
+    expect(beside.folded).toEqual([]);
+    expect(addPages(setup, [own], ['users']).refused).toEqual([{ page: users, holder: own }]);
   });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CopyId } from './local-copy';
 import { AppTarget, AppOpenHow } from './app-target';
+import { ProjectId } from './ids';
 
 // What running copy apps cost and what the builder is asked when one more does not fit. The shapes are fixed
 // here so a reader of the running apps and of an ask is written once; the runtime fills them in as it measures.
@@ -20,6 +21,8 @@ export type StopRefusal = ValueOf<typeof StopRefusal>;
 export const RunningApp = z.object({
   target: AppTarget,
   copyId: CopyId,
+  /** The project whose app it is, which need not be the one on screen. */
+  projectId: ProjectId,
   label: z.string(),
   bytes: z.int().nonnegative().nullable(),
   idleMs: z.int().nonnegative(),

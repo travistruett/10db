@@ -21,6 +21,7 @@ const MIN = 60_000;
 const app = (name: string, over: Partial<StoppableApp> = {}): StoppableApp => ({
   target: { kind: AppTargetKind.Task, taskId: name as TaskId },
   copyId: name.padEnd(12, '0') as StoppableApp['copyId'],
+  projectId: 'prj' as StoppableApp['projectId'],
   label: name,
   bytes: 2 * GB,
   idleMs: 10 * MIN,
