@@ -1,5 +1,6 @@
 import {
   AreaRole,
+  globsOverlap,
   splitsOf,
   withoutPages,
   withSplits,
@@ -153,24 +154,72 @@ export function setupPatch(
   return Object.keys(patch).length === 0 ? null : { ...patch, workbenchRevision: setup.revision };
 }
 
+/** What adding found pages straight from the start page does. */
+export interface AddedPages {
+  /** The one `PATCH` to send; null when the areas would not change. */
+  readonly patch: ProjectPatch | null;
+  /** The project's pages that only held folders of screens and are shared code now. */
+  readonly folded: readonly AreaDef[];
+  /** The named pages left out, each with the project's page that holds part of its screen. */
+  readonly refused: readonly { readonly page: AreaDef; readonly holder: AreaDef }[];
+}
+
+const isPage = (area: AreaDef): boolean => area.role === AreaRole.Page;
+
+/** Whether one of `area`'s globs is a folder above what `glob` names. */
+const holdsAbove = (area: AreaDef, glob: string): boolean =>
+  area.globs.some((g) => g.endsWith('/**') && g !== glob && glob.startsWith(g.slice(0, -2)));
+
 /**
- * The `PATCH` that adds the named new pages straight from the start page: the project's own areas as they are, plus
- * each named page's area as the setup proposes it, and nothing else (no merge, drop or re-mark of another area; the
- * full rebuild stays in the setup dialog). The left-out list is kept as it is. Null when the areas would not change.
+ * Adds the named new pages to the project's own areas and changes no other area, but one: a page that holds the whole
+ * screen of an added one below it is a folder of screens, so it becomes shared code with the same globs, as the full
+ * rebuild makes it (`rebuildAreas`). Any other page keeps its files: an added page gives up code outside its screen
+ * that one holds, and is refused when one holds part of its screen, which is a page's first glob. The left-out list
+ * is kept as it is; the full rebuild stays in the setup dialog.
  */
-export function addPagesPatch(
+export function addPages(
   setup: WorkbenchSetupDto,
   current: readonly AreaDef[],
   names: readonly string[],
-): ProjectPatch | null {
-  const added = setup.areas.proposed.filter(
-    (area) => area.role === AreaRole.Page && names.includes(area.name),
+): AddedPages {
+  const wanted = setup.areas.proposed.filter((area) => isPage(area) && names.includes(area.name));
+  const others = current.filter((area) => !wanted.some((page) => page.name === area.name));
+  const folded = others.filter(
+    (area) =>
+      isPage(area) &&
+      wanted.some(({ globs: [screen] }) => screen !== undefined && holdsAbove(area, screen)),
   );
+  const holders = others.filter((area) => isPage(area) && !folded.includes(area));
+  const added: AreaDef[] = [];
+  const refused: { page: AreaDef; holder: AreaDef }[] = [];
+  for (const page of wanted) {
+    const holderOf = (glob: string) =>
+      holders.find((area) => area.globs.some((g) => globsOverlap(glob, g)));
+    const [screen] = page.globs;
+    const holder = screen === undefined ? undefined : holderOf(screen);
+    if (holder === undefined)
+      added.push({ ...page, globs: page.globs.filter((g) => holderOf(g) === undefined) });
+    else refused.push({ page, holder });
+  }
   const areas = [
-    ...current.filter((area) => !added.some((page) => page.name === area.name)),
-    ...added.map((area) => ({ ...area, globs: [...area.globs] })),
+    ...others.map((area): AreaDef => {
+      if (!folded.includes(area)) return area;
+      const { name, globs, catchAll } = area;
+      return {
+        name,
+        globs,
+        role: AreaRole.Shared,
+        ...(catchAll === undefined ? {} : { catchAll }),
+      };
+    }),
+    ...current.filter((area) => refused.some(({ page }) => page.name === area.name)),
+    ...added,
   ];
-  return areasChanged(areas, current) ? { areas, workbenchRevision: setup.revision } : null;
+  return {
+    patch: areasChanged(areas, current) ? { areas, workbenchRevision: setup.revision } : null,
+    folded,
+    refused,
+  };
 }
 
 /** The `PATCH` that leaves a new page out, so the start page and the setup stop offering it. */

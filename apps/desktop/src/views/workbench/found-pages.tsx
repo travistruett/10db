@@ -1,11 +1,6 @@
-import {
-  pageLabel,
-  setupAreasProblem,
-  type PageRow,
-  type ProjectDto,
-  type ProjectPatch,
-} from '@10db/contracts';
+import { pageLabel, setupAreasProblem, type PageRow, type ProjectDto } from '@10db/contracts';
 import { ActionIcon, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { RecordTable } from '../../shell/record-table';
 import { useState } from 'react';
@@ -17,7 +12,7 @@ import {
   PAGE_TABLE_LOOK,
   ROUTE_COLUMN_WIDTH,
 } from './page-columns';
-import { addPagesPatch, dismissPagePatch } from './setup/setup-rules';
+import { addPages, dismissPagePatch } from './setup/setup-rules';
 import { useSetupSave } from './setup/use-setup-save';
 
 /** How many found pages show before Show More. */
@@ -26,7 +21,8 @@ const FOUND_SHOWN = 3;
 /**
  * The pages the repository has that the project lacks and the builder has not left out, at the top of the start
  * page: Add puts one in the project's areas, Dismiss leaves it out so it is not offered again, Add All takes them all.
- * Each is the setup's one `PATCH` (`addPagesPatch`, `dismissPagePatch`); the setup modal stays for the full review.
+ * Each is the setup's one `PATCH` (`addPages`, `dismissPagePatch`); the setup modal stays for the full review. A page
+ * of the project that adding turns into shared code is said in a toast, since this list may be gone by then.
  */
 export function FoundPages({
   project,
@@ -43,21 +39,31 @@ export function FoundPages({
   const [all, setAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (pages.length === 0 || setup === undefined) return null;
-  const send = (body: ProjectPatch | null): void => {
+  const add = (names: readonly string[]): void => {
     setProblem(null);
+    const { patch: body, folded, refused } = addPages(setup, setup.current.areas, names);
+    const why = refused.map(
+      ({ page, holder }) =>
+        `${pageLabel(page)} wasn’t added: ${pageLabel(holder)} holds part of it.`,
+    );
+    if (refused.length > 0) setProblem(why.join(' '));
     if (body === null) return;
-    const areasProblem =
-      body.areas === undefined
-        ? null
-        : setupAreasProblem(
-            body.areas,
-            project.hazards.map((h) => h.name),
-          );
+    const areasProblem = setupAreasProblem(
+      body.areas ?? [],
+      project.hazards.map((h) => h.name),
+    );
     if (areasProblem !== null) {
-      setProblem(`${areasProblem} Open Scan for Pages to review the areas.`);
+      setProblem(`${areasProblem}. Open Scan for Pages to review the areas.`);
       return;
     }
-    patch.save(body);
+    patch.save(body, () => {
+      for (const area of folded)
+        notifications.show({
+          title: `${pageLabel(area)} is no longer a page`,
+          message:
+            'It only held a folder of screens, which are pages of their own. Its files stay together as shared code.',
+        });
+    });
   };
   const shown = all ? pages : pages.slice(0, FOUND_SHOWN);
   const more = pages.length - shown.length;
@@ -76,13 +82,7 @@ export function FoundPages({
           loading={patch.isPending}
           disabled={refreshing}
           onClick={() => {
-            send(
-              addPagesPatch(
-                setup,
-                setup.current.areas,
-                pages.map((page) => page.name),
-              ),
-            );
+            add(pages.map((page) => page.name));
           }}
         >
           Add All
@@ -109,7 +109,7 @@ export function FoundPages({
                     aria-label={`Add ${pageLabel(page)}`}
                     disabled={patch.isPending || refreshing}
                     onClick={() => {
-                      send(addPagesPatch(setup, setup.current.areas, [page.name]));
+                      add([page.name]);
                     }}
                   >
                     <IconPlus size={14} />
@@ -148,7 +148,8 @@ export function FoundPages({
                     aria-label={`Dismiss ${pageLabel(page)}`}
                     disabled={patch.isPending || refreshing}
                     onClick={() => {
-                      send(dismissPagePatch(setup, page.name));
+                      setProblem(null);
+                      patch.save(dismissPagePatch(setup, page.name));
                     }}
                   >
                     <IconX size={14} />
