@@ -1,5 +1,6 @@
 import {
   AreaRole,
+  globsOverlap,
   splitsOf,
   withoutPages,
   withSplits,
@@ -153,24 +154,83 @@ export function setupPatch(
   return Object.keys(patch).length === 0 ? null : { ...patch, workbenchRevision: setup.revision };
 }
 
+/** What adding found pages straight from the start page does. */
+export interface AddedPages {
+  /** The one `PATCH` to send; null when the areas would not change. */
+  readonly patch: ProjectPatch | null;
+  /** The project's pages that only held folders of screens and are shared code now. */
+  readonly folded: readonly AreaDef[];
+  /** The named pages left out, each with the project's page that holds part of its screen. */
+  readonly refused: readonly { readonly page: AreaDef; readonly holder: AreaDef }[];
+}
+
+const isPage = (area: AreaDef): boolean => area.role === AreaRole.Page;
+
+/** Whether one of `area`'s globs is a folder above what `glob` names. */
+const holdsAbove = (area: AreaDef, glob: string): boolean =>
+  area.globs.some((g) => g.endsWith('/**') && g !== glob && glob.startsWith(g.slice(0, -2)));
+
+/** Whether a page may share a file `glob` names. A catch-all takes only what nothing else does. */
+const holds = (area: AreaDef, glob: string): boolean =>
+  isPage(area) && area.catchAll !== true && area.globs.some((g) => globsOverlap(glob, g));
+
 /**
- * The `PATCH` that adds the named new pages straight from the start page: the project's own areas as they are, plus
- * each named page's area as the setup proposes it, and nothing else (no merge, drop or re-mark of another area; the
- * full rebuild stays in the setup dialog). The left-out list is kept as it is. Null when the areas would not change.
+ * What a page whose folder holds the whole screen `below` becomes when that is a page of its own, as the full rebuild
+ * has it: the page on its own screen alone, or shared code when it was only a folder of screens. Null when it has a
+ * screen and the rebuild says nothing of it, so it stays as it is.
  */
-export function addPagesPatch(
+function madeRoom(setup: WorkbenchSetupDto, area: AreaDef, below: string): AreaDef | null {
+  if (!holdsAbove(area, below)) return null;
+  const planned = setup.areas.proposed.find((each) => each.name === area.name);
+  if (planned !== undefined && isPage(planned)) return holds(planned, below) ? null : planned;
+  if (planned === undefined && area.route !== undefined) return null;
+  const { name, globs, catchAll } = area;
+  return { name, globs, role: AreaRole.Shared, ...(catchAll === undefined ? {} : { catchAll }) };
+}
+
+/**
+ * Adds the named new pages to the project's own areas, one at a time, and changes no other area but a page whose
+ * folder holds an added screen (`madeRoom`). Any other page keeps its files: an added page gives up code outside its
+ * screen that one holds, and is refused when one holds part of its screen, which is a page's first glob. The left-out
+ * list is kept as it is; the full rebuild stays in the setup dialog.
+ */
+export function addPages(
   setup: WorkbenchSetupDto,
   current: readonly AreaDef[],
   names: readonly string[],
-): ProjectPatch | null {
-  const added = setup.areas.proposed.filter(
-    (area) => area.role === AreaRole.Page && names.includes(area.name),
-  );
-  const areas = [
-    ...current.filter((area) => !added.some((page) => page.name === area.name)),
-    ...added.map((area) => ({ ...area, globs: [...area.globs] })),
-  ];
-  return areasChanged(areas, current) ? { areas, workbenchRevision: setup.revision } : null;
+): AddedPages {
+  let areas = [...current];
+  const folded: AreaDef[] = [];
+  const refused: { page: AreaDef; holder: AreaDef }[] = [];
+  for (const page of setup.areas.proposed) {
+    const [screen] = page.globs;
+    if (!isPage(page) || !names.includes(page.name) || screen === undefined) continue;
+    const others = areas.filter((area) => area.name !== page.name);
+    const inTheWay = others.filter((area) => holds(area, screen));
+    const holder = inTheWay.find((area) => madeRoom(setup, area, screen) === null);
+    if (holder !== undefined) {
+      refused.push({ page, holder });
+      continue;
+    }
+    const stay = others.filter((area) => !inTheWay.includes(area));
+    const ownGlobs = (area: AreaDef): AreaDef => ({
+      ...area,
+      globs: area.globs.filter((g) => !stay.some((other) => holds(other, g))),
+    });
+    areas = others.map((area) => {
+      const room = inTheWay.includes(area) ? madeRoom(setup, area, screen) : null;
+      if (room === null) return area;
+      if (isPage(room)) return ownGlobs(room);
+      folded.push(area);
+      return room;
+    });
+    areas.push(ownGlobs(page));
+  }
+  return {
+    patch: areasChanged(areas, current) ? { areas, workbenchRevision: setup.revision } : null,
+    folded,
+    refused,
+  };
 }
 
 /** The `PATCH` that leaves a new page out, so the start page and the setup stop offering it. */

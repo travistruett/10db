@@ -1054,9 +1054,9 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await runningLine.click();
   const scratchRow = page.getByTestId('running-app').filter({ hasText: ' at ' });
   await expect(scratchRow).toBeVisible();
-  // The Preview window shows it from the moment it opens, so Stop is off and says why.
+  // The Preview window shows it from the moment it opens, so it has no Stop and says why.
   await expect(scratchRow).toContainText('A Preview is showing it');
-  await expect(scratchRow.getByRole('button', { name: 'Stop' })).toBeDisabled();
+  await expect(scratchRow.getByRole('button', { name: 'Stop' })).toHaveCount(0);
   await runningLine.click();
   // Its first note finds the page by its route: a pass opens on Settings, with the note waiting as a chip.
   const pick = {

@@ -1304,6 +1304,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             {
               target: { kind: AppTargetKind.Pass, passId },
               copyId: copy.copyId,
+              projectId: getPass(db, passId).projectId,
               label: getPass(db, passId).name,
               bytes: reserved,
               idleMs: 0,
@@ -1322,6 +1323,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   const runningApp = (entry: Entry): RunningApp => ({
     target: shownTarget(entry.target),
     copyId: entry.copyId,
+    projectId: entry.projectId,
     label: labelOf(entry),
     bytes: entry.bytes,
     idleMs: Math.max(0, now() - entry.lastSeen),

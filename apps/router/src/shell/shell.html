@@ -40,6 +40,9 @@
         <div id="asleep" class="asleep" hidden>
           <p id="asleep-text"></p>
         </div>
+        <div id="selecting" class="selecting" hidden>
+          <p id="selecting-text" class="selecting-text"></p>
+        </div>
       </main>
       <div id="scrim" class="scrim"></div>
       <aside id="panel" class="panel">
@@ -48,7 +51,23 @@
             <header class="panel-head">
               <h1>Notes</h1>
               <span id="version" class="pill"></span>
-              <p class="picking">Tap what you mean</p>
+              <div class="mode" role="group" aria-label="What a click on the app does">
+                <button id="browse" type="button" class="mode-choice" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 4l5.2 14.5 2.5-6 6-2.5z" />
+                  </svg>
+                  Browse
+                </button>
+                <button id="select" type="button" class="mode-choice" aria-pressed="false" disabled>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"
+                    />
+                    <path d="M12 9v6M9 12h6" />
+                  </svg>
+                  Select
+                </button>
+              </div>
               <button
                 id="panel-toggle"
                 type="button"
@@ -66,37 +85,48 @@
           </div>
         </div>
         <div class="panel-body">
-          <section class="compose">
-            <label for="note-text">Write a note</label>
-            <button id="select" type="button" class="toggle" aria-pressed="false" disabled>
-              Select on Page
-            </button>
-            <p id="select-text" class="quiet" hidden></p>
-            <div id="pick-chip" class="pick-chip" hidden>
-              <span id="pick-chip-text"></span>
-              <button
-                id="pick-chip-remove"
-                type="button"
-                class="quiet-button"
-                aria-label="Remove the selection"
-              >
-                ×
-              </button>
+          <div class="panel-scroll">
+            <p id="mode-text" class="mode-text"></p>
+            <div class="note-card">
+              <div id="pick-chip" class="pick-chip" hidden>
+                <span id="pick-chip-pin" class="pin"></span>
+                <span id="pick-chip-text" class="pick-name"></span>
+                <button
+                  id="pick-chip-remove"
+                  type="button"
+                  class="remove"
+                  aria-label="Remove the selection"
+                >
+                  ×
+                </button>
+              </div>
+              <textarea
+                id="note-text"
+                rows="3"
+                aria-label="Write a note"
+                placeholder="What should change?"
+              ></textarea>
+              <button id="add-note" type="button">Add Note</button>
             </div>
-            <textarea id="note-text" rows="4" placeholder="What should change?"></textarea>
-            <button id="add-note" type="button">Add Note</button>
-            <ol id="drafts" class="notes"></ol>
-            <button id="send" type="button" class="primary">Send feedback</button>
+            <section id="drafts-section" hidden>
+              <h2>Not Sent Yet</h2>
+              <ol id="drafts" class="notes"></ol>
+            </section>
+            <section id="sent-section" hidden>
+              <h2>Sent</h2>
+              <ol id="sent" class="notes notes-sent"></ol>
+            </section>
+            <p class="footnote">
+              Parts of the app that update live (WebSockets) don't work in review links yet.
+            </p>
+          </div>
+          <footer class="panel-foot">
             <p id="send-text" class="send-text" role="status"></p>
-          </section>
-          <section class="sent">
-            <h2>Sent</h2>
-            <p id="sent-empty" class="quiet">Nothing sent yet.</p>
-            <ol id="sent" class="notes"></ol>
-          </section>
-          <p class="quiet footnote">
-            Live connections inside the app (WebSockets) aren't carried yet.
-          </p>
+            <button id="send" type="button" class="primary" disabled>
+              <span id="send-label">Send Feedback</span>
+              <span id="send-count" class="count" hidden></span>
+            </button>
+          </footer>
         </div>
       </aside>
     </div>

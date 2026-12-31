@@ -9,7 +9,8 @@ export function closeOnSwipeDown(sheet: HTMLElement, top: HTMLElement, close: ()
     // Only a narrow screen draws the panel over the app; a wide one has it in a column, open or not.
     const isSheet = getComputedStyle(sheet).position === 'absolute';
     if (!isSheet || !sheet.classList.contains('panel-open')) return;
-    if (event.target instanceof HTMLButtonElement) return;
+    // A button's icon is pressed as the button.
+    if (event.target instanceof Element && event.target.closest('button') !== null) return;
     from = event.clientY;
     top.setPointerCapture(event.pointerId);
     sheet.classList.add('panel-dragged');

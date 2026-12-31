@@ -25,13 +25,13 @@ export async function reviewInBrowser(
     // On a phone the notes are a sheet over the page, closed until they are asked for.
     if (mode === 'phone') await page.getByRole('button', { name: 'Write a Note' }).click();
     if (mode === 'pick') {
-      await page.getByRole('button', { name: 'Select on Page' }).click();
+      await page.getByRole('button', { name: 'Select', exact: true }).click();
       await heading.click();
       await page.locator('#pick-chip').waitFor();
     }
     await page.getByRole('textbox').fill('Please rename the heading.');
     await page.getByRole('button', { name: 'Add Note' }).click();
-    await page.getByRole('button', { name: 'Send feedback' }).click();
+    await page.getByRole('button', { name: 'Send Feedback' }).click();
     await page.getByText('Sent.', { exact: true }).waitFor();
   } finally {
     await browser.close();

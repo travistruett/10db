@@ -1,5 +1,5 @@
 // The picker on a reviewer's page: it only reports. The shell holds the notes and the Send; this script
-// outlines the element under the pointer while Select is on, takes a click as a pick, badges it with a
+// outlines the element under the pointer while Select is on, takes a press as a pick, badges it with a
 // number and tells the shell its tag, text and box. It draws no pill, note or dictation, and builds every node
 // from `createElement` and `textContent`, so a page that requires Trusted Types leaves it working. It touches
 // none of the page's globals: no React hook, no patched built-ins.
@@ -8,24 +8,18 @@
 // it says `ready` at once. The layer is built the first time something is drawn.
 
 import type { REVIEW_ROUTE_MAX, ReviewPick } from '@10db/contracts';
-import { rectOf, elementTitle, selectorOf, textOf } from './element-facts';
+import { rectOf, selectorOf, textOf } from './element-facts';
 import { createReportLayer, place, type ReportLayer } from './overlay';
 import { shellChannel } from './shell-channel';
 
 const ROUTE_MAX: typeof REVIEW_ROUTE_MAX = 2_048;
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
-/** Every kind of input that could act on the app while a click is being taken as a pick. */
-const SWALLOWED = [
-  'pointerdown',
-  'pointerup',
-  'mousedown',
-  'mouseup',
-  'auxclick',
-  'dblclick',
-  'contextmenu',
-  'touchstart',
-  'touchend',
-] as const;
+/** Every kind of input that could act on the app while a press is being taken as a pick. */
+const SWALLOWED = ['mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'] as const;
+/** A press that moved further than this was a drag or a scroll. */
+const SLOP_PX = 10;
+/** How long after a pick its press may still become a click. */
+const CLICK_WITHIN_MS = 500;
 
 interface Badge {
   id: string;
@@ -56,9 +50,14 @@ function onRouteChange(report: () => void): void {
 export function startBrowserPicker(shellOrigin: string): void {
   const badges: Badge[] = [];
   let selecting = false;
-  /** A pick is with the shell, which will turn Select off; until it answers, clicks are taken but not picked. */
+  /** A pick is with the shell, which answers with where Select stands; until then clicks are taken but not picked. */
   let waiting = false;
   let layer: ReportLayer | null = null;
+  /** The element under the pointer, whose words are read once. */
+  let over: Element | null = null;
+  /** A crosshair over the whole page, while Select is on. */
+  const aim = new CSSStyleSheet();
+  aim.replaceSync('*, *::before, *::after { cursor: crosshair !important; }');
   const ui = (): ReportLayer => (layer ??= createReportLayer());
   /** The element under a point that isn't the layer or the page's root. */
   const at = (x: number, y: number): Element | null =>
@@ -77,6 +76,8 @@ export function startBrowserPicker(shellOrigin: string): void {
     if (message.kind === 'select') {
       selecting = message.on;
       if (!selecting && layer !== null) layer.hover.style.display = 'none';
+      const others = document.adoptedStyleSheets.filter((sheet) => sheet !== aim);
+      document.adoptedStyleSheets = selecting ? [...others, aim] : others;
     } else {
       for (const id of message.ids) removeBadge(id);
     }
@@ -142,34 +143,66 @@ export function startBrowserPicker(shellOrigin: string): void {
       }
       place(hover, rectOf(element));
       hover.style.display = 'block';
-      tag.textContent = elementTitle(element);
+      if (element === over) return;
+      over = element;
+      // A reviewer reads words, not tags: an element without any is only outlined.
+      const words = textOf(element);
+      tag.textContent = words.length > 40 ? `${words.slice(0, 40)}…` : words;
+      tag.style.display = words === '' ? 'none' : '';
     },
     true,
   );
-  // Input on the page is swallowed whole while Select is on: the page's own handlers never see it.
+  /** Where the press that is down began. */
+  let pressed: { id: number; x: number; y: number } | null = null;
+  let pickedAt = Number.NEGATIVE_INFINITY;
+  // Input is kept from the page's own handlers while Select is on, and for the click a pick's press turns into, which
+  // may come once the shell has turned Select off.
+  const taking = (event: Event) => selecting || event.timeStamp - pickedAt < CLICK_WITHIN_MS;
   const swallow = (event: Event) => {
-    if (!selecting) return;
+    if (!taking(event)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  // A touch's `preventDefault` stops the browser sending the click a tap becomes, so a tap would pick nothing:
-  // touches are only kept from the page's handlers, and the click that follows is swallowed above.
-  const hold = (event: Event) => {
-    if (selecting) event.stopImmediatePropagation();
-  };
   for (const name of SWALLOWED)
-    window.addEventListener(name, name.startsWith('touch') ? hold : swallow, {
-      capture: true,
-      passive: false,
-    });
+    window.addEventListener(name, swallow, { capture: true, passive: false });
+  // Presses are only stopped, never prevented: WebKit sends no click after a prevented one.
+  const hold = (event: Event) => {
+    if (taking(event)) event.stopImmediatePropagation();
+  };
+  window.addEventListener('touchstart', hold, true);
+  window.addEventListener('touchend', hold, true);
+  // The pick is the press itself, not its click: Safari on a phone sends a click only for what it takes to be
+  // clickable, so a tap on a heading, a card or a table row would pick nothing.
   window.addEventListener(
-    'click',
+    'pointerdown',
     (event) => {
-      if (!selecting) return;
-      swallow(event);
-      if (waiting) return;
+      hold(event);
+      pressed =
+        selecting && event.isPrimary && event.button === 0
+          ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+          : null;
+    },
+    true,
+  );
+  window.addEventListener(
+    'pointerup',
+    (event) => {
+      hold(event);
+      const from = pressed;
+      pressed = null;
+      if (!selecting || waiting || from?.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > SLOP_PX) return;
       const element = at(event.clientX, event.clientY);
-      if (element !== null) pick(element);
+      if (element === null) return;
+      pickedAt = event.timeStamp;
+      pick(element);
+    },
+    true,
+  );
+  window.addEventListener(
+    'pointercancel',
+    () => {
+      pressed = null;
     },
     true,
   );

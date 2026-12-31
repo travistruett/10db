@@ -6,7 +6,7 @@
 works this way is in `docs/architecture/decisions/2026-12-21-a-share-runs-the-projects-own-app-in-a-copy.md`.
 
 A review link opens your app itself, running in a copy of its own on this Mac. The reviewer is already signed in.
-They can go through every page, save things, press **Select on Page**, click an element and send it with a note.
+They can go through every page, save things, switch to **Select**, click an element and send it with a note.
 
 ## What the copy is
 
@@ -56,7 +56,7 @@ tools (the open-in-editor and debugger calls, live reload, profilers), source ma
 Mac outside the copy. A server error keeps its number and loses its details. The list of tools can't be complete;
 the sandbox the app runs in is what stands behind it.
 
-Every page also gets a small script. It draws **Select on Page**, quiets the framework's live reload, which would
+Every page also gets a small script. It is what **Select** picks with, quiets the framework's live reload, which would
 otherwise reload the page again and again, and sends the app's calls to its own `localhost` address through the link.
 
 ## Browser Hosts

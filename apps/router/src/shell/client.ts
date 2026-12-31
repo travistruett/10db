@@ -11,11 +11,11 @@ import { element } from './shell-markup';
 
 const POLL_MS = 30_000;
 const RELOAD = 'Reload this page to get the new version.';
-const OFFLINE = "Couldn't reach the review router. Trying again in 30 s.";
-const TURNED_DOWN = "The review router didn't answer as expected. Trying again in 30 s.";
+const OFFLINE = "Couldn't reach the review server. Trying again in 30 s.";
+const TURNED_DOWN = "The review server didn't answer as expected. Trying again in 30 s.";
 // The sign-in screen's: the fragment is cleared, so only the link itself can sign in again.
 const GATE_RELOAD = 'This preview has been updated. Open the link you were sent again.';
-const GATE_UNREACHABLE = "Couldn't reach the review router. Open the link you were sent again.";
+const GATE_UNREACHABLE = "Couldn't reach the review server. Open the link you were sent again.";
 const GATE_REFUSED = "Couldn't open this preview. Open the link you were sent again.";
 
 // The secret is taken from the fragment, and the fragment cleared, before any request.
