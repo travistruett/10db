@@ -319,5 +319,18 @@ describe('addPages', () => {
     expect(setupAreasProblem(added.patch?.areas ?? [], [])).toBeNull();
     expect(added.folded).toEqual([settings]);
     expect(added.refused).toEqual([{ page: changes, holder: form }]);
+
+    // A parent with a screen of its own stays a page, on that screen, with its address and label.
+    const own = { ...settings, route: '/settings', label: 'Account' };
+    const narrowed = { ...own, globs: ['app/(app)/settings/page.tsx', 'src/people/me.tsx'] };
+    const routed = { ...setup, areas: { ...setup.areas, proposed: [...CURRENT, narrowed, users] } };
+    const beside = addPages(routed, [own, people], ['users']);
+    expect(beside.patch?.areas).toEqual([
+      { ...own, globs: ['app/(app)/settings/page.tsx'] },
+      people,
+      { ...users, globs: ['app/(app)/settings/users/**'] },
+    ]);
+    expect(beside.folded).toEqual([]);
+    expect(addPages(setup, [own], ['users']).refused).toEqual([{ page: users, holder: own }]);
   });
 });
