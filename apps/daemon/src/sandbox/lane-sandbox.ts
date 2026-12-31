@@ -849,7 +849,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           deniedEnvNames: deniedEnvNames(
             { ...input.env, ...env },
             new Set([...(dockerNames ?? []), ...Object.keys(budget)]),
-          ).filter((name) => !(name in engineEnv)),
+          ).filter((name) => !Object.hasOwn(engineEnv, name)),
         };
         const closedSettings = buildLaneProfile(profile);
         let openReads: OpenReads | null = null;
