@@ -3,6 +3,7 @@ import {
   ReviewLinkDto,
   ReviewLinkUrlDto,
   ReviewNoteDto,
+  ReviewRouterBuildDto,
   ReviewRouterStatusDto,
   ShareCheckDto,
   type CreateReviewLinkBody,
@@ -15,13 +16,26 @@ import { z } from 'zod';
 import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 
-export const reviewRouterKeys = { all: ['review-router'] as const };
+export const reviewRouterKeys = {
+  all: ['review-router'] as const,
+  build: ['review-router', 'build'] as const,
+};
 
 export function useReviewRouter() {
   const { client } = useDaemon();
   return useQuery({
     queryKey: reviewRouterKeys.all,
     queryFn: async () => readJson(await client['review-router'].$get(), ReviewRouterStatusDto),
+  });
+}
+
+/** Whether the deployed router is older than this 10db. Asked afresh each time, since a deploy tells 10db nothing. */
+export function useReviewRouterBuild() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: reviewRouterKeys.build,
+    staleTime: 0,
+    queryFn: async () => readJson(await client['review-router'].build.$get(), ReviewRouterBuildDto),
   });
 }
 

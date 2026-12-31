@@ -1124,7 +1124,7 @@ paired device's token passes the share listener's API row and is refused there (
 `DELETE /review-router`, `PUT /sharing/stay-reachable`, and `POST`, `GET` and `DELETE /review-links` pass `this_mac` and
 `device` and refuse the dev-UI, render and agents' tokens and an MCP session's (`api/request-path.test.ts`); no MCP,
 builder-bridge or lane route makes, starts over or revokes a link, since a link lets someone outside use the builder's
-app. `GET /review-router` reads status only.
+app. `GET /review-router` reads status only, and `GET /review-router/build` whether the router is older than this 10db.
 
 **A lost, unlocked phone** can connect this Mac to a router of the thief's, once none is connected or after disconnecting
 the builder's. That router then sees the previews of links made after, and can sign requests to the apps those links name.

@@ -11,7 +11,9 @@ import {
   RouterCheckAnswer,
   RouterCheckBody,
   type CreateInstallAnswer,
+  type RouterBuildAnswer,
 } from '@10db/contracts';
+import { ROUTER_BUILD } from '10db:shell-assets';
 import type { z } from 'zod';
 import {
   asCloudflareApiError,
@@ -201,6 +203,11 @@ export async function controlRoutes(
   const token = bearer(request);
   const install = token === null ? null : await checkControlToken(config.labelKey, token);
   if (token === null || install === null) return refusal(401, 'unauthorized');
+  // The same for every install, so no object is asked.
+  if (path.length === 1 && path[0] === 'build' && request.method === 'GET') {
+    const built: RouterBuildAnswer = { v: REVIEW_V, ...ROUTER_BUILD };
+    return json(200, built);
+  }
   const found = await route(request, path, install, config);
   if ('response' in found) return found.response;
   const stub = env.INSTALL.get(env.INSTALL.idFromName(install));

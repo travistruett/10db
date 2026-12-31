@@ -2,9 +2,10 @@ import { build } from 'esbuild';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { routerBuild } from './router-build.ts';
 
-// Builds the review shell's three files from `src/shell/` into one module of strings, which the Worker
-// imports as `10db:shell-assets`. Run directly, it writes `dist/shell/assets.js`, where `wrangler.jsonc`'s
+// Builds the review shell's three files from `src/shell/` into one module of strings, with the build they are part of
+// (`router-build.ts`), which the Worker imports as `10db:shell-assets`. Run directly, it writes `dist/shell/assets.js`, where `wrangler.jsonc`'s
 // alias points for a deploy; the stand-in builds it in memory instead.
 
 const ROUTER = fileURLToPath(new URL('..', import.meta.url));
@@ -14,7 +15,8 @@ const REVIEW_FRAGMENT = fileURLToPath(
 );
 export const SHELL_ASSETS_FILE = join(ROUTER, 'dist', 'shell', 'assets.js');
 
-export async function buildShellModule(): Promise<string> {
+/** The three files as a module's exports. */
+export async function buildShell(): Promise<string> {
   const [html, css, client] = await Promise.all([
     readFile(join(SHELL, 'shell.html'), 'utf8'),
     readFile(join(SHELL, 'shell.css'), 'utf8'),
@@ -37,6 +39,11 @@ export async function buildShellModule(): Promise<string> {
     `export const SHELL_JS = ${JSON.stringify(js)};`,
     '',
   ].join('\n');
+}
+
+export async function buildShellModule(): Promise<string> {
+  const shell = await buildShell();
+  return `${shell}export const ROUTER_BUILD = ${JSON.stringify(await routerBuild(shell))};\n`;
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

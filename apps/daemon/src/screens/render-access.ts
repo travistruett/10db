@@ -100,6 +100,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/sharing/power': "Whether the Mac's disk is encrypted is kept to the 10db app.",
   '/review-router':
     "The review router's status names the router and the tunnel's hostname, kept to the 10db app.",
+  '/review-router/build': 'Reading it calls the review router, which no screen should.',
   '/review-router/setup':
     "The setup's status holds the address of a Cloudflare sign-in under way, kept to the 10db window on this Mac.",
   '/review-links':

@@ -245,6 +245,7 @@ import {
   type ReviewNoteDto,
   type ShareCheckDto,
   type ReviewRoadTestDto,
+  type ReviewRouterBuildDto,
   type ReviewRouterStatusDto,
   type RouterSetupDto,
   type SharingStatusDto,
@@ -407,6 +408,7 @@ export interface PreviewSessionRoutes {
  */
 export interface ReviewRouterRoutes {
   status(): ReviewRouterStatusDto;
+  build(): Promise<ReviewRouterBuildDto>;
   connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto>;
   test(): Promise<ReviewRoadTestDto>;
   disconnect(): Promise<ReviewRouterStatusDto>;
@@ -2008,6 +2010,11 @@ export function createApp(deps: ApiDeps) {
     .get('/review-router', (c) =>
       deps.reviewRouter
         ? c.json(deps.reviewRouter.status())
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/review-router/build', async (c) =>
+      deps.reviewRouter
+        ? c.json(await deps.reviewRouter.build())
         : c.json({ error: 'not_implemented' }, 501),
     )
     .post(

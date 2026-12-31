@@ -127,6 +127,7 @@ const BY_PATH: Record<string, string> = {
   'projects/project-icons.ts': DATA_DIR,
   'review-door/door-host.ts': DATA_DIR,
   'review-door/main.ts': DATA_DIR,
+  'review-links/shipped-router.ts': BUNDLE,
   'review-tunnel/tunnel.ts': DATA_DIR,
   'runner/turn-checks.ts': DATA_DIR,
   'runtime-files/dev-ui-token.ts': DATA_DIR,
