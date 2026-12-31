@@ -85,6 +85,13 @@ export function dockerAccess(home: string, env: Readonly<Record<string, string>>
   };
 }
 
+/**
+ * What a sandboxed command with Docker on is given: the engine fetches a registry's token itself. The Docker CLI
+ * would fetch it from inside the sandbox, where macOS can't check a certificate for it (`x509: OSStatus -26276`),
+ * and every build from a public image would fail there.
+ */
+export const DOCKER_COMMAND_ENV = { BUILDKIT_NO_CLIENT_TOKEN: '1' } as const;
+
 /** The names a Docker command reads to find its engine and compose project. */
 const DOCKER_NAMES: ReadonlySet<string> = new Set(['DOCKER_HOST', 'DOCKER_CONTEXT']);
 const DOCKER_PREFIX = 'COMPOSE_';

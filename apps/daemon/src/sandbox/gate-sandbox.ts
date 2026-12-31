@@ -10,7 +10,7 @@ import {
 } from '@10db/contracts';
 import { noCopyName, prepareCommandEnv, withRunTarget, type CopyNameOf } from './command-env';
 import { coreBudgetEnv, projectCeilings, type CoreBudget } from './core-budget';
-import { dockerAccess, dockerEnvNames } from './docker-access';
+import { DOCKER_COMMAND_ENV, dockerAccess, dockerEnvNames } from './docker-access';
 import {
   socketGateEngine,
   stopGateContainerWork,
@@ -422,6 +422,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             input.env,
             docker === null ? undefined : new Set(dockerEnvNames(input.env)),
           ),
+          ...(docker === null ? {} : DOCKER_COMMAND_ENV),
           TMPDIR: tmpDir,
           ...prepareCommandEnv(tmpDir, deps.home, input.env),
           ...(input.coreBudget === undefined

@@ -14,7 +14,7 @@ import {
   type CopyNameOf,
 } from './command-env';
 import { coreBudgetEnv, CoreBudgetVariable, projectCeilings, type CoreBudget } from './core-budget';
-import { dockerAccess, dockerEnvNames } from './docker-access';
+import { DOCKER_COMMAND_ENV, dockerAccess, dockerEnvNames } from './docker-access';
 import { createDirectoryListings } from './directory-listings';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
@@ -663,6 +663,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
             : null;
         const dockerNames: ReadonlySet<string> | undefined =
           docker === null ? undefined : new Set(dockerEnvNames(input.env));
+        const engineEnv = docker === null ? {} : DOCKER_COMMAND_ENV;
         // Fixed for the session: its commands read it from the env file and env made here.
         const cores = deps.coreBudget?.();
         const budget =
@@ -679,7 +680,7 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
               );
         const commandEnv = withAppPort(
           withCopyId(
-            { ...prepareCommandEnv(tmpDir, deps.home, input.env), ...budget },
+            { ...prepareCommandEnv(tmpDir, deps.home, input.env), ...budget, ...engineEnv },
             input.copyId ?? null,
             deps.copyName ?? noCopyName,
           ),
@@ -843,10 +844,10 @@ export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
           setupReads: [...setupReads, ...planReads],
           loopback: input.project.sandboxLoopback,
           dockerSockets: docker?.sockets ?? [],
-          // The budget's variables are off the allowlist, and the sandbox set them itself.
+          // The budget's and the engine's variables are off the allowlist, and the sandbox set them itself.
           deniedEnvNames: deniedEnvNames(
             { ...input.env, ...env },
-            new Set([...(dockerNames ?? []), ...Object.keys(budget)]),
+            new Set([...(dockerNames ?? []), ...Object.keys(budget), ...Object.keys(engineEnv)]),
           ),
         };
         const closedSettings = buildLaneProfile(profile);
