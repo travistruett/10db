@@ -39,13 +39,13 @@ jobs:
             exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            # Since the last run that finished, not the last push: a newer push cancels a waiting run, and a
-            # failed deploy is still owed. Anything unknown deploys.
+            # Since the last run that succeeded, not the last push: a newer push cancels a waiting run, and a
+            # failed deploy is still owed. The Worker bundles all of the contracts. Anything unknown deploys.
             last="$(gh run list --workflow review-router.yml --branch main --status success --limit 1 \
               --json headSha --jq '.[0].headSha // ""')" || last=
             if [ -n "$last" ] && git fetch --quiet --depth=1 origin "$last" &&
-              git diff --quiet "$last" HEAD -- apps/router packages/contracts/src/page-pick.ts \
-                packages/contracts/src/review.ts packages/contracts/src/review-fragment.ts; then
+              git diff --quiet "$last" HEAD -- apps/router packages/contracts pnpm-lock.yaml \
+                ':(exclude)*.test.ts' ':(exclude)*.md'; then
               echo "Nothing the router is built from changed since $last."
               exit 0
             fi

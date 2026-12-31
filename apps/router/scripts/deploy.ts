@@ -14,7 +14,7 @@ import { buildShellModule, SHELL_ASSETS_FILE } from './build-shell.ts';
 // The deploy token is read from the login Keychain (service `cloudflare-review`, account `api-token`), or with
 // `--update`, which `.github/workflows/review-router.yml` runs, from CLOUDFLARE_API_TOKEN. It reaches only the
 // `wrangler` child's environment and this script's own API calls; it is never printed or written. `--update`
-// replaces only the code of a router that is already set up: its log is public, so it makes and prints no key.
+// only redeploys a router that is already set up: its log is public, so it makes and prints no key.
 // This is the only code in the repo that reads a Cloudflare API token. Setup:
 // `docs/review-router-setup.md`.
 

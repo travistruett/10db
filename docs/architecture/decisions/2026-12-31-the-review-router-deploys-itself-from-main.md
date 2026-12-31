@@ -5,13 +5,13 @@
 
 ## Decision
 
-- `.github/workflows/review-router.yml` deploys `apps/router` when a push to `main` changes the router or a contract
-  it is built from, and on a manual run. It compares with the last run that finished, so a cancelled run or a failed
-  deploy is made up by the next push.
+- `.github/workflows/review-router.yml` deploys `apps/router` when a push to `main` changes the router, the contracts
+  it bundles or the lockfile, and on a manual run. It compares with the last run that succeeded, so a cancelled
+  run or a failed deploy is made up by the next push.
 - The deploy token, the account id and the preview domain are secrets of the `review` environment, which only
   `main` can deploy from. A fork has none, so its runs deploy nothing and say so.
-- The workflow runs `deploy.ts --update`, which replaces only the Worker's code. It makes, prints and changes no key,
-  and refuses a router that lacks one. The first deploy and every rotation stay on a Mac.
+- The workflow runs `deploy.ts --update`, which sends the Worker's code, route and addresses again. It makes, prints
+  and changes no key, and refuses a router that lacks one. The first deploy and every rotation stay on a Mac.
 - The router's own narrow token never goes to GitHub.
 - After a deploy the script asks the control host for an answer, and the run fails if none comes.
 
@@ -29,5 +29,5 @@ Turned down:
 - **Terraform for the token:** it needs a stronger token that can make tokens, and keeps the one it makes as plain text in
   its state.
 - **A deploy on every push, as `site.yml` does:** each one restarts the router's Durable Objects under whoever is
-  reviewing, and few pushes change the router.
+  reviewing, and about two pushes in three leave the router alone.
 - **A deploy only by hand, with the token kept on the Mac:** it still waits for someone to remember.
