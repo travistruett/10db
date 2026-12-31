@@ -7,6 +7,8 @@
 //! window alone, where it can only become a chip in that page's draft. No call from the page sends,
 //! answers or starts anything.
 
+pub mod dictation;
+
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -34,8 +36,6 @@ const CROP_MAX_BYTES: usize = 6 * 1024 * 1024;
 const TARGETS_MAX: usize = 64;
 /// The least time between two `show_composer` calls a window makes.
 const SHOW_EVERY: Duration = Duration::from_secs(1);
-/// The least time between two `preview_dictation` calls a window makes, so a page can't keep restarting it.
-const DICTATE_EVERY: Duration = Duration::from_secs(3);
 /// How long a replaced preview window has to close before opening gives up.
 const CLOSE_WITHIN: Duration = Duration::from_secs(5);
 const NOT_CLOSED: &str = "the old preview window didn't close";
@@ -53,7 +53,7 @@ struct Preview {
     targets: HashMap<String, Option<String>>,
     made: VecDeque<String>,
     last_show: Option<Instant>,
-    last_dictation: Option<Instant>,
+    dictation: dictation::InWindow,
 }
 
 impl Preview {
@@ -230,7 +230,6 @@ pub async fn open_preview(
     }
     let page_label: String = page_label.chars().take(PAGE_LABEL_MAX).collect();
     let label = format!("{LABEL_PREFIX}{project_id}");
-    let title = format!("{page_label} · Mark Up");
 
     allow_channel(&app, &previews, &label, &origin)?;
     let entry = Preview {
@@ -243,8 +242,9 @@ pub async fn open_preview(
         targets: HashMap::new(),
         made: VecDeque::new(),
         last_show: None,
-        last_dictation: None,
+        dictation: dictation::InWindow::default(),
     };
+    let title = dictation::title(&entry);
     // Held to the end: the window found here is the one navigated, destroyed or built.
     let opening = previews.opening(&label)?;
     let _turn = opening.lock().await;
@@ -432,16 +432,20 @@ pub struct PreviewTarget {
     page: String,
 }
 
+/// The address of the page that calls. It is read before the previews are locked: off the main thread the
+/// read waits for that thread, which may be waiting for the same lock.
+fn address(webview: &tauri::Webview) -> Result<Url, PickRefusal> {
+    webview.url().map_err(|_| PickRefusal::WrongOrigin)
+}
+
 /// The calling window's preview, once its label and its page's origin check out.
-fn checked<'a, R: tauri::Runtime>(
+fn checked<'a>(
     map: &'a mut HashMap<String, Preview>,
-    webview: &tauri::Webview<R>,
+    label: &str,
+    url: &Url,
 ) -> Result<&'a mut Preview, PickRefusal> {
-    let preview = map
-        .get_mut(webview.label())
-        .ok_or(PickRefusal::NotThisWindow)?;
-    let url = webview.url().map_err(|_| PickRefusal::WrongOrigin)?;
-    if !pick_rules::same_origin(&url, &preview.origin) {
+    let preview = map.get_mut(label).ok_or(PickRefusal::NotThisWindow)?;
+    if !pick_rules::same_origin(url, &preview.origin) {
         return Err(PickRefusal::WrongOrigin);
     }
     Ok(preview)
@@ -454,8 +458,9 @@ pub fn preview_target(
     webview: tauri::Webview,
     previews: State<'_, Previews>,
 ) -> Result<PreviewTarget, String> {
+    let url = address(&webview).map_err(|r| r.to_string())?;
     let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
-    let preview = checked(&mut map, &webview).map_err(|r| r.to_string())?;
+    let preview = checked(&mut map, webview.label(), &url).map_err(|r| r.to_string())?;
     Ok(PreviewTarget {
         page: preview.page_label.clone(),
     })
@@ -470,9 +475,10 @@ pub async fn add_pick(
     previews: State<'_, Previews>,
     pick: String,
 ) -> Result<PreviewTarget, String> {
+    let url = address(&webview).map_err(|r| r.to_string())?;
     let (project_id, task_id, page, parsed) = {
         let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
-        let preview = checked(&mut map, &webview).map_err(|r| r.to_string())?;
+        let preview = checked(&mut map, webview.label(), &url).map_err(|r| r.to_string())?;
         let parsed = pick_rules::parse_pick(&pick).map_err(|r| r.to_string())?;
         if !preview.rate.allow(Instant::now()) {
             return Err(PickRefusal::TooFast.to_string());
@@ -525,9 +531,10 @@ pub fn remove_pick(
     if !pick_rules::valid_id(&pick_id) {
         return Err("not a pick".into());
     }
+    let url = address(&webview).map_err(|r| r.to_string())?;
     let task_id = {
         let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
-        let preview = checked(&mut map, &webview).map_err(|r| r.to_string())?;
+        let preview = checked(&mut map, webview.label(), &url).map_err(|r| r.to_string())?;
         let Some(task_id) = preview.targets.get(&pick_id).cloned() else {
             return Ok(());
         };
@@ -554,9 +561,10 @@ pub fn show_composer(
     if !webview.window().is_focused().unwrap_or(false) {
         return Err("the preview is not in front".into());
     }
+    let url = address(&webview).map_err(|r| r.to_string())?;
     let task_id = {
         let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
-        let preview = checked(&mut map, &webview).map_err(|r| r.to_string())?;
+        let preview = checked(&mut map, webview.label(), &url).map_err(|r| r.to_string())?;
         let now = Instant::now();
         if preview
             .last_show
@@ -571,42 +579,6 @@ pub fn show_composer(
     // so its composer's input doesn't take the cursor.
     app.emit_to(MAIN, "preview-show-composer", ShowComposer { task_id })
         .map_err(|e| e.to_string())
-}
-
-/// Starts macOS Dictation in the note the builder is typing. Only while the preview is in front, so
-/// the page can't start it in a window the builder is using, and at most once every three seconds.
-/// The page can still start it unasked while it is in front; macOS shows its microphone indicator then.
-#[allow(clippy::needless_pass_by_value)]
-#[tauri::command]
-pub fn preview_dictation(
-    app: AppHandle,
-    webview: tauri::Webview,
-    previews: State<'_, Previews>,
-) -> Result<(), String> {
-    if !webview.window().is_focused().unwrap_or(false) {
-        return Err("the preview is not in front".into());
-    }
-    {
-        let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
-        let preview = checked(&mut map, &webview).map_err(|r| r.to_string())?;
-        let now = Instant::now();
-        if preview
-            .last_dictation
-            .is_some_and(|last| now.duration_since(last) < DICTATE_EVERY)
-        {
-            return Err("dictation was just started".into());
-        }
-        preview.last_dictation = Some(now);
-    }
-    // Checked again where it runs: `startDictation:` goes to whichever window is key by then, and the
-    // page could have brought 10db's main window forward in between.
-    let window = webview.window();
-    app.run_on_main_thread(move || {
-        if window.is_focused().unwrap_or(false) {
-            crate::dictation::send_start_dictation();
-        }
-    })
-    .map_err(|error| error.to_string())
 }
 
 /// Forgets a preview once its window is gone.

@@ -8,7 +8,7 @@ import { readTidyUp } from './tidy-switch';
 // out. Any other change to the draft drops it.
 
 /** How long the model's answer is waited for, a little over the daemon's own limit. */
-const MODEL_LIMIT_MS = 12_500;
+export const MODEL_LIMIT_MS = 12_500;
 /** How long a send waits for the project's names to be spelled. */
 const NAMES_LIMIT_MS = 1000;
 

@@ -298,16 +298,31 @@ fn external_daemon() -> bool {
 
 /// A page loaded again no longer knows of its recording, so the recording ends.
 fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
-    if webview.label() == window_navigation::MAIN && payload.event() == PageLoadEvent::Started {
-        webview.state::<dictation::Dictation>().cancel();
+    if payload.event() != PageLoadEvent::Started {
+        return;
+    }
+    if preview::is_preview(webview.label()) {
+        preview::dictation::end(webview.app_handle(), webview.label());
+    } else {
+        webview
+            .state::<dictation::Dictation>()
+            .cancel(webview.label());
     }
 }
 
 fn on_window_event(window: &Window, event: &WindowEvent) {
     if preview::is_preview(window.label()) {
-        // A preview closes for real; its picks already in a draft stay there.
-        if let WindowEvent::Destroyed = event {
-            preview::forget(&window.state::<preview::Previews>(), window.label());
+        let previews = window.state::<preview::Previews>();
+        match event {
+            // A preview closes for real; its picks already in a draft stay there.
+            WindowEvent::Destroyed => {
+                preview::dictation::end(window.app_handle(), window.label());
+                preview::forget(&previews, window.label());
+            }
+            WindowEvent::Focused(in_front) => {
+                preview::dictation::focused(&previews, window.label(), *in_front);
+            }
+            _ => {}
         }
         return;
     }
@@ -315,7 +330,7 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         // What was said is kept for the draft; nothing records in a window nobody sees.
-        window.state::<dictation::Dictation>().stop();
+        window.state::<dictation::Dictation>().stop(window.label());
         if let Err(error) = window.hide() {
             eprintln!("10db: could not hide the window: {error}");
         }
@@ -372,7 +387,8 @@ pub fn run() {
             preview::add_pick,
             preview::remove_pick,
             preview::show_composer,
-            preview::preview_dictation
+            preview::dictation::preview_dictation,
+            preview::dictation::tidied_preview_words
         ])
         .on_page_load(on_page_load)
         .manage(dictation::Dictation::default())
@@ -417,7 +433,7 @@ pub fn run() {
         RunEvent::Reopen { .. } => tray::show_main_window(handle),
         // A switch that is running finishes first, so the app never exits between its stop and its write.
         RunEvent::Exit => {
-            handle.state::<dictation::Dictation>().cancel();
+            handle.state::<dictation::Dictation>().quit();
             let sidecar = handle.state::<Sidecar>();
             sidecar.switches.quit(|| sidecar.stop());
         }

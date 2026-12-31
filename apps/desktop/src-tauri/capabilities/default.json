@@ -37,6 +37,7 @@
     "allow-flash-preview-pick",
     "allow-close-preview",
     "allow-preview-copies",
+    "allow-tidied-preview-words",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
