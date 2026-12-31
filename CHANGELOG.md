@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.1](https://github.com/travistruett/10db/compare/v0.19.0...v0.19.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **daemon:** a copy can build its images from a public registry ([#1995](https://github.com/travistruett/10db/issues/1995)) ([0438f17](https://github.com/travistruett/10db/commit/0438f177e32ea468ab971077fb56651f26341e24))
+* **daemon:** a copy's own docker stack goes when the copy does ([#1996](https://github.com/travistruett/10db/issues/1996)) ([aabe6a7](https://github.com/travistruett/10db/commit/aabe6a76afab381cc2378cfabb832bec433da194))
+* **daemon:** a failed picture sign-in names what the app answered ([#1993](https://github.com/travistruett/10db/issues/1993)) ([f57f9ed](https://github.com/travistruett/10db/commit/f57f9edadc00ed9b726c2a5666f163cb3fbb25c8))
+* **router:** a review link fills a phone's screen, with notes in a sheet ([#1992](https://github.com/travistruett/10db/issues/1992)) ([e378c58](https://github.com/travistruett/10db/commit/e378c58aee9b9d668fc7288f80662a12c634844e))
+* waiting for room says why, looks every 5 s and can start anyway ([#1991](https://github.com/travistruett/10db/issues/1991)) ([e5c73ce](https://github.com/travistruett/10db/commit/e5c73ce0dd9e65db8ba8b73308e09609b0c4bcdf))
+
 ## [0.19.0](https://github.com/travistruett/10db/compare/v0.18.0...v0.19.0) (2026-12-30)
 
 
