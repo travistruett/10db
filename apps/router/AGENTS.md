@@ -33,6 +33,9 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
 - **Origins** come only from `DOMAIN`, `CONTROL_HOST`, `PUBLIC_SCHEME` and `PUBLIC_PORT` (`env.ts`); an empty
   variable takes its default. The shell's three POSTs need its exact `Origin`; an unknown `v` from the shell
   answers the reload page (409).
+- **At 760 px and under** the app has the whole screen and the panel is a bar with one button that opens it as a
+  sheet (`panel-open`). Select on Page closes the sheet, since the page must be in sight to be picked from, and a
+  pick opens it again. A shell change reaches reviewers only when the builder runs the deploy.
 - **The shell's files** are the module `10db:shell-assets`, declared in `src/shell-assets.d.ts` and built from
   `src/shell/` by `scripts/build-shell.ts` (into `dist/shell/assets.js`, which `wrangler.jsonc`'s alias names,
   or in memory for the stand-in). `shell.html` takes `%APP_ORIGIN%`, replaced per link. `src/shell/` has its own

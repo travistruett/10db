@@ -7,11 +7,13 @@ import { chromium } from 'playwright-core';
 export async function reviewInBrowser(
   executablePath: string,
   url: string,
-  mode: 'pick' | 'plain',
+  mode: 'pick' | 'phone',
 ): Promise<void> {
   const browser = await chromium.launch({ executablePath });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage(
+      mode === 'phone' ? { viewport: { width: 390, height: 844 } } : {},
+    );
     page.setDefaultTimeout(12_000);
     // A navigation error would otherwise print the private URL.
     await page.goto(url).catch(() => {
@@ -20,6 +22,8 @@ export async function reviewInBrowser(
     const preview = page.frameLocator('iframe[title="Preview"]');
     const heading = preview.getByRole('heading', { name: 'Settings' });
     await heading.waitFor();
+    // On a phone the notes are a sheet over the page, closed until they are asked for.
+    if (mode === 'phone') await page.getByRole('button', { name: 'Write a Note' }).click();
     if (mode === 'pick') {
       await page.getByRole('button', { name: 'Select on Page' }).click();
       await heading.click();

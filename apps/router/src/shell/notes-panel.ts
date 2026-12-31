@@ -74,6 +74,8 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   const sentList = element('sent', HTMLOListElement);
   const sentEmpty = element('sent-empty', HTMLParagraphElement);
 
+  const panel = element('panel', HTMLElement);
+  const panelToggle = element('panel-toggle', HTMLButtonElement);
   const select = element('select', HTMLButtonElement);
   const selectText = element('select-text', HTMLParagraphElement);
   const chip = element('pick-chip', HTMLDivElement);
@@ -98,6 +100,22 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   let sent: SentNote[] = [];
   box.maxLength = NOTE_TEXT_MAX;
 
+  /** Opens or closes the sheet a narrow screen shows the panel as; a wide one shows it all, open or not. */
+  function setOpen(on: boolean): void {
+    panel.classList.toggle('panel-open', on);
+    renderToggle();
+  }
+
+  function renderToggle(): void {
+    const open = panel.classList.contains('panel-open');
+    panelToggle.setAttribute('aria-expanded', String(open));
+    panelToggle.textContent = open
+      ? 'Show the Page'
+      : selecting && available
+        ? 'Tap What You Mean'
+        : 'Write a Note';
+  }
+
   function renderPicker(): void {
     select.disabled = !available;
     select.setAttribute('aria-pressed', String(selecting && available));
@@ -105,6 +123,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     selectText.textContent = NO_PICKER;
     chip.hidden = half === null;
     chipText.textContent = half === null ? '' : pickTitle(half.pick);
+    renderToggle();
   }
 
   function drop(ids: (string | null)[]): void {
@@ -258,6 +277,11 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
 
   select.addEventListener('click', () => {
     setSelecting(!selecting);
+    // The page has to be in sight to be picked from.
+    setOpen(!selecting);
+  });
+  panelToggle.addEventListener('click', () => {
+    setOpen(!panel.classList.contains('panel-open'));
   });
   chipRemove.addEventListener('click', () => {
     if (half === null) return;
@@ -318,12 +342,14 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
           if (drafts.length >= SEND_NOTES_MAX) {
             sendText.textContent = FULL;
             drop([message.id]);
+            setOpen(true);
             break;
           }
           if (half !== null) drop([half.id]);
           half = { id: message.id, route: message.route, pick: message.pick };
           sendText.textContent = '';
           setSelecting(false);
+          setOpen(true);
           break;
       }
     },
