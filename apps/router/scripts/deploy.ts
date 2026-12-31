@@ -143,19 +143,29 @@ function wrangler(
         WRANGLER_WRITE_LOGS: 'false',
         WRANGLER_LOG_SANITIZE: 'true',
       },
-      stdio: ['pipe', options.capture === true ? 'pipe' : 'inherit', 'inherit'],
+      // No pipe when there is nothing to send: a child that exits without reading one breaks the write.
+      stdio: [
+        options.stdin === undefined ? 'ignore' : 'pipe',
+        options.capture === true ? 'pipe' : 'inherit',
+        'inherit',
+      ],
     });
     let out = '';
+    let unread = false;
     child.stdout?.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
     child.on('error', reject);
     child.on('close', (code) => {
-      if (code === 0) resolve(out);
+      if (code === 0 && !unread) resolve(out);
       else
         reject(
-          new DeployError(`wrangler ${args[0] ?? ''} ${args[1] ?? ''} exited ${String(code)}`),
+          new DeployError(
+            `wrangler ${args[0] ?? ''} ${args[1] ?? ''} exited ${String(code)}${unread ? ' without reading its input' : ''}`,
+          ),
         );
     });
-    child.stdin?.end(options.stdin ?? '');
+    // Its exit code, on close, says why.
+    child.stdin?.on('error', () => (unread = true));
+    child.stdin?.end(options.stdin);
   });
 }
 
