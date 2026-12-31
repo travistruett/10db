@@ -82,6 +82,9 @@ export interface AdmitInput {
   readonly holdFor: HoldFor;
 }
 
+/** What a start that was given up for want of room says first; a start that waits for it leaves it off. */
+export const NOT_STARTED = 'Not started: ';
+
 const gigabytes = (bytes: number): string => (bytes / GB).toFixed(1);
 
 const minutes = (ms: number): number => Math.max(1, Math.round(ms / 60_000));
@@ -139,7 +142,7 @@ export function admitStart(i: AdmitInput): Admission {
       kind: AdmissionKind.Skip,
       stops: [],
       ask: null,
-      sentence: `Not started: ${why}${warning}`,
+      sentence: `${NOT_STARTED}${why}${warning}`,
     };
   }
 

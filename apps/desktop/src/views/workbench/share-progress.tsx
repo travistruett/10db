@@ -84,7 +84,9 @@ function Subtitle({ link }: { readonly link: ReviewLinkDto }) {
 
 /** What a link that waits for memory says; null for one that does not wait. */
 const waitWords = (link: ReviewLinkDto): string | null =>
-  link.waits === null ? null : `${link.waits} It starts by itself once there is room.`;
+  link.waits === null
+    ? null
+    : `Waiting for room. ${link.waits} It starts by itself once there is room.`;
 
 /** The three steps of a link being made, from `progress`; a failure turns the step it stopped at red. */
 export function ShareBuilding({

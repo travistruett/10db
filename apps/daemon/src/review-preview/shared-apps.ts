@@ -22,7 +22,13 @@ import {
   type ReviewGenerationRow,
   type ReviewLinkRow,
 } from '@10db/db';
-import { holdsPort, type AppLease, type AppRuntime, type PortHeldReaders } from '../app-runtime';
+import {
+  holdsPort,
+  NOT_STARTED,
+  type AppLease,
+  type AppRuntime,
+  type PortHeldReaders,
+} from '../app-runtime';
 import { pause, type Clock, type Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
@@ -295,7 +301,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     let held = await hold();
     try {
       while (!held.ok && held.noRoom === true && !over(signal)) {
-        waits(held.problem);
+        waits(held.problem.replace(NOT_STARTED, ''));
         // What its last run left up is stopped too: a share that waits for memory holds none.
         await runtime.stop(target);
         if (!(await runtime.untilRoom(target, null, signal))) return STOPPED;

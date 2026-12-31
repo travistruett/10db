@@ -106,6 +106,7 @@ import {
   admitStart,
   copyBudgetBytes,
   expectedBytes,
+  NOT_STARTED,
   PRESSURE_CRITICAL,
   type StoppableApp,
 } from './budget-rule';
@@ -1436,6 +1437,22 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
   }
 
+  /** Reads the memory before a start, for no longer than the start is wanted: Docker may be slow to answer. */
+  async function lookFor(signals: readonly AbortSignal[]): Promise<void> {
+    const ended = AbortSignal.any([...signals]);
+    if (ended.aborted) return;
+    let leave = (): void => undefined;
+    const left = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    ended.addEventListener('abort', leave, { once: true });
+    try {
+      await Promise.race([look(), left]);
+    } finally {
+      ended.removeEventListener('abort', leave);
+    }
+  }
+
   /** Reads the memory again soon, for as long as a start waits on it. */
   function ensureLook(): void {
     if (lookTimer !== null || stopping.signal.aborted) return;
@@ -1488,7 +1505,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             ? fail(STOPPED_RUNTIME)
             : null;
     if (!needsStart(entry)) return null;
-    await look();
+    await lookFor([signal, lifetime, stopping.signal]);
     try {
       for (;;) {
         const ended = over();
@@ -1520,7 +1537,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         });
         // Cancel is the builder's alone and ends the hold whatever else is true.
         if (choice === AppStartChoice.Cancel)
-          return fail(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
+          return fail(`${NOT_STARTED}${decision.sentence ?? 'it does not fit in memory'}`);
         if (
           decision.kind === AdmissionKind.Start ||
           (wish.anyway && memory?.pressure !== PRESSURE_CRITICAL)
@@ -1590,7 +1607,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     let waited = false;
     let freed = 0;
     let lastRead: number | null | undefined;
-    await look();
+    await lookFor([signal, stopping.signal]);
     for (;;) {
       if (signal.aborted || stopping.signal.aborted)
         return { ok: false, problem: STOPPED_RUNTIME, ask: null };
@@ -1617,7 +1634,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (choice === AppStartChoice.Cancel)
         return {
           ok: false,
-          problem: `Not started: ${decision.sentence ?? 'it does not fit in memory'}`,
+          problem: `${NOT_STARTED}${decision.sentence ?? 'it does not fit in memory'}`,
           ask: null,
         };
       if (
