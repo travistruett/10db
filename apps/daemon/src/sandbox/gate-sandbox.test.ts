@@ -535,6 +535,8 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
           expect(run.commandEnv['COMPOSE_PROJECT_NAME']).toBe('amps');
           // The config dir names plugins the CLI would run: never passed.
           expect(run.commandEnv['DOCKER_CONFIG']).toBeUndefined();
+          // The engine fetches registry tokens: macOS can't check a certificate for the CLI in here.
+          expect(run.commandEnv['BUILDKIT_NO_CLIENT_TOKEN']).toBe('1');
         },
       );
     });
