@@ -195,12 +195,25 @@ export interface PageCamera {
   drawHtml(input: DrawInput): Promise<Shot>;
   /**
    * Opens `url` (same origin as `appUrl`) in a fresh context, under the same guard as a shot, and
-   * answers its storage state; throws when it lands off the app's origin.
+   * answers its storage state; rejects with a `SignInError` when it lands off the app's origin or fails.
    */
   signIn(input: SignInInput): Promise<StorageState>;
   /** The browser's readiness, for Settings: fetching, ready, refused (with why), off. */
   status(): BrowserStatus;
   close(): Promise<void>;
+}
+
+/**
+ * Why the browser did not sign in. The message may name the address, which carries a sign-in token, so it is
+ * never shown; `reason` is one of 10db's own phrases, which `laneSignInProblem` lists, or null.
+ */
+export class SignInError extends Error {
+  override readonly name = 'SignInError';
+  readonly reason: string | null;
+  constructor(message: string, reason: string | null = null) {
+    super(message);
+    this.reason = reason;
+  }
 }
 
 /** A shot that took no picture, saying why. */

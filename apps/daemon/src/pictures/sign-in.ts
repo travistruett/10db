@@ -24,7 +24,7 @@ import {
 import type { Listener } from '../folders';
 import { realOrSelf, strayWorkingDir, type CopyNameOf, type CopyStacks } from '../sandbox';
 import type { GateResult, GateRunner } from '../verify';
-import type { PageCamera } from './camera';
+import { SignInError, type PageCamera } from './camera';
 import type { CommandRecorder } from './command-runs';
 import type { TaskCopy } from './copy-task';
 import { APP_NOT_HELD_PROBLEM, loginOutputTail } from './sign-in-output';
@@ -373,11 +373,12 @@ export async function exchangeLogin(
       signal,
       ...(holdsPublisher === undefined ? {} : { held: holdsPublisher }),
     });
-  } catch {
-    // The camera's words may carry the address, and with it the token: none of them is kept.
+  } catch (error) {
+    // The camera's message may carry the address, and with it the token: only its reason is kept.
+    const reason = error instanceof SignInError && error.reason !== null ? `: ${error.reason}` : '';
     return failed(
       SignInStep.Browser,
-      'The browser could not sign in at the address the dev login printed',
+      `The browser could not sign in at the address the dev login printed${reason}`,
       { exitCode: 0, output: '' },
     );
   }

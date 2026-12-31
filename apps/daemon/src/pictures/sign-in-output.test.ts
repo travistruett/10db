@@ -93,6 +93,16 @@ describe('laneSignInProblem', () => {
       'The browser could not sign in at the address the dev login printed',
     ],
     [
+      'a browser failure with its reason',
+      'The browser could not sign in at the address the dev login printed: the app answered 500',
+      'The browser could not sign in at the address the dev login printed: the app answered 500',
+    ],
+    [
+      'a browser failure with a reason that is not one of 10db’s',
+      'The browser could not sign in at the address the dev login printed: http://localhost:8800/x?t=1',
+      DEFAULT,
+    ],
+    [
       'no session kept',
       'The kept sign-in holds no session for this app',
       'The kept sign-in holds no session for this app',

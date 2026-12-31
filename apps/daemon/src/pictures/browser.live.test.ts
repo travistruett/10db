@@ -660,7 +660,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
   it('discards a denied document or a sign-in page reached during settling', async () => {
     await expect(
       camera.signIn({ appUrl, url: '/denied', signal: new AbortController().signal }),
-    ).rejects.toThrow(/403/);
+    ).rejects.toMatchObject({ reason: 'the app answered 403' });
     expect(await shoot('/denied')).toMatchObject({ outcome: ShotOutcome.Failed, png: null });
     await expect(
       camera.signIn({ appUrl, url: '/denied-late', signal: new AbortController().signal }),

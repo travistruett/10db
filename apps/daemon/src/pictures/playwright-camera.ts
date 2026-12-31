@@ -19,6 +19,7 @@ import {
   ARIA_TEXT_MAX_BYTES,
   FULL_PAGE_MAX_HEIGHT,
   ShotOutcome,
+  SignInError,
   type PageCamera,
   type Shot,
   type StoryFrame,
@@ -68,11 +69,6 @@ const CROP_LONG_SIDE_MAX = 1_600;
 const CROP_DPR_MAX = 3;
 /** How long a crop waits for its element to scroll into view. */
 const CROP_SCROLL_MS = 5_000;
-
-/** A sign-in that gave no state: the message says why, for the status line. */
-export class SignInError extends Error {
-  override readonly name = 'SignInError';
-}
 
 /** The part of a Playwright context the camera uses. */
 type CameraContext = Pick<
@@ -1045,9 +1041,10 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               timeout: LOAD_TIMEOUT_MS,
             });
           } catch (error) {
-            throw new SignInError(`the dev login's address did not load: ${loadFailure(error)}`);
+            const reason = loadFailure(error);
+            throw new SignInError(`the dev login's address did not load: ${reason}`, reason);
           }
-          if (unanswered(response)) throw new SignInError(APP_DID_NOT_ANSWER);
+          if (unanswered(response)) throw new SignInError(APP_DID_NOT_ANSWER, APP_DID_NOT_ANSWER);
           await page
             .waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS })
             .catch(() => undefined);
@@ -1062,7 +1059,10 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           }
           const status = latestStatus() ?? response?.status() ?? null;
           if (status !== null && status >= 400) {
-            throw new SignInError(`the dev login's address answered ${String(status)}`);
+            throw new SignInError(
+              `the dev login's address answered ${String(status)}`,
+              `the app answered ${String(status)}`,
+            );
           }
           // Playwright's own output, read as any file from disk is.
           return StorageState.parse(await context.storageState());

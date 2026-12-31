@@ -13,6 +13,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { FakeCamera } from '../../test/fake-camera';
 import { picturesOver } from '../../test/pictures-over';
 import { ManualClock } from '../clock';
+import { SignInError } from './camera';
 import { copyOfTask, createSignInReporter, type TaskCopy } from './index';
 
 let h: DeliveryHarness;
@@ -132,6 +133,17 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
     },
   });
   expect(camera.signIns).toEqual([`${COPY_APP}/login?t=secret`]);
+
+  // An app that answers with an error is named as the reason, and the address with its token never is.
+  const working = camera.signIn.bind(camera);
+  camera.signIn = () =>
+    Promise.reject(new SignInError(`${COPY_APP}/login?t=secret`, 'the app answered 500'));
+  expect(await service.laneCopySignIn(h.project.id, site, held, signal)).toEqual({
+    kind: 'failed',
+    problem:
+      'The browser could not sign in at the address the dev login printed: the app answered 500',
+  });
+  camera.signIn = working;
 
   // An app that stopped or changed hands while the login ran: its state is handed to nobody.
   const answers = [true, false];
