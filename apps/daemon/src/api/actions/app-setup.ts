@@ -76,6 +76,12 @@ export const APP_SETUP_ACTIONS = {
     who: Who.Agent,
     body: { kind: 'json', schema: OnboardingSpeedUpBody },
   },
+  'POST /projects/:projectId/onboarding/start-anyway': {
+    name: 'app-setup.start-anyway',
+    says: "Start a waiting setup's app without the memory it waits for",
+    did: "started a waiting setup's app without the memory it waited for",
+    who: Who.Agent,
+  },
   'GET /projects/:projectId/onboarding/picture': {
     name: 'app-setup.get-picture',
     says: "Get the picture of a project's app that a setup took",

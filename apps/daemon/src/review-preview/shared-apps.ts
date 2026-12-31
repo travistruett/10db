@@ -63,13 +63,15 @@ export type SharedOutcome =
 
 export interface SharedApps {
   /**
-   * Brings the generation's app up. A first start also loads the link's page as the reviewer will, and fails at the
-   * first thing wrong. With `again`, a copy that has served before is run where it is: it waits for memory rather
-   * than fail for it, and a failed try is tried again within the restart budget. A start under way is joined.
+   * Brings the generation's app up, waiting for memory when there is no room. A first start also loads the link's
+   * page as the reviewer will, and fails at the first thing wrong. With `again`, a copy that has served before is
+   * run where it is, and a failed try is tried again within the restart budget. A start under way is joined.
    */
   start(linkId: ReviewLinkId, generation: number, again: boolean): Promise<SharedOutcome>;
   /** Where the app answers, while it is held and its port is proved to be its own. */
   readonly serving: (linkId: ReviewLinkId, generation: number) => ServedApp | null;
+  /** Why the app has not started yet, while it waits for memory; null otherwise. */
+  readonly waiting: (linkId: ReviewLinkId, generation: number) => string | null;
   /**
    * Stops the app and removes its copy with everything done in it; the review commit stays. A copy that can't be
    * removed is logged and left to the daemon's next start: it is never run again, and holds nothing up.
@@ -126,6 +128,8 @@ interface Share {
   lease: AppLease | null;
   served: ServedApp | null;
   watch: Timer | null;
+  /** Why it waits for memory; null while it does not. */
+  waits: string | null;
   /** When its app stopped or failed to start, epoch ms. */
   exits: number[];
   clearing: Promise<void> | null;
@@ -162,6 +166,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       lease: null,
       served: null,
       watch: null,
+      waits: null,
       exits: [],
       clearing: null,
       ending: null,
@@ -280,12 +285,24 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
         },
         signal,
       );
+    const waits = (why: string | null): void => {
+      if (share.waits === why) return;
+      share.waits = why;
+      deps.state.write((ctx) => {
+        reviewLinkMoved(ctx, share.linkId);
+      });
+    };
     let held = await hold();
-    while (!held.ok && held.noRoom === true && again && !over(signal)) {
-      // What its last run left up is stopped too: a share that waits for memory holds none.
-      await runtime.stop(target);
-      if (!(await runtime.untilRoom(target, null, signal))) return STOPPED;
-      held = await hold();
+    try {
+      while (!held.ok && held.noRoom === true && !over(signal)) {
+        waits(held.problem);
+        // What its last run left up is stopped too: a share that waits for memory holds none.
+        await runtime.stop(target);
+        if (!(await runtime.untilRoom(target, null, signal))) return STOPPED;
+        held = await hold();
+      }
+    } finally {
+      waits(null);
     }
     if (!held.ok) return over(signal) ? STOPPED : failed(held.problem, held.output);
     const { lease } = held;
@@ -444,6 +461,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       return track(share, tries(share, share.abort.signal, again));
     },
     serving: (linkId, number) => shares.get(keyOf(linkId, number))?.served ?? null,
+    waiting: (linkId, number) => shares.get(keyOf(linkId, number))?.waits ?? null,
     clear: (linkId, number) =>
       clear(shareOf(linkId, number)).catch((error: unknown) => {
         log.warn({ linkId, err: errorText(error) }, 'a shared app’s copy was not removed');

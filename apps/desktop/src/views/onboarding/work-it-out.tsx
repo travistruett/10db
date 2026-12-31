@@ -1,4 +1,4 @@
-import { OnboardingState, type ProjectId } from '@10db/contracts';
+import { AppStartChoice, OnboardingState, type ProjectId } from '@10db/contracts';
 import { Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconCircleCheckFilled } from '@tabler/icons-react';
 import { useEffect } from 'react';
@@ -146,22 +146,23 @@ export function WorkItOut({ projectId, onBackground, onHide }: WorkItOutProps) {
           <Text size="sm">{current.wait.sentence}</Text>
           {ask === null ? null : (
             <Group gap="xs">
-              {ask.options.flatMap((option) =>
-                option.stops !== null
-                  ? [
-                      <Button
-                        key={option.label}
-                        size="compact-xs"
-                        variant="default"
-                        loading={actions.speedUp.isPending}
-                        onClick={() => {
-                          if (option.stops !== null) actions.speedUp.mutate(option.stops);
-                        }}
-                      >
-                        {option.label}
-                      </Button>,
-                    ]
-                  : [],
+              {ask.options.map(({ choice, stops, label }) =>
+                stops === null && choice !== AppStartChoice.StartAnyway ? null : (
+                  <Button
+                    key={label}
+                    size="compact-xs"
+                    variant="default"
+                    loading={
+                      stops === null ? actions.startAnyway.isPending : actions.speedUp.isPending
+                    }
+                    onClick={() => {
+                      if (stops === null) actions.startAnyway.mutate();
+                      else actions.speedUp.mutate(stops);
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ),
               )}
             </Group>
           )}

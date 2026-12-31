@@ -67,8 +67,10 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
 - `budget-rule.ts` is the pure admission rule (`decisions/2026-12-08-copy-apps-share-a-memory-budget-from-the-mac.md`):
   `copyBudgetBytes`, `expectedBytes` and `admitStart`. `hold` and `open` ask it before a start that is not already
   running; a fit reserves its expected bytes at once, so two holds never take the same room. A builder who does not
-  fit gets `ask` back and answers with the next hold (`HoldOptions.answer`); work stops idle apps or skips. A wait
-  looks again on every stop, lease release and meter sample. A hold refused only because it does not fit carries
+  fit gets `ask` back and answers with the next hold (`HoldOptions.answer`); work stops idle apps or skips. Memory
+  is read afresh before each decision's first look (`readMemory`), and every 5 s while a start waits, which also looks
+  again on every stop, lease release and meter sample. `HoldOptions.onWait` gives a waiting builder's screen the
+  reason and `startAnyway`, which ends the wait without the room. A hold refused only because it does not fit carries
   `noRoom`, and `untilRoom` waits for a work start to be let in without stopping, reserving or leasing anything
   (pictures' one wait for room).
 - `app-meter.ts` samples every running app each 30 s (its process groups' resident memory through

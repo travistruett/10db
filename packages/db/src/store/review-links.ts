@@ -134,7 +134,8 @@ function hasLaterTurns(db: DbReader, row: ReviewLinkRow): boolean {
 /**
  * What the builder's clients see of a link: never its secret's hash, its commands, its quota or its
  * address. `progress` is read from its newest generation, `pageLabel` from the task's page area,
- * `openNotes` by count, `feedbackCardId` from the link's open Feedback card.
+ * `openNotes` by count, `feedbackCardId` from the link's open Feedback card. `waits` is not in a row: the
+ * module that runs the link's app fills it in.
  */
 export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto {
   return {
@@ -153,6 +154,7 @@ export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto
     expiresAt: row.expiresAt,
     routerToldAt: row.routerToldAt,
     progress: progressOf(db, row),
+    waits: null,
     pageLabel: pageLabelOf(db, row),
     openNotes: countOpenReviewNotes(db, row.id),
     feedbackCardId: feedbackCardOf(db, row.id),

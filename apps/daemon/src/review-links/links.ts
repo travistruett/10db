@@ -224,7 +224,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
 
   /** A link as the builder sees it: one that is Ready while its app is not up says it is starting. */
   const dto = (link: ReviewLinkRow): ReviewLinkDto => {
-    const said = toReviewLinkDto(state.db, link);
+    const said = { ...toReviewLinkDto(state.db, link), waits: apps.waiting(link.id, FIRST) };
     return link.state === ReviewLinkState.Ready &&
       said.progress === null &&
       apps.serving(link.id, FIRST) === null

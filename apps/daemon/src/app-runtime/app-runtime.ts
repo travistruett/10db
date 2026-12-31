@@ -122,6 +122,16 @@ import { capturePublisher, publisherStillHeld, type PublisherProof } from './pub
 // stops. The registry, leases and times live in memory; the journals are the only record, and the start-up sweep
 // retires what a dead daemon left, save the copy of a live share.
 
+/** How often the memory is read for a start that waits on it: the 30 s samples are too far apart for someone watching. */
+const LOOK_EVERY_MS = 5_000;
+
+/** Why a builder's start waits, and the way to end the wait without the room. */
+export interface AppWait {
+  readonly ask: AppBudgetAsk;
+  /** Starts it with the room there is, unless the Mac is critically short of memory. */
+  readonly startAnyway: () => void;
+}
+
 export interface HoldOptions {
   readonly through: VerifyThrough;
   readonly holdFor: HoldFor;
@@ -129,6 +139,8 @@ export interface HoldOptions {
   readonly forRun: WorkstreamId | null;
   readonly answer?: { readonly choice: AppStartChoice; readonly stops: AppTarget | null };
   readonly onPhase?: (phase: AppPhase) => void;
+  /** Told when a builder's start begins to wait for room, and again when the reason or the choices change. */
+  readonly onWait?: (wait: AppWait) => void;
   /** The live log of the start and of the setup action, as `copy-app`'s `onLog` tells it. */
   readonly onLog?: (path: string) => void;
   /** Told once the copy a hold runs in exists, a made copy only: the hold may fail after it. */
@@ -192,7 +204,7 @@ export interface AppRuntime {
   hold(target: AppTarget, options: HoldOptions, signal: AbortSignal): Promise<AppHeld>;
   /**
    * Waits until a `HoldFor.Work` start of the target would be let in; false when `signal` or a stop ends the wait
-   * first. It looks again each time an app stops, a lease ends or the meter samples, and stops, reserves and leases
+   * first. It looks again each time an app stops, a lease ends or the memory is read again, and stops, reserves and leases
    * nothing: the hold that follows decides for real.
    */
   untilRoom(target: AppTarget, forRun: WorkstreamId | null, signal: AbortSignal): Promise<boolean>;
@@ -261,6 +273,8 @@ export interface AppRuntimeDeps {
   readonly passLedger: (passId: PassId) => string | null;
   /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
   readonly memory: () => MemoryReading | null;
+  /** Reads that memory again now, so a start is not refused or kept waiting on an old reading. */
+  readonly readMemory: () => Promise<void>;
   /** The machine's processes, for measuring what each app uses. */
   readonly processes: ProcessSnapshot;
   /** What the given containers use together; absent, containers are not measured. */
@@ -424,12 +438,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       );
     },
   };
-  /** Holds waiting for memory, woken whenever an app stops, a lease ends or the meter has sampled. */
+  /** Holds waiting for memory, woken whenever an app stops, a lease ends or the memory has been read again. */
   const changes = new Set<() => void>();
   const poke = (): void => {
     for (const wake of [...changes]) wake();
   };
   let meterTimer: Timer | null = null;
+  let lookTimer: Timer | null = null;
 
   const keyOf = (target: AppTarget): string => {
     switch (target.kind) {
@@ -1412,6 +1427,26 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }, SAMPLE_EVERY_MS);
   }
 
+  /** Reads the memory again; a read that fails leaves the last one standing. */
+  async function look(): Promise<void> {
+    try {
+      await deps.readMemory();
+    } catch (error) {
+      delivery.logger.warn({ err: errorText(error) }, 'the memory could not be read again');
+    }
+  }
+
+  /** Reads the memory again soon, for as long as a start waits on it. */
+  function ensureLook(): void {
+    if (lookTimer !== null || stopping.signal.aborted) return;
+    lookTimer = delivery.clock.setTimeout(() => {
+      void look().finally(() => {
+        lookTimer = null;
+        poke();
+      });
+    }, LOOK_EVERY_MS);
+  }
+
   /** Whether the entry's app has to be started, which is what takes memory. */
   const needsStart = (entry: Entry): boolean =>
     runsApp(entry) &&
@@ -1421,7 +1456,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   /**
    * Lets a start in, or says why not. A start that fits reserves what it is expected to use at once, so two
    * holds cannot both take the same room. A builder who does not fit is asked, and the answer comes back with
-   * the next hold; a wait re-checks whenever an app stops, a lease ends or the meter has sampled.
+   * the next hold; a wait re-checks whenever an app stops, a lease ends or the memory has been read again. The
+   * memory is read afresh first: the last sample may have missed what took or freed it since.
    */
   async function admit(
     entry: Entry,
@@ -1434,10 +1470,29 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     let choice = options.answer?.choice;
     let stops = options.answer?.stops ?? null;
     let waited = false;
+    let told = '';
+    const wish = { anyway: choice === AppStartChoice.StartAnyway };
+    const startAnyway = (): void => {
+      wish.anyway = true;
+      poke();
+    };
     let freed = 0;
     let lastRead: number | null | undefined;
+    // Read as a call: each may change while this waits.
+    const over = (): Extract<Acquired, { ok: false }> | null =>
+      stopping.signal.aborted
+        ? fail(STOPPED_RUNTIME)
+        : lifetime.aborted || quiet.has(entry.copyId)
+          ? fail(REMOVING)
+          : signal.aborted
+            ? fail(STOPPED_RUNTIME)
+            : null;
+    if (!needsStart(entry)) return null;
+    await look();
     try {
       for (;;) {
+        const ended = over();
+        if (ended !== null) return ended;
         // A start that no longer has to be made (another hold brought the app up) needs no room.
         if (!needsStart(entry)) return null;
         const memory = deps.memory();
@@ -1468,7 +1523,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           return fail(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
         if (
           decision.kind === AdmissionKind.Start ||
-          (choice === AppStartChoice.StartAnyway && memory?.pressure !== PRESSURE_CRITICAL)
+          (wish.anyway && memory?.pressure !== PRESSURE_CRITICAL)
         ) {
           entry.reserved = need.bytes;
           return null;
@@ -1494,20 +1549,24 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           entry.admitWaits += 1;
         }
         options.onPhase?.(AppPhase.Wait);
-        // The meter looks again for the wait, even with no app running to measure.
-        ensureMeter();
+        const { ask } = decision;
+        const says = ask === null ? '' : JSON.stringify([ask.sentence, ask.options]);
+        if (ask !== null && says !== told) {
+          told = says;
+          options.onWait?.({ ask, startAnyway });
+        }
         await untilChange([signal, lifetime, stopping.signal]);
-        if (stopping.signal.aborted) return fail(STOPPED_RUNTIME);
-        if (lifetime.aborted || quiet.has(entry.copyId)) return fail(REMOVING);
-        if (signal.aborted) return fail(STOPPED_RUNTIME);
       }
     } finally {
       if (waited) entry.admitWaits -= 1;
     }
   }
 
-  /** The wait of a pass's start: until an app stops, a lease ends, the meter samples or the start is ended. */
+  /** The wait of a start: until an app stops, a lease ends, the memory is read again or the start is ended. */
   function untilChange(signals: readonly AbortSignal[]): Promise<void> {
+    // The meter measures the apps that run, and the look reads the memory they share.
+    ensureMeter();
+    ensureLook();
     return new Promise<void>((resolve) => {
       const wake = (): void => {
         changes.delete(wake);
@@ -1531,6 +1590,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     let waited = false;
     let freed = 0;
     let lastRead: number | null | undefined;
+    await look();
     for (;;) {
       if (signal.aborted || stopping.signal.aborted)
         return { ok: false, problem: STOPPED_RUNTIME, ask: null };
@@ -1579,7 +1639,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         waited = true;
         onWait();
       }
-      ensureMeter();
       await untilChange([signal, stopping.signal]);
     }
   }
@@ -1928,8 +1987,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     // Read as a call: each may change while this waits.
     const ended = (): boolean => signal.aborted || stopping.signal.aborted;
     while (!ended()) {
-      // The meter looks again for the wait, even with no app running to measure.
-      ensureMeter();
       await untilChange([signal, stopping.signal]);
       if (ended()) break;
       const projectId = projectIdOf(target);
@@ -2225,6 +2282,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       stopping.abort();
       meterTimer?.cancel();
       meterTimer = null;
+      lookTimer?.cancel();
+      lookTimer = null;
       poke();
       for (const entry of entries.values()) {
         entry.abort.abort();

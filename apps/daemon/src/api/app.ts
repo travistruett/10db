@@ -3538,6 +3538,10 @@ export function createApp(deps: ApiDeps) {
         return c.body(null, 204);
       },
     )
+    .post('/projects/:projectId/onboarding/start-anyway', (c) => {
+      deps.services.startOnboardingAnyway(ProjectId.parse(c.req.param('projectId')));
+      return c.body(null, 204);
+    })
     .get('/projects/:projectId/onboarding/picture', (c) =>
       c.body(
         deps.services.onboardingPicture(ProjectId.parse(c.req.param('projectId'))),

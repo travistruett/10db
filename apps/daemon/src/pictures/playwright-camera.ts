@@ -44,7 +44,8 @@ import { StorageState } from './storage-state';
 import { captionedFrameHtml, frameSize } from './story-frames';
 import { runSteps, storyUrl } from './story-player';
 
-const LOAD_TIMEOUT_MS = 30_000;
+/** A dev server compiles a page on its first visit, which takes most of a minute on a busy Mac. */
+const LOAD_TIMEOUT_MS = 60_000;
 /** How long a loaded page gets to go quiet, and its fonts to load, before it is shot anyway. */
 const SETTLE_TIMEOUT_MS = 5_000;
 /** How long a loaded page gets to become ready when a shot names no budget. */

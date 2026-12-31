@@ -117,7 +117,7 @@ export function admitStart(i: AdmitInput): Admission {
   const why = critical
     ? 'The Mac is critically short of memory.'
     : engineShort > 0 && budgetShort === 0
-      ? `The container engine has ${gigabytes(free ?? 0)} GB free and needs to keep ${gigabytes(i.floorBytes)} GB.`
+      ? `Docker has ${gigabytes(free ?? 0)} GB of its ${gigabytes(total ?? 0)} GB free. Starting this takes about ${gigabytes(i.needContainerBytes)} GB, and 10db keeps ${gigabytes(i.floorBytes)} GB free so Docker doesn't run out and stop your own apps.`
       : `Starting this needs about ${gigabytes(i.needBytes)} GB; ${gigabytes(i.inUseBytes)} GB are in use by ${String(using)} ${using === 1 ? 'copy' : 'copies'}.`;
 
   if (i.holdFor === HoldFor.Work) {

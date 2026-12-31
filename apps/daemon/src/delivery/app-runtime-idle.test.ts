@@ -9,6 +9,7 @@ import {
 } from '@10db/contracts';
 import { listEventsAfter, listInbox, listWorkstreams, patchProject, patchTask } from '@10db/db';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { AppWait } from '../app-runtime';
 import { ManualClock } from '../clock';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { waitFor } from '../../test/fixtures';
@@ -32,6 +33,7 @@ beforeEach(() => {
 });
 const MIN = 60_000;
 const HALF_MIN = 30_000;
+const GB = 1_000_000_000;
 
 const notices = (): string[] =>
   listEventsAfter(h.store.db, 0, 10_000)
@@ -119,12 +121,18 @@ describe('the app runtime over time and memory', () => {
     expect(listInbox(h.store.db, { states: ['OPEN'] })).toEqual([]);
   });
 
-  it('a start waiting for memory goes on once the shortage ends, with no app running to measure', async () => {
+  it('a start waiting for memory goes on within seconds of the shortage ending, or when told to start anyway', async () => {
     const clock = new ManualClock();
-    let pressure = 4;
+    // The runtime knows only what was last read: `now` is the Mac, `read` is the reading.
+    const now = { pressure: 4, engineFreeBytes: 8 * GB };
+    let read = { ...now };
     const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
       clock,
-      memory: () => ({ pressure, engineFreeBytes: null, engineTotalBytes: null, floorBytes: 0 }),
+      memory: () => ({ ...read, engineTotalBytes: 8 * GB, floorBytes: 2 * GB }),
+      readMemory: () => {
+        read = { ...now };
+        return Promise.resolve();
+      },
     });
     const target = { kind: AppTargetKind.Scratch, projectId: h.project.id } as const;
     const options = { through: VerifyThrough.App, holdFor: HoldFor.Builder, forRun: null } as const;
@@ -140,27 +148,37 @@ describe('the app runtime over time and memory', () => {
     );
     expect(cancelled.ok).toBe(false);
 
-    // Waiting looks again on the meter's own samples, though nothing runs.
-    const state = { done: false };
-    const waiting = runtime
-      .hold(
+    // Waiting reads the memory again every few seconds, though nothing runs.
+    const waits: AppWait[] = [];
+    const wait = () =>
+      runtime.hold(
         target,
-        { ...options, answer: { choice: AppStartChoice.Wait, stops: null } },
+        {
+          ...options,
+          answer: { choice: AppStartChoice.Wait, stops: null },
+          onWait: (one) => waits.push(one),
+        },
         new AbortController().signal,
-      )
-      .finally(() => {
-        state.done = true;
-      });
+      );
+    const eased = wait();
     // The copy is cut for real first, which takes git a moment.
     await waitFor(() => runtime.waiting(target));
-    pressure = 1;
-    for (let step = 0; step < 4 && !state.done; step += 1) {
-      clock.advance(HALF_MIN);
-      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
-    }
-    const held = await waiting;
+    now.pressure = 1;
+    clock.advance(5_000);
+    const held = await eased;
     if (!held.ok) throw new Error(held.problem);
     held.lease.release();
+    await runtime.retire(target);
+
+    // Docker is what is short: the wait says so, and the builder may start without the room.
+    now.engineFreeBytes = GB;
+    const told = wait();
+    await waitFor(() => runtime.waiting(target));
+    expect(waits.at(-1)?.ask.sentence).toContain('Docker has 1.0 GB of its 8.0 GB free');
+    waits.at(-1)?.startAnyway();
+    const started = await told;
+    if (!started.ok) throw new Error(started.problem);
+    started.lease.release();
     await runtime.retire(target);
   });
 });
