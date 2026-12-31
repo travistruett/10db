@@ -1,5 +1,5 @@
 import type { ProjectViewDto } from '@10db/contracts';
-import { Box, Input, Stack, Textarea, TextInput } from '@mantine/core';
+import { Box, Input, Stack, TextInput } from '@mantine/core';
 import { ProjectsField } from '../../shell/project-picker';
 import { SectionLabel } from '../../shell/section-label';
 import { checkedOf, projectsOf } from './check-against';
@@ -8,6 +8,7 @@ import { Field } from './topic-field';
 import { TopicOptions } from './topic-options';
 import type { TopicForm } from './use-topic-form';
 import { MeasuresField, SourcesField, TagsField } from './where-to-look-fields';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 
 const OBJECTIVE_PLACEHOLDER =
   'Say what you want to be true, not what to search for. For example: “My agent setup stays at current good practice, and I hear about a change only when it would make lanes cheaper or faster.”';
@@ -43,7 +44,7 @@ export function WhatFields({
         />
       </Field>
       <Field form={form} name="objective">
-        <Textarea
+        <DictatedTextarea
           label="What do you want to stay on top of?"
           size="sm"
           autosize

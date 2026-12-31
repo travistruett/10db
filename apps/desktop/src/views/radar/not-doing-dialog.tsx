@@ -1,7 +1,8 @@
 import type { FindingNotDoingBody } from '@10db/contracts';
-import { Button, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Stack, Text } from '@mantine/core';
 import { useId, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { FormModal } from '../../shell/form-modal';
+import { DictatedTextInput, DictatedTextarea } from '../../conversation/dictated-field';
 
 /**
  * Not Now: the reason the next run reads before raising the finding again, and when to raise it
@@ -74,7 +75,7 @@ export function NotDoingDialog({
           <Text size="sm" c="dimmed">
             {title}
           </Text>
-          <Textarea
+          <DictatedTextarea
             label="Reason"
             data-autofocus
             autosize
@@ -89,7 +90,7 @@ export function NotDoingDialog({
               saveOnCommandEnter(event, pending);
             }}
           />
-          <TextInput
+          <DictatedTextInput
             label="Raise it again when"
             placeholder="Optional. A version, a date, or a change in your setup"
             value={reopenWhen}

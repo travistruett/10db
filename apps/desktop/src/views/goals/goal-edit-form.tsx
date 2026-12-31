@@ -1,5 +1,6 @@
 import { CriterionState, Title, type GoalCriterionId, type GoalDto } from '@10db/contracts';
-import { ActionIcon, Button, Group, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Group, Stack, Text, TextInput } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { IconCircleCheck, IconPlus, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useEditGoal } from '../../daemon/goal-queries';
@@ -90,7 +91,7 @@ export function GoalEditForm({
           setTitle(e.currentTarget.value);
         }}
       />
-      <Textarea
+      <DictatedTextarea
         label="Objective"
         autosize
         minRows={2}
@@ -99,7 +100,7 @@ export function GoalEditForm({
           setObjective(e.currentTarget.value);
         }}
       />
-      <Textarea
+      <DictatedTextarea
         label="What matters most"
         autosize
         minRows={1}
@@ -108,7 +109,7 @@ export function GoalEditForm({
           setCaresMost(e.currentTarget.value);
         }}
       />
-      <Textarea
+      <DictatedTextarea
         label="Notes"
         description="Markdown"
         autosize
@@ -139,7 +140,7 @@ export function GoalEditForm({
         ))}
         {rows.map((r, i) => (
           <Group key={r.key} gap={6} wrap="nowrap" align="flex-start">
-            <Textarea
+            <DictatedTextarea
               style={{ flex: 1 }}
               aria-label={`Criterion ${String(i + 1)}`}
               autosize

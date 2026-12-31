@@ -6,18 +6,7 @@ import {
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
-import {
-  Box,
-  Button,
-  Code,
-  Collapse,
-  Group,
-  List,
-  MultiSelect,
-  Stack,
-  Text,
-  Textarea,
-} from '@mantine/core';
+import { Box, Button, Code, Collapse, Group, List, MultiSelect, Stack, Text } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { AttachTarget, FileChip } from '../../attach';
@@ -34,6 +23,7 @@ import { ModelSettingSelect } from '../settings/model-setting-select';
 import { EffortPinSelect } from './task-fields';
 import { TitleField, WhyField } from './task-words-fields';
 import { useFrameSlots } from '../../shell/frame-slots';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 
 const CRITERIA_PLACEHOLDER =
   'One per line, for example:\nSearch shows results in under a second with 10,000 tasks';
@@ -137,7 +127,8 @@ export function NewTaskForm({ project, tasks, onStatus, onCreated, initial }: Ne
     <form id={NEW_TASK_FORM_ID} onSubmit={submit} noValidate>
       <Stack>
         <TitleField value={title} onChange={setTitle} focusOnOpen />
-        <Textarea
+        <DictatedTextarea
+          projectId={project.id}
           label="Description"
           autosize
           minRows={2}
@@ -182,7 +173,8 @@ export function NewTaskForm({ project, tasks, onStatus, onCreated, initial }: Ne
               </List>
             </Stack>
           </LabelWithHelp>
-          <Textarea
+          <DictatedTextarea
+            projectId={project.id}
             id={criteriaId}
             placeholder={CRITERIA_PLACEHOLDER}
             autosize

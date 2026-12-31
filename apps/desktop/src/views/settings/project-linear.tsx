@@ -1,5 +1,6 @@
 import type { ProjectDto } from '@10db/contracts';
-import { Stack, Text, Textarea } from '@mantine/core';
+import { Stack, Text } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { useLinearReads } from '../../daemon/linear-queries';
 import {
   linearNeedsConnect,
@@ -75,7 +76,7 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
             description="Anything the comments should say or leave out."
             stacked
           >
-            <Textarea
+            <DictatedTextarea
               aria-label="Update Note"
               autosize
               minRows={2}

@@ -1,5 +1,6 @@
 import type { TaskId, UpdateTask, WatchpointUpdate as WatchpointUpdateDto } from '@10db/contracts';
-import { Accordion, Anchor, Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
+import { Accordion, Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { IconAlertTriangle, IconEye } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -81,7 +82,7 @@ function FixNote({
   };
   return (
     <Stack gap="xs" ref={form} style={{ scrollMarginBlock: 'var(--mantine-spacing-lg)' }}>
-      <Textarea
+      <DictatedTextarea
         label="What needs fixing"
         description="The fix task gets this note."
         autosize

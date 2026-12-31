@@ -25,6 +25,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { DictatedTextInput, DictatedTextarea } from '../../conversation/dictated-field';
 import { IconInfoCircle } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useJudgeStatus } from '../../daemon/judge-queries';
@@ -318,7 +319,7 @@ export function WatchpointDrawer({
             change({ label: e.currentTarget.value });
           }}
         />
-        <Textarea
+        <DictatedTextarea
           label="Why It Matters"
           aria-label="Why the watchpoint matters"
           autosize
@@ -360,7 +361,7 @@ export function WatchpointDrawer({
           }}
         />
         <Stack gap={6}>
-          <TextInput
+          <DictatedTextInput
             label="Question"
             aria-label="Watchpoint question"
             description="Optional. A yes or no 10db's judge asks of the files these paths cover that no line settled. With a question and no lines, the paths alone match nothing. For now the answer is only logged, in Settings › Decisions."
@@ -376,7 +377,7 @@ export function WatchpointDrawer({
             </Text>
           )}
         </Stack>
-        <Textarea
+        <DictatedTextarea
           label="What to Check"
           aria-label="What to check"
           description="The agent reads it before it builds, and the reviewer checks the change against it."

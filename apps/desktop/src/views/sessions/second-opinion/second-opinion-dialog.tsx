@@ -7,17 +7,7 @@ import {
   type SecondOpinionBody,
   type SecondOpinionPatch,
 } from '@10db/contracts';
-import {
-  Button,
-  Checkbox,
-  SegmentedControl,
-  Select,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-  Textarea,
-} from '@mantine/core';
+import { Button, Checkbox, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import { effortLabel, effortsOf, nameOf } from '../../../conversation/model-menu-options';
 import { useAccounts } from '../../../daemon/account-queries';
@@ -31,6 +21,7 @@ import {
 import { FormModal } from '../../../shell/form-modal';
 import { useFrameSlots } from '../../../shell/frame-slots';
 import { INCLUDE_LABEL, LENS_LABEL } from './second-opinion-words';
+import { DictatedTextInput, DictatedTextarea } from '../../../conversation/dictated-field';
 
 /** How long a pause in typing waits before the brief is saved. */
 const SAVE_BRIEF_MS = 500;
@@ -281,10 +272,10 @@ export function SecondOpinionDialog({
             }}
           />
           {current.lens === SecondOpinionLens.Question ? (
-            <TextInput
+            <DictatedTextInput
               aria-label="Question"
               placeholder="What do you want to know?"
-              defaultValue={current.question ?? ''}
+              value={typedQuestion ?? current.question ?? ''}
               onChange={(event) => {
                 setTypedQuestion(event.currentTarget.value);
                 unsavedQuestion.current = event.currentTarget.value;
@@ -300,7 +291,7 @@ export function SecondOpinionDialog({
           <Text size="sm" fw={600}>
             What they&apos;ll read
           </Text>
-          <Textarea
+          <DictatedTextarea
             aria-label="Brief"
             autosize
             minRows={5}

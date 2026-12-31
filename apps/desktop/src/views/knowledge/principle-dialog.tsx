@@ -6,12 +6,13 @@ import {
   type TopicKey,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { Alert, Button, Input, SegmentedControl, Stack, Text, Textarea } from '@mantine/core';
+import { Alert, Button, Input, SegmentedControl, Stack, Text } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
 import { FormModal } from '../../shell/form-modal';
 import { PRINCIPLE_KIND_DESCRIPTIONS, PRINCIPLE_KIND_LABELS } from './knowledge-labels';
 import { AppliesToField, newApplies, type Applies } from './applies-to-field';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 
 export interface PrincipleFields extends Applies {
   readonly statement: string;
@@ -150,7 +151,7 @@ export function PrincipleDialog({
         noValidate
       >
         <Stack gap="sm">
-          <Textarea
+          <DictatedTextarea
             label="Statement"
             data-autofocus
             autosize

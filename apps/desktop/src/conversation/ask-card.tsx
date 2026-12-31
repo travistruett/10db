@@ -4,7 +4,7 @@ import {
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
-import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Button, Divider, Group, Kbd, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
@@ -12,6 +12,7 @@ import { CardCall } from '../views/inbox/card-call';
 import { cardCallOf, CardReasonRows, detailLine, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
+import { DictatedTextInput } from './dictated-field';
 import { isComposing, WAITING_CARD_ATTRIBUTE } from './escape';
 import { WAITING_BORDER, WaitingDot } from './waiting-mark';
 
@@ -156,7 +157,8 @@ export function AskCard({
           ))}
         </Group>
         <Divider />
-        <TextInput
+        <DictatedTextInput
+          projectId={item.projectId}
           variant="unstyled"
           size="xs"
           aria-label={

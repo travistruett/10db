@@ -1,5 +1,5 @@
 import { TITLE_MAX, WHY_MAX } from '@10db/contracts';
-import { TextInput } from '@mantine/core';
+import { DictatedTextInput } from '../../conversation/dictated-field';
 
 // A task's title and why, written in the New Task form and the drawer.
 // Both are one line; the daemon refuses a newline, and `maxLength` stops the length at the field.
@@ -17,7 +17,7 @@ interface TitleFieldProps extends FieldProps {
 /** The task's one name: the plain-words what, shown everywhere and the pull request's title. */
 export function TitleField({ value, onChange, focusOnOpen = false }: TitleFieldProps) {
   return (
-    <TextInput
+    <DictatedTextInput
       {...(focusOnOpen ? { 'data-autofocus': true } : {})}
       label="Title"
       placeholder="Such as “Odd files can't freeze 10db”"
@@ -33,7 +33,7 @@ export function TitleField({ value, onChange, focusOnOpen = false }: TitleFieldP
 /** One optional sentence on why the task matters, at most 200 characters. */
 export function WhyField({ value, onChange }: FieldProps) {
   return (
-    <TextInput
+    <DictatedTextInput
       label="Why"
       description="Why it matters, in one sentence."
       placeholder="Optional"

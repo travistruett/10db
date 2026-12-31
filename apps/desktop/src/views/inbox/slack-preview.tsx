@@ -6,7 +6,8 @@ import {
   type StakeholderSendDto,
   andList,
 } from '@10db/contracts';
-import { Alert, Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { Alert, Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSendInbox } from '../../daemon/people';
@@ -206,7 +207,7 @@ export function SlackPreview({
           </Button>
         </Group>
         {editing ? (
-          <Textarea
+          <DictatedTextarea
             aria-label="Message"
             autosize
             minRows={4}

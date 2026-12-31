@@ -5,18 +5,8 @@ import {
   type PersonDto,
   andList,
 } from '@10db/contracts';
-import {
-  Alert,
-  Anchor,
-  Button,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Text,
-  Textarea,
-  Tooltip,
-} from '@mantine/core';
+import { Alert, Anchor, Button, Group, Loader, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { useState, type ReactNode } from 'react';
 import {
   useCompose,
@@ -218,7 +208,7 @@ function AskedQuestionBox({
             {DECLINED_REASONS[asked.declined]}
           </Text>
         )}
-        <Textarea
+        <DictatedTextarea
           label={`Reply To ${first}`}
           autosize
           minRows={2}

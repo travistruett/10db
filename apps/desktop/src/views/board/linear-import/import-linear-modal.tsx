@@ -51,6 +51,7 @@ import {
 } from './issue-list-model';
 import { ModalActions } from '../../../shell/modal-actions';
 import { toggled } from '../../../shell/toggled';
+import { DictatedTextInput } from '../../../conversation/dictated-field';
 
 const READY = 'Ready';
 /** The select's value for the holding column, so the choice never depends on that column's name. */
@@ -457,7 +458,7 @@ export function ImportLinearModal({
                 </Anchor>
               </Stack>
             ) : null}
-            <TextInput
+            <DictatedTextInput
               aria-label={`Done when, ${issue.key}`}
               placeholder="Done when…"
               // The question is the whole step, so its first field takes the focus the list's search had.

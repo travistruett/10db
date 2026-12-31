@@ -1,6 +1,7 @@
-import { Button, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Stack, Text } from '@mantine/core';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { FormModal } from '../../shell/form-modal';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 
 /**
  * Remove and Reject: any choice the act asks first, what it does, then the builder's words. A removal
@@ -68,7 +69,7 @@ export function ReasonDialog({
         <Stack gap="sm">
           {choice}
           <Text size="sm">{intro}</Text>
-          <Textarea
+          <DictatedTextarea
             label={required ? 'Reason' : 'Note'}
             placeholder={required ? undefined : 'Optional'}
             data-autofocus
