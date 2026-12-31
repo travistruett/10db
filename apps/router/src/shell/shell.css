@@ -302,6 +302,10 @@ button.toggle[aria-pressed='true'] {
     display: none;
   }
 
+  .panel-head {
+    flex-wrap: wrap;
+  }
+
   .panel-toggle {
     display: block;
     min-height: 40px;

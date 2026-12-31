@@ -111,7 +111,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     panelToggle.setAttribute('aria-expanded', String(open));
     panelToggle.textContent = open
       ? 'Show the Page'
-      : selecting
+      : selecting && available
         ? 'Tap What You Mean'
         : 'Write a Note';
   }
@@ -123,6 +123,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     selectText.textContent = NO_PICKER;
     chip.hidden = half === null;
     chipText.textContent = half === null ? '' : pickTitle(half.pick);
+    renderToggle();
   }
 
   function drop(ids: (string | null)[]): void {
