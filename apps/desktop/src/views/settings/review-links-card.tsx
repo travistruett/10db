@@ -1,17 +1,21 @@
 import { ReviewRouterState, ReviewRouterStatusDto, ReviewTunnelState } from '@10db/contracts';
-import { Anchor, Box, Button, Group, Text } from '@mantine/core';
+import { Anchor, Box, Button, Group, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { readJson } from '../../daemon/client';
 import { useDaemon } from '../../daemon/provider';
-import { reviewRouterKeys, useReviewRouter } from '../../daemon/review-link-queries';
+import {
+  reviewRouterKeys,
+  useReviewRouter,
+  useReviewRouterBuild,
+} from '../../daemon/review-link-queries';
 import { isRunning, useRouterSetup } from '../../daemon/router-setup-queries';
 import { useMacName, useRemoteHost } from '../../hosts/remote-host';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { ReviewLinksSetup } from './review-links-setup';
-import { TestResult, useRoadTest } from './review-road-test';
+import { OlderRouterLine, TestResult, useRoadTest } from './review-road-test';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const TITLE = 'Review Links';
@@ -92,6 +96,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
   const host = useRemoteHost();
   const mac = useMacName();
   const test = useRoadTest();
+  const older = useReviewRouterBuild().data?.older === true;
   const disconnect = useDisconnect();
   const navigate = useNavigate();
   const [details, setDetails] = useState(false);
@@ -109,18 +114,21 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
               : 'Open Details to see what is wrong and test it again.'
           } Links go through ${routerHost(status.address)}.`}
           below={
-            <Anchor
-              size="xs"
-              c="dimmed"
-              component="button"
-              type="button"
-              aria-expanded={details}
-              onClick={() => {
-                setDetails(!details);
-              }}
-            >
-              {details ? 'Hide Details' : 'Details, Test and Disconnect'}
-            </Anchor>
+            <Stack gap={4} align="flex-start">
+              {older ? <OlderRouterLine /> : null}
+              <Anchor
+                size="xs"
+                c="dimmed"
+                component="button"
+                type="button"
+                aria-expanded={details}
+                onClick={() => {
+                  setDetails(!details);
+                }}
+              >
+                {details ? 'Hide Details' : 'Details, Test and Disconnect'}
+              </Anchor>
+            </Stack>
           }
         >
           <Group justify="flex-end" gap="sm" wrap="nowrap">

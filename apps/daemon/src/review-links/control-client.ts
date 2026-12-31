@@ -5,6 +5,7 @@ import {
   DomainError,
   REVIEW_MAIL_MAX,
   REVIEW_V,
+  RouterBuildAnswer,
   RouterCheckAnswer,
   type CreateInstallBody,
   type CreateLinkBody,
@@ -165,6 +166,8 @@ export interface ControlClient {
   deleteInstall(address: string, install: ReviewInstallId, token?: string): Promise<void>;
   /** `POST /check`: one signed `hello` through the tunnel, with one password hash first when asked. */
   check(address: string, install: ReviewInstallId, password: boolean): Promise<RouterCheckAnswer>;
+  /** `GET /build`: what the router was built from; null from one deployed before routers said. */
+  build(address: string, install: ReviewInstallId): Promise<RouterBuildAnswer | null>;
   /** `GET /mail`: the notes the Mac has answered neither way, each still unparsed. */
   mail(address: string, install: ReviewInstallId): Promise<MailEnvelope>;
   /** `POST /mail/ack`: one answer for each note the pull could read. */
@@ -353,6 +356,16 @@ export function createControlClient(deps: {
       const body: RouterCheckBody = { v: REVIEW_V, password };
       const text = await call(address, 'POST', '/check', await controlToken(install), body);
       return parse(RouterCheckAnswer, text, 'the check');
+    },
+    async build(address, install) {
+      const token = await controlToken(install);
+      try {
+        const text = await call(address, 'GET', '/build', token, null);
+        return parse(RouterBuildAnswer, text, 'the build');
+      } catch (error) {
+        if (error instanceof RouterRefusedError && error.status === 404) return null;
+        throw error;
+      }
     },
     async mail(address, install) {
       const token = await controlToken(install);

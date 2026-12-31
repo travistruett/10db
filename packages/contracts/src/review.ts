@@ -277,6 +277,25 @@ export type RouterCheckAnswer = z.infer<typeof RouterCheckAnswer>;
 
 const Sha256Hex = z.string().regex(Hex(64));
 
+/**
+ * What a router was built from: `apps/router/scripts/router-build.ts` makes one for the router a deploy sends
+ * and one for the 10db built from the same checkout.
+ */
+export const RouterBuild = z.object({
+  /** Over the reviewer's page and the router's own code, as built. */
+  digest: Sha256Hex,
+  /** The checkout's commit time in unix seconds, which orders two builds whose digests differ; 0 when git named none. */
+  committedAt: z.int().nonnegative(),
+});
+export type RouterBuild = z.infer<typeof RouterBuild>;
+
+/**
+ * `GET /build`. A router deployed before this call answers 404. It is a call of its own, not a field of
+ * `RouterCheckAnswer`, because a 10db older than its router refuses a check with a field it doesn't know.
+ */
+export const RouterBuildAnswer = RouterBuild.extend({ v: V });
+export type RouterBuildAnswer = z.infer<typeof RouterBuildAnswer>;
+
 export const ReviewLinkNames = z.strictObject({
   builder: z.string().min(1).max(80),
   reviewer: z.string().min(1).max(80),
@@ -695,6 +714,12 @@ export const ReviewRouterStatusDto = z.strictObject({
   lastTest: ReviewRoadTestDto.nullable(),
 });
 export type ReviewRouterStatusDto = z.infer<typeof ReviewRouterStatusDto>;
+
+export const ReviewRouterBuildDto = z.strictObject({
+  /** The deployed router is older than the one this 10db was built with; null when that can't be told now. */
+  older: z.boolean().nullable(),
+});
+export type ReviewRouterBuildDto = z.infer<typeof ReviewRouterBuildDto>;
 
 /** Where Set Up Review Links is: its sign-in to Cloudflare, then what 10db does by itself. */
 export const RouterSetupStep = {

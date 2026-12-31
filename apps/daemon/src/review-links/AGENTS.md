@@ -34,6 +34,10 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
+- `shipped-router.ts`: the router build this 10db was made with (`router-build.json` beside the bundle, from
+  `scripts/build.ts`; from source, the router's own script) and `routerIsOlder`. `RouterConnection.build()` asks `GET /build`
+  for the deployed one each time the Review Links card opens: a 404 is a router older than the call, and no answer is
+  `older: null`, which shows nothing. It never refuses a link or changes a Test.
 - `router-setup.ts` (`createRouterSetup`; routes `/review-router/setup`, `this_mac` alone, since the sign-in comes back to
   this Mac's localhost; the read included, as it answers the sign-in's address) is Set Up Review Links: `cloudflare-sign-in.ts` (OAuth with PKCE, back to
   `127.0.0.1:41976`), `cloudflare-account.ts` (finds the router, sets its key), then `connect` with `keyJustSet`, which tries a refused

@@ -12,7 +12,9 @@ import {
   type CreateInstallAnswer,
   type ReviewInstallId,
   type ReviewRoadTestDto,
+  type ReviewRouterBuildDto,
   type ReviewRouterStatusDto,
+  type RouterBuild,
   type RouterCheckAnswer,
   errorText,
 } from '@10db/contracts';
@@ -37,6 +39,7 @@ import {
 } from './control-client';
 import { createRoadWatch, PRESSED_TEST_WAIT_MS, RoadWait } from './road-wait';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
+import { routerIsOlder, shippedRouterBuild } from './shipped-router';
 
 export interface ConnectOptions {
   /** The setup key was put on the router seconds ago, so a refusal of it is tried again for a minute. */
@@ -48,6 +51,8 @@ export interface ConnectOptions {
 /** What Connect, Test and Disconnect do for the 10db window (`/review-router`). */
 export interface RouterConnection {
   status(): ReviewRouterStatusDto;
+  /** Asks the router what it was built from; a router that can't be asked is no refusal, only unknown. */
+  build(): Promise<ReviewRouterBuildDto>;
   /** Why Connect would be refused now: connected already, links that have not ended, or busy; null when it wouldn't. */
   connectRefusal(): ConflictError | null;
   // RouterRefusedError → 409
@@ -105,9 +110,12 @@ export function createRouterConnection(deps: {
   pullMail?: () => Promise<void>;
   /** Ends every link on the Mac, telling the router nothing (`ReviewLinks.endAll`). */
   endLinks?: () => Promise<void>;
+  /** The router this 10db was built with. */
+  shippedBuild?: () => Promise<RouterBuild>;
 }): RouterConnection {
   const settings = createRouterSettings(deps.state);
   const client = deps.client ?? createControlClient({ keychain: deps.keychain });
+  const shippedBuild = deps.shippedBuild ?? shippedRouterBuild;
   const log = deps.logger;
   let busy = false;
   let disconnecting = false;
@@ -142,6 +150,21 @@ export function createRouterConnection(deps: {
       refusal: road.refusal ?? problem,
       lastTest,
     };
+  }
+
+  async function build(): Promise<ReviewRouterBuildDto> {
+    const current = settings.read();
+    if (current === null) return { older: null };
+    try {
+      const [deployed, shipped] = await Promise.all([
+        client.build(current.address, current.install),
+        shippedBuild(),
+      ]);
+      return { older: routerIsOlder(deployed, shipped) };
+    } catch (error) {
+      log.warn({ err: error }, "the review router's build could not be compared");
+      return { older: null };
+    }
   }
 
   /** Removes each item, carrying on past a failure; the failures' words. */
@@ -436,6 +459,7 @@ export function createRouterConnection(deps: {
 
   return {
     status,
+    build,
     connectRefusal: () => stateRefusal() ?? (busy ? busyRefusal() : null),
     connect: (body, options) => oneAtATime(() => connect(body, options)),
     test: (freshWaitMs = PRESSED_TEST_WAIT_MS) => oneAtATime(() => test(freshWaitMs)),

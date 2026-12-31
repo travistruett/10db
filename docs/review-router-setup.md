@@ -131,6 +131,23 @@ and stops the tunnel again. What it can say:
 **Disconnect** deletes this Mac's tunnel and its DNS name at Cloudflare and removes the three Keychain items.
 When the router couldn't be told, it says what was left; step 8 removes it.
 
+### When 10db says reviewers still see an older page
+
+The page a reviewer opens is served by the router, so a change to it reaches reviewers only when someone deploys
+the router again; updating 10db does not do it. Each time you open the Review Links card, 10db asks the router
+which build it runs and compares it with the one 10db was built with. While the router's is older the card says so.
+Links keep working.
+
+To update it, bring your checkout of 10db up to date on `main`, then run the same command as above:
+
+```sh
+node apps/router/scripts/deploy.ts --account <account id> --domain <preview domain>
+```
+
+It keeps the keys, every link and every connected Mac. Open the card again and the line is gone. A router deployed
+before it could say its build always counts as older, so the line shows until the next deploy. A router deployed
+from a newer checkout than your 10db is not called older, and one that can't be reached says nothing here: Test does.
+
 ### Redeploying for R2b (the coordinator's step)
 
 R2b changes the Worker: the shell takes the picker's messages, and the Worker's path serves what the picker

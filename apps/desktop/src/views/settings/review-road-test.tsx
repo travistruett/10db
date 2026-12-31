@@ -11,6 +11,7 @@ import { showPageNotOpened } from '../../shell/page-not-opened';
 /** The written steps for the link service, on GitHub. */
 export const STEPS_GUIDE =
   'https://github.com/travistruett/10db/blob/main/docs/review-router-setup.md';
+const DEPLOY_STEP = `${STEPS_GUIDE}#when-10db-says-reviewers-still-see-an-older-page`;
 const TOKEN_STEP = `${STEPS_GUIDE}#4-the-narrow-token-for-the-router-make-it-before-the-deploy`;
 
 /** Sends one signed request from the router through the tunnel to this Mac. */
@@ -52,6 +53,34 @@ function warningWords(warning: ReviewRoadWarning, result: ReviewRoadTestDto, mac
   }
 }
 
+/** Opens a step of the setup guide. */
+function GuideLink({ url, children }: { readonly url: string; readonly children: string }) {
+  return (
+    <Anchor
+      size="xs"
+      component="button"
+      type="button"
+      onClick={() => {
+        openSignInPage(url).catch(() => {
+          showPageNotOpened(url);
+        });
+      }}
+    >
+      {children}
+    </Anchor>
+  );
+}
+
+/** Shown while the deployed link service is older than this 10db. Links work all the same. */
+export function OlderRouterLine() {
+  return (
+    <Text size="xs" c="yellow.8">
+      Reviewers still see an older page than this 10db has. Deploying your link service again
+      updates it. <GuideLink url={DEPLOY_STEP}>Show How to Deploy It</GuideLink>
+    </Text>
+  );
+}
+
 export function TestResult({ result }: { readonly result: ReviewRoadTestDto }) {
   const mac = useMacName();
   return (
@@ -71,18 +100,7 @@ export function TestResult({ result }: { readonly result: ReviewRoadTestDto }) {
           {warning === ReviewRoadWarning.ClockSkew ? null : (
             <>
               {' '}
-              <Anchor
-                size="xs"
-                component="button"
-                type="button"
-                onClick={() => {
-                  openSignInPage(TOKEN_STEP).catch(() => {
-                    showPageNotOpened(TOKEN_STEP);
-                  });
-                }}
-              >
-                Show How to Fix It
-              </Anchor>
+              <GuideLink url={TOKEN_STEP}>Show How to Fix It</GuideLink>
             </>
           )}
         </Text>
