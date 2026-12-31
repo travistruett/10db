@@ -12,9 +12,37 @@ export const rectOf = (element: Element): PickRect => {
 const startOf = (text: string, max: number): string =>
   text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
+const TEXT_MAX = 200;
+
+/**
+ * The words the element shows, as they read on the page: `textContent` runs a heading into the count and the
+ * button beside it, so each box starts a new word, and what the page hides is left out. It stops at `TEXT_MAX`,
+ * since it is read again for every element the pointer crosses.
+ */
 export const textOf = (element: Element): string => {
-  const value = element instanceof HTMLInputElement ? element.value : '';
-  return startOf((element.textContent || value).trim().replace(/\s+/g, ' '), 200);
+  // What someone typed into a password box is never part of a note.
+  if (element instanceof HTMLInputElement)
+    return element.type === 'password' ? '' : startOf(element.value.trim(), TEXT_MAX);
+  let words = '';
+  const add = (text: string) => {
+    words = (words + text).replace(/\s+/g, ' ').trimStart();
+  };
+  const read = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (words.length > TEXT_MAX) return;
+      if (child instanceof Text) add(child.data);
+      else if (child instanceof Element) {
+        const { display } = getComputedStyle(child);
+        if (display === 'none') continue;
+        const box = display !== 'inline' && display !== 'contents';
+        if (box) add(' ');
+        read(child);
+        if (box) add(' ');
+      }
+    }
+  };
+  read(element);
+  return startOf(words, TEXT_MAX).trim();
 };
 
 /** A short name for the element in the hover tag and the chip: its tag and the start of its text. */

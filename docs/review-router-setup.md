@@ -154,7 +154,7 @@ from a newer checkout than your 10db is not called older, and one that can't be 
 ### Redeploying for R2b (the coordinator's step)
 
 R2b changes the Worker: the shell takes the picker's messages, and the Worker's path serves what the picker
-needs. A Worker deployed before R2b keeps working for a link without the picker, but Select on Page does nothing
+needs. A Worker deployed before R2b keeps working for a link without the picker, but Select does nothing
 on it. Redeploy with the same command as above, after updating 10db on the Mac (a newer Worker tells the door's
 own refusal from the app's by a mark an older door doesn't add). The keys are kept, no setup key is printed, and
 the deploy token is the one in step 3.

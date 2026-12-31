@@ -33,10 +33,14 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
 - **Origins** come only from `DOMAIN`, `CONTROL_HOST`, `PUBLIC_SCHEME` and `PUBLIC_PORT` (`env.ts`); an empty
   variable takes its default. The shell's three POSTs need its exact `Origin`; an unknown `v` from the shell
   answers the reload page (409).
-- **At 760 px and under** the app has the whole screen and the panel is a bar with one button that opens it as a
-  sheet (`panel-open`). Select on Page closes the sheet, since the page must be in sight to be picked from, and a
-  pick opens it again. A shell change reaches reviewers with the deploy, not with an update of 10db; Settings says so
-  until then.
+- **A switch says what a click on the app does.** Browse uses the app; Select picks what a note is about and stays
+  on for the next one, until Browse, Esc or a Send that leaves nothing. It never moves, and Select also shows on the
+  app itself (a frame round it, a hint that fades), since a click that does nothing in the app reads as a broken
+  app. Both lie over the frame and let clicks through, so neither changes the app's size.
+- **At 760 px and under** the app has the whole screen and the panel is a bar with the switch and one button that
+  opens it as a sheet (`panel-open`). Either side of the switch closes the sheet, since the page must be in sight,
+  and a pick opens it again. A shell change reaches reviewers with the deploy, not with an update of 10db, and the
+  picker with the update, so each works with an older one of the other; Settings says so until then.
 - **The shell's files** are the module `10db:shell-assets`, declared in `src/shell-assets.d.ts` and built from
   `src/shell/` by `scripts/build-shell.ts` (into `dist/shell/assets.js`, which `wrangler.jsonc`'s alias names,
   or in memory for the stand-in). `shell.html` takes `%APP_ORIGIN%`, replaced per link. `src/shell/` has its own
@@ -54,8 +58,9 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   (`preview-frame.ts`). A Send's `sendId` is kept until the router answers.
   The shell believes no frame message: `preview-frame.ts` takes every one through one listener (the frame's
   window, the app's origin) and checks each field's type and length by hand (`readPickerMessage`), passing over
-  the rest. The panel's Select on Page toggle, a half-written pick, and each draft's route and pick follow the
-  plan's "shell's picker channel" table; picks live only in memory. A note with a pick carries the pick's
+  the rest. The panel's Select, a half-written pick, and each draft's route and pick follow the
+  plan's "shell's picker channel" table; picks live only in memory. A note's number
+  is its badge's: `badged` mirrors the picker's own list, so a page load, which leaves no badge, takes the numbers away. A note with a pick carries the pick's
   route, a words-only note the last `route` message from this frame. Without a reported route send the reserved
   `REVIEW_ENTRY_PATH` marker so the daemon can label the opening page as an estimate. Run it by hand against the stand-in, with an install whose door socket serves a page.
 - **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,

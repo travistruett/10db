@@ -8,6 +8,9 @@
   --accent: #0969da;
   --accent-ink: #ffffff;
   --new: #1a7f37;
+  /* The badge the picker puts on the page: a note's number is drawn the same in both. */
+  --pin: #f275be;
+  --pin-ink: #103c48;
   color: var(--ink);
   font:
     14px/1.45 system-ui,
@@ -57,15 +60,37 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
-  cursor: default;
-  opacity: 0.55;
+button:hover:not(:disabled) {
+  border-color: #b7c0c9;
 }
 
-button.primary {
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button.primary,
+button.primary:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button.primary:disabled {
+  border-color: transparent;
+  background: #e9edf1;
+  color: var(--muted);
+  opacity: 1;
 }
 
 input,
@@ -80,10 +105,6 @@ textarea {
 
 textarea {
   resize: vertical;
-}
-
-.quiet {
-  color: var(--muted);
 }
 
 .gate {
@@ -136,22 +157,70 @@ textarea {
   text-align: center;
 }
 
+/* While a click picks and doesn't use the app: a frame round the app, and for a moment what to do. Both lie over
+   the app and let every click through. */
+.selecting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  padding: 20px;
+  border: 3px solid var(--accent);
+  pointer-events: none;
+}
+
+.asleep:not([hidden]) + .selecting {
+  display: none;
+}
+
+.selecting-text {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 6px 20px rgb(31 35 40 / 25%);
+  animation: hint 5s ease-in-out forwards;
+}
+
+@keyframes hint {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  6%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
   min-height: 0;
-  padding: 16px;
-  overflow-y: auto;
   border-left: 1px solid var(--line);
-  background: var(--wash);
+  background: #ffffff;
+}
+
+.panel-bar {
+  padding: 16px 16px 12px;
 }
 
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px 8px;
 }
 
 .pill {
@@ -163,31 +232,196 @@ textarea {
   font-size: 12px;
 }
 
-button.pill-new {
+button.pill-new,
+button.pill-new:hover:not(:disabled) {
   border-color: var(--new);
   background: var(--new);
   color: var(--accent-ink);
   font-weight: 600;
 }
 
+/* What a click on the app does. */
+.mode {
+  order: 1;
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #e9edf1;
+}
+
+button.mode-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  transition:
+    background 140ms ease-out,
+    color 140ms ease-out;
+}
+
+button.mode-choice:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+/* While browsing, the way into Select is the one thing here to notice. */
+button#select:not(:disabled) {
+  color: var(--accent);
+}
+
+button.mode-choice[aria-pressed='true'] {
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(31 35 40 / 18%);
+}
+
+button#select[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.mode-choice svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mode-text {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .notice {
+  margin-top: 12px;
   padding: 8px 10px;
   border: 1px solid #d4a72c;
   border-radius: 6px;
   background: #fff8c5;
 }
 
-.compose {
+.panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.panel-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow-y: auto;
+}
+
+.panel-scroll > * {
+  flex: none;
+}
+
+.panel-scroll h2 {
+  margin-bottom: 8px;
+}
+
+/* The note being written: what it is about, its words and Add, in one box. */
+.note-card {
   display: grid;
-  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(31 35 40 / 6%);
 }
 
-.compose label {
-  font-weight: 600;
+.note-card:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgb(9 105 218 / 14%);
 }
 
-.compose #add-note {
+.note-card textarea {
+  min-height: 84px;
+  max-height: 240px;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+}
+
+.note-card #add-note {
   justify-self: end;
+  margin: 0 8px 8px;
+}
+
+.pick-chip,
+.pick-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.pick-chip {
+  margin: 8px 8px 0;
+  padding: 6px 4px 6px 8px;
+  border-radius: 8px;
+  background: #eef6ff;
+}
+
+.pick-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pin {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--pin);
+  color: var(--pin-ink);
+  font:
+    600 11px/20px system-ui,
+    sans-serif;
+  text-align: center;
+}
+
+button.remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+button.remove:hover:not(:disabled) {
+  background: rgb(31 35 40 / 8%);
+  color: var(--ink);
 }
 
 .notes {
@@ -198,35 +432,55 @@ button.pill-new {
   list-style: none;
 }
 
-.notes:empty {
-  display: none;
-}
-
 .notes li {
+  position: relative;
   display: grid;
   gap: 6px;
-  padding: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #ffffff;
-  white-space: pre-wrap;
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 
-.notes .quiet-button {
-  justify-self: end;
-  padding: 2px 8px;
-  font-size: 12px;
+/* Room for the button in the corner. */
+#drafts li {
+  padding-right: 40px;
 }
 
-.send-text:empty {
-  display: none;
+#drafts .remove {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+
+.notes-sent li {
+  border-color: transparent;
+  background: var(--wash);
+}
+
+.words {
+  white-space: pre-wrap;
 }
 
 .status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  color: var(--muted);
+}
+
+.status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.status-working {
+  color: var(--accent);
 }
 
 .status-done {
@@ -239,55 +493,60 @@ button.pill-new {
 }
 
 blockquote {
-  margin: 0;
-  padding: 6px 10px;
-  border-left: 3px solid var(--accent);
-  background: var(--wash);
+  margin: 2px 0 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--line);
+}
+
+.reply-from {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .footnote {
   margin-top: auto;
+  color: var(--muted);
   font-size: 12px;
 }
 
-button.toggle[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+/* Send is the last step for every note above it, so it stays in sight while they scroll. */
+.panel-foot {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line);
 }
 
-.pick-chip {
+.panel-foot #send {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 4px 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #ffffff;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+.count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 24%);
   font-size: 12px;
-  overflow-wrap: anywhere;
+  line-height: 20px;
 }
 
-.pick-chip .quiet-button {
-  padding: 0 8px;
-  font-size: 14px;
+.send-text {
+  font-size: 13px;
+  text-align: center;
 }
 
-.pick-line {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* A wide screen lays the panel's own children out in one column, as if these weren't there. */
-.panel-top,
-.panel-bar,
-.panel-body {
-  display: contents;
+.send-text:empty {
+  display: none;
 }
 
 .panel-toggle,
-.picking,
 .scrim {
   display: none;
 }
@@ -303,6 +562,10 @@ button.toggle[aria-pressed='true'] {
      so opening it never lays the app out again. */
   .stage {
     padding-bottom: var(--bar, 57px);
+  }
+
+  .selecting {
+    bottom: var(--bar, 57px);
   }
 
   .scrim {
@@ -325,18 +588,16 @@ button.toggle[aria-pressed='true'] {
     inset: auto 0 0;
     display: grid;
     grid-template-rows: auto minmax(0, 0fr);
-    gap: 0;
     max-height: 78dvh;
-    padding: 0;
     overflow: hidden;
     border: 0;
-    background: #ffffff;
     box-shadow:
       0 0 0 1px rgb(31 35 40 / 7%),
       0 -4px 16px rgb(31 35 40 / 10%);
     transition:
       grid-template-rows 280ms cubic-bezier(0.32, 0.72, 0, 1),
       transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      background 140ms ease-out,
       border-radius 280ms ease-out,
       box-shadow 280ms ease-out;
   }
@@ -356,7 +617,6 @@ button.toggle[aria-pressed='true'] {
   }
 
   .panel-top {
-    display: block;
     position: relative;
     padding-top: 0;
     transition: padding-top 280ms ease-out;
@@ -386,24 +646,44 @@ button.toggle[aria-pressed='true'] {
 
   /* As tall open as closed: the app's own height follows it. */
   .panel-bar {
-    display: block;
-    padding: 8px 16px;
+    padding: 8px 12px;
   }
 
+  /* The switch keeps its place, open or closed, with the button for the notes at the other end. */
   .panel-head {
-    justify-content: flex-start;
-    min-height: 40px;
+    gap: 8px;
   }
 
-  .panel-head h1 {
-    font-size: 17px;
+  .panel-head h1,
+  .panel:not(.panel-open) #version {
+    display: none;
+  }
+
+  .mode {
+    order: 0;
+    flex: 0 0 auto;
+  }
+
+  button.mode-choice {
+    min-height: 36px;
+    padding-inline: 12px;
+  }
+
+  .panel-head #version {
+    order: 1;
   }
 
   .panel-toggle {
     display: block;
-    order: 1;
+    order: 2;
     margin-left: auto;
     white-space: nowrap;
+  }
+
+  button.pill-new {
+    flex: 1 0 100%;
+    order: 3;
+    min-height: 36px;
   }
 
   .panel-bar .notice {
@@ -411,33 +691,24 @@ button.toggle[aria-pressed='true'] {
   }
 
   .panel-body {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    min-height: 0;
     overflow: hidden;
     visibility: hidden;
     transition: visibility 0s 280ms;
   }
 
   .panel-open .panel-body {
-    overflow-y: auto;
-    overscroll-behavior: contain;
     visibility: visible;
     transition: none;
   }
 
-  /* Space at the body's own edges would keep a closed one open by that much. */
-  .panel-body > * {
-    margin-inline: 16px;
+  .panel-scroll {
+    gap: 16px;
+    padding-top: 4px;
+    overscroll-behavior: contain;
   }
 
-  .panel-body > :first-child {
-    margin-top: 4px;
-  }
-
-  .panel-body > :last-child {
-    margin-bottom: calc(16px + env(safe-area-inset-bottom));
+  .panel-foot {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
 
   button {
@@ -451,111 +722,52 @@ button.toggle[aria-pressed='true'] {
     filter: brightness(0.94);
   }
 
-  button.pill-new {
-    min-height: 32px;
-    padding-inline: 12px;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-
-  .panel:not(.panel-open) .panel-toggle {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-
-  /* While the page waits for a tap, the bar says so and offers the way back. */
-  .picking {
-    font-weight: 600;
-  }
-
+  /* The whole bar says that a tap picks, and the switch in it is the way back. */
   .panel-selecting:not(.panel-open) {
     background: var(--accent);
+  }
+
+  .panel-selecting:not(.panel-open) .mode {
+    background: rgb(255 255 255 / 18%);
+  }
+
+  .panel-selecting:not(.panel-open) .mode-choice {
     color: var(--accent-ink);
   }
 
-  .panel-selecting:not(.panel-open) .panel-head > :not(.picking, .panel-toggle) {
-    display: none;
-  }
-
-  .panel-selecting:not(.panel-open) .picking {
-    display: block;
+  .panel-selecting:not(.panel-open) button#select {
+    background: #ffffff;
+    color: var(--accent);
   }
 
   .panel-selecting:not(.panel-open) .panel-toggle {
     border-color: rgb(255 255 255 / 45%);
     background: transparent;
+    color: var(--accent-ink);
   }
 
-  .compose {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
+  .panel-foot #send {
+    min-height: 46px;
   }
 
-  .compose > * {
-    grid-column: 1 / -1;
-  }
-
-  /* The bar already says these are notes. */
-  .compose label,
-  .sent:has(#sent-empty:not([hidden])) {
-    display: none;
-  }
-
-  .compose button {
-    min-height: 44px;
-  }
-
-  .compose #add-note {
-    grid-column: 1;
-    justify-self: stretch;
-  }
-
-  /* Beside Add Note, with the notes it sends under both. */
-  .compose #send {
-    grid-column: 2;
-  }
-
-  .compose #drafts,
-  .compose #send-text {
-    order: 1;
-  }
-
-  .compose .pick-chip {
-    padding: 4px 4px 4px 12px;
-    border-color: #b6d4fb;
-    border-radius: 10px;
-    background: #eef6ff;
-    font-size: 14px;
-  }
-
-  .pick-chip .quiet-button {
+  button.remove {
+    width: 36px;
+    height: 36px;
     min-height: 36px;
-    padding: 0 12px;
-    border-color: transparent;
-    background: transparent;
-    font-size: 18px;
+    font-size: 20px;
   }
 
-  .notes li {
-    padding: 12px;
-    border-radius: 10px;
-    background: var(--wash);
+  .pick-chip {
+    padding-block: 2px;
   }
 
-  .compose #drafts li {
-    grid-template-columns: 1fr auto;
-    column-gap: 12px;
+  #drafts li {
+    padding-right: 48px;
   }
 
-  .compose #drafts p {
-    grid-column: 1;
-  }
-
-  .compose #drafts .quiet-button {
-    grid-area: 1 / 2 / span 2;
-    align-self: center;
-    min-height: 32px;
+  #drafts .remove {
+    top: 2px;
+    right: 2px;
   }
 
   /* A phone zooms into a field whose text is smaller than this, and stays there. */
@@ -566,12 +778,16 @@ button.toggle[aria-pressed='true'] {
     font-size: 16px;
   }
 
-  textarea {
-    resize: none;
-  }
-
   .gate-card {
     border-radius: 16px;
     box-shadow: 0 8px 32px rgb(31 35 40 / 10%);
+  }
+}
+
+/* A narrow phone: the switch and the notes' button still share one row. */
+@media (max-width: 380px) {
+  .mode-choice svg,
+  .panel-head #version {
+    display: none;
   }
 }
