@@ -160,6 +160,8 @@ export interface RetiredCopy {
   readonly port: number;
   readonly copyId: CopyId;
   readonly copyName: CopyName;
+  /** The compose stack its teardown left up, which 10db then removed; absent when it left none. */
+  readonly leftStack?: string;
 }
 
 export interface AppLease {
@@ -2147,9 +2149,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       }
       const { journal } = entry;
       keepShare(journal, false);
+      const left: { stack?: string } = {};
       const result = await retireCut(cutDeps, journal, {
         tearDown: entry.everStarted,
         signal: stopping.signal,
+        onLeftStack: (stack) => {
+          left.stack = stack;
+        },
         ...(entry.parked
           ? {
               parked: {
@@ -2178,6 +2184,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         port: journal.port,
         copyId: journal.copyId,
         copyName: journal.copyName,
+        ...(left.stack === undefined ? {} : { leftStack: left.stack }),
       };
     } finally {
       unhush(entry.copyId);

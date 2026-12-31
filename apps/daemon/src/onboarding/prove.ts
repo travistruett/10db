@@ -470,7 +470,14 @@ export function createProver(deps: ProverDeps): Prover {
     signal.throwIfAborted();
     // A removal cut short, or an entry already gone, still leaves the copy that was placed to look for.
     const gone = retired ?? placed.copy;
-    const left = gone === null ? [] : await deps.leftovers(gone);
+    // A stack the runtime had to remove itself still fails the step: a lane's copy has only the project's teardown.
+    const left =
+      gone === null
+        ? []
+        : [
+            ...(gone.leftStack === undefined ? [] : [`the Docker stack ${gone.leftStack}`]),
+            ...(await deps.leftovers(gone)),
+          ];
     if (left.length > 0) {
       say(OnboardingStep.CleanUp, OnboardingRowState.Failed, leftoverSentence(left));
       return result?.ok === false

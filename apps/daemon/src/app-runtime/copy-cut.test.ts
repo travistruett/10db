@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CopyId, CopyName } from '@10db/contracts';
+import { patchProject } from '@10db/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { engines, withProfile } from '../../test/profile-stack';
@@ -101,5 +103,80 @@ describe('retiring a made copy with a copy profile', () => {
     );
 
     expect(asked).toContain('made-copy');
+  });
+});
+
+// Every try of a project with no teardown yet once left a whole stack running, its folder already gone.
+describe('retiring a made copy with no copy profile', () => {
+  const folder = () => join(madeWorktreeRoot(h.ctx.worktreeRoot), 'made-copy');
+  const madeCopy = () =>
+    h.ctx.git.addWorktree({
+      repo: h.project.repoPath,
+      path: folder(),
+      branch: 'try/abc123',
+      startPoint: 'HEAD',
+      lockReason: `${WORKTREE_LOCK_PREFIX}try_abc123abc123`,
+    });
+  const retire = async (options: { teardownCommand?: string; stackIn?: string } = {}) => {
+    const asked: string[] = [];
+    const left: string[] = [];
+    const removals: { teardownRan: boolean }[] = [];
+    const { stacks, compose } = engines(() => options.stackIn ?? folder());
+    const result = await retireCut(
+      {
+        ...h.ctx,
+        dataDir: h.dataDir,
+        copyStacks: {
+          ...stacks,
+          containersOf: (project) => {
+            asked.push(project);
+            return stacks.containersOf(project);
+          },
+        },
+        composeEngine: {
+          ...compose,
+          removeContainer: () => {
+            removals.push({ teardownRan: existsSync(join(folder(), 'torn')) });
+            return Promise.resolve();
+          },
+        },
+      },
+      { ...journalOf(folder()), teardownCommand: options.teardownCommand ?? null },
+      {
+        tearDown: true,
+        signal: new AbortController().signal,
+        onLeftStack: (project) => left.push(project),
+      },
+    );
+    return { result, asked, left, removals };
+  };
+
+  it('removes the stack named for the copy when the project has no teardown, and says so', async () => {
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+    await madeCopy();
+    const { result, asked, left, removals } = await retire();
+    expect(result).toBe('removed');
+    // Only the copy's own name is ever asked for, so no other stack can be taken.
+    expect(new Set(asked)).toEqual(new Set(['made-copy']));
+    expect(removals).toEqual([{ teardownRan: false }]);
+    expect(left).toEqual(['made-copy']);
+    expect(existsSync(folder())).toBe(false);
+  });
+
+  it('runs the project’s teardown before it removes what that left', async () => {
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+    await madeCopy();
+    const { removals } = await retire({ teardownCommand: 'touch torn' });
+    expect(removals).toEqual([{ teardownRan: true }]);
+  });
+
+  it('leaves a stack that runs from another folder, and asks nothing with Docker off', async () => {
+    await madeCopy();
+    expect((await retire()).asked).toEqual([]);
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+    await madeCopy();
+    const other = await retire({ stackIn: h.project.repoPath });
+    expect(other.removals).toEqual([]);
+    expect(other.left).toEqual([]);
   });
 });

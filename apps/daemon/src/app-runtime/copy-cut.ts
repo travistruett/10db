@@ -119,6 +119,59 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
 }
 
 /**
+ * Removes the compose stack named for the copy that runs from its folder, volumes included. `kept` when it
+ * could not be removed: the copy and its journal stay, and the next start tries again.
+ */
+async function removeOwnStack(
+  deps: CutDeps,
+  journal: CopyJournal,
+  project: ProjectDto,
+  parked: { forget(ids: readonly string[]): Promise<void> } | undefined,
+): Promise<'removed' | 'none' | 'kept'> {
+  if (deps.copyStacks === undefined || deps.composeEngine === undefined) return 'none';
+  const stackProject = composeProjectFor(journal.copyId, journal.copyName);
+  const removed = await removeCopyStack(
+    { stacks: deps.copyStacks, compose: deps.composeEngine },
+    { project: stackProject, folder: journal.path },
+  );
+  switch (removed.kind) {
+    case 'none':
+      return 'none';
+    case 'removed':
+      await parked?.forget(removed.ids);
+      return 'removed';
+    case 'engine_down':
+      recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
+      // Only a profile says the copy has a stack; for any other project there may be nothing to remove.
+      if (project.repoFile?.copy != null)
+        deps.inbox.notice({
+          projectId: project.id,
+          taskId: null,
+          key: `copy-stack-engine-down:${journal.copyId}`,
+          tone: 'warning',
+          line: `Docker wasn't running, so 10db removed none of ${journal.copyName}'s containers`,
+          body: `${journal.copyName}'s Docker stack was not removed. 10db removes it once Docker is running again.`,
+        });
+      return 'none';
+    case 'failed':
+      await parked?.forget(removed.ids);
+      deps.logger.warn(
+        { copyId: journal.copyId, failures: removed.failures },
+        'a made copy’s stack was not removed',
+      );
+      deps.inbox.notice({
+        projectId: project.id,
+        taskId: null,
+        key: `copy-stack-not-removed:${journal.copyId}`,
+        tone: 'warning',
+        line: `${journal.copyName}'s Docker stack was not removed`,
+        body: `10db kept the copy and will try again at its next start:\n${removed.failures.map((f) => `- ${f}`).join('\n')}`,
+      });
+      return 'kept';
+  }
+}
+
+/**
  * Tears a journalled copy down (when it ran an app) and removes it; the journal goes only once the copy has.
  * A copy profile's stack is removed first, by its labels. `aborted` when the signal ended the teardown, which
  * then runs again at the next start; `kept` when the stack could not be removed, so the journal and folder
@@ -140,6 +193,8 @@ export async function retireCut(
       forget(ids: readonly string[]): Promise<void>;
       wake(): Promise<unknown>;
     };
+    /** Told the name of a stack the project's own teardown left up, or had no command for, once it is removed. */
+    readonly onLeftStack?: (project: string) => void;
   },
 ): Promise<'removed' | 'aborted' | 'kept'> {
   let project: ProjectDto | null = null;
@@ -156,45 +211,10 @@ export async function retireCut(
     const docker = await copyDocker(deps.copyContainers, journal);
     if (docker.kind !== 'own')
       deps.logger.info({ copyId: journal.copyId, docker }, 'a copy’s teardown is kept from Docker');
-    if (
-      options.tearDown &&
-      project.repoFile?.copy != null &&
-      deps.copyStacks !== undefined &&
-      deps.composeEngine !== undefined
-    ) {
-      const stackProject = composeProjectFor(journal.copyId, journal.copyName);
-      const removed = await removeCopyStack(
-        { stacks: deps.copyStacks, compose: deps.composeEngine },
-        { project: stackProject, folder: journal.path },
-      );
-      if (removed.kind === 'removed' || removed.kind === 'failed')
-        await options.parked?.forget(removed.ids);
-      if (removed.kind === 'engine_down') {
-        recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
-        deps.inbox.notice({
-          projectId: project.id,
-          taskId: null,
-          key: `copy-stack-engine-down:${journal.copyId}`,
-          tone: 'warning',
-          line: `Docker wasn't running, so 10db removed none of ${journal.copyName}'s containers`,
-          body: `${journal.copyName}'s Docker stack was not removed. 10db removes it once Docker is running again.`,
-        });
-      }
-      if (removed.kind === 'failed') {
-        deps.logger.warn(
-          { copyId: journal.copyId, failures: removed.failures },
-          'a made copy’s stack was not removed',
-        );
-        deps.inbox.notice({
-          projectId: project.id,
-          taskId: null,
-          key: `copy-stack-not-removed:${journal.copyId}`,
-          tone: 'warning',
-          line: `${journal.copyName}'s Docker stack was not removed`,
-          body: `10db kept the copy and will try again at its next start:\n${removed.failures.map((f) => `- ${f}`).join('\n')}`,
-        });
-        return 'kept';
-      }
+    const profiled = project.repoFile?.copy != null;
+    if (options.tearDown && profiled) {
+      const stack = await removeOwnStack(deps, journal, project, options.parked);
+      if (stack === 'kept') return 'kept';
     }
     if (
       options.tearDown &&
@@ -229,6 +249,14 @@ export async function retireCut(
           'a made copy’s teardown did not run',
         );
       }
+    }
+    // The project's own command goes first, since it may run inside the stack; what it leaves, or all of it
+    // where there is no command, would run on with its folder gone.
+    if (options.tearDown && !profiled && project.sandboxDocker && docker.kind !== 'taken') {
+      const stack = await removeOwnStack(deps, journal, project, options.parked);
+      if (stack === 'kept') return 'kept';
+      if (stack === 'removed')
+        options.onLeftStack?.(composeProjectFor(journal.copyId, journal.copyName));
     }
     forgetCopyStorageState(deps.dataDir, project.id, journal.copyId);
     await removeScratch(deps, project.repoPath, journal.branch, journal.path);
