@@ -12,6 +12,8 @@ const LAST_WORDS_WITHIN_MS = 3_000;
 const NAMES_WITHIN_MS = 1_000;
 /** How long the tidied words may take: a little over what the main window gives the model. */
 const TIDY_WITHIN_MS = 13_000;
+/** The shell refuses a start within 3 s of the last, so one pressed for sooner waits here; with some to spare. */
+const START_EVERY_MS = 3_250;
 
 const PREPARING: Readonly<Record<string, string>> = {
   permission: 'Waiting for permission to use the microphone…',
@@ -79,6 +81,7 @@ export function createNoteDictation(
   let current: Take | null = null;
   // Begun anywhere, so an answer meant for the page before a reload finds nothing here.
   let lastId = Math.floor(Math.random() * 2 ** 31);
+  let lastStart = -START_EVERY_MS;
 
   const tell = (ask: Exclude<DictationAsk, 'start'>, { id }: Take): void => {
     // A shell that doesn't answer leaves nothing to do: the limits above still end it here.
@@ -136,6 +139,16 @@ export function createNoteDictation(
     takes.set(take.id, take);
     current = take;
     draw();
+    const wait = lastStart + START_EVERY_MS - performance.now();
+    if (wait > 0) {
+      limit(take, wait, () => {
+        ask(take);
+      });
+    } else ask(take);
+  }
+
+  function ask(take: Take): void {
+    lastStart = performance.now();
     // macOS Dictation, where the shell has to start that instead, types in the field that has the focus.
     text.focus();
     channel.dictate('start', take.id).then(

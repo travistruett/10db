@@ -140,7 +140,9 @@ export function usePreviewPicks(): void {
             ({ tidied, words }) => tidied ?? words,
             () => null,
           )
-          .then((words) => tidiedPreviewWords(heard, words));
+          .then((words) => tidiedPreviewWords(heard, words))
+          // The note stops waiting by itself.
+          .catch(() => undefined);
       },
       showComposer: ({ taskId }) => {
         // The window comes back to what it last focused, often the composer's input: let go of it first.

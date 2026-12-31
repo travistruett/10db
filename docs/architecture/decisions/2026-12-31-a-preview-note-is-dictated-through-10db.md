@@ -13,7 +13,8 @@
   cancels it; a start in another window takes over, and the first keeps its words.
 - The page hears the words as they come. In return the recording can't go unseen or go on alone: the window's title
   begins with "Listening", and the shell ends it, words kept, once the window has been out of front for 2 seconds or no
-  new word has come for 30. Leaving the page ends it at once.
+  new word has come for 30. Leaving the page ends it at once. The shell tells recordings apart by its own mark, not the
+  page's number, and ends one its window doesn't know of, so none goes on without the title.
 - To be tidied up, the words go from the shell to the main window (`preview-heard`), which asks the project's account as
   the composer does and answers through `tidied_preview_words`, a command of the main window's alone. The text is what
   the shell heard: the page can't have 10db ask a model about text of its own.

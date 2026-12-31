@@ -4,8 +4,8 @@
 //! The page runs agent-written code in the picker's own JavaScript world, so every call from it is
 //! data from an untrusted source. The shell keeps which page a window's picks go to, checks the
 //! calling window and its origin, parses and caps each pick (`pick_rules`), and emits it to the main
-//! window alone, where it can only become a chip in that page's draft. No call from the page sends,
-//! answers or starts anything.
+//! window alone, where it can only become a chip in that page's draft. No call from the page sends or
+//! answers anything, and all one can start is dictation in a note (`preview/dictation.rs`).
 
 pub mod dictation;
 
@@ -93,7 +93,7 @@ impl Previews {
 }
 
 /// The only app commands a preview's page may call. Each checks the window and the page's origin
-/// again; none sends, answers or starts anything.
+/// again; none sends or answers anything, and only `preview_dictation` starts something.
 pub const PREVIEW_PERMISSIONS: [&str; 5] = [
     "allow-preview-target",
     "allow-add-pick",
@@ -256,6 +256,8 @@ pub async fn open_preview(
             .get(&label)
             .is_some_and(|p| pick_rules::same_origin(&p.origin, &origin) && p.copy_id == copy_id);
         if same_origin_window {
+            // Going to the same address is no page load, which would end it.
+            dictation::end(&app, &label);
             previews
                 .windows
                 .lock()
