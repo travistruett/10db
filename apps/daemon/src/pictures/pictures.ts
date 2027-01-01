@@ -509,7 +509,7 @@ export interface Pictures {
    */
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
   /** Checks a project whose sign-in is failing again, as its code or its base branch changed. */
-  recheckSignIn(projectId: ProjectId): void;
+  recheckSignIn(projectId: ProjectId, fresh?: boolean): void;
   /**
    * Checks a dev login command that is not saved yet, as Check Sign-in checks the saved one. It is
    * neither the project's last sign-in nor announced, and keeps no sign-in unless it signed in.
@@ -1948,6 +1948,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (!record) return result;
     if (lacks && !result.ok) {
       unlandedResults.add(result);
+      // An earlier login's failure is not this one's either.
+      signIns.delete(project.id);
       log.info({ projectId: project.id }, 'the dev login waits for its change to land');
       return result;
     }
@@ -4177,8 +4179,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   return {
     checkSignIn: (projectId) => checkSignIn(projectId, false),
-    recheckSignIn: (projectId) => {
-      schedule.recheck(projectId);
+    recheckSignIn: (projectId, fresh) => {
+      schedule.recheck(projectId, fresh);
     },
     checkDevLogin,
     shootNow,

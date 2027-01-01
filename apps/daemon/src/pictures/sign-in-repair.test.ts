@@ -171,7 +171,7 @@ it('waits for a login proven in a copy to reach the folder, and fails it only fr
   });
   savedSignInCard(cards, h.project.id);
   signInReporter.succeeded(h.project.id, SignInWhere.Any);
-  pictures.recheckSignIn(h.project.id);
+  pictures.recheckSignIn(h.project.id, true);
 
   // The folder has no such script yet: neither its checks nor the run's end say the login failed.
   for (const minutes of [10, 20])

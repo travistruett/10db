@@ -5903,7 +5903,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           savedSignInCard({ state, inbox }, projectId);
           // A fix that kept the command's text changed no setting, so nothing else ends its failure or checks it.
           signInReporter.succeeded(projectId, SignInWhere.Any);
-          pictures.recheckSignIn(projectId);
+          // Fresh, as a check that began before the save would judge the login by what the folder lacks.
+          pictures.recheckSignIn(projectId, true);
         },
         cannot: (projectId, words) => {
           cannotSignInCard({ state, inbox }, projectId, words);
