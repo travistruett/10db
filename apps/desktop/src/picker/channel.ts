@@ -29,6 +29,9 @@ export function refusalOf(error: unknown): string {
   return typeof error === 'string' ? error : 'the pick could not reach 10db';
 }
 
+/** What the page may ask of its window's recording. `stop` has the words tidied up, `save` only their names. */
+export type DictationAsk = 'start' | 'stop' | 'save' | 'cancel';
+
 export const channel = {
   available: (): boolean => internals() !== null,
   target: async (): Promise<string | null> => pageOf(await internals()?.invoke('preview_target')),
@@ -40,7 +43,9 @@ export const channel = {
   showComposer: async (): Promise<void> => {
     await internals()?.invoke('show_composer');
   },
-  dictate: async (): Promise<void> => {
-    await internals()?.invoke('preview_dictation');
+  /** Answers a start: `system` when the shell started macOS Dictation instead of recording. */
+  dictate: async (ask: DictationAsk, take: number): Promise<'recording' | 'system' | null> => {
+    const answer = await internals()?.invoke('preview_dictation', { ask, take });
+    return answer === 'recording' || answer === 'system' ? answer : null;
   },
 };

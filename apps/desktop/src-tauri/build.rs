@@ -30,6 +30,7 @@ fn main() {
             "remove_pick",
             "show_composer",
             "preview_dictation",
+            "tidied_preview_words",
         ]),
     ))
     .expect("the Tauri build step failed");

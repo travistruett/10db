@@ -119,6 +119,21 @@ export const PreviewShowComposer = z.strictObject({ taskId: TaskId.nullable() })
 export type PreviewShowComposer = z.infer<typeof PreviewShowComposer>;
 
 /**
+ * What the shell emits once a recording made in a page's note has ended with words (`preview-heard`), for the
+ * main window to have them tidied up. They are the shell's own, never text from the page.
+ */
+export const PreviewHeard = z.strictObject({
+  projectId: ProjectId,
+  /** The page's number for the recording, which goes back with the answer. */
+  take: z.number().int().nonnegative(),
+  text: z.string().min(1),
+  /** True when the builder pressed Stop; else (the note was saved, or it ended by itself) only the project's
+   *  names are spelled. */
+  tidy: z.boolean(),
+});
+export type PreviewHeard = z.infer<typeof PreviewHeard>;
+
+/**
  * The daemon's answer to a preview's sign-in: never a credential. `copyId` names the pass copy the sign-in
  * is kept for, whose own state file and cookie store the Preview window then uses; null for the project's own.
  */

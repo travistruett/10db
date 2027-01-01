@@ -6,6 +6,7 @@
 import type { PickKind as Kind, PickRect } from '@10db/contracts';
 import { getElementAtPoint, isElementGrabbable } from 'react-grab/primitives';
 import { channel, refusalOf } from './channel';
+import { createNoteDictation } from './note-dictation';
 import { createOverlay, place, type Overlay } from './overlay';
 import {
   boxOf,
@@ -110,6 +111,12 @@ export function startPicker(config: PickerConfig): void {
   let noticeTimer = 0;
   /** Crops the shell is taking: the picker's layer stays hidden until the last one is done. */
   let shooting = 0;
+
+  /** Null in a browser tab, and in a window with no shell to record. */
+  const dictation =
+    tab === null && channel.available()
+      ? createNoteDictation(ui.noteText, ui.noteDictation, say)
+      : null;
 
   const ours = (node: EventTarget | null) => node === ui.host;
   const grabbable = (candidate: Element) => !ours(candidate) && isElementGrabbable(candidate);
@@ -273,12 +280,29 @@ export function startPicker(config: PickerConfig): void {
   function closeNote() {
     const pick = open;
     if (pick === null) return;
+    const lastWords = dictation?.save() ?? null;
     pick.note = ui.noteText.value.trim();
     pick.fresh = false;
     open = null;
     ui.note.style.display = 'none';
     render();
-    save(pick);
+    if (lastWords === null) save(pick);
+    else void waitedFor(sendOnceHeard(pick, lastWords));
+  }
+
+  /** A note saved while it was still being spoken: its pick goes once the last words are in. */
+  async function sendOnceHeard(pick: Pick, lastWords: Promise<string>) {
+    const heard = pick.note;
+    const note = (await lastWords).trim();
+    // Opened again and changed since: that is what goes as it closes, and this if it is cancelled.
+    const changed = open === pick && ui.noteText.value !== heard;
+    if (pick.note === heard) pick.note = note;
+    if (changed) {
+      pick.dirty = true;
+      return;
+    }
+    if (open === pick) ui.noteText.value = note;
+    await deliver(pick);
   }
 
   /** A saved or changed pick goes to the shell at once; in a browser tab it waits on the page for Send. */
@@ -319,7 +343,10 @@ export function startPicker(config: PickerConfig): void {
   }
 
   function send(pick: Pick): Promise<void> {
-    const run = deliver(pick);
+    return waitedFor(deliver(pick));
+  }
+
+  function waitedFor(run: Promise<void>): Promise<void> {
     inflight.add(run);
     void run.finally(() => inflight.delete(run));
     return run;
@@ -382,12 +409,16 @@ export function startPicker(config: PickerConfig): void {
   function remove(pick: Pick) {
     const index = picks.indexOf(pick);
     if (index >= 0) picks.splice(index, 1);
-    if (open === pick) {
-      open = null;
-      ui.note.style.display = 'none';
-    }
+    if (open === pick) hideNote();
     if (tab === null) void channel.remove(pick.id).catch(() => undefined);
     render();
+  }
+
+  /** Closes the note and keeps nothing of it. */
+  function hideNote() {
+    dictation?.drop();
+    open = null;
+    ui.note.style.display = 'none';
   }
 
   /** Cancel: a pick just made goes back out; a reopened one keeps its note as it was. */
@@ -398,8 +429,7 @@ export function startPicker(config: PickerConfig): void {
       remove(pick);
       return;
     }
-    open = null;
-    ui.note.style.display = 'none';
+    hideNote();
     // Its words go back to what was saved, but its outlines stay as ⇧-clicked, so its chip is sent to match.
     if (pick.dirty) save(pick);
     render();
@@ -641,7 +671,8 @@ export function startPicker(config: PickerConfig): void {
       if (event.key === 'Escape' && open !== null) {
         event.preventDefault();
         event.stopPropagation();
-        cancelNote();
+        // The first Esc is the recording's, and the note stays open.
+        if (dictation?.escape() !== true) cancelNote();
         return;
       }
       if (event.key === 'Escape' && picking) {
@@ -667,24 +698,16 @@ export function startPicker(config: PickerConfig): void {
     event.stopPropagation();
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      closeNote();
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      cancelNote();
+      if (dictation?.enter() !== true) closeNote();
     }
   });
-  if (!channel.available()) ui.noteDictate.style.display = 'none';
-  // The button must not take focus: dictation goes to the field that has it.
+  ui.noteText.addEventListener('input', () => dictation?.edited());
+  if (dictation === null) ui.noteDictate.style.display = 'none';
+  // The button must not take the focus from the note.
   ui.noteDictate.addEventListener('mousedown', (event) => {
     event.preventDefault();
   });
-  ui.noteDictate.addEventListener('click', () => {
-    ui.noteText.focus();
-    void channel.dictate().catch((error: unknown) => {
-      say(refusalOf(error));
-    });
-  });
+  ui.noteDictate.addEventListener('click', () => dictation?.press());
   ui.noteRemove.addEventListener('click', () => {
     if (open !== null) removeAndReopen(open, true);
   });
@@ -762,7 +785,8 @@ export function startPicker(config: PickerConfig): void {
     givenUp = false;
   });
 
-  // The shell's calls (Pick on Page spec §5): drop picks the draft sent, removed or refused, and flash one.
+  // The shell's calls (Pick on Page spec §5): drop picks the draft sent, removed or refused, flash one, and
+  // pass on what a recording heard.
   if (tab === null)
     Object.defineProperty(window, '__tendbPicker', {
       value: Object.freeze({
@@ -774,10 +798,7 @@ export function startPicker(config: PickerConfig): void {
             if (!dropped.has(pick.id)) continue;
             const index = picks.indexOf(pick);
             if (index >= 0) picks.splice(index, 1);
-            if (open === pick) {
-              open = null;
-              ui.note.style.display = 'none';
-            }
+            if (open === pick) hideNote();
           }
           if (typeof notice === 'string' && notice !== '') say(notice);
           render();
@@ -794,6 +815,8 @@ export function startPicker(config: PickerConfig): void {
           badge.getBoundingClientRect();
           badge.classList.add('flash');
         },
+        heard: (take: unknown, event: unknown) => dictation?.heard(take, event),
+        tidied: (take: unknown, words: unknown) => dictation?.tidied(take, words),
       }),
     });
   render();
