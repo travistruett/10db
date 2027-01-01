@@ -98,7 +98,10 @@
   and saved only on a signed-in picture; else it is checked by `checkDevLogin` (run from the project's folder,
   never recorded or announced, keeping no state unless it signed in), saved when `signed_in`, and a status card
   says it is not proven in a copy and why. A save goes through `patchProject`, whose change checks it again and
-  closes the card. Each failed try is kept on the setting-up card; a run of the task that ends with that card
+  closes the card. A login proven in a copy is proven at a commit only the task's branch has (`sign-in-proof.ts`):
+  the card turns into "saved and waits to land" (`savedSignInCard`), and while a checkout lacks that commit and its
+  landed one, a login failure there reads `unchecked` and is never recorded, counted or announced. A change that can
+  no longer land, or a merge with no landing row, ends the wait, so a login that fails for good still says so. Each failed try is kept on the setting-up card; a run of the task that ends with that card
   still open rewrites it with the last try's step, problem and masked output and offers Set Up Sign-In again. `cannot` rewords the card
   with what was found and what the builder must decide, masked as prose (`maskedProse`: addresses, query strings and
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held

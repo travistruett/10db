@@ -225,6 +225,7 @@ import {
   SignInWhere,
   type SignInReporter,
 } from './sign-in-record';
+import { lacksProvenSignIn } from './sign-in-proof';
 import { markRepairPending, markSentUp, signInRepairLedgerOf } from './sign-in-repair-ledger';
 import { SignInRepairVerdict, signInRepairLine, signInRepairVerdict } from './sign-in-repair-rule';
 import { cutToApp, forgetStorageState, readStorageState, type StorageState } from './storage-state';
@@ -366,7 +367,7 @@ export interface PicturesDeps {
   readonly daemonPort: Promise<number>;
   /** Starts fetching the pinned browser when it is not there yet; returns at once. */
   readonly prepareBrowser: () => void;
-  readonly git: Pick<Git, 'head'>;
+  readonly git: Pick<Git, 'head' | 'hasCommit' | 'isAncestor'>;
   /** The dev login's runner and environment; the camera is this service's own. */
   readonly signIn: Omit<SignInDeps, 'camera'>;
   /** Where a failed or successful sign-in is told: the project's card and the record its updates read. */
@@ -661,6 +662,10 @@ const HOLDING: readonly PassState[] = [PassState.Abandoning];
 /** The recorder of a run that is not the project's: a dev login not saved yet. */
 const noRecord: CommandRecorder = () => undefined;
 
+/** Said of a dev login that failed in a folder without the change it was proven with. */
+const SIGN_IN_NOT_LANDED =
+  'The dev login is saved, but your folder does not have the change that makes it work yet';
+
 /** Whether a sign-in exists where pictures are taken: the copy's own, or the project's dev login in the folder. */
 function canSignIn(
   project: Pick<ProjectDto, 'devLoginCommand' | 'repoFile'>,
@@ -803,6 +808,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /** Results that are another login's kept state, not a login this run made. */
   const reusedResults = new WeakSet<SignInResult>();
+  /** Failures in a checkout without the change the login was proven with, which say nothing of the login. */
+  const unlandedResults = new WeakSet<SignInResult>();
   /** The shared app's dev logins under way or waiting, by project: each waits for the one before. */
   const sharedSignIns = new Map<ProjectId, Promise<unknown>>();
 
@@ -1926,9 +1933,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       );
       return null;
     }
-    // A command not saved yet leaves no last result: a failed run of it would hide the saved one's.
+    const lacks = record && (await lacksProof(project.id, site?.copy?.folder ?? project.repoPath));
+    if (stopped()) return null;
+    // A command not saved yet leaves no last result: a failed run of it would hide the saved one's. Nor does a
+    // checkout without the change the saved one was proven with: its failure would hide that proof.
     const result = await signIn(
-      { ...deps.signIn, camera: deps.camera, ...(record ? {} : { ran: noRecord }) },
+      { ...deps.signIn, camera: deps.camera, ...(record && !lacks ? {} : { ran: noRecord }) },
       project,
       signal,
       site,
@@ -1936,6 +1946,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // A login stopped with its capture says nothing of the project's sign-in.
     if (stopped()) return null;
     if (!record) return result;
+    if (lacks && !result.ok) {
+      unlandedResults.add(result);
+      log.info({ projectId: project.id }, 'the dev login waits for its change to land');
+      return result;
+    }
     signIns.set(project.id, {
       problem: result.ok ? null : result.problem,
       at: deps.clock.now().toISOString(),
@@ -1963,6 +1978,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
         'could not sign the browser for pictures in',
       );
     return result;
+  }
+
+  /** Whether the checkout lacks the change its dev login was proven with; one git can't read is not said to. */
+  async function lacksProof(projectId: ProjectId, folder: string, rev?: string): Promise<boolean> {
+    try {
+      return await lacksProvenSignIn({ db, git: deps.git }, projectId, folder, rev);
+    } catch (error) {
+      log.warn({ projectId, err: errorText(error) }, "a dev login's proof not looked for");
+      return false;
+    }
   }
 
   function reportSignIn(report: SignInReport): void {
@@ -1997,7 +2022,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
         reportSignIn({ projectId: project.id, problem: null, exitCode: 0, output: '' });
     }
     // A browser that could not open the address may only mean the app is down: it says nothing of the command.
-    else if (result.step === SignInStep.Command || result.step === SignInStep.Origin)
+    else if (
+      !unlandedResults.has(result) &&
+      (result.step === SignInStep.Command || result.step === SignInStep.Origin)
+    )
       reportSignIn({
         projectId: project.id,
         problem: result.problem,
@@ -3105,6 +3133,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const kept = signInRecordOf(db, projectId);
     if (kept !== null && !isCopyRecord(kept)) return;
     const project = getProject(db, projectId);
+    if (verdict.sha !== null && (await lacksProof(projectId, project.repoPath, verdict.sha)))
+      return;
     const stack = await probeStack(project);
     const counted = countFailedCheck(
       project,
@@ -3650,6 +3680,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (appUrl === null) return unchecked("The app address is 10db's own port");
     const { viewport, theme } = firstOfMatrix(project);
     const devUi = devUiFor(appUrl, port);
+    const lacks = candidate === null && (await lacksProof(projectId, project.repoPath));
     // The address the check runs against is the project's own, read again before each step.
     const sameAddress = (): boolean => shootableAddress(projectId, port) === appUrl;
     // The sign-in records nothing itself: the verifier notes its run with the step it failed at.
@@ -3673,7 +3704,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       now: () => deps.clock.now(),
       tail: loginOutputTail,
       prose: maskedProse,
-      ...(deps.signIn.ran === undefined ? {} : { ran: deps.signIn.ran }),
+      ...(deps.signIn.ran === undefined || lacks ? {} : { ran: deps.signIn.ran }),
     });
     let outcome: Awaited<ReturnType<typeof verifier.verify>>;
     try {
@@ -3722,6 +3753,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
           exitCode: verdict.exitCode,
         };
     }
+    // The login is not what failed: the folder does not have the change it was proven with.
+    if (lacks && verdict.failed !== null && failsSignIn(verdict.failed))
+      check = {
+        ...unchecked(SIGN_IN_NOT_LANDED),
+        exitCode: verdict.exitCode,
+        output: verdict.tail,
+      };
     // Settings shows the page that proved the sign-in; one sent away from it proved nothing.
     if (check.state === SignInCheckState.SignedIn && check.picture !== null) {
       writeProofShot(deps.dataDir, projectId, Buffer.from(check.picture, 'base64'));

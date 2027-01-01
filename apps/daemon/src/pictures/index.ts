@@ -20,6 +20,7 @@ export {
 export { createSignInReporter } from './sign-in-record';
 export { createSignInRepairStarter, type SignInRepairStarter } from './sign-in-repair-start';
 export { markNotNow } from './sign-in-repair-ledger';
+export { keepSignInProof, type SignInProof } from './sign-in-proof';
 export { isAppNotReady } from './page-ready';
 export { shownText } from './story-player';
 export {
@@ -78,5 +79,5 @@ export {
   type CommandRecorder,
 } from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
-export { signInBasis, signInRecordOf } from './sign-in-record';
+export { signInBasis, signInRecordOf, SignInWhere } from './sign-in-record';
 export { forgetCopyStorageState, writeStorageState } from './storage-state';

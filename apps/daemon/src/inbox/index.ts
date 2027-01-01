@@ -75,6 +75,7 @@ export {
   pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,
+  savedSignInCard,
   settleEndedSignInSetup,
   signInNotNowFor,
   startSignInRepair,
