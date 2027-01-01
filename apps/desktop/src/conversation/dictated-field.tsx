@@ -189,8 +189,8 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
   }, [value]);
 
   // A press anywhere else, or Tab out of the field, finishes the recording. What is clicked meanwhile waits
-  // for the last words, which come a moment later, so a Save clicked then has them all. A second click on
-  // the same thing is the builder wondering why nothing happened, and counts once.
+  // for the last words, which come a moment later, so a Save clicked then has them all. Another click on
+  // the same thing right after is the builder wondering why nothing happened, and counts once.
   const waitingClicks = useRef<MouseEvent[]>([]);
   const listening = heard !== null;
   const { done } = dictation;
@@ -207,8 +207,8 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
       if (!outside(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      const pressed = controlOf(event.target);
-      if (!waitingClicks.current.some(({ target }) => controlOf(target) === pressed))
+      const last = waitingClicks.current.at(-1);
+      if (last === undefined || controlOf(last.target) !== controlOf(event.target))
         waitingClicks.current.push(event);
       done();
     };
