@@ -7,7 +7,7 @@ export interface DictationButtonProps {
   /** The input the spoken text lands in; it is focused before dictation starts. */
   readonly inputRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
   readonly disabled?: boolean;
-  /** `lg` stands in a composer's bar, `sm` in a field's corner. */
+  /** `lg` stands in a composer's bar, `sm` in a field's corner, where Tab goes on to the next field. */
   readonly size?: 'sm' | 'lg';
   readonly onStart: () => void;
 }
@@ -23,7 +23,7 @@ export function DictationButton({
   return (
     <ActionIcon
       variant="subtle"
-      {...(size === 'sm' ? { color: 'gray' } : {})}
+      {...(size === 'sm' ? { color: 'gray', tabIndex: -1 } : {})}
       size={size}
       aria-label="Dictate"
       disabled={disabled}

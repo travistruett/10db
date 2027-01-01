@@ -1,6 +1,6 @@
 import type { TaskId, UpdateTask, WatchpointUpdate as WatchpointUpdateDto } from '@10db/contracts';
 import { Accordion, Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { DictatedTextarea } from '../../conversation/dictated-field';
+import { DictatedTextarea, DictationProject } from '../../conversation/dictated-field';
 import { IconAlertTriangle, IconEye } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -299,7 +299,9 @@ export function WatchpointUpdate({ update }: { readonly update: WatchpointUpdate
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
-              <TaskChange task={task} watchpoint={watchpoint} />
+              <DictationProject value={projectId}>
+                <TaskChange task={task} watchpoint={watchpoint} />
+              </DictationProject>
             </Accordion.Panel>
           </Accordion.Item>
         ))}

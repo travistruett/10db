@@ -7,7 +7,8 @@ export interface EditableField {
   /** What the edit sends: a field of the row, or `tasks.<key>.<field>` for a goal's task. */
   readonly name: string;
   readonly label: string;
-  readonly control: 'text' | 'long' | 'select';
+  /** `name` is a line that is no sentence, which speech gets wrong. */
+  readonly control: 'text' | 'long' | 'select' | 'name';
   /** A select's choices: what the edit sends, and the words the builder reads. */
   readonly options?: readonly { readonly value: string; readonly label: string }[];
   readonly value: string;
@@ -85,7 +86,10 @@ export function editableFields(row: ShapeProposalDto): EditableField[] {
         long('rationale', 'Why', row.body.rationale),
       ];
     case 'question':
-      return [long('text', 'Question', row.body.text), text('for', 'Asked of', row.body.for)];
+      return [
+        long('text', 'Question', row.body.text),
+        { ...text('for', 'Asked of', row.body.for), control: 'name' },
+      ];
     case 'landing':
       return [text('title', 'Title', row.body.title)];
     case 'change_task':

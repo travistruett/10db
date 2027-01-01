@@ -41,4 +41,5 @@
 - A field anywhere in the app that takes a sentence is `DictatedTextarea` or `DictatedTextInput` (`dictated-field.tsx`),
   Mantine's own with dictation in its corner. Paths, commands, patterns, JSON, pasted text, names, links and searches
   keep Mantine's: speech gets those wrong. The project whose words and account it uses is its `projectId`, else the
-  nearest `DictationProject` (an Inbox card's, a session's), else the selected one.
+  nearest `DictationProject`: the app's layout gives the selected one, and a drawer, card or page that can show another
+  project's record gives that project's.

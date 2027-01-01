@@ -24,7 +24,6 @@ import {
 } from 'react';
 import { useDictationTidy } from '../daemon/dictation-queries';
 import { isTauri } from '../desktop/tauri';
-import { useSelectedProject } from '../shell/selected-project';
 import { useDictation, type DictationView, type LandWords, type Place } from './dictation';
 import { DictationNoticeLine, PREPARING } from './dictation-bar';
 import { DictationButton } from './dictation-button';
@@ -40,11 +39,19 @@ import { useTidy, type Swap } from './tidy';
 
 type FieldElement = HTMLTextAreaElement | HTMLInputElement;
 
-/** Whose words and account dictation uses in the fields inside; without one, the selected project's. */
+/** Whose words and account dictation uses in the fields inside: the selected project's, which the app's layout gives,
+ * unless what is around them shows another's. */
 export const DictationProject = createContext<ProjectId | null>(null);
 
 /** How wide the corner the button stands in is. */
 const CORNER = 34;
+
+/** What a click on `target` presses: the control around it, or the thing itself. */
+function controlOf(target: EventTarget | null): EventTarget | null {
+  return target instanceof Element
+    ? (target.closest('button, a, label, input, [role]') ?? target)
+    : target;
+}
 
 /** Writes a field's text as typing does, so its `onChange` hears it. */
 function typeInto(field: FieldElement, text: string): void {
@@ -85,8 +92,7 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
   const wasFocused = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
   const around = use(DictationProject);
-  const { project } = useSelectedProject();
-  const tidy = useDictationTidy(projectId ?? around ?? project?.id);
+  const tidy = useDictationTidy(projectId ?? around);
   const dictation = useDictation();
   const tidying = useTidy(value);
   const { view, notice } = dictation;
@@ -152,11 +158,18 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
   const showHeard = useEffectEvent((said: string, at: Place): void => {
     const input = field.current;
     if (input === null) return;
-    const next = withWords(at.text, fitting(input, at, said), at.selection);
+    const fits = fitting(input, at, said);
+    if (fits === '') return;
+    const next = withWords(at.text, fits, at.selection);
     write(next.value, next.caret);
   });
   useEffect(() => {
-    if (place !== null && words.trim() !== '') showHeard(words, place);
+    if (place === null || words.trim() === '') return;
+    // Typed in once React is done here: inside an effect it puts the old text back first, then the new
+    // one with the cursor at its end.
+    queueMicrotask(() => {
+      showHeard(words, place);
+    });
   }, [words, place]);
 
   // The form put something else in the field (it was sent, or reset): the recording was for what it held.
@@ -166,7 +179,8 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
       known.current = now;
       return;
     }
-    if (heard === null || known.current === null || now === known.current) return;
+    // One that only trimmed what it saved has put nothing else in.
+    if (heard === null || known.current === null || now.trim() === known.current.trim()) return;
     dictation.cancel();
     dictation.forget();
   });
@@ -174,9 +188,10 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
     formChanged(value);
   }, [value]);
 
-  // A press anywhere else finishes the recording, and its click waits for the last words, which come a
-  // moment later: a Save has them all.
-  const waitingClick = useRef<MouseEvent | null>(null);
+  // A press anywhere else, or Tab out of the field, finishes the recording. What is clicked meanwhile waits
+  // for the last words, which come a moment later, so a Save clicked then has them all. A second click on
+  // the same thing is the builder wondering why nothing happened, and counts once.
+  const waitingClicks = useRef<MouseEvent[]>([]);
   const listening = heard !== null;
   const { done } = dictation;
   useEffect(() => {
@@ -192,23 +207,30 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
       if (!outside(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      waitingClick.current = event;
+      const pressed = controlOf(event.target);
+      if (!waitingClicks.current.some(({ target }) => controlOf(target) === pressed))
+        waitingClicks.current.push(event);
       done();
+    };
+    const onLeave = ({ target, relatedTarget }: FocusEvent): void => {
+      // With nothing to go to, it is the window that was left.
+      if (target === field.current && outside(relatedTarget)) done();
     };
     const stop = new AbortController();
     const first = { capture: true, signal: stop.signal };
     document.addEventListener('pointerdown', onPress, first);
     document.addEventListener('click', onClick, first);
+    document.addEventListener('focusout', onLeave, first);
     return () => {
       stop.abort();
-      const click = waitingClick.current;
-      waitingClick.current = null;
-      const target = click?.target;
-      if (click === null || !(target instanceof Element)) return;
-      // The words land just after the recording ends. The click is the same one, ⌘ and all.
-      window.setTimeout(() => {
-        target.dispatchEvent(new MouseEvent('click', click));
-      });
+      const clicks = waitingClicks.current;
+      waitingClicks.current = [];
+      // The words land just after the recording ends. Each click is the same one, ⌘ and all, and has its
+      // own turn, so what one changes is drawn before the next.
+      for (const click of clicks)
+        window.setTimeout(() => {
+          click.target?.dispatchEvent(new MouseEvent('click', click));
+        });
     };
   }, [listening, done]);
 
@@ -229,7 +251,7 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
     });
   };
   const cancel = (): void => {
-    waitingClick.current = null;
+    waitingClicks.current = [];
     dictation.cancel();
     if (heard !== null) write(heard.place.text, heard.place.selection?.[1] ?? 0);
   };
@@ -265,6 +287,7 @@ function useFieldDictation({ value, projectId, disabled }: FieldDictationOptions
         align="center"
         w={CORNER}
         h={32}
+        className={classes['corner']}
         onMouseDownCapture={() => {
           wasFocused.current = document.activeElement === field.current;
         }}
@@ -328,6 +351,7 @@ function RecordingButton({ phase, onLevel, onPress }: RecordingButtonProps) {
       ref={button}
       variant="default"
       size="sm"
+      tabIndex={-1}
       className={phase === 'recording' ? classes['stop'] : undefined}
       aria-label={phase === 'preparing' ? 'Cancel Dictation' : 'Stop Recording'}
       loading={phase !== 'recording'}
@@ -413,7 +437,8 @@ function RecordingTextarea({
       }}
       rightSection={dictated.control}
       rightSectionWidth={CORNER}
-      rightSectionPointerEvents="all"
+      // The corner's column is the field's own to click and scroll; only the button takes a press.
+      rightSectionPointerEvents="none"
       rightSectionProps={{ style: { alignItems: 'flex-end' } }}
       inputContainer={(input) => (
         <>

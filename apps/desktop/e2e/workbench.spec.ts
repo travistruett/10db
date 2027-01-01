@@ -1381,8 +1381,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .click();
   await expect(page.getByRole('button', { name: 'Scan for Pages', exact: true })).toBeVisible();
 
-  // A form's box is dictated into like the composer: the words are typed in as they are heard, and what
-  // is heard last stands once Stop is pressed.
+  // A form's box is dictated into like the composer: the words are typed in as they are heard. A press
+  // elsewhere finishes the recording, and its click waits until what is heard last stands.
   const hears = (event: unknown) =>
     page.evaluate((message) => {
       (window as unknown as { emitDictation: (m: unknown) => void }).emitDictation(message);
@@ -1398,10 +1398,12 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await hears({ type: 'listening' });
   await hears({ type: 'words', text: 'needs an empty' });
   await expect(description).toHaveValue('The list needs an empty');
-  await newTask.getByRole('button', { name: 'Stop Recording' }).click();
+  await newTask.getByRole('button', { name: 'More Options' }).click();
   await expect
     .poll(async () => (await shellCalls()).some((call) => call.cmd === 'dictation_stop'))
     .toBe(true);
+  await expect(newTask.getByRole('button', { name: 'More Options' })).toBeVisible();
   await hears({ type: 'done', text: 'needs an empty state.' });
   await expect(description).toHaveValue('The list needs an empty state.');
+  await expect(newTask.getByRole('button', { name: 'Fewer Options' })).toBeVisible();
 });

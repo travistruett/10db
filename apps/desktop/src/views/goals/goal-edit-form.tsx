@@ -1,6 +1,6 @@
 import { CriterionState, Title, type GoalCriterionId, type GoalDto } from '@10db/contracts';
-import { ActionIcon, Button, Group, Stack, Text, TextInput } from '@mantine/core';
-import { DictatedTextarea } from '../../conversation/dictated-field';
+import { ActionIcon, Button, Group, Stack, Text } from '@mantine/core';
+import { DictatedTextarea, DictatedTextInput } from '../../conversation/dictated-field';
 import { IconCircleCheck, IconPlus, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useEditGoal } from '../../daemon/goal-queries';
@@ -77,7 +77,7 @@ export function GoalEditForm({
         if (canSave) save();
       }}
     >
-      <TextInput
+      <DictatedTextInput
         label="Title"
         value={title}
         error={

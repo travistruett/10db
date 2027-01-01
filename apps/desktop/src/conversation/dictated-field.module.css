@@ -1,3 +1,7 @@
+.corner > * {
+  pointer-events: all;
+}
+
 /* The recording's Stop: a ring around it grows with the voice. */
 .stop {
   box-shadow: 0 0 0 calc(var(--level, 0) * 4px)

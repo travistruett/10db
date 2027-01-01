@@ -8,6 +8,7 @@ import { ActionIcon, Button, Menu, Modal, Stack, Text, Tooltip } from '@mantine/
 import { IconArrowBackUp, IconArrowsMaximize, IconFileExport } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { DictationProject } from '../../../conversation/dictated-field';
 import { useNamedReach, useTasks } from '../../../daemon/queries';
 import { useShapeView } from '../../../daemon/shape-queries';
 import { MenuHint } from './menu-hint';
@@ -48,7 +49,7 @@ export function PlanPanel({
   const [exporting, setExporting] = useState(false);
   const [undoing, setUndoing] = useState(false);
   return (
-    <>
+    <DictationProject value={view?.shape.projectId ?? null}>
       <ProposedPane
         view={view}
         loading={shapeId !== null && query.isLoading}
@@ -110,7 +111,7 @@ export function PlanPanel({
           />
         </>
       )}
-    </>
+    </DictationProject>
   );
 }
 
