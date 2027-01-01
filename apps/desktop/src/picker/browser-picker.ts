@@ -18,7 +18,7 @@ const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const SWALLOWED = ['mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'] as const;
 /** A press that moved further than this was a drag or a scroll. */
 const SLOP_PX = 10;
-/** How long after a pick its press may still become a click. */
+/** How long after a press its click may still come. */
 const CLICK_WITHIN_MS = 500;
 
 interface Badge {
@@ -154,14 +154,31 @@ export function startBrowserPicker(shellOrigin: string): void {
   );
   /** Where the press that is down began. */
   let pressed: { id: number; x: number; y: number } | null = null;
-  let pickedAt = Number.NEGATIVE_INFINITY;
+  /** When a press last ended here, as a pick or as a drag: the click that follows belongs to it. */
+  let pressedAt = Number.NEGATIVE_INFINITY;
+  const settled = (event: Event) => event.timeStamp - pressedAt < CLICK_WITHIN_MS;
+  const take = (event: MouseEvent) => {
+    pressedAt = event.timeStamp;
+    if (waiting) return;
+    const element = at(event.clientX, event.clientY);
+    if (element !== null) pick(element);
+  };
   // Input is kept from the page's own handlers while Select is on, and for the click a pick's press turns into, which
   // may come once the shell has turned Select off.
-  const taking = (event: Event) => selecting || event.timeStamp - pickedAt < CLICK_WITHIN_MS;
+  const taking = (event: Event) => selecting || settled(event);
   const swallow = (event: Event) => {
     if (!taking(event)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    // Safari on an iPhone can send a frame the click of a tap and no press before it, so a click with no press is
+    // the pick. A click from the keyboard or a script has no place on the page (`detail` 0) and picks nothing.
+    if (
+      event instanceof MouseEvent &&
+      event.type === 'click' &&
+      event.detail > 0 &&
+      !settled(event)
+    )
+      take(event);
   };
   for (const name of SWALLOWED)
     window.addEventListener(name, swallow, { capture: true, passive: false });
@@ -171,8 +188,8 @@ export function startBrowserPicker(shellOrigin: string): void {
   };
   window.addEventListener('touchstart', hold, true);
   window.addEventListener('touchend', hold, true);
-  // The pick is the press itself, not its click: Safari on a phone sends a click only for what it takes to be
-  // clickable, so a tap on a heading, a card or a table row would pick nothing.
+  // Where there is a press, it is the pick, not its click: WebKit may send none for a tap on what it doesn't take to
+  // be clickable, such as a heading or a table row.
   window.addEventListener(
     'pointerdown',
     (event) => {
@@ -190,12 +207,9 @@ export function startBrowserPicker(shellOrigin: string): void {
       hold(event);
       const from = pressed;
       pressed = null;
-      if (!selecting || waiting || from?.id !== event.pointerId) return;
-      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > SLOP_PX) return;
-      const element = at(event.clientX, event.clientY);
-      if (element === null) return;
-      pickedAt = event.timeStamp;
-      pick(element);
+      if (!selecting || from?.id !== event.pointerId) return;
+      pressedAt = event.timeStamp;
+      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) <= SLOP_PX) take(event);
     },
     true,
   );

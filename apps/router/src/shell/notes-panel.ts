@@ -374,6 +374,11 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   closeOnSwipeDown(panel, element('panel-top', HTMLDivElement), close);
   // The app ends where the closed bar starts, and a notice makes the bar taller.
   const bar = element('panel-bar', HTMLDivElement);
+  // Safari scrolls the page up to show the note's box before it makes room for the keyboard, and leaves it there. The
+  // page itself never scrolls, so it goes back.
+  window.visualViewport?.addEventListener('resize', () => {
+    window.scrollTo(0, 0);
+  });
   new ResizeObserver(() => {
     document.documentElement.style.setProperty('--bar', `${String(bar.offsetHeight)}px`);
   }).observe(bar);
