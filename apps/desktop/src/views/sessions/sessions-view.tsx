@@ -8,6 +8,7 @@ import { useChat, useOpenChats, usePatchChat, useUnarchiveChat } from '../../dae
 import { useChatWork } from '../../daemon/chat-work-queries';
 import { useInbox } from '../../daemon/queries';
 import { Announcer } from '../../conversation/announcer';
+import { DictationProject } from '../../conversation/dictated-field';
 import { readCollapsed, SESSIONS_FOLDED_KEY, writeCollapsed } from '../../shell/collapsed-projects';
 import { EmptyState } from '../../shell/empty-state';
 import { useFrameSlots } from '../../shell/frame-slots';
@@ -604,40 +605,42 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               }}
             />
           ) : projects.isSuccess ? (
-            <ChatTab
-              key={selected.chat.id}
-              chat={selected.chat}
-              project={list.find((p) => p.id === selected.chat.projectId)}
-              onAnnounce={setAnnouncement}
-              switcherFor={switcherFor}
-              stateOf={(chat) => states.get(draftKey.chat(chat.id))}
-              actions={{
-                ...(canNest(selected.chat) && list.some((p) => p.id === selected.chat.projectId)
-                  ? {
-                      onNest: () => {
-                        nestIn(selected.chat);
-                      },
-                    }
-                  : {}),
-                onArchive: () => {
-                  askArchive(selected);
-                },
-                onClose: () => {
-                  closing.close(selected);
-                },
-                onMakeTask: () => {
-                  makeTask(selected);
-                },
-              }}
-              openingTerminal={terminalFor === selected.chat.id}
-              onTerminalAsked={() => {
-                setTerminalFor(null);
-              }}
-              renaming={renaming === selected.chat.id}
-              onRenamed={() => {
-                setRenaming(null);
-              }}
-            />
+            <DictationProject value={selected.chat.projectId}>
+              <ChatTab
+                key={selected.chat.id}
+                chat={selected.chat}
+                project={list.find((p) => p.id === selected.chat.projectId)}
+                onAnnounce={setAnnouncement}
+                switcherFor={switcherFor}
+                stateOf={(chat) => states.get(draftKey.chat(chat.id))}
+                actions={{
+                  ...(canNest(selected.chat) && list.some((p) => p.id === selected.chat.projectId)
+                    ? {
+                        onNest: () => {
+                          nestIn(selected.chat);
+                        },
+                      }
+                    : {}),
+                  onArchive: () => {
+                    askArchive(selected);
+                  },
+                  onClose: () => {
+                    closing.close(selected);
+                  },
+                  onMakeTask: () => {
+                    makeTask(selected);
+                  },
+                }}
+                openingTerminal={terminalFor === selected.chat.id}
+                onTerminalAsked={() => {
+                  setTerminalFor(null);
+                }}
+                renaming={renaming === selected.chat.id}
+                onRenamed={() => {
+                  setRenaming(null);
+                }}
+              />
+            </DictationProject>
           ) : null}
         </div>
       )}

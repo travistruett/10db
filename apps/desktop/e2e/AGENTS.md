@@ -89,7 +89,7 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   with `$task:<title>`.
 - `sessions-plan.spec.ts` archives every plan session it leaves open; its `archive()` waits for the screen to
   leave the session.
-- **A flow that needs the desktop app** (a Preview's picks) uses `tauri-window.ts`, which stands in for Tauri's IPC:
+- **A flow that needs the desktop app** (a Preview's picks, dictation) uses `tauri-window.ts`, which stands in for Tauri's IPC:
   it answers `daemon_connection` with the e2e daemon, records the commands the UI sends and emits the shell's
   events. `workbench.spec.ts`'s pick test uses it, and `inbox-phone.spec.ts`'s second window its `fakeTauriShell`.
 

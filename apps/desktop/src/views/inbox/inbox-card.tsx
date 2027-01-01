@@ -88,6 +88,7 @@ import {
 } from './stakeholder-extras';
 import { copyRecipients, StakeholderMode, stakeholderMode } from './route-line';
 import { SettingsLink } from '../settings/settings-link';
+import { DictationProject } from '../../conversation/dictated-field';
 
 export interface InboxCardProps {
   readonly item: InboxItemDto;
@@ -288,8 +289,17 @@ function cardLink(item: InboxItemDto): string | null {
   return typeof link === 'string' && link.startsWith(GITHUB_PAGE) ? link : null;
 }
 
+/** A card, whose text boxes take dictation with its own project's words and account. */
+export function InboxCard({ item, ...card }: InboxCardProps) {
+  return (
+    <DictationProject value={item.projectId}>
+      <CardOfKind {...card} item={item} />
+    </DictationProject>
+  );
+}
+
 // Destructured: reading `props.x` in render, with a ref among the props, trips react-hooks/refs.
-export function InboxCard({
+function CardOfKind({
   item: stored,
   count,
   selected,

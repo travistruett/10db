@@ -6,7 +6,7 @@ import {
   type ShapeAcceptDto,
   type ShapeId,
 } from '@10db/contracts';
-import { Button, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import {
   useRemoveDraftGoal,
@@ -17,6 +17,7 @@ import {
 import { FormModal } from '../../../shell/form-modal';
 import { useNow } from '../../../shell/relative';
 import { shortAgo } from '../../factory/short-ago';
+import { DictatedTextarea } from '../../../conversation/dictated-field';
 
 export interface RemoveDraftGoalTarget {
   readonly goalId: GoalId;
@@ -139,7 +140,7 @@ function WithdrawReasonModal({
         <Text size="sm">
           {opened ? `“${title}” leaves searches and what sessions are told.` : ''}
         </Text>
-        <Textarea
+        <DictatedTextarea
           label="Reason"
           required
           autosize

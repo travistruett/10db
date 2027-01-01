@@ -1,19 +1,32 @@
 import type { ProjectViewDto } from '@10db/contracts';
-import { Box, Input, Stack, Textarea, TextInput } from '@mantine/core';
+import { Box, Input, Stack, TextInput } from '@mantine/core';
 import { ProjectsField } from '../../shell/project-picker';
 import { SectionLabel } from '../../shell/section-label';
+import type { ReactNode } from 'react';
 import { checkedOf, projectsOf } from './check-against';
+import { useRunAccount } from './run-account';
 import { RhythmFields } from './rhythm-fields';
 import { Field } from './topic-field';
 import { TopicOptions } from './topic-options';
 import type { TopicForm } from './use-topic-form';
 import { MeasuresField, SourcesField, TagsField } from './where-to-look-fields';
+import { DictatedTextarea, DictationProject } from '../../conversation/dictated-field';
 
 const OBJECTIVE_PLACEHOLDER =
   'Say what you want to be true, not what to search for. For example: “My agent setup stays at current good practice, and I hear about a change only when it would make lanes cheaper or faster.”';
 
 interface SectionProps {
   readonly form: TopicForm;
+}
+
+/** Dictation in a topic is on the project its runs are, which the rail's may not be. */
+function OnTopicsProject({ form, children }: SectionProps & { readonly children: ReactNode }) {
+  const { projects, accountId } = form.values;
+  return (
+    <DictationProject value={useRunAccount(projects, accountId).projectId}>
+      {children}
+    </DictationProject>
+  );
 }
 
 /** The topic's name, what it is for and the projects it reads. */
@@ -42,24 +55,26 @@ export function WhatFields({
           }}
         />
       </Field>
-      <Field form={form} name="objective">
-        <Textarea
-          label="What do you want to stay on top of?"
-          size="sm"
-          autosize
-          minRows={3}
-          maxRows={12}
-          maxLength={2000}
-          placeholder={OBJECTIVE_PLACEHOLDER}
-          value={values.objective}
-          onChange={(event) => {
-            form.update('objective', event.currentTarget.value);
-          }}
-          onBlur={() => {
-            form.leave('objective');
-          }}
-        />
-      </Field>
+      <OnTopicsProject form={form}>
+        <Field form={form} name="objective">
+          <DictatedTextarea
+            label="What do you want to stay on top of?"
+            size="sm"
+            autosize
+            minRows={3}
+            maxRows={12}
+            maxLength={2000}
+            placeholder={OBJECTIVE_PLACEHOLDER}
+            value={values.objective}
+            onChange={(event) => {
+              form.update('objective', event.currentTarget.value);
+            }}
+            onBlur={() => {
+              form.leave('objective');
+            }}
+          />
+        </Field>
+      </OnTopicsProject>
       <Field form={form} name="projects">
         <Input.Wrapper
           label="Projects"
@@ -144,17 +159,19 @@ export function WhereFields({ form }: SectionProps) {
 /** What makes a finding worth acting on. */
 export function JudgeFields({ form }: SectionProps) {
   return (
-    <Field form={form} name="measures">
-      <MeasuresField
-        measures={form.values.measures}
-        onChange={(next, commit) => {
-          form.update('measures', next, commit);
-        }}
-        onLeave={() => {
-          form.leave('measures');
-        }}
-      />
-    </Field>
+    <OnTopicsProject form={form}>
+      <Field form={form} name="measures">
+        <MeasuresField
+          measures={form.values.measures}
+          onChange={(next, commit) => {
+            form.update('measures', next, commit);
+          }}
+          onLeave={() => {
+            form.leave('measures');
+          }}
+        />
+      </Field>
+    </OnTopicsProject>
   );
 }
 

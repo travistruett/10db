@@ -1,5 +1,6 @@
 import type { AccountId, AreaDef, BatchDto, TaskDto, WorkstreamState } from '@10db/contracts';
-import { Badge, Group, MultiSelect, Stack, Text, Textarea } from '@mantine/core';
+import { Badge, Group, MultiSelect, Stack, Text } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { useEffect, useRef } from 'react';
 import { usePatchTask } from '../../daemon/queries';
 import { ModelSettingSelect } from '../settings/model-setting-select';
@@ -93,7 +94,7 @@ export function TaskEditForm({
           </Group>
         </Stack>
       ) : null}
-      <Textarea
+      <DictatedTextarea
         label="Description"
         autosize
         minRows={2}
@@ -103,7 +104,7 @@ export function TaskEditForm({
           onChange({ description: e.currentTarget.value });
         }}
       />
-      <Textarea
+      <DictatedTextarea
         label="Acceptance Criteria"
         description="One per line. A reviewer checks each."
         ref={criteria}

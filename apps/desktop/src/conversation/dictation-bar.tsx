@@ -18,7 +18,8 @@ export interface DictationBarProps {
   readonly onStop: () => void;
 }
 
-const PREPARING = {
+/** What a recording waits for before it listens. */
+export const PREPARING = {
   permission: 'Waiting for permission to use the microphone…',
   download: 'Downloading the speech model…',
 } as const;

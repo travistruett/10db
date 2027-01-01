@@ -1,8 +1,9 @@
 import type { ShapeProposalDto } from '@10db/contracts';
-import { Button, Group, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Group, NativeSelect, Stack, Text, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { changedFields, editableFields, filledValues } from './row-editing';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../../conversation/escape';
+import { DictatedTextarea, DictatedTextInput } from '../../../conversation/dictated-field';
 
 export interface RowEditorProps {
   readonly row: ShapeProposalDto;
@@ -94,7 +95,7 @@ export function RowEditor({ row, onSave, onSaved, onCancel }: RowEditorProps) {
             );
           if (field.control === 'long')
             return (
-              <Textarea
+              <DictatedTextarea
                 key={field.name}
                 {...common}
                 autosize
@@ -105,8 +106,9 @@ export function RowEditor({ row, onSave, onSaved, onCancel }: RowEditorProps) {
                 }}
               />
             );
+          const Line = field.control === 'name' ? TextInput : DictatedTextInput;
           return (
-            <TextInput
+            <Line
               key={field.name}
               {...common}
               onChange={(event) => {

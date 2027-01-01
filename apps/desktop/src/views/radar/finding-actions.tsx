@@ -10,6 +10,7 @@ import {
 import { Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
+import { DictationProject } from '../../conversation/dictated-field';
 import {
   useFindingDecision,
   useFindingNotDoing,
@@ -183,71 +184,73 @@ export function FindingActions({
           </Menu>
         )}
       </Group>
-      {dialog === 'not-doing' ? (
-        <NotDoingDialog
-          title={finding.title}
-          scopeLine={`Saved as a decision for ${where}.`}
-          pending={notDoing.isPending}
-          error={notDoing.error?.message ?? null}
-          onSubmit={(body) => {
-            notDoing.mutate(body, { onSuccess: close });
-          }}
-          onClose={close}
-        />
-      ) : null}
-      {dialog === 'principle' && principleProject !== undefined ? (
-        <PrincipleDialog
-          project={principleProject}
-          title="Keep as Principle"
-          submitLabel="Save Principle"
-          initial={{
-            target: run.target,
-            tags: NO_TAGS,
-            statement: finding.proposedPrinciple ?? finding.title,
-            kind: PrincipleKind.Belief,
-            topicKey: topicKeyFrom(finding.proposedPrinciple ?? finding.title),
-          }}
-          fixedTarget={`Saved as a principle for ${where}.`}
-          kinds={[PrincipleKind.Belief, PrincipleKind.Heuristic]}
-          pending={principle.isPending}
-          error={principle.error?.message ?? null}
-          preview={({ target, ...text }) =>
-            // The write derives the key from the statement as edited, so the dry run does too.
-            previews.create(principleProject.id, {
-              ...placeOf(target),
-              ...text,
-              topicKey: topicKeyFrom(text.statement),
-            })
-          }
-          onSubmit={({ kind, statement }) => {
-            if (isStatedKind(kind)) principle.mutate({ kind, statement }, { onSuccess: close });
-          }}
-          onClose={close}
-        />
-      ) : null}
-      {dialog === 'decision' &&
-      finding.proposedDecision !== null &&
-      principleProject !== undefined ? (
-        <DecisionDialog
-          project={principleProject}
-          title="Record a Decision"
-          submitLabel="Record Decision"
-          initial={{
-            target: run.target,
-            tags: NO_TAGS,
-            question: finding.proposedDecision.question,
-            choice: finding.proposedDecision.choice,
-            rationale: `From a Radar finding: ${finding.title}`,
-          }}
-          fixedTarget={`Saved as a decision for ${where}.`}
-          pending={decision.isPending}
-          error={decision.error?.message ?? null}
-          onSubmit={({ question, choice, rationale }) => {
-            decision.mutate({ question, choice, rationale }, { onSuccess: close });
-          }}
-          onClose={close}
-        />
-      ) : null}
+      <DictationProject value={principleProject?.id ?? null}>
+        {dialog === 'not-doing' ? (
+          <NotDoingDialog
+            title={finding.title}
+            scopeLine={`Saved as a decision for ${where}.`}
+            pending={notDoing.isPending}
+            error={notDoing.error?.message ?? null}
+            onSubmit={(body) => {
+              notDoing.mutate(body, { onSuccess: close });
+            }}
+            onClose={close}
+          />
+        ) : null}
+        {dialog === 'principle' && principleProject !== undefined ? (
+          <PrincipleDialog
+            project={principleProject}
+            title="Keep as Principle"
+            submitLabel="Save Principle"
+            initial={{
+              target: run.target,
+              tags: NO_TAGS,
+              statement: finding.proposedPrinciple ?? finding.title,
+              kind: PrincipleKind.Belief,
+              topicKey: topicKeyFrom(finding.proposedPrinciple ?? finding.title),
+            }}
+            fixedTarget={`Saved as a principle for ${where}.`}
+            kinds={[PrincipleKind.Belief, PrincipleKind.Heuristic]}
+            pending={principle.isPending}
+            error={principle.error?.message ?? null}
+            preview={({ target, ...text }) =>
+              // The write derives the key from the statement as edited, so the dry run does too.
+              previews.create(principleProject.id, {
+                ...placeOf(target),
+                ...text,
+                topicKey: topicKeyFrom(text.statement),
+              })
+            }
+            onSubmit={({ kind, statement }) => {
+              if (isStatedKind(kind)) principle.mutate({ kind, statement }, { onSuccess: close });
+            }}
+            onClose={close}
+          />
+        ) : null}
+        {dialog === 'decision' &&
+        finding.proposedDecision !== null &&
+        principleProject !== undefined ? (
+          <DecisionDialog
+            project={principleProject}
+            title="Record a Decision"
+            submitLabel="Record Decision"
+            initial={{
+              target: run.target,
+              tags: NO_TAGS,
+              question: finding.proposedDecision.question,
+              choice: finding.proposedDecision.choice,
+              rationale: `From a Radar finding: ${finding.title}`,
+            }}
+            fixedTarget={`Saved as a decision for ${where}.`}
+            pending={decision.isPending}
+            error={decision.error?.message ?? null}
+            onSubmit={({ question, choice, rationale }) => {
+              decision.mutate({ question, choice, rationale }, { onSuccess: close });
+            }}
+            onClose={close}
+          />
+        ) : null}
+      </DictationProject>
     </Stack>
   );
 }

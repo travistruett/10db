@@ -2,6 +2,7 @@ import { Box } from '@mantine/core';
 import { Outlet } from '@tanstack/react-router';
 import { useNewSessionKey } from './use-new-session-key';
 import { usePreviewBeat } from './use-preview-beat';
+import { DictationProject } from '../conversation/dictated-field';
 import { useDaemonStatus } from '../daemon/provider';
 import { useDesktopSync } from '../desktop/sync';
 import { useRenderMode } from '../screens/render-context';
@@ -11,6 +12,7 @@ import { useReloadAfterRestore } from '../views/data-transfer/reload-after-resto
 import { usePreviewPicks } from '../views/workbench/use-preview-picks';
 import { AppFrame } from './app-frame';
 import { FirstRunGate } from './first-run-gate';
+import { useSelectedProject } from './selected-project';
 import { UpdateButton } from './update-button';
 
 /** The shell, or in a frame the window draws a screen in (Shape spec §5.5), the screen alone. */
@@ -25,6 +27,7 @@ function FullLayout() {
   usePreviewBeat();
   useReloadAfterRestore();
   const status = useDaemonStatus();
+  const { project } = useSelectedProject();
   return (
     <FirstRunGate
       beside={
@@ -37,7 +40,9 @@ function FullLayout() {
       {/* Nothing goes above a view: what needs the builder is a card in the Inbox. */}
       <AppFrame>
         {status.kind === 'connected' && <ScreenRenderHost />}
-        <Outlet />
+        <DictationProject value={project?.id ?? null}>
+          <Outlet />
+        </DictationProject>
       </AppFrame>
     </FirstRunGate>
   );

@@ -1,5 +1,5 @@
 import { SecondOpinionState, type SecondOpinionBody, ShapeFindingSeverity } from '@10db/contracts';
-import { Badge, Button, Group, Loader, Modal, ScrollArea, Text, Textarea } from '@mantine/core';
+import { Badge, Button, Group, Loader, Modal, ScrollArea, Text } from '@mantine/core';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Markdown } from '../../../conversation';
@@ -11,6 +11,7 @@ import {
 import { formatTokens, formatUsd } from '../../settings/accounts/usage-text';
 import classes from './second-opinion-card.module.css';
 import { LENS_LABEL, leftOutLine, opinionTitle } from './second-opinion-words';
+import { DictatedTextarea } from '../../../conversation/dictated-field';
 
 const SEVERITY_COLOR: Readonly<Record<ShapeFindingSeverity, string>> = {
   [ShapeFindingSeverity.High]: 'red',
@@ -86,7 +87,7 @@ function AskAgain({ opinion }: { readonly opinion: SecondOpinionBody }) {
     );
   return (
     <Group gap="xs" align="flex-start" wrap="nowrap" style={{ flex: 1 }}>
-      <Textarea
+      <DictatedTextarea
         size="xs"
         autosize
         minRows={1}

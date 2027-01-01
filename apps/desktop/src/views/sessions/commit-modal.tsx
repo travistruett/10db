@@ -1,5 +1,6 @@
-import { Alert, Button, Checkbox, Modal, ScrollArea, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Modal, ScrollArea, Stack } from '@mantine/core';
 import { useState } from 'react';
+import { DictatedTextInput } from '../../conversation/dictated-field';
 import { ModalActions } from '../../shell/modal-actions';
 
 export interface CommitModalProps {
@@ -52,7 +53,7 @@ export function CommitModal({
         }}
       >
         <Stack gap="sm">
-          <TextInput
+          <DictatedTextInput
             label="Message"
             data-autofocus
             value={message}

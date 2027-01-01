@@ -21,6 +21,8 @@ export function fakeTauriWindow(connection: {
   const listeners: { event: string; id: number }[] = [];
   const calls: TauriCall[] = [];
   let next = 1;
+  /** The channel the last recording's events go to, and how many it has had, which each message says. */
+  const recording = { channel: 0, sent: 0 };
   Object.assign(window, {
     __TAURI_INTERNALS__: {
       metadata: {
@@ -58,6 +60,11 @@ export function fakeTauriWindow(connection: {
           listeners.push({ event: String(args['event']), id: Number(args['handler']) });
           return Promise.resolve(args['handler']);
         }
+        if (cmd === 'dictation_start') {
+          const channel = args['onEvent'] as { readonly id: number };
+          Object.assign(recording, { channel: channel.id, sent: 0 });
+          return Promise.resolve('recording');
+        }
         if (cmd === 'plugin:notification|is_permission_granted') return Promise.resolve(false);
         if (cmd === 'plugin:notification|request_permission') return Promise.resolve('denied');
         return Promise.resolve(null);
@@ -69,6 +76,11 @@ export function fakeTauriWindow(connection: {
       for (const listener of listeners)
         if (listener.event === event)
           callbacks.get(listener.id)?.({ event, id: listener.id, payload });
+    },
+    /** What the dictation helper would say of the recording that was started last. */
+    emitDictation(message: unknown) {
+      callbacks.get(recording.channel)?.({ index: recording.sent, message });
+      recording.sent += 1;
     },
   });
 }
