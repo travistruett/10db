@@ -784,6 +784,26 @@ blockquote {
   }
 }
 
+/* The keyboard is up: the sheet takes what it leaves, for the note and its buttons. */
+@media (max-width: 760px) and (max-height: 480px) {
+  .panel {
+    max-height: 100dvh;
+  }
+
+  .mode-text,
+  .footnote {
+    display: none;
+  }
+
+  .panel-scroll {
+    gap: 12px;
+  }
+
+  .panel-foot {
+    padding-block: 8px;
+  }
+}
+
 /* A narrow phone: the switch and the notes' button still share one row. */
 @media (max-width: 380px) {
   .mode-choice svg,
