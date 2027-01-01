@@ -112,9 +112,11 @@ export function startBrowserPicker(shellOrigin: string): void {
   /**
    * The element under a point. A word or a picture that the page keeps clicks off is what the reviewer sees there,
    * such as a table's "Nothing here yet" laid over its empty rows, so it comes before what would take the click.
+   * What lies over a control, such as a field's arrow, is part of the control.
    */
   const at = (x: number, y: number): Element | null => {
     const hit = stack(x, y)[0] ?? null;
+    if (hit !== null && hit.closest(CONTROL) !== null) return hit;
     solid.disabled = false;
     const all = stack(x, y);
     solid.disabled = true;
@@ -212,7 +214,7 @@ export function startBrowserPicker(shellOrigin: string): void {
   }
 
   /** Where the press that is down began. Only a mouse draws: a finger's drag scrolls the page. */
-  let pressed: { id: number; x: number; y: number; draws: boolean } | null = null;
+  let pressed: { id: number; x: number; y: number; draws: boolean; gaveUp: boolean } | null = null;
   /** The box a drag has drawn so far, inside what the window shows. */
   let drawn: PickRect | null = null;
   const undraw = () => {
@@ -247,6 +249,11 @@ export function startBrowserPicker(shellOrigin: string): void {
     (event) => {
       if (!selecting) return;
       const { hover, tag, marquee } = ui();
+      // The release can be lost, to a menu or another app: no button is down, so the press is over.
+      if (event.pointerType === 'mouse' && event.buttons === 0 && pressed !== null) {
+        pressed = null;
+        undraw();
+      }
       if (pressed !== null) {
         if (!pressed.draws || (drawn === null && !moved(pressed, event))) return;
         drawn = boxTo(pressed, event);
@@ -319,6 +326,7 @@ export function startBrowserPicker(shellOrigin: string): void {
               x: event.clientX,
               y: event.clientY,
               draws: event.pointerType === 'mouse',
+              gaveUp: false,
             }
           : null;
     },
@@ -335,7 +343,7 @@ export function startBrowserPicker(shellOrigin: string): void {
       if (from?.id !== event.pointerId) return;
       // Select may have been turned off mid-press: what the release turns into is still not the app's.
       pressedAt = event.timeStamp;
-      if (!selecting) return;
+      if (!selecting || from.gaveUp) return;
       if (box === null) {
         if (!moved(from, event)) take(event);
       } else if (!waiting && box.width >= AREA_MIN_PX && box.height >= AREA_MIN_PX)
@@ -359,6 +367,7 @@ export function startBrowserPicker(shellOrigin: string): void {
       event.preventDefault();
       event.stopImmediatePropagation();
       pressed.draws = false;
+      pressed.gaveUp = true;
       undraw();
     },
     true,
