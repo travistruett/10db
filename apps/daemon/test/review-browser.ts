@@ -43,7 +43,7 @@ export async function reviewInBrowser(
     await page.getByRole('textbox').fill('Please rename the heading.');
     await page.getByRole('button', { name: 'Add Note' }).click();
     await page.getByRole('button', { name: 'Send Feedback' }).click();
-    await page.getByText('Sent.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Note Sent' }).waitFor();
   } finally {
     await browser.close();
   }

@@ -114,6 +114,7 @@
             </section>
             <section id="sent-section" hidden>
               <h2>Sent</h2>
+              <p id="replies-text" class="replies-text">Replies show up here.</p>
               <ol id="sent" class="notes notes-sent"></ol>
             </section>
             <p class="footnote">
@@ -123,6 +124,9 @@
           <footer class="panel-foot">
             <p id="send-text" class="send-text" role="status"></p>
             <button id="send" type="button" class="primary" disabled>
+              <svg class="tick" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
               <span id="send-label">Send Feedback</span>
               <span id="send-count" class="count" hidden></span>
             </button>
