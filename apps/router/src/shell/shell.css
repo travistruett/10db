@@ -288,7 +288,8 @@ button#select[aria-pressed='true'] {
   color: var(--accent-ink);
 }
 
-.mode-choice svg {
+.mode-choice svg,
+.tick {
   width: 17px;
   height: 17px;
   fill: none;
@@ -526,6 +527,41 @@ blockquote {
   gap: 8px;
   min-height: 40px;
   border-radius: 10px;
+}
+
+/* What the last Send took, until there is something else to send. */
+button#send.sent {
+  background: #dafbe1;
+  color: #116329;
+}
+
+.tick {
+  display: none;
+  stroke-width: 2.5;
+  stroke-dasharray: 22;
+}
+
+.sent .tick {
+  display: block;
+  animation: tick 320ms ease-out;
+}
+
+@keyframes tick {
+  from {
+    stroke-dashoffset: 22;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sent .tick {
+    animation: none;
+  }
+}
+
+.replies-text {
+  margin: -4px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .count {
