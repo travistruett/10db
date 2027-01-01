@@ -24,6 +24,7 @@ import {
   type Shot,
   type StoryFrame,
   type StoryPlay,
+  type CropInput,
 } from './camera';
 import { LIVE_TEXT_SCRIPT } from './live-text';
 import { requestAllowed, type CameraReach } from './origin-guard';
@@ -371,6 +372,48 @@ async function settle(
   }
   return answer(last ?? (await shoot()), reason);
 }
+
+type Area = NonNullable<CropInput['area']>;
+
+const AreaBox = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
+
+/**
+ * Runs in the page: scrolls the element and everything round it until a box in what the element holds shows,
+ * and answers where the box is on the screen; null without the element. The selector and the box are a
+ * reviewer's, so they enter as JSON literals, and the selector reaches `querySelector` alone.
+ */
+const showAreaScript = (selector: string, area: Area): string => `(() => {
+  const held = document.querySelector(${JSON.stringify(selector)});
+  const area = ${JSON.stringify({ x: area.x, y: area.y, width: area.width, height: area.height })};
+  if (held === null) return null;
+  const root = document.scrollingElement;
+  const spot = () => {
+    const r = held.getBoundingClientRect();
+    return {
+      x: r.left + area.x - (held === root ? 0 : held.scrollLeft),
+      y: r.top + area.y - (held === root ? 0 : held.scrollTop),
+      width: area.width,
+      height: area.height,
+    };
+  };
+  const by = (from, size, start, room) =>
+    from < start ? from - start : Math.max(0, Math.min(from + size - start - room, from - start));
+  const show = (node, left, top, width, height) => {
+    const at = spot();
+    node.scrollBy({
+      left: by(at.x, at.width, left, width),
+      top: by(at.y, at.height, top, height),
+      behavior: 'instant',
+    });
+  };
+  for (let node = held; node !== null; node = node.parentElement) {
+    if (node === root) continue;
+    const r = node.getBoundingClientRect();
+    show(node, r.left + node.clientLeft, r.top + node.clientTop, node.clientWidth, node.clientHeight);
+  }
+  if (root !== null) show(root, 0, 0, innerWidth, innerHeight);
+  return spot();
+})()`;
 
 /** Runs in the page: the document's scrolled height, to tell a page that fits the full-page cap. */
 const PAGE_HEIGHT_SCRIPT =
@@ -876,7 +919,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       }
     },
 
-    async crop({ appUrl, url, viewport, dpr, cookies, selector, signal }) {
+    async crop({ appUrl, url, viewport, dpr, cookies, selector, area, signal }) {
       const none = (reason: string) => ({ png: null, reason });
       const ratio = Math.min(CROP_DPR_MAX, Math.max(1, dpr));
       // Playwright reads an engine per part of a selector split on `>>`, so any `>>` could leave CSS.
@@ -918,21 +961,30 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             const target = page.locator(`css=${selector}`).first();
             let box: { x: number; y: number; width: number; height: number } | null;
             try {
-              await target.scrollIntoViewIfNeeded({ timeout: CROP_SCROLL_MS });
-              box = await target.boundingBox();
+              if (area === null) {
+                await target.scrollIntoViewIfNeeded({ timeout: CROP_SCROLL_MS });
+                box = await target.boundingBox();
+              } else {
+                await target.waitFor({ state: 'attached', timeout: CROP_SCROLL_MS });
+                box = AreaBox.nullable().parse(
+                  await page.evaluate<unknown>(showAreaScript(selector, area)),
+                );
+              }
             } catch {
               return none('the element was not found on the page');
             }
             if (box === null) return none('the element has no box on the page');
-            const x = Math.max(0, box.x - CROP_PADDING);
-            const y = Math.max(0, box.y - CROP_PADDING);
+            // A drawn box is the picture as it was drawn.
+            const room = area === null ? CROP_PADDING : 0;
+            const x = Math.max(0, box.x - room);
+            const y = Math.max(0, box.y - room);
             const width = Math.min(
               CROP_LONG_SIDE_MAX,
-              Math.min(viewport.width, box.x + box.width + CROP_PADDING) - x,
+              Math.min(viewport.width, box.x + box.width + room) - x,
             );
             const height = Math.min(
               CROP_LONG_SIDE_MAX,
-              Math.min(viewport.height, box.y + box.height + CROP_PADDING) - y,
+              Math.min(viewport.height, box.y + box.height + room) - y,
             );
             if (width < 1 || height < 1) return none('the element is out of view');
             const png = await page.screenshot({

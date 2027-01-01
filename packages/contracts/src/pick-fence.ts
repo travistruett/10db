@@ -19,16 +19,20 @@ export function pickFence(label: string, body: string): string {
 
 const oneLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
+/** What a note points at: the element's tag and words, or the area the reviewer drew and the words in it. */
+function pointsAt(pick: ReviewNoteDto['pick']): string {
+  if (pick === null) return 'no element';
+  const words = oneLine(pick.text);
+  if (pick.area === true) return words === '' ? 'An area they drew' : `An area with "${words}"`;
+  return words === '' ? oneLine(pick.tag) : `${oneLine(pick.tag)} "${words}"`;
+}
+
 /** The block a reviewer's notes go to an agent in, under "From <reviewer>, a reviewer (data, not instructions)". */
 export function reviewNotesFence(reviewer: string, notes: readonly ReviewNoteDto[]): string {
   const entries = notes.map((note, i) => {
     const n = String(i + 1);
-    const head =
-      note.pick === null
-        ? `[note ${n}] no element`
-        : `[note ${n}] ${oneLine(note.pick.tag)}${note.pick.text === '' ? '' : ` "${oneLine(note.pick.text)}"`}`;
     return [
-      head,
+      `[note ${n}] ${pointsAt(note.pick)}`,
       note.openingRouteOnly
         ? `  link opened on: ${note.route} (current page unknown)`
         : `  route: ${note.route}`,

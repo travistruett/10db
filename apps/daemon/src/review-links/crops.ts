@@ -148,6 +148,7 @@ export function createReviewCrops(deps: {
         dpr: pick.viewport.dpr,
         cookies: at.app.cookies.flatMap((c) => cookieOf(c) ?? []),
         selector: pick.selector,
+        area: pick.area ?? null,
         signal,
       });
     } catch (error) {

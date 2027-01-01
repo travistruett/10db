@@ -75,9 +75,10 @@ const NAMES = new Map([
 ]);
 
 /** The pick as a reviewer reads it: the start of its words, else what kind of thing it is. */
-function pickTitle({ text, tag }: ReviewPick): string {
-  if (text === '') return NAMES.get(tag) ?? 'A part of the page';
-  return `“${text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text}”`;
+function pickTitle({ text, tag, area }: ReviewPick): string {
+  const words = `“${text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text}”`;
+  if (area !== undefined) return text === '' ? 'The area you drew' : `The area with ${words}`;
+  return text === '' ? (NAMES.get(tag) ?? 'A part of the page') : words;
 }
 
 function paragraph(className: string, text: string): HTMLParagraphElement {
@@ -135,7 +136,8 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   box.maxLength = NOTE_TEXT_MAX;
   const verb = window.matchMedia('(pointer: coarse)').matches ? 'tap' : 'click';
   const hint = element('selecting-text', HTMLParagraphElement);
-  hint.textContent = `${verb === 'tap' ? 'Tap' : 'Click'} anything to write a note about it`;
+  /** Whether a drag in this page's Select draws a box. */
+  let draws = false;
 
   /** Puts a pick's number on a pin, the same one its badge on the page has; none when the page has no badge. */
   function number(pin: HTMLElement, id: string | null): HTMLElement {
@@ -174,12 +176,14 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     panel.classList.toggle('panel-selecting', picking);
     frameRing.hidden = !picking;
     hint.hidden = half !== null;
+    const drag = draws ? ', or drag a box,' : '';
+    hint.textContent = `${verb === 'tap' ? 'Tap' : 'Click'} anything${drag} to write a note about it`;
     modeText.textContent =
       gaveUp && !available
         ? NO_PICKER
         : picking
-          ? `Now ${verb} anything in the app to write a note about it. Browse goes back to using the app.`
-          : `Press Select, then ${verb} anything in the app to write a note about it.`;
+          ? `Now ${verb} anything in the app${drag} to write a note about it. Browse goes back to using the app.`
+          : `Press Select, then ${verb} anything in the app${drag} to write a note about it.`;
     chip.hidden = half === null;
     chipText.textContent = half === null ? '' : pickTitle(half.pick);
     number(chipPin, half?.id ?? null);
@@ -443,6 +447,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
       switch (message.kind) {
         case 'ready':
           readySinceLoad = true;
+          draws = message.areas === true && verb === 'click';
           badged = [];
           window.clearTimeout(readyTimer);
           available = true;

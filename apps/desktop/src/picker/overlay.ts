@@ -235,11 +235,12 @@ export interface ReportLayer {
   readonly host: HTMLElement;
   readonly hover: HTMLElement;
   readonly tag: HTMLElement;
+  readonly marquee: HTMLElement;
   readonly marks: HTMLElement;
 }
 
 /**
- * The layer a reviewer's page gets: the hover box and the numbered badges, with no pill, note or icons. Built
+ * The layer a reviewer's page gets: the hover box, the box being drawn and the numbered badges, with no pill, note or icons. Built
  * from constructed nodes only, so it runs on a page that requires Trusted Types.
  */
 export function createReportLayer(): ReportLayer {
@@ -250,6 +251,7 @@ export function createReportLayer(): ReportLayer {
   const hover = el('div', 'hover', layer);
   const tag = el('div', 'tag', hover);
   const marks = el('div', '', layer);
+  const marquee = el('div', 'marquee', layer);
   document.documentElement.appendChild(host);
-  return { host, hover, tag, marks };
+  return { host, hover, tag, marquee, marks };
 }

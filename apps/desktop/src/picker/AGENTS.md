@@ -34,7 +34,10 @@ The picker that runs inside a project's Preview window (Pick on Page spec
   `browser-picker.ts` only reports: Select sets a crosshair and outlines the element under the pointer with its words,
   never its tag, a press is kept from the page and
   becomes a numbered badge (at most 8) and a `picked` message; a click with no press before it is a pick too, which is
-  all that an iPhone's Safari may send an app in a frame; it has no pill, note, dictation or crop. It builds
+  all that an iPhone's Safari may send an app in a frame. A mouse's drag draws a box (a finger's scrolls the page): the
+  pick is then the smallest element round it with `area`, the box's place in what that element holds, so it can be
+  found again in a fresh load. Words and pictures the page keeps clicks off (`pointer-events: none`) are picked
+  before what lies under them; layers that draw nothing at the point are not. It has no pill, note, dictation or crop. It builds
   nodes from `createElement` and `textContent` only, so a page that requires Trusted Types leaves it working.
   Before it, `quiet-sockets.ts` puts a socket of its own in place of the live-reload one a development app's
   framework makes (Next by path, Vite by protocol): no socket passes a link, and Next's client loads the page again
