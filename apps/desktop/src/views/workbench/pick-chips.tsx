@@ -140,7 +140,8 @@ export interface ReviewNoteChipsProps {
 function noteTitle(entry: DraftReviewNote): string {
   const pick = entry.note.pick;
   if (pick === null) return 'The whole page';
-  return pick.text === '' ? pick.tag : `${pick.tag} “${pick.text}”`;
+  const what = pick.area === true ? 'Area' : pick.tag;
+  return pick.text === '' ? what : `${what} “${pick.text}”`;
 }
 
 /**

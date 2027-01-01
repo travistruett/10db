@@ -6,7 +6,7 @@
 works this way is in `docs/architecture/decisions/2026-12-21-a-share-runs-the-projects-own-app-in-a-copy.md`.
 
 A review link opens your app itself, running in a copy of its own on this Mac. The reviewer is already signed in.
-They can go through every page, save things, switch to **Select**, click an element and send it with a note.
+They can go through every page, save things, switch to **Select**, click an element or drag a box with the mouse, and send it with a note.
 
 ## What the copy is
 

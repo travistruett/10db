@@ -39,6 +39,13 @@ export async function reviewInBrowser(
       await page.getByRole('button', { name: 'Remove the selection' }).click();
       await heading.click();
       await picked.waitFor();
+      await page.getByRole('button', { name: 'Remove the selection' }).click();
+      // The box drawn round the heading is what goes.
+      await page.mouse.move(box.x - 4, box.y - 4);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height + 4, { steps: 4 });
+      await page.mouse.up();
+      await picked.filter({ hasText: 'The area with' }).waitFor();
     }
     await page.getByRole('textbox').fill('Please rename the heading.');
     await page.getByRole('button', { name: 'Add Note' }).click();

@@ -38,18 +38,28 @@ function objectOf(value: unknown): object | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : null;
 }
 
+function readRect(value: unknown): ReviewPick['box'] | null {
+  const rect = objectOf(value);
+  if (rect === null) return null;
+  const x = number(field(rect, 'x'), -COORDINATE, COORDINATE);
+  const y = number(field(rect, 'y'), -COORDINATE, COORDINATE);
+  const width = number(field(rect, 'width'), 0, COORDINATE);
+  const height = number(field(rect, 'height'), 0, COORDINATE);
+  return x === null || y === null || width === null || height === null
+    ? null
+    : { x, y, width, height };
+}
+
 function readPick(value: unknown): ReviewPick | null {
   const pick = objectOf(value);
-  const box = objectOf(pick && field(pick, 'box'));
+  const box = readRect(pick && field(pick, 'box'));
+  const drawn = pick && field(pick, 'area');
+  const area = drawn === undefined ? undefined : readRect(drawn);
   const viewport = objectOf(pick && field(pick, 'viewport'));
-  if (pick === null || box === null || viewport === null) return null;
+  if (pick === null || box === null || area === null || viewport === null) return null;
   const selector = text(field(pick, 'selector'), 500);
   const words = text(field(pick, 'text'), 200);
   const tag = text(field(pick, 'tag'), 40);
-  const x = number(field(box, 'x'), -COORDINATE, COORDINATE);
-  const y = number(field(box, 'y'), -COORDINATE, COORDINATE);
-  const width = number(field(box, 'width'), 0, COORDINATE);
-  const height = number(field(box, 'height'), 0, COORDINATE);
   const vw = number(field(viewport, 'width'), Number.MIN_VALUE, COORDINATE);
   const vh = number(field(viewport, 'height'), Number.MIN_VALUE, COORDINATE);
   const dpr = number(field(viewport, 'dpr'), Number.MIN_VALUE, 16);
@@ -57,10 +67,6 @@ function readPick(value: unknown): ReviewPick | null {
     selector === null ||
     words === null ||
     tag === null ||
-    x === null ||
-    y === null ||
-    width === null ||
-    height === null ||
     vw === null ||
     vh === null ||
     dpr === null
@@ -70,7 +76,8 @@ function readPick(value: unknown): ReviewPick | null {
     selector,
     text: words,
     tag,
-    box: { x, y, width, height },
+    box,
+    ...(area === undefined ? {} : { area }),
     viewport: { width: vw, height: vh, dpr },
   };
 }
@@ -82,7 +89,13 @@ export function readPickerMessage(data: unknown): PickerMessage | null {
   const kind = field(message, 'kind');
   const where = route(field(message, 'route'));
   // An empty route tells the shell only that the picker runs. Drop any previous document's path.
-  if (kind === 'ready') return { v: V, kind, route: where ?? '' };
+  if (kind === 'ready')
+    return {
+      v: V,
+      kind,
+      route: where ?? '',
+      ...(field(message, 'areas') === true ? { areas: true } : {}),
+    };
   if (where === null) return null;
   if (kind === 'route') return { v: V, kind, route: where };
   if (kind !== 'picked') return null;

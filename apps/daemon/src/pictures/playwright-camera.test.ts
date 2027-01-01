@@ -224,6 +224,7 @@ describe('the camera, on a page that will not close', () => {
       dpr: 9,
       cookies: [{ name: 'sess', value: 'abc' }],
       selector: 'text=Delete',
+      area: null,
       signal: new AbortController().signal,
     } as const;
 

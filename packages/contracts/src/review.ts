@@ -158,6 +158,11 @@ export const ReviewPick = z.strictObject({
   text: PickElement.shape.text,
   tag: PickElement.shape.tag,
   box: PickRect,
+  /**
+   * Set when the reviewer drew a box: where it lies in what the element holds, from its top left corner with
+   * nothing scrolled. The element is then only the smallest one round the box, and the text is the box's.
+   */
+  area: PickRect.optional(),
   viewport: PagePick.shape.viewport,
 });
 export type ReviewPick = z.infer<typeof ReviewPick>;
@@ -548,7 +553,10 @@ export const ReviewNoteDto = z.strictObject({
   route: Route,
   /** No page reported a location, so route names only the link's starting path. */
   openingRouteOnly: z.literal(true).optional(),
-  pick: z.strictObject({ tag: z.string(), text: z.string() }).nullable(),
+  /** `area` is a box the reviewer drew, whose tag names only what it lies in. */
+  pick: z
+    .strictObject({ tag: z.string(), text: z.string(), area: z.literal(true).optional() })
+    .nullable(),
   text: NoteText,
   late: z.boolean(),
   closed: z.boolean(),
@@ -580,7 +588,8 @@ export type FeedbackChoice = (typeof FeedbackChoice)[keyof typeof FeedbackChoice
 export type ReviewPickId = string;
 export type PickerMessage =
   // frame to shell
-  | { v: typeof REVIEW_V; kind: 'ready'; route: string }
+  /** `areas`: this picker takes a drag as a box. An installed 10db may serve an older one, which doesn't. */
+  | { v: typeof REVIEW_V; kind: 'ready'; route: string; areas?: true }
   | { v: typeof REVIEW_V; kind: 'route'; route: string }
   | { v: typeof REVIEW_V; kind: 'picked'; id: ReviewPickId; route: string; pick: ReviewPick };
 export type ShellPickerMessage =

@@ -31,9 +31,11 @@ import { useCardAnswer } from './use-card-answer';
 
 function Crop({
   screenId,
+  area,
   reviewer,
 }: {
   readonly screenId: TaskScreenId;
+  readonly area: boolean;
   readonly reviewer: string;
 }) {
   const picture = useScreenPicture(screenId);
@@ -47,7 +49,7 @@ function Crop({
         alt=""
       />
       <Text size="xs" c="dimmed" mt={4}>
-        10db’s picture of the element, not a screenshot from {reviewer}
+        10db’s picture of the {area ? 'area' : 'element'}, not a screenshot from {reviewer}
       </Text>
     </Box>
   );
@@ -62,7 +64,9 @@ function NoteBlock({
   readonly index: number;
   readonly reviewer: string;
 }) {
-  const element = note.pick === null ? null : `${note.pick.tag} · “${note.pick.text}”`;
+  const area = note.pick?.area === true;
+  const element =
+    note.pick === null ? null : `${area ? 'Area' : note.pick.tag} · “${note.pick.text}”`;
   return (
     <Paper withBorder radius="md" p="sm">
       <Stack gap={8}>
@@ -82,7 +86,7 @@ function NoteBlock({
           {note.text}
         </Text>
         {note.crop === 'taken' && note.cropScreenId !== null ? (
-          <Crop screenId={note.cropScreenId} reviewer={reviewer} />
+          <Crop screenId={note.cropScreenId} area={area} reviewer={reviewer} />
         ) : null}
         {note.late ? (
           <Text size="xs" c="dimmed" pl={22}>

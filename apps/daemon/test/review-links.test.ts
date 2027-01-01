@@ -570,7 +570,7 @@ describe('review links', () => {
       expect(on.links.notes(made.link.id)).toMatchObject([
         {
           route: '/settings',
-          pick: { text: 'Settings' },
+          pick: { text: 'Settings', area: true },
           text: 'Please rename the heading.',
         },
       ]);
