@@ -312,17 +312,10 @@ fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
 
 fn on_window_event(window: &Window, event: &WindowEvent) {
     if preview::is_preview(window.label()) {
-        let previews = window.state::<preview::Previews>();
-        match event {
-            // A preview closes for real; its picks already in a draft stay there.
-            WindowEvent::Destroyed => {
-                preview::dictation::end(window.app_handle(), window.label());
-                preview::forget(&previews, window.label());
-            }
-            WindowEvent::Focused(in_front) => {
-                preview::dictation::focused(&previews, window.label(), *in_front);
-            }
-            _ => {}
+        // A preview closes for real; its picks already in a draft stay there.
+        if matches!(event, WindowEvent::Destroyed) {
+            preview::dictation::end(window.app_handle(), window.label());
+            preview::forget(&window.state::<preview::Previews>(), window.label());
         }
         return;
     }

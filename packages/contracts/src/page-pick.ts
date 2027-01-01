@@ -127,7 +127,8 @@ export const PreviewHeard = z.strictObject({
   /** The page's number for the recording, which goes back with the answer. */
   take: z.number().int().nonnegative(),
   text: z.string().min(1),
-  /** False when the note was saved meanwhile: only the project's names are spelled then. */
+  /** True when the builder pressed Stop; else (the note was saved, or it ended by itself) only the project's
+   *  names are spelled. */
   tidy: z.boolean(),
 });
 export type PreviewHeard = z.infer<typeof PreviewHeard>;

@@ -1,8 +1,8 @@
 //! Dictation in a preview's note. The page may ask for 10db's one recording while its window is in front,
 //! as it may for macOS Dictation, and hears the words as they come. What it can't do is keep that quiet:
 //! the window's title says it is listening, and the recording ends by itself once the builder has left the
-//! window or stopped talking, or once the window doesn't know of it. To be tidied, the words go to the main window as the shell heard them, never
-//! as the page says them.
+//! window or stopped talking, once the title is hidden by full screen, or once the window doesn't know of
+//! it. To be tidied, the words go to the main window as the shell heard them, never as the page says them.
 //!
 //! The events come on the thread that reads the helper. It never waits for the main thread, which may be
 //! waiting for a lock of its own: each event is posted there, and what it does to the page is done there.
@@ -10,7 +10,7 @@
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State, Webview};
+use tauri::{AppHandle, Emitter, Manager, State, Webview, WebviewWindow};
 
 use super::{LABEL_PREFIX, MAIN, Preview, Previews, address, checked, valid_id};
 use crate::dictation::{self, Dictation, Go, OnEvent, Started};
@@ -19,7 +19,7 @@ use crate::pick_rules;
 
 /// The least time between two recordings a window starts, so a page can't keep restarting one.
 const START_EVERY: Duration = Duration::from_secs(3);
-/// How long a recording goes on in a window that is no longer in front, and with no new word.
+/// How long a recording goes on in a window nobody attends to, and with no new word.
 const AWAY_MAX: Duration = Duration::from_secs(2);
 const SILENT_MAX: Duration = Duration::from_secs(30);
 
@@ -29,8 +29,8 @@ pub struct InWindow {
     /// What its page asked for and hasn't ended, the newest last.
     takes: Vec<Take>,
     last_start: Option<Instant>,
-    /// Since when the window is not in front.
-    away_since: Option<Instant>,
+    /// The recordings whose words the main window is having tidied for the page that is there now.
+    tidying: Vec<u32>,
 }
 
 /// One recording. The page names it by a number of its own choosing, so the shell knows its events by
@@ -39,6 +39,8 @@ struct Take {
     id: u32,
     begun: Instant,
     listening: bool,
+    /// Since when its window is unattended, as seen with its last event.
+    away_since: Option<Instant>,
     /// The builder pressed Stop, so the words are worth the model's tidy-up; else only the project's
     /// names are spelled.
     tidy: bool,
@@ -57,11 +59,11 @@ impl InWindow {
             return Err("that recording has not ended");
         }
         self.last_start = Some(now);
-        self.away_since = None;
         self.takes.push(Take {
             id,
             begun: now,
             listening: false,
+            away_since: None,
             tidy: false,
         });
         Ok(())
@@ -91,10 +93,16 @@ pub enum Ask {
     Cancel,
 }
 
+/// Whether the builder is at a preview's window with its title in view, which full screen hides.
+fn attended(window: &WebviewWindow) -> bool {
+    window.is_focused().unwrap_or(false) && !window.is_fullscreen().unwrap_or(true)
+}
+
 /// Records in the note the builder is writing, or ends that. `take` is the page's number for the
 /// recording, which its events carry. A start answers whether 10db records or macOS Dictation was
-/// started instead. It works only while the preview is in front, so the page can't record in a window
-/// the builder isn't using, and at most once every three seconds; a page can still start it unasked then.
+/// started instead, as it is in full screen, where its own popup shows. It works only while the preview
+/// is in front, so the page can't record in a window the builder isn't using, and at most once every
+/// three seconds; a page can still start it unasked then.
 #[tauri::command]
 pub async fn preview_dictation(
     app: AppHandle,
@@ -151,7 +159,11 @@ async fn start(
         let preview = checked(&mut map, label, &url).map_err(|r| r.to_string())?;
         preview.dictation.begin(take, begun)?;
     }
-    let started = dictation::start(app, label, to_page(app.clone(), label.to_owned(), begun)).await;
+    let started = if webview.window().is_fullscreen().unwrap_or(true) {
+        Ok(Started::System)
+    } else {
+        dictation::start(app, label, to_page(app.clone(), label.to_owned(), begun)).await
+    };
     if !matches!(started, Ok(Started::Recording)) {
         forget(app, label, |other| other.begun == begun);
     }
@@ -207,7 +219,9 @@ impl Attention {
         window: Option<&InWindow>,
         now: Instant,
     ) -> Go {
-        let Some(window) = window.filter(|window| window.position(begun).is_some()) else {
+        let Some(take) =
+            window.and_then(|window| window.position(begun).map(|at| &window.takes[at]))
+        else {
             return self.stop();
         };
         match event {
@@ -225,7 +239,7 @@ impl Attention {
         let since = *self.listening_since.get_or_insert(now);
         let silent = now.duration_since(self.last_word.unwrap_or(since)) > SILENT_MAX;
         // The microphone's own question may have taken the front before there was anything to hear.
-        let away = window
+        let away = take
             .away_since
             .is_some_and(|left| now.duration_since(left.max(since)) > AWAY_MAX);
         if silent || away { self.stop() } else { Go::On }
@@ -257,6 +271,12 @@ fn pass_on(app: &AppHandle, label: &str, begun: Instant, event: &DictationEvent)
         return;
     };
     let url = window.url();
+    // Asked with every event: a window can leave the front between the start's check of it and its note.
+    let attended = attended(&window);
+    let words = match event {
+        DictationEvent::Done { text } if !text.trim().is_empty() => Some(text.as_str()),
+        _ => None,
+    };
     let (project_id, take, tidy, retitled, on_page) = {
         let previews = app.state::<Previews>();
         let Ok(mut map) = previews.windows.lock() else {
@@ -269,13 +289,22 @@ fn pass_on(app: &AppHandle, label: &str, begun: Instant, event: &DictationEvent)
         let Some(at) = preview.dictation.position(begun) else {
             return;
         };
+        let on_page = url.is_ok_and(|url| pick_rules::same_origin(&url, &preview.origin));
         let Take { id, tidy, .. } = preview.dictation.takes[at];
         let before = title(preview);
         if event.is_last() {
             preview.dictation.takes.remove(at);
+            if on_page && words.is_some() {
+                preview.dictation.tidying.push(id);
+            }
         } else {
-            let hears = !matches!(event, DictationEvent::Preparing { .. });
-            preview.dictation.takes[at].listening |= hears;
+            let take = &mut preview.dictation.takes[at];
+            take.listening |= !matches!(event, DictationEvent::Preparing { .. });
+            take.away_since = if attended {
+                None
+            } else {
+                take.away_since.or_else(|| Some(Instant::now()))
+            };
         }
         let after = title(preview);
         (
@@ -283,7 +312,7 @@ fn pass_on(app: &AppHandle, label: &str, begun: Instant, event: &DictationEvent)
             id,
             tidy,
             (before != after).then_some(after),
-            url.is_ok_and(|url| pick_rules::same_origin(&url, &preview.origin)),
+            on_page,
         )
     };
     if let Some(title) = retitled {
@@ -294,8 +323,8 @@ fn pass_on(app: &AppHandle, label: &str, begun: Instant, event: &DictationEvent)
     }
     let args = serde_json::json!([take, event]);
     let told = window.eval(format!("window.__tendbPicker?.heard(...{args});"));
-    let asked = match event {
-        DictationEvent::Done { text } if !text.trim().is_empty() => app.emit_to(
+    let asked = words.map_or(Ok(()), |text| {
+        app.emit_to(
             MAIN,
             "preview-heard",
             Heard {
@@ -304,9 +333,8 @@ fn pass_on(app: &AppHandle, label: &str, begun: Instant, event: &DictationEvent)
                 text,
                 tidy,
             },
-        ),
-        _ => Ok(()),
-    };
+        )
+    });
     if let Err(error) = told.and(asked) {
         eprintln!("10db: could not pass on a dictation event: {error}");
     }
@@ -314,36 +342,34 @@ fn pass_on(app: &AppHandle, label: &str, begun: Instant, event: &DictationEvent)
 
 /// Forgets recordings of a window's page, which hears no more of them, and says so in the title.
 fn forget(app: &AppHandle, label: &str, which: impl Fn(&Take) -> bool) {
-    let retitled = {
-        let previews = app.state::<Previews>();
-        let Ok(mut map) = previews.windows.lock() else {
-            return;
-        };
-        let Some(preview) = map.get_mut(label) else {
-            return;
-        };
-        let before = title(preview);
+    if let Ok(mut map) = app.state::<Previews>().windows.lock()
+        && let Some(preview) = map.get_mut(label)
+    {
         preview.dictation.takes.retain(|take| !which(take));
-        let after = title(preview);
-        (before != after).then_some(after)
-    };
-    if let (Some(title), Some(window)) = (retitled, app.get_webview_window(label)) {
-        let _ = window.set_title(&title);
     }
+    // Said on the main thread, as it stands by then: a later recording may have set the title meanwhile.
+    let (to, label) = (app.clone(), label.to_owned());
+    let _ = app.run_on_main_thread(move || {
+        let says = to
+            .state::<Previews>()
+            .windows
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&label).map(title));
+        if let (Some(title), Some(window)) = (says, to.get_webview_window(&label)) {
+            let _ = window.set_title(&title);
+        }
+    });
 }
 
 /// Drops whatever a preview records: its page is being left, or its window is gone.
 pub fn end(app: &AppHandle, label: &str) {
     app.state::<Dictation>().cancel(label);
     forget(app, label, |_| true);
-}
-
-/// Notes whether a preview's window is in front.
-pub fn focused(previews: &Previews, label: &str, in_front: bool) {
-    if let Ok(mut map) = previews.windows.lock()
+    if let Ok(mut map) = app.state::<Previews>().windows.lock()
         && let Some(preview) = map.get_mut(label)
     {
-        preview.dictation.away_since = (!in_front).then(Instant::now);
+        preview.dictation.tidying.clear();
     }
 }
 
@@ -366,15 +392,20 @@ pub fn tidied_preview_words(
         return Ok(());
     };
     let url = window.url().map_err(|e| e.to_string())?;
-    // A page that has since been left for another site gets none of it.
-    let on_page = previews
-        .windows
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get(&label)
-        .is_some_and(|preview| pick_rules::same_origin(&url, &preview.origin));
-    if !on_page {
-        return Ok(());
+    {
+        let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
+        let Some(preview) = map.get_mut(&label) else {
+            return Ok(());
+        };
+        // A page loaded since gets none of it, whatever number it gives its own recordings.
+        let tidying = &mut preview.dictation.tidying;
+        let Some(at) = tidying.iter().position(|waiting| *waiting == take) else {
+            return Ok(());
+        };
+        tidying.remove(at);
+        if !pick_rules::same_origin(&url, &preview.origin) {
+            return Ok(());
+        }
     }
     let args = serde_json::json!([take, words]);
     window
@@ -399,7 +430,7 @@ mod tests {
                 let event = DictationEvent::Words {
                     text: "word ".repeat(said),
                 };
-                window.away_since = left
+                window.takes[0].away_since = left
                     .map(|left| at(left * 2))
                     .filter(|left| *left <= at(*half));
                 attention.after(&event, start, Some(&window), at(*half)) == Go::Stop
@@ -420,7 +451,7 @@ mod tests {
         // The microphone's own question had the front before there was anything to hear.
         let (asked, mut window) = (Instant::now(), InWindow::default());
         window.begin(1, asked).expect("the first");
-        window.away_since = Some(asked);
+        window.takes[0].away_since = Some(asked);
         let heard = asked + Duration::from_secs(20);
         assert_eq!(
             Attention::default().after(&DictationEvent::Listening, asked, Some(&window), heard),

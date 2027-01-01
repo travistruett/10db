@@ -164,7 +164,8 @@ impl Dictation {
     }
 }
 
-/// Asks a ready helper to record and passes its events on. Unless it is cancelled, a last one always comes.
+/// Asks a ready helper to record and passes its events on. Unless it is cancelled, a last one comes once the
+/// recording has ended or its helper has gone.
 fn record(helper: Helper, mut on_event: OnEvent) -> Recording {
     let Helper { socket, mut events } = helper;
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -313,5 +314,20 @@ mod tests {
         assert_eq!(said.next().as_deref(), Some(r#"{"type":"record"}"#));
         dictation.cancel("main");
         assert_eq!(said.next(), None, "another window's stop was sent");
+    }
+
+    #[test]
+    fn a_recording_told_to_go_on_no_longer_stops_its_helper() {
+        let (socket, helper) = UnixStream::pair().expect("a pair of sockets");
+        let events = BufReader::new(socket.try_clone().expect("the socket again"));
+        // What is never said fails the test rather than hanging it.
+        let within = Some(LAST_EVENT_WITHIN);
+        helper.set_read_timeout(within).expect("a deadline");
+        let recording = record(Helper { socket, events }, Box::new(|_| Go::Stop));
+        say(&helper, "listening");
+        let mut said = BufReader::new(&helper).lines().map_while(Result::ok);
+        assert_eq!(said.next().as_deref(), Some(r#"{"type":"record"}"#));
+        assert_eq!(said.next().as_deref(), Some(r#"{"type":"stop"}"#));
+        recording.cancel();
     }
 }
