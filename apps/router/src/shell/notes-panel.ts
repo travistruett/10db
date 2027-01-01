@@ -29,7 +29,7 @@ const STATUS_WORDS = {
   received: (_note, builder) => `${builder} has it`,
   deciding: (_note, builder) => `${builder} is deciding`,
   working: () => 'Being worked on',
-  done: (note) => (note.version === null ? 'Done' : `Done in version ${String(note.version)}`),
+  done: (note) => (note.version === null ? 'Done' : `Done in v${String(note.version)}`),
   declined: () => 'Not doing this one',
   undelivered: () => "Couldn't be delivered",
 } satisfies Record<ReviewNoteStatus, (note: SentNote, builder: string) => string>;
