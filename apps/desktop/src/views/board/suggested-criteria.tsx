@@ -1,4 +1,5 @@
-import { Button, Checkbox, Group, ScrollArea, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Checkbox, Group, ScrollArea, Stack, Text } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import classes from './suggested-criteria.module.css';
 import type { SuggestedCriteria } from './use-suggested-criteria';
 
@@ -55,7 +56,7 @@ export function SuggestedCriteriaList({
                   }}
                 />
               </span>
-              <Textarea
+              <DictatedTextarea
                 variant="unstyled"
                 size="sm"
                 autosize

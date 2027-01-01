@@ -25,6 +25,7 @@ import {
   Tooltip,
   type ComboboxItem,
 } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { CreateButton } from '../../shell/create-button';
@@ -121,7 +122,7 @@ export function GoalStep({
   return (
     <Stack gap="md">
       <Stack gap="xs">
-        <Textarea
+        <DictatedTextarea
           label={
             <Text span fw={600}>
               What should it do well?
@@ -241,7 +242,7 @@ function CaseRow({
           <IconX size={14} />
         </ActionIcon>
       </Group>
-      <Textarea
+      <DictatedTextarea
         label="What goes in"
         placeholder="Where is my order 4412?"
         autosize
@@ -253,7 +254,7 @@ function CaseRow({
           onChange({ input: e.currentTarget.value });
         }}
       />
-      <Textarea
+      <DictatedTextarea
         label="What a good answer does"
         placeholder="Says it shipped on Tuesday, as the order data does"
         autosize
@@ -493,7 +494,7 @@ export function CheckingStep({
         </Text>
       ) : null}
       {draft.check === EvalCheckKind.Review ? null : (
-        <Textarea
+        <DictatedTextarea
           label="What should the check look at? (optional)"
           placeholder="The reply contains the order status from the data and no tracking number that isn’t in it."
           autosize

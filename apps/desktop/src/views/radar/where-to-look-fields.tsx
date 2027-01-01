@@ -11,6 +11,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { IconPlus, IconX } from '@tabler/icons-react';
+import { DictatedTextInput } from '../../conversation/dictated-field';
 
 /** The most the daemon keeps of each list. */
 const SOURCES_MAX = 30;
@@ -161,7 +162,7 @@ export function MeasuresField({
       <Stack gap="xs" mt={4}>
         {measures.map((measure, index) => (
           <Group key={index} gap="xs" wrap="nowrap">
-            <TextInput
+            <DictatedTextInput
               flex={1}
               miw={0}
               size="sm"

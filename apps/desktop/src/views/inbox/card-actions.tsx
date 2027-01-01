@@ -1,14 +1,5 @@
-import {
-  ActionIcon,
-  Button,
-  Group,
-  Kbd,
-  Menu,
-  Stack,
-  Text,
-  Textarea,
-  Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Button, Group, Kbd, Menu, Stack, Text, Tooltip } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { IconDots } from '@tabler/icons-react';
 import {
   Fragment,
@@ -251,7 +242,7 @@ export function CardActions({
       <>
         {note === null || !noteOpen ? null : (
           <div style={{ flex: '1 1 14rem', minWidth: 0 }}>
-            <Textarea
+            <DictatedTextarea
               ref={noteField}
               aria-label="Note"
               placeholder={
@@ -345,7 +336,7 @@ export function CardActions({
   const bar = (
     <Stack gap="xs">
       {composer === null ? null : (
-        <Textarea
+        <DictatedTextarea
           ref={composerRef}
           label={composer.label}
           description={composer.description}

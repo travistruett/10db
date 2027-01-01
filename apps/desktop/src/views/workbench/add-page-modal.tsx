@@ -5,7 +5,7 @@ import type {
   ProjectViewDto,
   TaskDto,
 } from '@10db/contracts';
-import { Button, Stack, Textarea } from '@mantine/core';
+import { Button, Stack } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
@@ -14,6 +14,7 @@ import { PagePicker } from './page-picker';
 import { LineGrid } from '../../shell/line-grid';
 import { StartLines } from './start-lines';
 import { joinableTasks, type PickTicks } from './start-pass-rules';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 
 export interface AddPageModalProps {
   readonly project: ProjectViewDto;
@@ -91,7 +92,8 @@ export function AddPageModal({
             now={now}
             inPass={view.pages.map((page) => page.area)}
           />
-          <Textarea
+          <DictatedTextarea
+            projectId={project.id}
             label="First Message"
             description="Sent to each new page. Left empty, each waits for yours."
             autosize

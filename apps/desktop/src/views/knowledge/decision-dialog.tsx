@@ -1,8 +1,9 @@
 import type { ProjectViewDto } from '@10db/contracts';
-import { Button, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Stack, Text } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
 import { FormModal } from '../../shell/form-modal';
 import { AppliesToField, newApplies, type Applies } from './applies-to-field';
+import { DictatedTextInput, DictatedTextarea } from '../../conversation/dictated-field';
 
 export interface DecisionFields extends Applies {
   readonly question: string;
@@ -89,7 +90,7 @@ export function DecisionDialog({
     >
       <form id={formId} onSubmit={submit} noValidate>
         <Stack gap="sm">
-          <TextInput
+          <DictatedTextInput
             label="Question"
             data-autofocus
             value={question}
@@ -98,7 +99,7 @@ export function DecisionDialog({
             }}
             onBlur={settle}
           />
-          <TextInput
+          <DictatedTextInput
             label="Choice"
             value={choice}
             onChange={(e) => {
@@ -106,7 +107,7 @@ export function DecisionDialog({
             }}
             onBlur={settle}
           />
-          <Textarea
+          <DictatedTextarea
             label="Rationale"
             autosize
             minRows={2}

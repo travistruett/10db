@@ -15,6 +15,7 @@ import { IconArrowLeft } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../../../shell/page-loading';
+import { DictationProject } from '../../../../conversation/dictated-field';
 import { usePlanRecord } from '../../../../daemon/plan-record-queries';
 import { useShapeView } from '../../../../daemon/shape-queries';
 import { useOpenSessionNotice } from '../../open-session';
@@ -289,16 +290,18 @@ export function RecordView({
       ) : record.data === undefined ? (
         <RecordLoading tab={tab} />
       ) : (
-        <RecordTabs
-          shapeId={shapeId}
-          record={record.data}
-          tab={tab}
-          search={search}
-          onSearch={onSearch}
-          plan={plan}
-          titles={titles}
-          onAskToFix={toSession}
-        />
+        <DictationProject value={record.data.projectId}>
+          <RecordTabs
+            shapeId={shapeId}
+            record={record.data}
+            tab={tab}
+            search={search}
+            onSearch={onSearch}
+            plan={plan}
+            titles={titles}
+            onAskToFix={toSession}
+          />
+        </DictationProject>
       )}
     </Stack>
   );

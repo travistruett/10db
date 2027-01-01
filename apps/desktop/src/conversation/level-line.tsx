@@ -39,7 +39,7 @@ const LOUDEST_FALLS = 0.001;
  * Turns levels into heights by what this microphone has heard lately, from the room's own noise to the
  * loudest sound: microphones differ by far more than a voice does.
  */
-function createHeights(): (level: number) => number {
+export function createHeights(): (level: number) => number {
   let room = ROOM;
   let loudest = 0;
   return (level) => {

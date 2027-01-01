@@ -21,10 +21,10 @@ import {
   Stack,
   Switch,
   Text,
-  Textarea,
   TagsInput,
   TextInput,
 } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useState } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
@@ -212,7 +212,7 @@ export function KindDrawer({
             change({ label: e.currentTarget.value });
           }}
         />
-        <Textarea
+        <DictatedTextarea
           label="Description"
           description="One line saying what this kind of work is."
           autosize

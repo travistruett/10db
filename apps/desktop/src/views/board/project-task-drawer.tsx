@@ -4,6 +4,7 @@ import {
   type TaskId,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
+import { DictationProject } from '../../conversation/dictated-field';
 import { useEvalMarkers } from '../../daemon/evals-queries';
 import {
   useBatches,
@@ -79,30 +80,32 @@ export function ProjectTaskDrawer({
   // Local delivery has no pull request to place.
   const pullRequests = project.delivery === Delivery.PullRequest;
   return (
-    <TaskDrawer
-      key={task.id}
-      task={task}
-      columnName={columnNameOf(task, humanColumns, workstream)}
-      peers={new Map(tasks.map((t) => [t.id, t]))}
-      {...(workstream ? { workstream } : {})}
-      {...(batch ? { batch } : {})}
-      closeFinishes={closeFinishes}
-      batches={batches}
-      workstreams={workstreams}
-      {...(place !== undefined ? { place } : {})}
-      placementEditable={pullRequests || project.localCopies}
-      gateCommand={project.gateCommand}
-      accountId={project.accountId}
-      autoStart={project.autoStart}
-      {...(evals ? { evals } : {})}
-      startNote={startNote}
-      projectAreas={project.areas}
-      {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}
-      {...(onStart ? { onStart } : {})}
-      onCancelRun={onCancelRun}
-      onOpenWorkbench={onOpenWorkbench}
-      {...(onOpenBoard ? { onOpenBoard } : {})}
-      onClose={onClose}
-    />
+    <DictationProject value={project.id}>
+      <TaskDrawer
+        key={task.id}
+        task={task}
+        columnName={columnNameOf(task, humanColumns, workstream)}
+        peers={new Map(tasks.map((t) => [t.id, t]))}
+        {...(workstream ? { workstream } : {})}
+        {...(batch ? { batch } : {})}
+        closeFinishes={closeFinishes}
+        batches={batches}
+        workstreams={workstreams}
+        {...(place !== undefined ? { place } : {})}
+        placementEditable={pullRequests || project.localCopies}
+        gateCommand={project.gateCommand}
+        accountId={project.accountId}
+        autoStart={project.autoStart}
+        {...(evals ? { evals } : {})}
+        startNote={startNote}
+        projectAreas={project.areas}
+        {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}
+        {...(onStart ? { onStart } : {})}
+        onCancelRun={onCancelRun}
+        onOpenWorkbench={onOpenWorkbench}
+        {...(onOpenBoard ? { onOpenBoard } : {})}
+        onClose={onClose}
+      />
+    </DictationProject>
   );
 }

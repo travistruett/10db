@@ -1,6 +1,7 @@
 import { STEP_LABEL } from '@10db/contracts';
 import type { StepFinding, WorkstreamStep } from '@10db/contracts';
-import { Button, Group, Stack, Text, Textarea, Tooltip } from '@mantine/core';
+import { Button, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { DictatedTextarea } from '../../conversation/dictated-field';
 import { useState, type ReactNode } from 'react';
 import { useNow } from '../../shell/relative';
 import { ShowAllFold } from '../../shell/show-all-fold';
@@ -168,7 +169,7 @@ export function TaskNow({
         <StepTrack steps={steps.all} at={steps.at} />
       )}
       {noting && retryNote !== null ? (
-        <Textarea
+        <DictatedTextarea
           label="Note for the Next Session"
           description="It gets the review's findings too, when a review sent the work back."
           autosize
