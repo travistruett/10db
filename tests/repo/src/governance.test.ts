@@ -591,10 +591,11 @@ describe('community files', () => {
         .replace('{{{newDigest}}}', groups?.['currentDigest'] ?? '');
       expect(rewritten).toBe(matches[0]?.[0]);
       expect(rewritten).toContain(version);
-      // Its releases come with the checksum of the build 10db downloads.
+      // Its releases come with the checksum of the build 10db downloads, under the one key Renovate
+      // reads it from: it drops any other, and then no update of the pin can be made.
       const datasource = manager.datasourceTemplate.replace('custom.', '');
       expect(renovate.customDatasources?.[datasource]?.transformTemplates.join('')).toContain(
-        'newDigest',
+        '"digest": ',
       );
       // Its own group, whose PR says which live test to run, and out of the catch-all, which would
       // otherwise batch it with the weekly PR.

@@ -3,8 +3,11 @@
 // ships in the app, which the app bundle carries (apps/desktop/src-tauri/tauri.conf.json).
 //
 // Usage:
-//   node scripts/notices.mjs          write the file. Needs `pnpm install`, and cargo for the
-//                                     crates' sources (CARGO names another cargo).
+//   node scripts/notices.mjs          write the file, the same on any system. Needs the Mac's
+//                                     packages (`pnpm install`, with --os=darwin --cpu=arm64
+//                                     anywhere but an Apple Silicon Mac), and cargo for the crates'
+//                                     sources (CARGO names another cargo). On a Renovate branch
+//                                     .github/workflows/renovate-notices.yml runs it.
 //   node scripts/notices.mjs --check  fail unless the file was written for the dependencies the
 //                                     lockfiles name now. Reads the lockfiles only.
 import { execFileSync } from 'node:child_process';
@@ -128,7 +131,9 @@ function npmPackages(ids) {
   return ids.map((id) => {
     const one = found.get(id);
     if (!one)
-      throw new Error(`${id} is not installed here; run pnpm install on an Apple Silicon Mac`);
+      throw new Error(
+        `${id} is not installed here; run pnpm install --frozen-lockfile --os=darwin --cpu=arm64`,
+      );
     return one;
   });
 }
