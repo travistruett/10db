@@ -283,6 +283,12 @@ export function AppliesToField({
   );
 }
 
+/** What a record written on the All Projects page starts as. */
+export const EVERY_PROJECT_APPLIES: Applies = {
+  target: { scope: KnowledgeScope.You },
+  tags: NO_TAGS,
+};
+
 /** What a new record starts as: the whole project, or the part the builder is looking at. */
 export const newApplies = (project: ProjectViewDto, part: string | null = null): Applies => ({
   target: { scope: KnowledgeScope.Project, projectId: project.id },

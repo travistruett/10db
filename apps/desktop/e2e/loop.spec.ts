@@ -1802,6 +1802,29 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(decisions.getByRole('row', { name: /Who sets the eval bar.*Evals/ })).toBeVisible();
   await tree.getByText('All Decisions', { exact: true }).click();
 
+  // All Projects is a choice in the picker here: a rule written there starts as every project's, and the project's
+  // own list has it too once the picker is back on the project.
+  const switchTo = async (name: string): Promise<void> => {
+    await page.getByRole('button', { name: /^Project: / }).click();
+    await page.getByRole('option', { name }).click();
+    await expect(
+      page.getByRole('button', { name: `Project: ${name}. Switch project` }),
+    ).toBeVisible();
+  };
+  await switchTo('All Projects');
+  await page.getByRole('button', { name: 'New Principle' }).click();
+  await newPrinciple.getByLabel('Statement').fill('Say the size first');
+  await newPrinciple.locator('label', { hasText: /^Rule$/ }).click();
+  await newPrinciple.getByRole('button', { name: 'Save' }).click();
+  await expect(newPrinciple).toBeHidden();
+  await expect(
+    principles.getByRole('row', { name: /Say the size first.*(No runs since it was|e2e \d+%)/ }),
+  ).toBeVisible();
+  await switchTo('e2e');
+  await expect(
+    principles.getByRole('row', { name: /Say the size first.*All Projects/ }),
+  ).toBeVisible();
+
   // Reopening the window loses nothing: every record, its state and its history.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Knowledge', level: 1 })).toBeVisible();

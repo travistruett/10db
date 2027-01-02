@@ -24,6 +24,7 @@ import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
 import { KnowledgeShelf } from './knowledge-shelf';
 import { KindBadge, KnowledgeTable, OpenRecordText } from './knowledge-table';
+import { ReachCell } from './reach-cell';
 import {
   emptyText,
   failureOf,
@@ -65,6 +66,7 @@ export function PrincipleList({
   onTrace,
   actions,
   openId,
+  reach = false,
 }: {
   readonly project: ProjectViewDto;
   readonly filter: KnowledgeFilter;
@@ -74,6 +76,8 @@ export function PrincipleList({
   readonly actions: (principle: PrincipleItem) => ReactNode;
   /** The record open in the drawer. */
   readonly openId: string | null;
+  /** Adds how often each principle reaches runs, for the principles of every project. */
+  readonly reach?: boolean;
 }) {
   const [sort, setSort] = useState<DataTableSortStatus<PrincipleItem> | null>(null);
   const [kinds, setKinds] = useState<readonly PrincipleKind[]>([]);
@@ -141,13 +145,25 @@ export function PrincipleList({
       ),
       render: (p) => <KindBadge kind={p.principleKind} />,
     },
+    ...(reach
+      ? [
+          {
+            accessor: 'reach',
+            title: 'Reaches Runs',
+            width: 200,
+            resizable: true,
+            toggleable: true,
+            render: (p: PrincipleItem) => <ReachCell principle={p} />,
+          },
+        ]
+      : []),
     ...recordColumns(project, actions),
   ];
   return (
     <ListStates query={principles} also={controls.also}>
       <KnowledgeTable
         label="Principles"
-        storeKey="knowledge-principles"
+        storeKey={reach ? 'knowledge-all-projects-principles' : 'knowledge-principles'}
         flush
         loading={isLoadingList(principles) ? 'Loading principles' : null}
         failure={failureOf(principles, 'principles')}

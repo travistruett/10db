@@ -20,7 +20,7 @@ export function DecisionDialog({
   title,
   submitLabel,
   initial,
-  part = null,
+  start,
   fixedTarget,
   pending,
   error,
@@ -31,8 +31,8 @@ export function DecisionDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: DecisionFields;
-  /** The part a new record starts at; none is the whole project. */
-  readonly part?: string | null;
+  /** Where a new record starts; the whole project when absent. */
+  readonly start?: Applies;
   /** Where the decision goes, said as a line in place of the scope choice, for a caller that decides it. */
   readonly fixedTarget?: string;
   readonly pending: boolean;
@@ -45,7 +45,7 @@ export function DecisionDialog({
   const [choice, setChoice] = useState(initial?.choice ?? '');
   const [rationale, setRationale] = useState(initial?.rationale ?? '');
   const [applies, setApplies] = useState<Applies>(
-    initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
+    initial ? { target: initial.target, tags: initial.tags } : (start ?? newApplies(project)),
   );
   const [about, setAbout] = useState('');
   const written = [question, choice, rationale].map((text) => text.trim());
