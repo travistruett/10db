@@ -5268,17 +5268,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startFromCard = (taskId) => {
     // The builder pressed Start, so a refusal is said and not only logged.
     startOnItsOwn(taskId, 'task its card said to start', {}, (why) => {
-      const { projectId, title } = getTask(db, taskId);
-      state.write((ctx) => {
-        postNotice(ctx, {
-          projectId,
-          taskId,
-          key: `card-start:${taskId}`,
-          tone: 'warning',
-          line: `Filed but not started: ${title}`,
-          body: `${why}. Start it from the Board when it can run.`,
+      // The answer is stored by now, so a notice that can't be written never fails it.
+      try {
+        const { projectId, title } = getTask(db, taskId);
+        state.write((ctx) => {
+          postNotice(ctx, {
+            projectId,
+            taskId,
+            key: `card-start:${taskId}`,
+            tone: 'warning',
+            line: `Filed but not started: ${title}`,
+            body: `${why.replace(/\.$/, '')}. Start it from the Board when it can run.`,
+          });
         });
-      });
+      } catch (error) {
+        logger.warn({ taskId, err: error }, 'could not say that a task did not start');
+      }
     });
   };
   signInRepairs = createSignInRepairStarter({
