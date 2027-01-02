@@ -1,9 +1,12 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readAppPreviewHealth } from '../app-preview-health';
+import { createAppStart } from '../app-start';
 import {
   AppCommandIntent,
+  AppPreviewHealthState,
   AppUrl,
+  CommandRunPlace,
   SignInCheckState,
   WorkspaceMode,
   WorkstreamState,
@@ -41,6 +44,7 @@ import {
   lastCommandRuns,
 } from './index';
 import { signInBasis, signInRecordOf, SignInWhere } from './sign-in-record';
+import { createGateRunner } from '../verify';
 
 let h: DeliveryHarness;
 const MIN = 60_000;
@@ -142,6 +146,59 @@ it("repairs in a copy of its own where the project's copies run its app", async 
   expect(started.map((id) => getTask(h.state.db, id).workspaceMode)).toEqual([
     WorkspaceMode.Worktree,
   ]);
+});
+
+// The start command was once run in the builder's folder, where the copy's name is empty, and called broken.
+it('says nothing of an app the folder does not run, when only a copy can start it', async () => {
+  h = createDeliveryHarness({});
+  const appUrl = AppUrl.parse('http://127.0.0.1:8801');
+  const ran = join(h.dataDir, 'ran');
+  const appStartCommand = `echo start >> '${ran}'; docker compose -p "$TENDB_COPY_NAME" up -d`;
+  h.state.write((w) =>
+    patchProject(w, h.project.id, {
+      appUrl,
+      appStartCommand,
+      copiesRunApp: true,
+      devLoginCommand: `echo login >> '${ran}'; exit 3`,
+    }),
+  );
+  const record = createCommandRecorder(h.ctx.state, silentLogger);
+  // What an earlier start left behind says nothing either.
+  record(h.project.id, AppCommandIntent.Start, appStartCommand, {
+    ok: false,
+    where: CommandRunPlace.Folder,
+    problem: 'the command exited 1',
+    output: '',
+    appUrl,
+  });
+  const down = () => Promise.resolve(false);
+  const clock = new ManualClock();
+  const appStart = createAppStart({
+    state: h.state,
+    inbox: h.inbox,
+    gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+    dataDir: h.dataDir,
+    clock,
+    logger: silentLogger,
+    sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
+    rules: () => [],
+    checkouts: () => [h.repo],
+    dockerSockets: () => [],
+    usesDocker: down,
+    answers: down,
+    ran: record,
+  });
+  const pictures = picturesOver(h, new FakeCamera(), {
+    clock,
+    signIn: { now: () => clock.now().getTime(), ran: record },
+    ensureApp: (projectId, signal) => appStart.ensureUp(projectId, signal),
+    appAnswers: down,
+  });
+  expect((await pictures.checkSignIn(h.project.id)).state).toBe(SignInCheckState.Unchecked);
+  expect(existsSync(ran)).toBe(false);
+  expect(readAppPreviewHealth(h.state.db, h.project.id).state).toBe(
+    AppPreviewHealthState.Unchecked,
+  );
 });
 
 // A login saved from its task's branch once failed in the folder, which lacked the branch, and was called unsaved.

@@ -6,6 +6,9 @@ export const RESTART_WINDOW_MS = 10 * 60_000;
 /** How many exits in the window are started again. */
 export const RESTARTS_IN_WINDOW = 3;
 
+/** The pause before each try to start an app again: the last leaves Docker time to come up after a login. */
+export const AGAIN_AFTER_MS = [2_000, 30_000, 120_000] as const;
+
 /** Whether a preview whose exits (epoch ms, the latest included) are these is started again. */
 export function restartsLeft(exits: readonly number[], now: number): boolean {
   return exits.filter((at) => now - at <= RESTART_WINDOW_MS).length <= RESTARTS_IN_WINDOW;

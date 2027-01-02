@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
 
+import { SANDBOXED } from './fixtures.ts';
 import { readRepoFile, repoRoot } from './workspace.ts';
 
 const run = promisify(execFile);
@@ -93,7 +94,8 @@ describe.skipIf(process.platform !== 'darwin')('the dictation helper (macOS only
     return { challenge: Math.min(heard.length, 32), said: heard.subarray(32).toString() };
   }
 
-  it('answers 10db, and ends when the socket closes', async (context) => {
+  // The caller is Node, whose Developer ID signature macOS can't check inside a sandbox; CI runs this.
+  it.skipIf(SANDBOXED)('answers 10db, and ends when the socket closes', async (context) => {
     needsHelper(context);
     const { challenge, said } = await greet(testBuild, join(work, 'honest'));
 
