@@ -32,6 +32,7 @@ export {
   renderDecisions,
   renderLeftOut,
   renderRules,
+  ruleLine,
   ruleWords,
 } from './render';
 export { areasWithin, taggedRecords } from './tags';

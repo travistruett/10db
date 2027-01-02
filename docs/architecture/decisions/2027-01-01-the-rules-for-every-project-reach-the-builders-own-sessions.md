@@ -16,8 +16,9 @@ While "Agents in any repo can use 10db" is on, the installed app keeps the princ
   no keys or ids. Background is left out. It is written at each start and at every change to a principle.
 - No session 10db runs loads it. A Full access chat on Claude reads the builder's settings, so 10db starts it with both
   paths on Claude Code's own list of excluded files, which adds to the builder's.
-- **A chat asks before it records a principle for every project.** The card quotes the rule. A project's own is still
-  recorded without asking. The card for changing a record now quotes the new words too.
+- **A chat asks before it records a principle for every project, or makes one of its project's hold everywhere.** The card
+  quotes the very line the file would hold, tags included (`ruleLine`), since a tag is free text too. A project's own is
+  still recorded without asking.
 
 ## Why
 
@@ -37,3 +38,5 @@ While "Agents in any repo can use 10db" is on, the installed app keeps the princ
   builder's access and could write `~/.claude` themselves.
 - **The cost.** Every new session outside 10db starts about 1,300 tokens heavier, and a poor rule now reaches all of them.
   Knowledge › All Projects is where to see and retire one.
+- **One Claude folder.** The link goes in `~/.claude`, as the skill's does. A terminal that runs Claude Code on another
+  `CLAUDE_CONFIG_DIR` loads no rules.

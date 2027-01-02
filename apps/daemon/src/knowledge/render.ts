@@ -55,8 +55,15 @@ const cite = (r: Cited): string => `{${[r.id, scopeLabel(r), ...meantFor(r.tags)
 export const principleBullet = (p: RenderedPrinciple): string =>
   `- [${oneLine(p.topicKey)}] ${oneLine(p.statement)} ${cite(p)}`;
 
+/**
+ * A principle as the builder's own sessions read it: one line, with what it is meant for. A card that asks the builder
+ * to allow such a rule quotes this line, so nothing reaches those sessions that the card didn't show.
+ */
+export const ruleLine = (p: Pick<RenderedPrinciple, 'statement' | 'tags'>): string =>
+  oneLine(ruleWords(p));
+
 /** One policy or heuristic as a bullet with no reference, for a reader that looks a record up when it needs its id. */
-export const ruleBullet = (p: RenderedPrinciple): string => `- ${oneLine(ruleWords(p))}`;
+export const ruleBullet = (p: RenderedPrinciple): string => `- ${ruleLine(p)}`;
 
 /** One decision as a bullet an agent can cite by its id. */
 export const decisionBullet = (d: RenderedDecision): string =>

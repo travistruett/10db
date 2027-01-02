@@ -72,7 +72,8 @@ function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOptio
     { label: PrincipleVerdict.AcceptProject, description: 'Makes it a rule for this project.' },
     {
       label: PrincipleVerdict.AcceptYou,
-      description: 'Makes it a rule for you, in every project.',
+      description:
+        'Makes it a rule for you, in every project and in your own Claude Code and Codex sessions.',
     },
     ...(principle.area === null
       ? []

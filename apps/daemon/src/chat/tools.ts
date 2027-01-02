@@ -11,8 +11,10 @@ import {
   InboxState,
   isTerminal,
   KnowledgeScope,
+  NO_TAGS,
   PermissionChoice,
   PrincipleId,
+  PrincipleKind,
   QuestionCategory,
   TaskEditPrevious,
   TaskStatus,
@@ -53,6 +55,7 @@ import { ParkedError, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { ChatToolHandlers, ChatToolsFor } from '../mcp';
 import { z } from 'zod';
+import { ruleLine } from '../knowledge';
 import type { ChatLiveSessions } from './live-sessions';
 import { chatGitTools, type ChatGitToolsDeps } from './git-tools';
 import { cardForChat } from './card-view';
@@ -101,6 +104,15 @@ export const BUILDER_KEPT_RECORD = 'The builder kept this record as it is.';
 /** What a chat is told when the builder didn't want its rule in every project. */
 export const BUILDER_KEPT_TO_PROJECT =
   'The builder did not make it a rule for every project. Record it for this project if it holds here.';
+/** What a card says of a rule for every project: where it then holds. */
+const EVERY_PROJECT =
+  'Agents get it in every project, and so do your own Claude Code and Codex sessions.';
+/** What a card says of a principle whose weight a change would move. */
+const KIND_CHANGE: Readonly<Record<PrincipleKind, string>> = {
+  [PrincipleKind.Policy]: 'Agents would have to follow it.',
+  [PrincipleKind.Heuristic]: 'Agents would prefer it, not have to follow it.',
+  [PrincipleKind.Belief]: 'Agents would read it as background only.',
+};
 /** What a tool waiting on a card says once the turn was stopped or the session ended. */
 export const BUILDER_STOPPED = 'The builder stopped the turn.';
 /** What a tool says once its card waited out the project's human wait and was withdrawn. */
@@ -207,8 +219,24 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         : getPrinciple(state.db, PrincipleId.parse(id));
       if (record.projectId !== null && record.projectId !== projectId)
         throw new ConflictError('That record is in another project; this chat works in its own.');
-      const text = 'statement' in record ? record.statement : `${record.question} ${record.choice}`;
+      const text = 'statement' in record ? ruleLine(record) : `${record.question} ${record.choice}`;
       return `“${text}” (${id}).`;
+    };
+    /** What a change to a record comes to, as its card says it: its new words, its weight and where it then holds. */
+    const changeWords = (edit: z.output<typeof ChatToolInputs.supersede_knowledge>): string[] => {
+      const decision = DecisionId.safeParse(edit.id);
+      if (decision.success) {
+        const words = [edit.question, edit.choice].filter((text) => text !== undefined).join(' ');
+        return words === '' ? [] : [`It would say: “${words}”`];
+      }
+      const { statement, tags, kind, scope } = getPrinciple(state.db, PrincipleId.parse(edit.id));
+      return [
+        ...(edit.statement === undefined || edit.statement === statement
+          ? []
+          : [`It would say: “${ruleLine({ statement: edit.statement, tags })}”`]),
+        ...(edit.kind === undefined || edit.kind === kind ? [] : [KIND_CHANGE[edit.kind]]),
+        ...((edit.scope ?? scope) === KnowledgeScope.You ? [EVERY_PROJECT] : []),
+      ];
     };
     /** Runs a tool as the chat's agent; `by` is the builder only for what they allowed on a card. */
     const run = (
@@ -442,28 +470,25 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       // A rule for every project also reaches the builder's own sessions, which no sandbox of 10db's holds, so a chat
       // that read a hostile page can't write one alone.
       [ChatToolName.SavePrinciple]: async (args) => {
-        const { scope, statement } = ChatToolInputs.save_principle.parse(args);
+        const { scope, statement, tags } = ChatToolInputs.save_principle.parse(args);
         const save = (by?: Answerer) =>
           run(BuilderToolName.SavePrinciple, inProject(args, projectId), by);
         if (scope !== KnowledgeScope.You) return save();
         return asked(
           'Make this a rule for every project?',
-          `“${statement}” Agents get it in every project, and so do your own Claude Code and Codex sessions.`,
+          `“${ruleLine({ statement, tags: tags ?? NO_TAGS })}” ${EVERY_PROJECT}`,
           BUILDER_KEPT_TO_PROJECT,
           () => save(Answerer.Builder),
         );
       },
       [ChatToolName.SupersedeKnowledge]: async (args) => {
-        const { id, scope, statement, question, choice } =
-          ChatToolInputs.supersede_knowledge.parse(args);
-        const words = [statement, question, choice].filter((text) => text !== undefined).join(' ');
+        const edit = ChatToolInputs.supersede_knowledge.parse(args);
         return asked(
           'Change a recorded decision or principle?',
           [
-            named(id),
+            named(edit.id),
             'The chat asks to supersede this record. The old one stays in history.',
-            ...(words === '' ? [] : [`It would say: “${words}”`]),
-            ...(scope === KnowledgeScope.You ? ['It would apply in every project.'] : []),
+            ...changeWords(edit),
           ].join(' '),
           BUILDER_KEPT_RECORD,
           () => run(BuilderToolName.SupersedeKnowledge, args, Answerer.Builder),
