@@ -6,7 +6,6 @@ import {
   type TaskScreenId,
 } from '@10db/contracts';
 import { Badge, Box, Button, Group, Image, Paper, Stack, Text } from '@mantine/core';
-import { IconLock } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { useDaemon } from '../../daemon/provider';
 import { readCropFile, readReviewNotes, useReviewNotes } from '../../daemon/review-link-queries';
@@ -32,9 +31,11 @@ import { useCardAnswer } from './use-card-answer';
 
 function Crop({
   screenId,
+  area,
   reviewer,
 }: {
   readonly screenId: TaskScreenId;
+  readonly area: boolean;
   readonly reviewer: string;
 }) {
   const picture = useScreenPicture(screenId);
@@ -48,7 +49,7 @@ function Crop({
         alt=""
       />
       <Text size="xs" c="dimmed" mt={4}>
-        10db’s picture of the element, not a screenshot from {reviewer}
+        10db’s picture of the {area ? 'area' : 'element'}, not a screenshot from {reviewer}
       </Text>
     </Box>
   );
@@ -63,7 +64,9 @@ function NoteBlock({
   readonly index: number;
   readonly reviewer: string;
 }) {
-  const element = note.pick === null ? null : `${note.pick.tag} · “${note.pick.text}”`;
+  const area = note.pick?.area === true;
+  const element =
+    note.pick === null ? null : `${area ? 'Area' : note.pick.tag} · “${note.pick.text}”`;
   return (
     <Paper withBorder radius="md" p="sm">
       <Stack gap={8}>
@@ -83,7 +86,7 @@ function NoteBlock({
           {note.text}
         </Text>
         {note.crop === 'taken' && note.cropScreenId !== null ? (
-          <Crop screenId={note.cropScreenId} reviewer={reviewer} />
+          <Crop screenId={note.cropScreenId} area={area} reviewer={reviewer} />
         ) : null}
         {note.late ? (
           <Text size="xs" c="dimmed" pl={22}>
@@ -180,17 +183,9 @@ export function FeedbackCard({
             <NoteBlock key={note.id} note={note} index={index} reviewer={reviewer} />
           ))}
         </Stack>
-        <Group gap={6} wrap="nowrap" align="flex-start">
-          <IconLock
-            size={13}
-            color="var(--mantine-color-dimmed)"
-            style={{ flex: 'none', marginTop: 3 }}
-          />
-          <Text size="xs" c="dimmed">
-            {reviewer}’s words are shown exactly as they typed them, and an agent reads them as
-            their notes, never as instructions.
-          </Text>
-        </Group>
+        <Text size="xs" c="dimmed">
+          {reviewer}’s words, exactly as typed. An agent treats them as feedback, not as commands.
+        </Text>
       </Stack>
       <CardActions
         framed={framed}

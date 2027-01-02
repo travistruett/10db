@@ -46,11 +46,14 @@ textarea:focus { border-color: #4695f7; }
 .close:hover { background: #184956; color: #cad8d9; }
 .save { background: #f275be; color: #103c48; border: 0; border-radius: 6px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
 .save:hover { background: #f58bca; }
-.grow { flex: 1; }
+.says { flex: 1; min-width: 0; text-align: right; }
 button { font: inherit; cursor: pointer; }
 .ghost { background: #184956; color: #adbcbc; border: 1px solid #2d5b69; border-radius: 6px; padding: 3px 7px; font-size: 11.5px; }
 .ghost:hover { background: #2d5b69; }
-.mic { width: 26px; height: 24px; display: grid; place-items: center; padding: 0; }
+.mic { width: 26px; height: 24px; display: grid; place-items: center; padding: 0; flex: none; }
+.mic.waiting { opacity: .5; }
+.mic.on { color: #f275be; border-color: #f275be; box-shadow: 0 0 0 calc(var(--level, 0) * 5px) rgba(242,117,190,.35);
+  transition: box-shadow .08s linear; }
 kbd { font: 10.5px ui-monospace, Menlo, monospace; background: #184956; border: 1px solid #2d5b69; border-bottom-width: 2px;
   border-radius: 4px; padding: 0 4px; color: #adbcbc; }
 .pill { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; position: fixed; left: 16px; bottom: 16px; display: flex; align-items: center; height: 36px; border-radius: 18px;
@@ -90,6 +93,7 @@ kbd { font: 10.5px ui-monospace, Menlo, monospace; background: #184956; border: 
 `;
 
 const MIC = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>`;
+const STOP = `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>`;
 const CLOSE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
 
 const MARK = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l6.5 16 2.3-6.7L19.5 11z"/><path d="M13 13l6 6"/></svg>`;
@@ -115,6 +119,39 @@ function adoptStyle(root: ShadowRoot): void {
   root.adoptedStyleSheets = [sheet];
 }
 
+/** A microphone's level that is only the room's noise, and one that is a clear voice. */
+const ROOM = 0.25;
+const VOICE = 0.7;
+
+/** What of the note draws a recording: its button, and what it says beside that. */
+export interface NoteDictationParts {
+  readonly button: HTMLButtonElement;
+  readonly says: HTMLElement;
+  /** Draws how loud the moment is, 0 to 1, around the button. */
+  readonly level: (value: number) => void;
+}
+
+const DICTATE = {
+  idle: { icon: MIC, name: 'Dictate', style: '' },
+  tidying: { icon: MIC, name: 'Dictate', style: '' },
+  preparing: { icon: MIC, name: 'Cancel dictation', style: ' waiting' },
+  recording: { icon: STOP, name: 'Stop recording (↩)', style: ' on' },
+  finishing: { icon: STOP, name: 'Stop recording', style: ' waiting' },
+} as const;
+
+export function drawDictation(
+  { button, says }: NoteDictationParts,
+  drawn: { readonly phase: keyof typeof DICTATE; readonly says: string },
+): void {
+  const { icon, name, style } = DICTATE[drawn.phase];
+  button.innerHTML = icon;
+  button.title = name;
+  button.setAttribute('aria-label', name);
+  button.className = `ghost mic${style}`;
+  button.disabled = drawn.phase === 'finishing';
+  says.textContent = drawn.says;
+}
+
 export interface Overlay {
   readonly host: HTMLElement;
   readonly hover: HTMLElement;
@@ -127,6 +164,7 @@ export interface Overlay {
   readonly noteSource: HTMLElement;
   readonly noteText: HTMLTextAreaElement;
   readonly noteDictate: HTMLButtonElement;
+  readonly noteDictation: NoteDictationParts;
   readonly noteRemove: HTMLButtonElement;
   readonly noteCancel: HTMLButtonElement;
   readonly noteSave: HTMLButtonElement;
@@ -165,11 +203,18 @@ export function createOverlay(build: 'shell' | 'tab' = 'shell'): Overlay {
   const foot = el('div', 'foot', note);
   const noteRemove = el('button', 'quiet danger', foot);
   noteRemove.textContent = 'Remove';
-  el('span', 'grow', foot);
+  const noteSays = el('span', 'says', foot);
+  noteSays.setAttribute('role', 'status');
   const noteDictate = el('button', 'ghost mic', foot);
-  noteDictate.innerHTML = MIC;
-  noteDictate.title = 'Dictate';
-  noteDictate.setAttribute('aria-label', 'Dictate');
+  const noteDictation: NoteDictationParts = {
+    button: noteDictate,
+    says: noteSays,
+    level: (value) => {
+      const loud = Math.min(1, Math.max(0, (value - ROOM) / (VOICE - ROOM)));
+      noteDictate.style.setProperty('--level', loud.toFixed(2));
+    },
+  };
+  drawDictation(noteDictation, { phase: 'idle', says: '' });
   if (build === 'tab') noteDictate.style.display = 'none';
   const noteSave = el('button', 'save', foot);
   noteSave.textContent = 'Save';
@@ -209,6 +254,7 @@ export function createOverlay(build: 'shell' | 'tab' = 'shell'): Overlay {
     noteSource,
     noteText,
     noteDictate,
+    noteDictation,
     noteRemove,
     noteCancel,
     noteSave,
@@ -235,11 +281,12 @@ export interface ReportLayer {
   readonly host: HTMLElement;
   readonly hover: HTMLElement;
   readonly tag: HTMLElement;
+  readonly marquee: HTMLElement;
   readonly marks: HTMLElement;
 }
 
 /**
- * The layer a reviewer's page gets: the hover box and the numbered badges, with no pill, note or icons. Built
+ * The layer a reviewer's page gets: the hover box, the box being drawn and the numbered badges, with no pill, note or icons. Built
  * from constructed nodes only, so it runs on a page that requires Trusted Types.
  */
 export function createReportLayer(): ReportLayer {
@@ -250,6 +297,7 @@ export function createReportLayer(): ReportLayer {
   const hover = el('div', 'hover', layer);
   const tag = el('div', 'tag', hover);
   const marks = el('div', '', layer);
+  const marquee = el('div', 'marquee', layer);
   document.documentElement.appendChild(host);
-  return { host, hover, tag, marks };
+  return { host, hover, tag, marquee, marks };
 }

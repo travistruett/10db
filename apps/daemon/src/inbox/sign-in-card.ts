@@ -493,6 +493,35 @@ function settingUpCard(
   };
 }
 
+/**
+ * The setup task's dev login was proven in a copy and saved. The task has nothing left to set up, so the card
+ * stops naming it: it says the login waits for the task's change, until the folder signs in with it. A card the
+ * folder's check has closed already is left closed.
+ */
+export function savedSignInCard(deps: CardDeps, projectId: ProjectId): void {
+  const taskId = signInSetupTaskOf(deps.state.db, projectId);
+  if (taskId === null) return;
+  const project = getProject(deps.state.db, projectId);
+  const { title } = getTask(deps.state.db, taskId);
+  deps.inbox.flag({
+    projectId,
+    workstreamId: null,
+    tier: CardTier.Status,
+    urgency: Urgency.Low,
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
+    decision: decidedByRule(),
+    title: fitTitle(`${nameIn(project.name)}'s picture sign-in is saved and waits to land`),
+    body: [
+      `10db saved the dev login: it signed the picture browser in in a throwaway copy of "${title}".`,
+      "Your folder can't sign in with it until that task's change lands and your folder has it.",
+      'This card closes itself when it signs in.',
+    ].join('\n'),
+    detail: { ...OPEN_APP_PREVIEW },
+    refresh: true,
+    foldKey: pictureSignInFoldKey(projectId),
+  });
+}
+
 /** Keeps the setup task's last failed try on its card, masked, for the card that says why it ended. */
 export function noteSignInSetupTry(
   deps: CardDeps,

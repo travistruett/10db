@@ -17,7 +17,7 @@ import {
 import { getBatch, getProject, getTask, getWorkstreamRow, type DbReader } from '@10db/db';
 import type { TryCopyResult } from '../delivery';
 import { signInSetupTaskOf, type SignInSetupTry } from '../inbox';
-import { maskedProse, realAccountProblem } from '../pictures';
+import { maskedProse, realAccountProblem, type SignInProof } from '../pictures';
 
 // The sign-in setup task's lane fixes the repository's dev login and hands it to `save_dev_login`.
 // 10db, not the agent, decides whether it is saved: where the project's app runs in copies, only a
@@ -38,13 +38,17 @@ export interface SignInSetup {
     forRun: WorkstreamId,
   ): Promise<TryCopyResult>;
   headOf(folder: string): Promise<string>;
-  /** Saves the project's dev login, as Settings › App Preview does. */
-  save(projectId: ProjectId, command: string): Promise<void>;
+  /** Saves the project's dev login, as Settings › App Preview does, with the commit a copy proved it at. */
+  save(
+    projectId: ProjectId,
+    command: string,
+    provenAt?: Omit<SignInProof, 'command'>,
+  ): Promise<void>;
   /** Keeps a failed try on the setup card, for the card that says why the setup ended. */
   tried(projectId: ProjectId, attempt: SignInSetupTry): void;
   /** The saved dev login was proven only at the folder's app; the card says why. */
   unproven(projectId: ProjectId, why: string): void;
-  /** The saved dev login was proven in a copy; a card saying otherwise goes. */
+  /** The saved dev login was proven in a copy: the cards say so, and the folder is checked for it. */
   proven(projectId: ProjectId): void;
   /** The project's one card says no dev login can work, in these masked words. */
   cannot(projectId: ProjectId, words: { readonly found: string; readonly decide: string }): void;
@@ -152,7 +156,7 @@ export function saveDevLoginTool(
           });
           return tryWords(proof, sha);
         }
-        await signInSetup.save(project.id, command);
+        await signInSetup.save(project.id, command, { taskId: task.id, sha });
         signInSetup.proven(project.id);
         return `Saved: in a throwaway copy cut at ${sha.slice(0, 12)}, the app started, the command signed the picture browser in and loaded ${proof.route ?? 'the app'}, and the copy was torn down. 10db checks it again every day.`;
       }

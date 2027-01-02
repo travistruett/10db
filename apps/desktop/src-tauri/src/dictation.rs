@@ -17,12 +17,22 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Webview};
 
 use crate::dictation_helper::{self, DictationEvent, Failure, Helper, Unavailable};
 
-/// How long a new recording waits for the last event of the one it stops.
+/// How long the last event of a recording that is stopped may take.
 const LAST_EVENT_WITHIN: Duration = Duration::from_secs(3);
+
+/// What takes a recording's events, on the thread that reads its helper, and says whether it goes on.
+pub type OnEvent = Box<dyn FnMut(DictationEvent) -> Go + Send>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Go {
+    On,
+    /// Finish, keeping the words, as `Dictation::stop` does.
+    Stop,
+}
 
 /// The one recording, and whether a helper is worth opening again.
 #[derive(Default)]
@@ -34,8 +44,20 @@ pub struct Dictation {
 struct State {
     /// Counts the starts and cancels, so a helper that answers after a later one is let go.
     turn: u64,
+    /// The label of the window that started last: the recording, running or still being set up, is its
+    /// own, and no other window ends it.
+    owner: String,
     unavailable: bool,
     running: Option<Recording>,
+}
+
+impl State {
+    /// Makes a new recording the window's, before there is one, and answers its turn.
+    fn begin(&mut self, owner: &str) -> u64 {
+        self.turn += 1;
+        owner.clone_into(&mut self.owner);
+        self.turn
+    }
 }
 
 struct Recording {
@@ -45,16 +67,22 @@ struct Recording {
     ended: Receiver<()>,
 }
 
+/// Sends a helper one command, whole, since two threads may each have one to send.
+fn say(mut socket: &UnixStream, command: &str) {
+    // A helper that has gone needs no telling; the thread reading it reports that.
+    let _ = socket.write_all(format!("{{\"type\":\"{command}\"}}\n").as_bytes());
+}
+
 impl Recording {
-    fn say(&mut self, command: &str) {
-        // A helper that has gone needs no telling; the thread reading it reports that.
-        let _ = writeln!(self.socket, "{{\"type\":\"{command}\"}}");
+    /// Closes the socket, on which the helper exits. Its last event is then a failure.
+    fn let_go(&self) {
+        let _ = self.socket.shutdown(Shutdown::Both);
     }
 
-    /// Closes the socket, on which the helper exits, and passes nothing more on.
-    fn cancel(self) {
+    /// Lets the helper go and passes nothing more on.
+    fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
-        let _ = self.socket.shutdown(Shutdown::Both);
+        self.let_go();
     }
 }
 
@@ -63,36 +91,49 @@ impl Dictation {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Finishes the recording, keeping its words: its `done` follows. One still being set up is
-    /// dropped instead.
-    pub fn stop(&self) {
+    /// Finishes the window's recording, keeping its words: its `done` follows. One still being set up
+    /// is dropped instead.
+    pub fn stop(&self, owner: &str) {
         let mut state = self.state();
-        match &mut state.running {
-            Some(recording) => recording.say("stop"),
+        if state.owner != owner {
+            return;
+        }
+        match &state.running {
+            Some(recording) => say(&recording.socket, "stop"),
             None => state.turn += 1,
         }
     }
 
-    /// Ends the recording and drops its words: no event follows.
-    pub fn cancel(&self) {
+    /// Ends the window's recording and drops its words: no event follows.
+    pub fn cancel(&self, owner: &str) {
         let mut state = self.state();
+        if state.owner == owner {
+            Self::drop_words(&mut state);
+        }
+    }
+
+    /// Ends whatever records, whichever window's it is, as 10db quits.
+    pub fn quit(&self) {
+        Self::drop_words(&mut self.state());
+    }
+
+    fn drop_words(state: &mut State) {
         state.turn += 1;
         if let Some(recording) = state.running.take() {
             recording.cancel();
         }
     }
 
-    /// Stops the recording that runs, if any, and records with a new helper. Blocks.
-    fn start(&self, helper: Option<PathBuf>, on_event: Channel<DictationEvent>) -> Started {
+    /// Stops the recording that runs, if any, and records for the window with a new helper. Blocks.
+    fn start(&self, owner: &str, helper: Option<PathBuf>, mut on_event: OnEvent) -> Started {
         let (turn, running, unavailable) = {
             let mut state = self.state();
-            state.turn += 1;
-            (state.turn, state.running.take(), state.unavailable)
+            (state.begin(owner), state.running.take(), state.unavailable)
         };
-        if let Some(mut recording) = running {
-            recording.say("stop");
+        if let Some(recording) = running {
+            say(&recording.socket, "stop");
             if recording.ended.recv_timeout(LAST_EVENT_WITHIN) == Err(RecvTimeoutError::Timeout) {
-                recording.cancel();
+                recording.let_go();
             }
         }
         let opened = helper
@@ -108,10 +149,9 @@ impl Dictation {
         // macOS Dictation would start in whatever field has the focus by now.
         if state.turn != turn {
             drop(state);
-            let nothing = DictationEvent::Done {
+            on_event(DictationEvent::Done {
                 text: String::new(),
-            };
-            pass_on(&on_event, nothing);
+            });
             return Started::Recording;
         }
         match opened {
@@ -124,23 +164,18 @@ impl Dictation {
     }
 }
 
-fn pass_on(on_event: &Channel<DictationEvent>, event: DictationEvent) {
-    if let Err(error) = on_event.send(event) {
-        eprintln!("10db: could not pass on a dictation event: {error}");
-    }
-}
-
-/// Asks a ready helper to record and passes its events on.
-fn record(helper: Helper, on_event: Channel<DictationEvent>) -> Recording {
+/// Asks a ready helper to record and passes its events on. Unless it is cancelled, a last one comes once the
+/// recording has ended or its helper has gone.
+fn record(helper: Helper, mut on_event: OnEvent) -> Recording {
     let Helper { socket, mut events } = helper;
     let cancelled = Arc::new(AtomicBool::new(false));
     let (passed_on, ended) = mpsc::channel::<()>();
-    let mut recording = Recording {
+    let recording = Recording {
         socket,
         cancelled: Arc::clone(&cancelled),
         ended,
     };
-    recording.say("record");
+    say(&recording.socket, "record");
     thread::spawn(move || {
         let _passed_on = passed_on;
         loop {
@@ -152,11 +187,16 @@ fn record(helper: Helper, on_event: Channel<DictationEvent>) -> Recording {
                 return;
             }
             let last = event.is_last();
-            pass_on(&on_event, event);
+            let go = on_event(event);
             if last {
                 // Anything the helper still sends is unwanted, and one that stays is let go.
                 let _ = events.get_ref().shutdown(Shutdown::Both);
                 return;
+            }
+            if go == Go::Stop {
+                // Nobody waits for this end, so a helper that says no more is not waited for either.
+                let _ = events.get_ref().set_read_timeout(Some(LAST_EVENT_WITHIN));
+                say(events.get_ref(), "stop");
             }
         }
     });
@@ -181,19 +221,31 @@ pub enum Started {
     System,
 }
 
+/// Records for a window, or answers that macOS Dictation has to be started. The wait for the helper is
+/// off the main thread.
+pub async fn start(app: &AppHandle, owner: &str, on_event: OnEvent) -> Result<Started, String> {
+    let (app, owner) = (app.clone(), owner.to_owned());
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Dictation>()
+            .start(&owner, helper_app(&app), on_event)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub async fn dictation_start(
     app: AppHandle,
+    webview: Webview,
     on_event: Channel<DictationEvent>,
 ) -> Result<Started, String> {
-    let handle = app.clone();
-    let started = tauri::async_runtime::spawn_blocking(move || {
-        handle
-            .state::<Dictation>()
-            .start(helper_app(&handle), on_event)
-    })
-    .await
-    .map_err(|error| error.to_string())?;
+    let pass_on: OnEvent = Box::new(move |event| {
+        if let Err(error) = on_event.send(event) {
+            eprintln!("10db: could not pass on a dictation event: {error}");
+        }
+        Go::On
+    });
+    let started = start(&app, webview.label(), pass_on).await?;
     if started == Started::System {
         app.run_on_main_thread(send_start_dictation)
             .map_err(|error| error.to_string())?;
@@ -204,15 +256,15 @@ pub async fn dictation_start(
 // Tauri hands command arguments over by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn dictation_stop(app: AppHandle) {
-    app.state::<Dictation>().stop();
+pub fn dictation_stop(webview: Webview) {
+    webview.state::<Dictation>().stop(webview.label());
 }
 
 // Tauri hands command arguments over by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn dictation_cancel(app: AppHandle) {
-    app.state::<Dictation>().cancel();
+pub fn dictation_cancel(webview: Webview) {
+    webview.state::<Dictation>().cancel(webview.label());
 }
 
 /// Asks the focused responder to start dictation. A no-op where there is no such responder chain.
@@ -232,5 +284,50 @@ pub(crate) fn send_start_dictation() {
     // sends it to the first responder that implements it.
     unsafe {
         application.sendAction_to_from(sel!(startDictation:), None, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader};
+
+    use super::*;
+
+    #[test]
+    fn a_window_never_ends_another_windows_recording() {
+        let dictation = Dictation::default();
+        let turn = dictation.state().begin("main");
+        dictation.stop("preview-a");
+        dictation.cancel("preview-a");
+        assert_eq!(
+            dictation.state().turn,
+            turn,
+            "one being set up was given up"
+        );
+
+        let (socket, helper) = UnixStream::pair().expect("a pair of sockets");
+        let events = BufReader::new(socket.try_clone().expect("the socket again"));
+        dictation.state().running = Some(record(Helper { socket, events }, Box::new(|_| Go::On)));
+        dictation.stop("preview-a");
+        dictation.cancel("preview-a");
+        let mut said = BufReader::new(helper).lines().map_while(Result::ok);
+        assert_eq!(said.next().as_deref(), Some(r#"{"type":"record"}"#));
+        dictation.cancel("main");
+        assert_eq!(said.next(), None, "another window's stop was sent");
+    }
+
+    #[test]
+    fn a_recording_told_to_go_on_no_longer_stops_its_helper() {
+        let (socket, helper) = UnixStream::pair().expect("a pair of sockets");
+        let events = BufReader::new(socket.try_clone().expect("the socket again"));
+        // What is never said fails the test rather than hanging it.
+        let within = Some(LAST_EVENT_WITHIN);
+        helper.set_read_timeout(within).expect("a deadline");
+        let recording = record(Helper { socket, events }, Box::new(|_| Go::Stop));
+        say(&helper, "listening");
+        let mut said = BufReader::new(&helper).lines().map_while(Result::ok);
+        assert_eq!(said.next().as_deref(), Some(r#"{"type":"record"}"#));
+        assert_eq!(said.next().as_deref(), Some(r#"{"type":"stop"}"#));
+        recording.cancel();
     }
 }

@@ -477,6 +477,7 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  savedSignInCard,
   projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
@@ -606,6 +607,8 @@ import {
   createPlaywrightCamera,
   createGuestPageCheck,
   createSignInReporter,
+  keepSignInProof,
+  SignInWhere,
   createSignInRepairStarter,
   markNotNow,
   type SignInRepairStarter,
@@ -4106,6 +4109,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     usesDocker: (project) => commandCallsDocker(git, project, project.appStartCommand),
   });
   appStart = appStartNow;
+  const signInReporter = createSignInReporter({
+    state,
+    now: () => clock.now(),
+    changed: (projectId) => {
+      appPreviewHealth.check(projectId);
+    },
+  });
   pictures = startPictures({
     appRuntime: copyAppRuntime,
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
@@ -4155,13 +4165,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     devUi: opts.devUiOrigin ? { origin: opts.devUiOrigin, token: devUiToken(opts.dataDir) } : null,
     state,
     bus,
-    signInReporter: createSignInReporter({
-      state,
-      now: () => clock.now(),
-      changed: (projectId) => {
-        appPreviewHealth.check(projectId);
-      },
-    }),
+    signInReporter,
     appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     camera: pictureCamera,
     daemonPort: listening.promise,
@@ -5880,7 +5884,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             forRun,
           }),
         headOf: (folder) => git.head(folder),
-        save: async (projectId, devLoginCommand) => {
+        save: async (projectId, devLoginCommand, provenAt) => {
+          // Kept first: the save starts the folder's check.
+          if (provenAt !== undefined)
+            state.write((ctx) => {
+              keepSignInProof(ctx, projectId, { ...provenAt, command: devLoginCommand });
+            });
           await services.patchProject(projectId, { devLoginCommand }, Answerer.Builder);
         },
         tried: (projectId, attempt) => {
@@ -5891,6 +5900,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
         proven: (projectId) => {
           clearUnprovenSignInCard({ state, inbox }, projectId);
+          savedSignInCard({ state, inbox }, projectId);
+          // A fix that kept the command's text changed no setting, so nothing else ends its failure or checks it.
+          signInReporter.succeeded(projectId, SignInWhere.Any);
+          // Fresh, as a check that began before the save would judge the login by what the folder lacks.
+          pictures.recheckSignIn(projectId, true);
         },
         cannot: (projectId, words) => {
           cannotSignInCard({ state, inbox }, projectId, words);

@@ -3,11 +3,19 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useRef } from 'react';
+import { MODEL_LIMIT_MS } from '../../conversation/tidy';
+import { readTidyUp } from '../../conversation/tidy-switch';
 import type { DaemonClient } from '../../daemon/client';
+import { dictationTidy } from '../../daemon/dictation-queries';
 import { livePassesOptions } from '../../daemon/pass-queries';
 import { useDaemon } from '../../daemon/provider';
 import { useProjects } from '../../daemon/queries';
-import { dropPreviewPicks, listenToPreviews, previewAvailable } from '../../desktop/preview';
+import {
+  dropPreviewPicks,
+  listenToPreviews,
+  previewAvailable,
+  tidiedPreviewWords,
+} from '../../desktop/preview';
 import { bringWindowForward } from '../../desktop/tauri';
 import { tryItTasks } from '../board/try-it-tasks';
 import { draftKey, sessionDrafts } from '../sessions/session-drafts';
@@ -35,7 +43,8 @@ async function inLivePass(
 /**
  * Pick on Page spec §4, §5: what the Previews hand the main window, for as long as the window is open,
  * whichever view shows. A pick only ever lands in its page's draft as a chip, or is refused there; the
- * Preview's "Back to 10db ›" selects that page and brings the window forward on its picks. A pick made in an
+ * Preview's "Back to 10db ›" selects that page and brings the window forward on its picks. Words dictated into a
+ * Preview's note are tidied up here, by the project's account, and go back to the note. A pick made in an
  * app opened with no task (Preview the App) finds its page by its route first (`scratch-note.ts`).
  */
 export function usePreviewPicks(): void {
@@ -122,6 +131,18 @@ export function usePreviewPicks(): void {
         if (taskId === undefined) return;
         const key = draftKey.task(taskId);
         sessionDrafts.set(key, withoutPick(sessionDrafts.get(key), pickId));
+      },
+      heard: (heard) => {
+        const ask = dictationTidy(scratch.current.client, heard.projectId);
+        const input = { text: heard.text, tidy: heard.tidy && readTidyUp() };
+        void ask(input, AbortSignal.timeout(MODEL_LIMIT_MS))
+          .then(
+            ({ tidied, words }) => tidied ?? words,
+            () => null,
+          )
+          .then((words) => tidiedPreviewWords(heard, words))
+          // The note stops waiting by itself.
+          .catch(() => undefined);
       },
       showComposer: ({ taskId }) => {
         // The window comes back to what it last focused, often the composer's input: let go of it first.

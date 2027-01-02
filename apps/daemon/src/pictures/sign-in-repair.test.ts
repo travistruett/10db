@@ -1,13 +1,23 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { readAppPreviewHealth } from '../app-preview-health';
 import {
   AppCommandIntent,
   AppUrl,
   SignInCheckState,
   WorkspaceMode,
+  WorkstreamState,
   type ProjectPatch,
   type TaskId,
 } from '@10db/contracts';
-import { findOpenByFoldKey, getProject, getTask, patchProject } from '@10db/db';
+import {
+  findOpenByFoldKey,
+  getBatch,
+  getProject,
+  getTask,
+  listWorkstreams,
+  patchProject,
+} from '@10db/db';
 import { expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
@@ -18,12 +28,19 @@ import {
   clearPictureSignInCard,
   pictureSignInFoldKey,
   raisePictureSignInCard,
+  savedSignInCard,
+  settleEndedSignInSetup,
   signInSetupTaskOf,
 } from '../inbox';
 import { silentLogger } from '../log';
 import { ShotOutcome } from './camera';
-import { createCommandRecorder, createSignInReporter, lastCommandRuns } from './index';
-import { signInBasis, signInRecordOf } from './sign-in-record';
+import {
+  createCommandRecorder,
+  createSignInReporter,
+  keepSignInProof,
+  lastCommandRuns,
+} from './index';
+import { signInBasis, signInRecordOf, SignInWhere } from './sign-in-record';
 
 let h: DeliveryHarness;
 const MIN = 60_000;
@@ -49,6 +66,7 @@ async function runChecks(
   const clock = new ManualClock();
   const started: TaskId[] = [];
   const cards = { state: h.ctx.state, inbox: h.inbox };
+  const signInReporter = createSignInReporter({ state: h.ctx.state, now: () => clock.now() });
   const pictures = picturesOver(h, camera, {
     clock,
     signIn: {
@@ -56,7 +74,7 @@ async function runChecks(
       ran: createCommandRecorder(h.ctx.state, silentLogger),
     },
     appAnswers: () => Promise.resolve(true),
-    signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
+    signInReporter,
     signInRepair: {
       dockerAnswers,
       start: (taskId) => started.push(taskId),
@@ -77,7 +95,17 @@ async function runChecks(
   const card = () =>
     findOpenByFoldKey(h.state.db, h.project.id, pictureSignInFoldKey(h.project.id));
   const healthSentence = () => readAppPreviewHealth(h.state.db, h.project.id).sentence;
-  return { record, card, cards, clock, started, checkAfter, healthSentence };
+  return {
+    record,
+    card,
+    cards,
+    clock,
+    started,
+    checkAfter,
+    healthSentence,
+    pictures,
+    signInReporter,
+  };
 }
 
 // The same failing check was once counted twice.
@@ -114,6 +142,54 @@ it("repairs in a copy of its own where the project's copies run its app", async 
   expect(started.map((id) => getTask(h.state.db, id).workspaceMode)).toEqual([
     WorkspaceMode.Worktree,
   ]);
+});
+
+// A login saved from its task's branch once failed in the folder, which lacked the branch, and was called unsaved.
+it('waits for a login proven in a copy to reach the folder, and fails it only from there', async () => {
+  const command = 'sh dev-login.sh';
+  const { card, cards, checkAfter, pictures, record, signInReporter, started } = await runChecks(
+    command,
+    new FakeCamera(),
+    undefined,
+    { appStartCommand: 'make up', copiesRunApp: true },
+  );
+  await checkAfter(10);
+  const taskId = h.only(started);
+  const batch = h.starter.startTask(taskId);
+  await h.jobs.idle();
+  const run = h.only(listWorkstreams(h.state.db, { batchId: batch.id }));
+  const { branch, worktreePath } = getBatch(h.state.db, batch.id);
+  if (branch === null || worktreePath === null) throw new Error('no copy of its own');
+  writeFileSync(join(worktreePath, 'dev-login.sh'), 'echo "$TENDB_APP_URL/login?t=abc"\n');
+  h.gitAt(worktreePath, 'add', 'dev-login.sh');
+  h.gitAt(worktreePath, 'commit', '-m', 'sign in');
+
+  // What a save does, as the daemon wires it. The command's text is as it was, so no change of it starts a check.
+  const sha = await h.git.head(worktreePath);
+  h.state.write((w) => {
+    keepSignInProof(w, h.project.id, { taskId, sha, command });
+  });
+  savedSignInCard(cards, h.project.id);
+  signInReporter.succeeded(h.project.id, SignInWhere.Any);
+  pictures.recheckSignIn(h.project.id, true);
+
+  // The folder has no such script yet: neither its checks nor the run's end say the login failed.
+  for (const minutes of [10, 20])
+    expect((await checkAfter(minutes)).state).toBe(SignInCheckState.Unchecked);
+  h.settle(run.id, WorkstreamState.Done);
+  settleEndedSignInSetup(cards, taskId, WorkstreamState.Done);
+  expect(card()?.title).toContain('is saved and waits to land');
+  expect(record()).toBeNull();
+  expect(started).toHaveLength(1);
+
+  h.git$('merge', '--no-ff', '-m', 'land it', branch);
+  expect((await checkAfter(10)).state).toBe(SignInCheckState.SignedIn);
+  expect(card()).toBeUndefined();
+
+  h.commit('dev-login.sh', 'exit 3\n');
+  expect((await checkAfter(10)).state).toBe(SignInCheckState.Failed);
+  expect(record()?.repeats).toBe(1);
+  expect(card()?.title).toContain("can't sign in");
 });
 
 // The repair could once never start for a login that signs in and lands elsewhere.

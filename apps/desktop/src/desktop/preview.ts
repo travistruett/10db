@@ -2,6 +2,7 @@ import {
   CopyId,
   PickArrived,
   PickRemoved,
+  PreviewHeard,
   PreviewShowComposer,
   TaskId,
   type ProjectId,
@@ -85,10 +86,19 @@ export async function previewCopies(): Promise<readonly CopyId[]> {
   return z.array(CopyId).parse(await invoke('preview_copies'));
 }
 
+/** Answers `preview-heard` with the words tidied up; null when nothing came of it, and what was heard stands. */
+export async function tidiedPreviewWords(
+  { projectId, take }: PreviewHeard,
+  words: string | null,
+): Promise<void> {
+  await invoke('tidied_preview_words', { projectId, take, words });
+}
+
 export interface PreviewHandlers {
   readonly picked: (arrived: PickArrived) => void;
   readonly removed: (removed: PickRemoved) => void;
   readonly showComposer: (shown: PreviewShowComposer) => void;
+  readonly heard: (heard: PreviewHeard) => void;
 }
 
 /** Listens for what the shell emits from Previews; a payload that doesn't parse is dropped. */
@@ -105,6 +115,10 @@ export async function listenToPreviews(handlers: PreviewHandlers): Promise<Unlis
     listen<unknown>('preview-show-composer', (event) => {
       const parsed = PreviewShowComposer.safeParse(event.payload);
       if (parsed.success) handlers.showComposer(parsed.data);
+    }),
+    listen<unknown>('preview-heard', (event) => {
+      const parsed = PreviewHeard.safeParse(event.payload);
+      if (parsed.success) handlers.heard(parsed.data);
     }),
   ]);
   return () => {

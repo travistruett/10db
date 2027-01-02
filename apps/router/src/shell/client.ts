@@ -106,7 +106,7 @@ function standing(answer: Answer<unknown>): void {
 
 function renderVersion(): void {
   const newer = latest > shown;
-  versionPill.textContent = `Version ${String(shown)}`;
+  versionPill.textContent = `v${String(shown)}`;
   versionPill.hidden = newer;
   reloadButton.hidden = !newer;
 }

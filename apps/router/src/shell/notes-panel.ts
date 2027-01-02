@@ -25,11 +25,11 @@ import {
 // by `postMessage`, when Select is on and which picks to drop; what it reports back was checked before it got here.
 
 const STATUS_WORDS = {
-  sent: () => 'Sent',
-  received: () => 'Arrived',
+  sent: () => 'On its way',
+  received: (_note, builder) => `${builder} has it`,
   deciding: (_note, builder) => `${builder} is deciding`,
   working: () => 'Being worked on',
-  done: (note) => (note.version === null ? 'Done' : `Done in version ${String(note.version)}`),
+  done: (note) => (note.version === null ? 'Done' : `Done in v${String(note.version)}`),
   declined: () => 'Not doing this one',
   undelivered: () => "Couldn't be delivered",
 } satisfies Record<ReviewNoteStatus, (note: SentNote, builder: string) => string>;
@@ -75,9 +75,10 @@ const NAMES = new Map([
 ]);
 
 /** The pick as a reviewer reads it: the start of its words, else what kind of thing it is. */
-function pickTitle({ text, tag }: ReviewPick): string {
-  if (text === '') return NAMES.get(tag) ?? 'A part of the page';
-  return `“${text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text}”`;
+function pickTitle({ text, tag, area }: ReviewPick): string {
+  const words = `“${text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text}”`;
+  if (area !== undefined) return text === '' ? 'The area you drew' : `The area with ${words}`;
+  return text === '' ? (NAMES.get(tag) ?? 'A part of the page') : words;
 }
 
 function paragraph(className: string, text: string): HTMLParagraphElement {
@@ -96,6 +97,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   const sendButton = element('send', HTMLButtonElement);
   const sendLabel = element('send-label', HTMLSpanElement);
   const sendCount = element('send-count', HTMLSpanElement);
+  const repliesText = element('replies-text', HTMLParagraphElement);
   const sendText = element('send-text', HTMLParagraphElement);
   const sentList = element('sent', HTMLOListElement);
   const sentSection = element('sent-section', HTMLElement);
@@ -128,11 +130,14 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   let pending: PendingSend | null = null;
   let sending = false;
   let builder = '';
+  /** How many notes the last Send took, which its button says until there is something else to send. */
+  let justSent = 0;
   let sent: SentNote[] = [];
   box.maxLength = NOTE_TEXT_MAX;
   const verb = window.matchMedia('(pointer: coarse)').matches ? 'tap' : 'click';
   const hint = element('selecting-text', HTMLParagraphElement);
-  hint.textContent = `${verb === 'tap' ? 'Tap' : 'Click'} anything to write a note about it`;
+  /** Whether a drag in this page's Select draws a box. */
+  let draws = false;
 
   /** Puts a pick's number on a pin, the same one its badge on the page has; none when the page has no badge. */
   function number(pin: HTMLElement, id: string | null): HTMLElement {
@@ -171,12 +176,14 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     panel.classList.toggle('panel-selecting', picking);
     frameRing.hidden = !picking;
     hint.hidden = half !== null;
+    const drag = draws ? ', or drag a box,' : '';
+    hint.textContent = `${verb === 'tap' ? 'Tap' : 'Click'} anything${drag} to write a note about it`;
     modeText.textContent =
       gaveUp && !available
         ? NO_PICKER
         : picking
-          ? `Now ${verb} anything in the app to write a note about it. Browse goes back to using the app.`
-          : `Press Select, then ${verb} anything in the app to write a note about it.`;
+          ? `Now ${verb} anything in the app${drag} to write a note about it. Browse goes back to using the app.`
+          : `Press Select, then ${verb} anything in the app${drag} to write a note about it.`;
     chip.hidden = half === null;
     chipText.textContent = half === null ? '' : pickTitle(half.pick);
     number(chipPin, half?.id ?? null);
@@ -184,13 +191,21 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     renderActions();
   }
 
+  function sendWords(): string {
+    if (sending) return 'Sending…';
+    if (justSent === 0) return 'Send Feedback';
+    return justSent === 1 ? 'Note Sent' : `${String(justSent)} Notes Sent`;
+  }
+
   /** Add Note and Send, by what there is to add and to send. */
   function renderActions(): void {
     const written = box.value.trim() !== '';
     add.disabled = drafts.length >= SEND_NOTES_MAX || (!written && half === null);
     const count = drafts.length + (written ? 1 : 0);
+    if (count > 0) justSent = 0;
     sendButton.disabled = sending || count === 0;
-    sendLabel.textContent = sending ? 'Sending…' : 'Send Feedback';
+    sendButton.classList.toggle('sent', justSent > 0);
+    sendLabel.textContent = sendWords();
     sendCount.textContent = String(count);
     sendCount.hidden = sending || count === 0;
   }
@@ -242,6 +257,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
 
   function renderSent(): void {
     sentSection.hidden = sent.length === 0;
+    repliesText.hidden = sent.some((note) => note.reply !== null);
     sentList.replaceChildren(
       ...sent.map((note) => {
         const item = document.createElement('li');
@@ -319,7 +335,12 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
         drop(batch.notes.map((note) => note.pickId));
         sent = [...sent, ...answer.value.filter((note) => !sent.some((had) => had.id === note.id))];
         const left = drafts.length > 0 || box.value.trim() !== '';
-        sendText.textContent = left ? LEFT_BEHIND : 'Sent.';
+        if (left) sendText.textContent = LEFT_BEHIND;
+        else {
+          justSent = batch.notes.length;
+          // A phone's keyboard would cover what was sent.
+          box.blur();
+        }
         // All said: the app works as itself again.
         if (!left && half === null) setSelecting(false);
         else renderPicker();
@@ -426,6 +447,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
       switch (message.kind) {
         case 'ready':
           readySinceLoad = true;
+          draws = message.areas === true && verb === 'click';
           badged = [];
           window.clearTimeout(readyTimer);
           available = true;
@@ -456,6 +478,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
           if (half !== null) drop([half.id]);
           half = { id: message.id, route: message.route, pick: message.pick };
           sendText.textContent = '';
+          justSent = 0;
           // Select stays on for the next one; saying so also ends the picker's wait for an answer.
           setSelecting(true);
           setOpen(true);

@@ -1151,6 +1151,22 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(picks).toContainText('src/views/settings/settings-view.tsx:1');
   await expect(picks).toContainText('make it the secondary style');
 
+  // Words dictated into the Preview's note come here to be tidied up, and go back to the note.
+  await page.evaluate(
+    (payload) => {
+      (window as unknown as { emitTauri: (e: string, p: unknown) => void }).emitTauri(
+        'preview-heard',
+        payload,
+      );
+    },
+    { projectId, take: 7, text: 'make it blue', tidy: false },
+  );
+  await expect
+    .poll(
+      async () => (await shellCalls()).find((call) => call.cmd === 'tidied_preview_words')?.args,
+    )
+    .toEqual({ projectId, take: 7, words: 'make it blue' });
+
   const message = settings.getByRole('textbox', { name: 'Message to Settings' });
   await message.fill('padding too tight');
   await message.press('Meta+Enter');

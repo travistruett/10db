@@ -50,6 +50,32 @@ export const textOf = (element: Element): string => {
   return startOf(words, TEXT_MAX).trim();
 };
 
+/** Whether one of a text's lines on the page is where `holds` looks. */
+export const textAt = (text: Text, holds: (line: DOMRect) => boolean): boolean => {
+  if (text.data.trim() === '') return false;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  return Array.from(range.getClientRects()).some(holds);
+};
+
+/** The words that show in a box on the screen: each text in `root` with the middle of a line inside it. */
+export const textIn = (root: Element, box: PickRect): string => {
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let words = '';
+  while (words.length <= TEXT_MAX && texts.nextNode() !== null) {
+    const text = texts.currentNode;
+    if (!(text instanceof Text) || text.parentElement === null) continue;
+    const inside = textAt(text, (line) => {
+      const x = line.left + line.width / 2;
+      const y = line.top + line.height / 2;
+      return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+    });
+    if (inside && getComputedStyle(text.parentElement).visibility !== 'hidden')
+      words = `${words} ${text.data}`.replace(/\s+/g, ' ').trimStart();
+  }
+  return startOf(words, TEXT_MAX).trim();
+};
+
 /** A short name for the element in the hover tag and the chip: its tag and the start of its text. */
 export function elementTitle(element: Element): string {
   const text = textOf(element);

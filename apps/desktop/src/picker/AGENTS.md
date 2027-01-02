@@ -27,14 +27,21 @@ The picker that runs inside a project's Preview window (Pick on Page spec
 - The note is moved by its header, never faded: a ⇧ held to type a capital must not hide it. Reopening the
   pick whose note is already open (a ⇧-click growing the group) keeps what is typed and where it was dragged.
 - Its calls into the shell are `channel.ts`. The shell's calls into it are `window.__tendbPicker.drop(ids,
-  notice)` and `.flash(id)`, through `eval`.
+  notice)`, `.flash(id)`, `.heard(take, event)` and `.tidied(take, words)`, through `eval`.
+- `note-dictation.ts` is a note's recording: the shell runs it and the words are typed in as they come. A note saved
+  while it records closes at once, and its pick goes when the last words and the project's names are in (at most 3 s and
+  1 s), which "Back to 10db" waits for like any pick on its way. Its text placement is the composer's
+  (`conversation/drafts.ts`), which must stay free of runtime imports from `@10db/contracts`.
 - **The reviewer's build** is a second bundle of `browser-main.ts`, emitted by `vite.app.config.ts` through
   `reviewPickerAsset` (in `picker-source.ts`) as `dist-app/review-picker.js`, which the review door serves as
   `/__10db/picker.js` after a prefix declaring `__tendbReview` (the contract's `v` and the shell's origin).
   `browser-picker.ts` only reports: Select sets a crosshair and outlines the element under the pointer with its words,
   never its tag, a press is kept from the page and
   becomes a numbered badge (at most 8) and a `picked` message; a click with no press before it is a pick too, which is
-  all that an iPhone's Safari may send an app in a frame; it has no pill, note, dictation or crop. It builds
+  all that an iPhone's Safari may send an app in a frame. A mouse's drag draws a box (a finger's scrolls the page): the
+  pick is then the smallest element round it with `area`, the box's place in what that element holds, so it can be
+  found again in a fresh load. Words and pictures the page keeps clicks off (`pointer-events: none`) are picked
+  before what lies under them; layers that draw nothing at the point are not. It has no pill, note, dictation or crop. It builds
   nodes from `createElement` and `textContent` only, so a page that requires Trusted Types leaves it working.
   Before it, `quiet-sockets.ts` puts a socket of its own in place of the live-reload one a development app's
   framework makes (Next by path, Vite by protocol): no socket passes a link, and Next's client loads the page again

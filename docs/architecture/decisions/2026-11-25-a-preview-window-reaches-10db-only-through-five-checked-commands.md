@@ -1,6 +1,7 @@
 # A Preview window reaches 10db only through five checked commands that fill a draft
 
 - **Date:** 2026-11-25
+- **Amended by:** `decisions/2026-12-31-a-preview-note-is-dictated-through-10db.md`, what `preview_dictation` does
 
 ## Decision
 

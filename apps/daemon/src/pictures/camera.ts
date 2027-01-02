@@ -119,7 +119,7 @@ export interface SignInInput {
   readonly signal: AbortSignal;
 }
 
-/** One element of a page, to be cropped out of a fresh load of it. */
+/** One element of a page, or a box drawn in it, to be cropped out of a fresh load of the page. */
 export interface CropInput {
   readonly appUrl: AppUrl;
   /** From `routeUrl(appUrl, route)`. */
@@ -131,6 +131,8 @@ export interface CropInput {
   readonly cookies: readonly { readonly name: string; readonly value: string }[];
   /** A CSS selector: it reaches the browser only as `css=<selector>`, never as another engine's. */
   readonly selector: string;
+  /** A box in what the element holds, from its top left corner with nothing scrolled: the crop is then that box. */
+  readonly area: { x: number; y: number; width: number; height: number } | null;
   readonly signal: AbortSignal;
 }
 
