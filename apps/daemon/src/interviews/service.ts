@@ -9,6 +9,8 @@ import {
   KnowledgeItemKind,
   KnowledgeScope,
   KnowledgeState,
+  TopicKey,
+  topicKeyFrom,
   type InterviewCreate,
   type InterviewDto,
   type InterviewId,
@@ -21,6 +23,7 @@ import {
 } from '@10db/contracts';
 import {
   changeInterview,
+  freeKey,
   getDecisionDto,
   getInterview,
   getPrinciple,
@@ -47,7 +50,8 @@ export interface InterviewServices {
   listInterviews(projectId: ProjectId): InterviewsDto;
   /** Starts reading the project for subjects and returns at once; one read runs at a time. */
   findInterviews(projectId: ProjectId): InterviewsDto;
-  createInterview(projectId: ProjectId, body: InterviewCreate): InterviewDto;
+  /** An agent's is marked as its own, and only one of a project's interviews may be waiting when it asks. */
+  createInterview(projectId: ProjectId, body: InterviewCreate, by: Answerer): InterviewDto;
   /** Starts writing its questions and returns at once. */
   startInterview(id: InterviewId): InterviewDto;
   answerInterview(id: InterviewId, body: InterviewReply): InterviewDto;
@@ -88,6 +92,12 @@ export function createInterviews(deps: {
   const findProblems = new Map<ProjectId, string>();
   const writing = new Map<InterviewId, Job & { readonly what: 'questions' | 'drafts' }>();
   const problems = new Map<InterviewId, string>();
+  let stopped = false;
+
+  /** Nothing would wait for work begun now, and it would write to a database that has closed. */
+  const refuseWhenStopped = (): void => {
+    if (stopped) throw new ConflictError('10db is stopping. Try again once it is back.');
+  };
 
   /** Runs `work` on its own; one that fails leaves its words in `trouble`, and one that was ended leaves nothing. */
   function begin<K extends string>(
@@ -96,6 +106,7 @@ export function createInterviews(deps: {
     work: (signal: AbortSignal) => Promise<void>,
     after: () => void,
   ): Job {
+    refuseWhenStopped();
     const controller = new AbortController();
     trouble.delete(key);
     const done = work(controller.signal)
@@ -159,14 +170,27 @@ export function createInterviews(deps: {
     writing.set(row.id, { ...job, what: 'questions' });
   }
 
-  /** The record an answer takes the place of, when it is this project's and still in force. */
-  function replaceable(ctx: WriteContext, projectId: ProjectId, ref: KnowledgeRef): boolean {
+  /**
+   * Whether an answer takes this record's place: it does while the record is in force. One that is gone, or that this
+   * save already replaced, leaves nothing to replace. One somebody changed since is not what the builder was shown, so
+   * the save stops and says so.
+   */
+  function replaceable(
+    ctx: WriteContext,
+    projectId: ProjectId,
+    ref: KnowledgeRef,
+    replaced: ReadonlySet<string>,
+  ): boolean {
     const old =
       ref.kind === KnowledgeItemKind.Decision
         ? getDecisionDto(ctx.tx, ref.id)
         : getPrinciple(ctx.tx, ref.id);
     if (old.projectId !== projectId)
       throw new InvalidError('replaces: only a record of this project can be replaced here');
+    if (old.state === KnowledgeState.Superseded && !replaced.has(ref.id))
+      throw new ConflictError(
+        `“${clipText('statement' in old ? old.statement : old.choice, 120)}” has changed since this interview was written. Untick “Replace what was there” under your answer to save it beside the new one.`,
+      );
     return old.state === KnowledgeState.Current;
   }
 
@@ -175,6 +199,8 @@ export function createInterviews(deps: {
     row: InterviewRow,
     question: InterviewQuestion,
     record: InterviewSave['records'][number],
+    /** The records this save has already put something in the place of. */
+    replaced: Set<string>,
   ): void {
     const { answer } = question;
     if (answer?.kind !== 'said')
@@ -196,9 +222,10 @@ export function createInterviews(deps: {
       if (replaces === null) recordDecision(ctx, row.projectId, body, Answerer.Builder);
       else if (replaces.kind !== KnowledgeItemKind.Decision)
         throw new InvalidError('replaces: a decision can only replace a decision');
-      else if (replaceable(ctx, row.projectId, replaces))
+      else if (replaceable(ctx, row.projectId, replaces, replaced)) {
         supersedeDecisionRecord(ctx, replaces.id, body, Answerer.Builder);
-      else recordDecision(ctx, row.projectId, body, Answerer.Builder);
+        replaced.add(replaces.id);
+      } else recordDecision(ctx, row.projectId, body, Answerer.Builder);
       return;
     }
     const body = {
@@ -211,12 +238,30 @@ export function createInterviews(deps: {
       source,
       ...(words === null ? {} : { quote: words }),
     };
-    if (replaces === null) createPrinciple(ctx, row.projectId, body, Answerer.Builder);
+    // A new principle takes the place of the one with its key, and the key comes of its first words: with a free key it
+    // replaces only what the builder was shown.
+    const keyOf = (key: string) => TopicKey.parse(freeKey(ctx.tx, row.projectId, key));
+    const add = (): void => {
+      const topicKey = keyOf(topicKeyFrom(text));
+      createPrinciple(ctx, row.projectId, { ...body, topicKey }, Answerer.Builder);
+    };
+    if (replaces === null) add();
     else if (replaces.kind !== KnowledgeItemKind.Principle)
       throw new InvalidError('replaces: a rule or a preference can only replace one');
-    else if (replaceable(ctx, row.projectId, replaces))
-      supersedePrincipleRecord(ctx, replaces.id, body, Answerer.Builder);
-    else createPrinciple(ctx, row.projectId, body, Answerer.Builder);
+    else if (replaceable(ctx, row.projectId, replaces, replaced)) {
+      const old = getPrinciple(ctx.tx, replaces.id);
+      supersedePrincipleRecord(
+        ctx,
+        replaces.id,
+        // An area's principle moves to the project, where another may hold its key.
+        {
+          ...body,
+          ...(old.scope === KnowledgeScope.Area ? { topicKey: keyOf(old.topicKey) } : {}),
+        },
+        Answerer.Builder,
+      );
+      replaced.add(replaces.id);
+    } else add();
   }
 
   return {
@@ -247,13 +292,23 @@ export function createInterviews(deps: {
       return listed(projectId);
     },
 
-    createInterview(projectId, { about, parts }) {
+    createInterview(projectId, { about, parts }, by) {
       getProject(db, projectId);
+      refuseWhenStopped();
+      const byAgent = by === Answerer.Agent;
+      // Each one costs the project's account two questions, and the builder has to hold it.
+      if (byAgent && listInterviews(db, projectId).some((i) => i.state === InterviewState.Open))
+        throw new ConflictError(
+          'An interview of this project is already waiting for the builder. Ask for another once it is finished.',
+        );
       const named = parts.map((p) => p.split('/').at(-1) ?? p).join(', ');
       const row = state.write((ctx) =>
         insertInterview(ctx, projectId, InterviewState.Open, {
           title: clipText(about === '' ? `About ${named}` : about, TITLE_MAX),
-          reason: about.length > TITLE_MAX ? about : '',
+          reason: [
+            ...(byAgent ? ['An agent asked for this one.'] : []),
+            ...(about.length > TITLE_MAX ? [about] : []),
+          ].join(' '),
           parts,
           basis: [],
         }),
@@ -320,10 +375,11 @@ export function createInterviews(deps: {
       const row = held(id);
       if (row.drafts === null) throw new ConflictError('Finish the interview before saving it.');
       state.write((ctx) => {
+        const replaced = new Set<string>();
         for (const record of records) {
           const question = row.questions[record.question];
           if (question === undefined) throw new InvalidError('question: there is no such question');
-          saveRecord(ctx, row, question, record);
+          saveRecord(ctx, row, question, record, replaced);
         }
         changeInterview(ctx, id, { state: InterviewState.Done, saved: records.length });
       });
@@ -341,6 +397,7 @@ export function createInterviews(deps: {
     },
 
     async stop() {
+      stopped = true;
       const jobs = [...finding.values(), ...writing.values()];
       for (const { controller } of jobs) controller.abort();
       await Promise.all(jobs.map((job) => job.done));

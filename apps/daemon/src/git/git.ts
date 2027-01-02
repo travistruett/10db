@@ -1427,6 +1427,8 @@ export interface Git extends ChatGit {
     rev: string,
     queries: readonly GrepQuery[],
     maxMatches: number,
+    /** Ends the search in flight, which then rejects. */
+    signal?: AbortSignal,
   ): Promise<GrepAt>;
 }
 
@@ -6291,7 +6293,7 @@ export function createGit(opts: GitOptions = {}): Git {
         return none(UNREAD_REPOSITORY_REFUSAL);
       }
     },
-    async grepAt(path, rev, queries, maxMatches) {
+    async grepAt(path, rev, queries, maxMatches, signal) {
       const none = (refused: string | null): GrepAt => ({ answers: [], refused });
       const at = observed(
         realpathSync((await git(observed(path), ['rev-parse', '--show-toplevel'])).trim()),
@@ -6345,6 +6347,7 @@ export function createGit(opts: GitOptions = {}): Git {
                 'grep.patternType=extended',
               ],
               answerExitCodes: [1],
+              ...(signal === undefined ? {} : { signal }),
             },
           );
         } catch (error) {

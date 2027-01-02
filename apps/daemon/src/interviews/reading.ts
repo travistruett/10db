@@ -11,9 +11,16 @@ import {
 import { getProject, listInterviews, listKinds, type DbReader } from '@10db/db';
 import { taggedRecords } from '../knowledge';
 import type { Logger } from '../log';
+import { CompletionError } from '../sessions';
 import { askPrompt, readQuestions } from './ask-question';
 import { answeredInWords, draftPrompt, draftsOfPicks, readDrafts } from './draft-question';
-import { busyEvidence, evidenceToSearch, recordedEvidence } from './evidence';
+import {
+  busyEvidence,
+  evidenceToAsk,
+  evidenceToSearch,
+  recordedEvidence,
+  stillTrue,
+} from './evidence';
 import { findPrompt, readOffers, type Offer } from './find-question';
 import { lookPrompt, readLook, type Look, type Subject } from './look-question';
 import {
@@ -97,10 +104,17 @@ export function createReading(deps: ReadingDeps): Reading {
     if (question.kind === 'declined')
       throw new InterviewProblem(
         question.reason === 'no_account'
-          ? 'This project’s account can’t take a question now: it is signed out, paused or out of usage.'
+          ? 'This project’s account can’t take a question now: it is signed out, paused, out of usage or has no model for this.'
           : 'This project’s account can’t start a session now.',
       );
-    const reply = await question.ask(prompt, { timeoutMs: ASK_MS, signal });
+    const reply = await question
+      .ask(prompt, { timeoutMs: ASK_MS, signal })
+      .catch((error: unknown) => {
+        // Its words say what to do: sign in again, wait for usage, or try once more.
+        if (error instanceof CompletionError)
+          throw new InterviewProblem(error.message, { cause: error });
+        throw error;
+      });
     const answer = read(reply);
     if (answer === null)
       log.warn({ projectId, step, reply: reply.slice(0, 500) }, 'could not read an interview step');
@@ -174,19 +188,23 @@ export function createReading(deps: ReadingDeps): Reading {
     async writeQuestions(projectId, subject, basis, signal) {
       const repo = await repositoryOf(projectId, subject.parts, signal);
       const recorded = recordedEvidence(db, projectId);
-      const seen = new Set(basis.map((e) => e.text));
-      const known = [...basis, ...recorded.filter((e) => !seen.has(e.text))];
+      const inForce = new Set(taggedRecords(db, projectId).map((r) => r.id));
+      const offered = stillTrue(basis, recorded, inForce);
+      const seen = new Set(offered.map((e) => e.text));
+      const known = [...offered, ...recorded.filter((e) => !seen.has(e.text))];
       const { files, searches } = await look(
         projectId,
         repo,
         subject,
-        basis.length > 0 ? basis : recorded,
+        offered.length > 0 ? offered : recorded,
         signal,
       );
+      const counted = await countInCode(git, repo, searches, signal);
+      const docs = await readDocs(git, repo, subject.parts, signal);
       const material = {
         subject,
-        evidence: [...known, ...(await countInCode(git, repo, searches, signal))],
-        docs: await readDocs(git, repo, subject.parts, signal),
+        evidence: evidenceToAsk([...known, ...counted], docs),
+        docs,
         files: await readFiles(git, repo, files, signal),
         parts: busiestFirst(repo),
         kinds: listKinds(db),

@@ -42,10 +42,12 @@ const toRow = (row: typeof schema.interviews.$inferSelect): InterviewRow => ({
   state: row.state,
   title: row.title,
   reason: row.reason,
-  parts: z.array(PartPath).parse(row.parts),
-  basis: z.array(InterviewEvidence).parse(row.basis),
-  questions: z.array(InterviewQuestion).nullable().parse(row.questions),
-  drafts: z.array(InterviewDraft).nullable().parse(row.drafts),
+  // One bad row never takes the project's list with it. Questions that no longer read are none, and not unwritten:
+  // writing them again would end the answers they hold.
+  parts: z.array(PartPath).catch([]).parse(row.parts),
+  basis: z.array(InterviewEvidence).catch([]).parse(row.basis),
+  questions: z.array(InterviewQuestion).nullable().catch([]).parse(row.questions),
+  drafts: z.array(InterviewDraft).nullable().catch(null).parse(row.drafts),
   saved: row.saved,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,

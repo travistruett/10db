@@ -23,13 +23,19 @@ import {
   searchPrinciples,
   seedProject,
 } from '@10db/db';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { createTempRepo, isolatedGitEnv } from '../../test/fixtures';
 import { createEventBus, createStateStore } from '../events';
-import { createPrinciple } from '../knowledge';
+import { createGit } from '../git';
+import { createPrinciple, supersedePrincipleRecord } from '../knowledge';
 import { silentLogger } from '../log';
 import { readQuestions } from './ask-question';
 import { readDrafts } from './draft-question';
 import { readOffers } from './find-question';
+import { countInCode, readRepository } from './repository';
 import { createInterviews } from './service';
 
 const evidence = (
@@ -107,6 +113,32 @@ it('reads offers, questions and drafts out of a reply, and drops what rests on n
   ]);
 });
 
+it('counts in the code at HEAD, and never shows a file that may hold keys', async () => {
+  const repo = createTempRepo();
+  try {
+    mkdirSync(join(repo.path, 'src'));
+    writeFileSync(join(repo.path, '.env.production'), 'BILLING_KEY=not-to-be-read\n');
+    writeFileSync(join(repo.path, 'src/.dev.vars'), 'BILLING_KEY=not-to-be-read\n');
+    writeFileSync(join(repo.path, 'src/billing.ts'), "const key = env('BILLING_KEY');\n");
+    const env = isolatedGitEnv();
+    const paths = ['.env.production', 'src/.dev.vars', 'src/billing.ts'];
+    execFileSync('git', ['-C', repo.path, 'add', '-f', ...paths], { env, stdio: 'pipe' });
+    execFileSync('git', ['-C', repo.path, 'commit', '-q', '-m', 'keys'], { env, stdio: 'pipe' });
+    const git = createGit({ worktreeRoot: join(repo.path, '..', 'unused') });
+    const { signal } = new AbortController();
+    const read = await readRepository(git, repo.path, [], [], signal);
+    const search = { shows: 'places that name the key', regex: 'BILLING_KEY', globs: ['**'] };
+    expect(await countInCode(git, read, [search], signal)).toEqual([
+      evidence(
+        BasisKind.Code,
+        "1 in 1 file: places that name the key. Such as src/billing.ts:1 “const key = env('BILLING_KEY');”",
+      ),
+    ]);
+  } finally {
+    repo.cleanup();
+  }
+});
+
 it('saves what the builder kept as tagged records search finds, in place of what they end, or saves none', () => {
   const { store, close } = createTestStore();
   try {
@@ -119,19 +151,22 @@ it('saves what the builder kept as tagged records search finds, in place of what
       reading: { findSubjects: unused, writeQuestions: unused, wordAnswers: unused },
     });
     const tags = { parts: ['src/billing'], kinds: [], stages: [] };
-    const { old, id } = state.write((ctx) => {
-      const principle = createPrinciple(
-        ctx,
-        project.id,
-        {
-          scope: KnowledgeScope.Project,
-          statement: 'Anyone on the team may void an invoice',
-          kind: PrincipleKind.Policy,
-          rationale: 'It was so',
-          tags: NO_TAGS,
-        },
-        Answerer.Builder,
-      );
+    const { old, same, edited, id } = state.write((ctx) => {
+      const stated = (statement: string) =>
+        createPrinciple(
+          ctx,
+          project.id,
+          {
+            scope: KnowledgeScope.Project,
+            statement,
+            kind: PrincipleKind.Policy,
+            rationale: 'It was so',
+            tags: NO_TAGS,
+          },
+          Answerer.Builder,
+        ).id;
+      const before = stated('Refunds take a week');
+      supersedePrincipleRecord(ctx, before, { statement: 'Refunds take a day' }, Answerer.Builder);
       const interview = insertInterview(ctx, project.id, InterviewState.Open, {
         title: 'Invoices',
         reason: '',
@@ -154,7 +189,12 @@ it('saves what the builder kept as tagged records search finds, in place of what
         ],
         drafts: [],
       });
-      return { old: principle.id, id: interview.id };
+      return {
+        old: stated('Anyone on the team may void an invoice'),
+        same: stated('An invoice says who made it'),
+        edited: before,
+        id: interview.id,
+      };
     });
     const replaces = { kind: KnowledgeItemKind.Principle, id: old };
     const voiding: InterviewSave['records'][number] = {
@@ -177,10 +217,15 @@ it('saves what the builder kept as tagged records search finds, in place of what
     expect(() =>
       interviews.saveInterview(id, { records: [voiding, { ...refunds, replaces }] }),
     ).toThrow('a decision can only replace a decision');
+    // So is one that would end a record somebody has changed since the builder was shown it.
+    const stale = { ...voiding, replaces: { ...replaces, id: edited } };
+    expect(() => interviews.saveInterview(id, { records: [stale] })).toThrow('has changed since');
     expect(found()).toEqual([]);
     expect(getInterview(store.db, id).state).toBe(InterviewState.Open);
 
-    interviews.saveInterview(id, { records: [voiding, refunds] });
+    // The same words as a record the builder wasn't shown, which stays in force.
+    const signed = { ...voiding, question: 1, text: 'An invoice says who made it', replaces: null };
+    interviews.saveInterview(id, { records: [voiding, refunds, signed] });
     expect(found()).toMatchObject([
       {
         statement: 'Only finance voids an invoice',
@@ -192,7 +237,8 @@ it('saves what the builder kept as tagged records search finds, in place of what
       { choice: 'The currency the customer paid in', tags },
     ]);
     expect(getPrinciple(store.db, old).state).toBe(KnowledgeState.Superseded);
-    expect(getInterview(store.db, id)).toMatchObject({ state: InterviewState.Done, saved: 2 });
+    expect(getPrinciple(store.db, same).state).toBe(KnowledgeState.Current);
+    expect(getInterview(store.db, id)).toMatchObject({ state: InterviewState.Done, saved: 3 });
   } finally {
     close();
   }

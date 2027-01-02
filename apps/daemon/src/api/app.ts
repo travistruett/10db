@@ -1286,6 +1286,7 @@ export function createApp(deps: ApiDeps) {
           deps.services.createInterview(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           201,
         ),

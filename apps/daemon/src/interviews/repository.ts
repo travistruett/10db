@@ -9,7 +9,7 @@ import {
 import { basename, dirname } from 'node:path';
 import { partTree } from '../folders';
 import type { Git } from '../git';
-import { isSecretFileName } from '../guard';
+import { isOpenBaseSecretName } from '../sandbox';
 import type { Doc } from './find-question';
 import type { Search } from './look-question';
 
@@ -40,6 +40,9 @@ const DOC_CHARS = 9_000;
 const MAX_PATHS = 500;
 const FILE_LINES = 220;
 const FILE_CHARS = 9_000;
+
+/** A file that may hold keys: never read, and never shown in a count. */
+const isSecret = (path: string): boolean => path.split('/').some(isOpenBaseSecretName);
 
 /** More than any file read here needs; a bigger one is data or generated. */
 const READ = { maxBytes: 256 * 1024, maxTotalBytes: 4 * 1024 * 1024 };
@@ -77,7 +80,7 @@ async function texts(
   cut: (text: string) => string,
   signal: AbortSignal,
 ): Promise<Doc[]> {
-  const wanted = paths.filter((p) => !isSecretFileName(basename(p)));
+  const wanted = paths.filter((p) => !isSecret(p));
   const read = await git.surveyTexts(repo.path, wanted, { ...READ, signal });
   return wanted.flatMap((path) => {
     const text = read.texts.get(path);
@@ -109,7 +112,7 @@ export function tellingPaths(repo: Repository, parts: readonly string[]): string
   for (const commit of repo.commits)
     for (const file of commit) changes.set(file, (changes.get(file) ?? 0) + 1);
   return repo.files
-    .filter((f) => !NOT_TELLING.test(f) && !isSecretFileName(basename(f)))
+    .filter((f) => !NOT_TELLING.test(f) && !isSecret(f))
     .filter((f) => parts.length === 0 || parts.some((p) => isWithin(f, p)))
     .toSorted((a, b) => (changes.get(b) ?? 0) - (changes.get(a) ?? 0) || a.length - b.length)
     .slice(0, MAX_PATHS)
@@ -141,11 +144,13 @@ export async function countInCode(
   for (const { shows, regex, globs } of searches) {
     signal.throwIfAborted();
     const read = await git
-      .grepAt(repo.path, 'HEAD', [{ regex, globs }], MAX_MATCHES)
+      .grepAt(repo.path, 'HEAD', [{ regex, globs }], MAX_MATCHES, signal)
       .catch(() => null);
+    signal.throwIfAborted();
     const answer = read?.answers[0];
     if (answer === undefined || answer.refused) continue;
-    const { matches, capped } = answer;
+    const { capped } = answer;
+    const matches = answer.matches.filter((m) => !isSecret(m.path));
     const files = new Set(matches.map((m) => m.path)).size;
     const such = matches
       .slice(0, SHOWN_MATCHES)

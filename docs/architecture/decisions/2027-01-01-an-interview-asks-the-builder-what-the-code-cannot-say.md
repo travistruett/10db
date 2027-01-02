@@ -8,14 +8,16 @@
   one, and turns the answers into principles and decisions that already say where they apply.
 - The model never looks for itself. It is shown numbered evidence (what the builder settled, what agents asked or chose
   on their own, and the busy parts with little recorded), says what to read and which patterns to count, and 10db reads
-  and counts with git. A subject or a question that cites no evidence by number is dropped. So is a subject that rests
-  only on what the builder already settled.
+  and counts with git. A file that may hold keys is never read, and no line of one shows in a count. A subject or a
+  question that cites no evidence by number is dropped. So is a subject that rests only on what the builder already
+  settled.
 - Each option is written with the record it would become, so picking one settles it with no wait. Only an answer in the
   builder's own words goes back to a model to be worded.
 - Nothing is recorded until the builder has checked the drafts, and a save is all of them or none. An answer that ends a
-  current record replaces it, and the draft says so first.
+  current record replaces it, and the draft says so first. Nothing else is ever replaced: a new principle gets a free
+  key, and a save stops when the record it would replace has changed since the builder was shown it.
 - Nothing runs until the builder asks for it, and it runs on the project's own account of any kind. An agent may list,
-  find and create interviews. Starting, answering, saving and discarding one are the builder's.
+  find and create interviews, one of its own asking only while none is waiting to be held. Starting, answering, saving and discarding one are the builder's.
 - Skip moves a question to the end once. Let Agents Decide ends it for good. A subject turned down isn't offered again.
 - What a model is doing is held in memory. After a restart, an interview whose questions were being written waits to be
   started again; the answers are in the database.

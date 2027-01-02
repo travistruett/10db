@@ -69,7 +69,7 @@ export function recordedEvidence(db: DbReader, projectId: ProjectId): InterviewE
   }));
   return [
     ...asked,
-    ...principles,
+    ...principles.slice(0, MOST_SAID),
     ...decisions.filter((d) => d.kind === BasisKind.Said).slice(0, MOST_SAID),
     ...decisions.filter((d) => d.kind === BasisKind.Chosen).slice(0, MOST_CHOSEN),
   ];
@@ -134,3 +134,30 @@ export const evidenceToSearch = (own: readonly InterviewEvidence[]): InterviewEv
   own.filter((e) => e.kind !== BasisKind.Said).length < LITTLE
     ? [...own, ...USUAL_EVIDENCE]
     : [...own];
+
+/** What questions can rest on: what was said, seen and counted, and the documents shown with it. */
+export function evidenceToAsk(
+  known: readonly InterviewEvidence[],
+  docs: readonly { readonly path: string }[],
+): InterviewEvidence[] {
+  const all = [
+    ...known,
+    ...docs.map(({ path }) => ({ kind: BasisKind.Docs, text: path, record: null })),
+  ];
+  // A question that rests on nothing is dropped, and a project can have nothing yet.
+  return all.length === 0 ? [...USUAL_EVIDENCE] : all;
+}
+
+/** `offered` as it is now: a record in it that was changed or withdrawn since is gone, or is the one in force. */
+export function stillTrue(
+  offered: readonly InterviewEvidence[],
+  recorded: readonly InterviewEvidence[],
+  /** The ids of every current record, the ones `recorded` leaves out included. */
+  inForce: ReadonlySet<string>,
+): InterviewEvidence[] {
+  return offered.flatMap(
+    (e) =>
+      recorded.find((now) => now.text === e.text) ??
+      (e.record === null || inForce.has(e.record.id) ? e : []),
+  );
+}
