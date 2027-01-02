@@ -13,7 +13,10 @@
   setup it sends the pass to starts from the cause. Its processes are in a ledger (`ledgerPath(passId)`, while
   healthy: what a QA step's browser trusts); an exit
   after it was healthy restarts at most 3 times in 10 minutes (`restart-budget.ts`), then the header's
-  `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. Once the copy was
+  `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. A start that fails
+  once the copy was ready says so at once and is tried again after 2, 30 and 120 s (`AGAIN_AFTER_MS`, as a review
+  link's app is): after an update or a login, Docker or a database may come up later than 10db. A start that waits for
+  memory is not. A retry or Restart Preview that gets the app up runs `verify` again. Once the copy was
   ready nothing here writes a copy state. Words carry no command. It stops at a retry, a restart, `retiring` and
   shutdown; a started daemon runs `ensure` again for each ready pass. Shutdown calls `stopAll`, which ends every app and start it holds, not only a live pass's: an abandoned pass's app is not stopped by its row.
 - Startup and verification resolve the pass-app record directly. There is no in-memory draft cache.

@@ -34,7 +34,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import type { GuestPageCheck } from '../pictures';
-import { restartsLeft } from '../preview';
+import { AGAIN_AFTER_MS, restartsLeft } from '../preview';
 import { reviewRef } from './review-commit';
 import {
   cookieOf,
@@ -100,8 +100,6 @@ export const SHARE_DISK_FLOOR_BYTES = 3 * 1024 ** 3;
 
 /** How often a serving app's port is looked at. */
 const WATCH_EVERY_MS = 10_000;
-/** The pause before each try to start an app again: the last leaves Docker time to come up after a login. */
-const AGAIN_AFTER_MS = [2_000, 30_000, 120_000] as const;
 
 const NOT_ITS_OWN =
   "What answers at the app's address could not be proved to be the app this link started.";
