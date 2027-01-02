@@ -215,8 +215,13 @@ it.each<Row>([
     const ask = await waitFor(() => asks()[0] ?? (decided ? null : undefined));
     if (ask !== null) {
       pressed.push(ask.body);
-      if (row.changes === 'while asked') touch();
-      w.inbox.answer(ask.id, { choice: row.press ?? PermissionChoice.Deny });
+      // An ask for a card that changed goes by itself, so there is nothing left to press.
+      if (row.changes === 'while asked') {
+        touch();
+        await waitFor(() =>
+          getInboxItem(w.state.db, ask.id).state === 'CANCELLED' ? true : undefined,
+        );
+      } else w.inbox.answer(ask.id, { choice: row.press ?? PermissionChoice.Deny });
     }
     await result;
     return { text: 'Done.' };

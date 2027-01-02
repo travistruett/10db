@@ -395,7 +395,14 @@ export class FakeAdapter implements AgentAdapter {
     this.chatSessions.set(key, sequence);
     this.chatKeyOfSession.set(providerSessionId, key);
     return runFakeLaneSession(
-      { ...spec, profile: { sequence, allowedTools: spec.profile.allowedTools } },
+      {
+        ...spec,
+        profile: {
+          sequence,
+          allowedTools: spec.profile.allowedTools,
+          systemPrompt: spec.profile.systemPrompt,
+        },
+      },
       this.scriptContext(providerSessionId, key, this.book[key]?.[sequence - 1], undefined),
     );
   }

@@ -1,20 +1,21 @@
 import {
+  askedAnswerOf,
   ChatToolInputs,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
   HookApprovalDetail,
-  InboxItemId,
   InboxKind,
   InboxState,
   JudgeDecision,
   NotFoundError,
   PermissionChoice,
+  TOLD_ANSWER_DETAIL,
+  type AskedAnswer,
   type ChatId,
   type InboxAnswer,
   type InboxItemDto,
 } from '@10db/contracts';
 import { getChat, getInboxItem, getJudgeConfig } from '@10db/db';
-import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import { fenced, type Judge, type JudgeRequest } from '../judge';
@@ -37,13 +38,6 @@ export const Told = {
   Unsure: 'unsure',
 } as const;
 export type Told = (typeof Told)[keyof typeof Told];
-
-/** On the chat's inline ask for an answer: the card and the answer it is for. */
-export const TOLD_ANSWER_DETAIL = 'toldAnswer';
-const AskedAnswer = z.object({ cardId: InboxItemId, choice: z.string() });
-export type AskedAnswer = z.infer<typeof AskedAnswer>;
-const askedAnswerOf = (ask: InboxItemDto): AskedAnswer | null =>
-  AskedAnswer.safeParse(ask.detail?.[TOLD_ANSWER_DETAIL]).data ?? null;
 
 const NONE = 'none';
 const QUESTION =
@@ -101,8 +95,10 @@ const mustBeRead = (card: InboxItemDto, { choice, note, picks }: InboxAnswer): b
 /** An answer's name in words: some cards store a value such as `allow_once`, which the window draws as words. */
 function nameOf(label: string): string {
   if (!/^[a-z]+([_-][a-z]+)*$/.test(label)) return label;
-  const words = label.replace(/[_-]/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return label.replace(
+    /(^|[_-])([a-z])/g,
+    (_, start: string, letter: string) => `${start === '' ? '' : ' '}${letter.toUpperCase()}`,
+  );
 }
 
 /** The hooks an answer picks, as their card shows them; a pick the card doesn't hold is named as it was sent. */

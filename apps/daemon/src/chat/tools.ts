@@ -124,9 +124,15 @@ export const BUILDER_NO_ANSWER = 'The builder did not answer in time, so nothing
 
 const STOPPING = ConversationState.Stopping;
 
+/** The Inbox card an ask is for: the ask goes once that card changes or is answered some other way. */
+interface AskedAbout {
+  readonly card: InboxItemDto;
+  readonly detail: InboxItemDto['detail'];
+}
+
 /** What came of asking the builder on a card, and what a Deny's note said. */
 interface Asked {
-  readonly verdict: 'allow' | 'deny' | 'stopped' | 'timed_out';
+  readonly verdict: 'allow' | 'deny' | 'stopped' | 'timed_out' | 'changed';
   readonly note?: string | undefined;
 }
 
@@ -253,7 +259,7 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
     const ask = async (
       title: string,
       body: string,
-      detail: InboxItemDto['detail'] = null,
+      about: AskedAbout | null = null,
     ): Promise<Asked> => {
       const live = deps.live.get(conversationId, sessionId);
       if (live === null) return { verdict: 'stopped' };
@@ -270,16 +276,24 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         recommendation: null,
         category: QuestionCategory.Access,
         urgency: 'normal',
-        detail,
+        detail: about?.detail ?? null,
         signal: live.signal,
       });
       let off: () => void = () => undefined;
-      let settle: (why: 'stopped' | 'timed_out') => void = () => undefined;
-      // A card withdrawn (a Stop, an archive, the wait passing) answers the call: nothing waits on it any
-      // more. The first reason given wins.
-      const withdrawn = new Promise<'stopped' | 'timed_out'>((resolve) => {
+      let settle: (why: 'stopped' | 'timed_out' | 'changed') => void = () => undefined;
+      // A card withdrawn (a Stop, an archive, the wait passing, the card it is about changing) answers the call:
+      // nothing waits on it any more. The first reason given wins.
+      const withdrawn = new Promise<'stopped' | 'timed_out' | 'changed'>((resolve) => {
         settle = resolve;
         off = deps.bus.subscribe((event) => {
+          if (
+            about !== null &&
+            event.entityId === about.card.id &&
+            !sameCard(getInboxItem(state.db, about.card.id), about.card)
+          ) {
+            resolve('changed');
+            deps.inbox.withdraw(item.id);
+          }
           if (event.entityId !== item.id) return;
           if (getInboxItem(state.db, item.id).state === InboxState.Cancelled) resolve('stopped');
         });
@@ -291,7 +305,7 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       try {
         live.observer.onWaitStart(item);
         const answered = await Promise.race([answer, withdrawn]);
-        if (answered === 'stopped' || answered === 'timed_out') return { verdict: answered };
+        if (typeof answered === 'string') return { verdict: answered };
         if (answered.choice === PermissionChoice.AllowOnce) return { verdict: 'allow' };
         return { verdict: 'deny', note: answered.note };
       } catch (error) {
@@ -310,11 +324,16 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       body: string,
       kept: string,
       act: () => Promise<unknown>,
-      detail: InboxItemDto['detail'] = null,
+      about: AskedAbout | null = null,
     ): Promise<unknown> => {
-      const { verdict, note = '' } = await ask(title, body, detail);
+      const { verdict, note = '' } = await ask(title, body, about);
       if (verdict === 'allow') return act();
-      const notes = { deny: kept, stopped: BUILDER_STOPPED, timed_out: BUILDER_NO_ANSWER } as const;
+      const notes = {
+        deny: kept,
+        stopped: BUILDER_STOPPED,
+        timed_out: BUILDER_NO_ANSWER,
+        changed: CARD_CHANGED,
+      } as const;
       const said = note.trim() === '' ? '' : ` They said: ${note}`;
       return { done: false, note: `${notes[verdict]}${said}` };
     };
@@ -350,7 +369,7 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
           deps.answerForBuilder(card.id, answer, Answerer.Builder);
           return Promise.resolve(done);
         },
-        detail,
+        { card, detail },
       );
     };
 

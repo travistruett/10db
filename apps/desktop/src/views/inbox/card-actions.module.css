@@ -35,6 +35,11 @@ main:has(.ask) {
   margin-block: calc(-1 * var(--mantine-spacing-xs)) 4px;
 }
 
+/* The chat's question to answer the card is a box of its own, so it keeps the bar's space above it. */
+.bar[data-inbox-answering] .ask {
+  margin-block-start: 0;
+}
+
 .thread {
   max-width: var(--tendb-width-reading);
 }

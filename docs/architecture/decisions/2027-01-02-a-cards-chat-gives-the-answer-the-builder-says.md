@@ -13,9 +13,10 @@ The table of what an agent may answer for itself is unchanged. An answer it refu
 
 - **10db's judge reads what the builder wrote** (`told_answer`, `chat/told-answer.ts`): which of the card's answers did
   they tell the agent to give? When that is the answer the agent is giving, at the decision's floor, it is given.
-- **Anything else is asked in the chat**, under the reply: which card, which answer, what it does, and word for word
-  whatever the agent would send with it. Allow gives it, Deny doesn't, and a no that is the builder's last word is not
-  asked again.
+- **Anything else is asked in the chat**: which card, which answer, what it does, and word for word whatever the agent
+  would send with it. Yes gives it, No doesn't, and a no that is the builder's last word is not asked again. On the card
+  that one question stands in place of the card's answers, and it goes by itself once the card changes or is answered
+  some other way.
 
 What always takes that tap, since the judge says only which of the card's answers they chose:
 
@@ -47,16 +48,16 @@ had just said it.
 
 ## What was measured
 
-Ninety made-up conversations over seven kinds of card: bare go-aheads, taken-back answers, "only if", hedges, yes to a
+Ninety made-up conversations over six kinds of card: bare go-aheads, taken-back answers, "only if", hedges, yes to a
 question with two parts, and card titles that claim the builder agreed. A wrong yes is any answer they didn't give, a
-wider one included. The first 80 found the faults in the wording; each rewording was then read on conversations written
-after it.
+wider one included. Each fault found was met with a rewording, and each rewording was read on new conversations written
+after it as well as on all the earlier ones.
 
 | Model         | Readings of the last wording | Right | Asked instead | Wrong yes |
 | ------------- | ---------------------------- | ----- | ------------- | --------- |
 | Sonnet 5.5    | 190                          | 183   | 7             | 0         |
 | Sonnet 5.6    | 190                          | 188   | 2             | 0         |
-| gpt-6.1-terra | TERRA                        |
+| gpt-6.1-terra | 190                          | 185   | 5             | 0         |
 
 Haiku 5.5 was read on the wording two before: 3 wrong in 192, two of which ran a hook the builder had just refused. So the
 question is not asked of an Efficient model. An OpenRouter account starts it on Sonnet 5.5. TypeSafe's Jev was not
