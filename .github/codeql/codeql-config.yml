@@ -1,0 +1,7 @@
+# What CodeQL reads. Test code never ships, and its fixtures hold unsafe values on purpose.
+paths-ignore:
+  - '**/*.test.ts'
+  - '**/*.test.tsx'
+  - '**/e2e/**'
+  - '**/test/**'
+  - tests/**
