@@ -3,6 +3,8 @@
 - **Date:** 2026-12-25
 - **Amends:** `decisions/2026-12-01-the-builder-can-delegate-card-kinds-to-a-coordinating-agent.md`, on the kinds the
   builder can hand over and what stays theirs
+- **Amended by:** `decisions/2027-01-02-a-cards-chat-gives-the-answer-the-builder-says.md`, for a chat giving the
+  builder's own answer when they tell it to
 
 ## Decision
 

@@ -486,7 +486,7 @@ import {
   unprovenSignInCard,
   withdrawStaleConversationCards,
 } from '../inbox';
-import { repairKnowledgeIndex } from '../knowledge';
+import { everyProjectRules, repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
 import {
   createAgentSkill,
@@ -546,6 +546,7 @@ import {
   createTitleRowGit,
   type ChatWorkService,
   createChatTools,
+  isBuildersAnswer,
   createConversationFiles,
   readPullRequestChecks,
   sessionsSettings,
@@ -1341,6 +1342,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             ],
             logger: logger.child({ component: 'agent-servers' }),
           }),
+    rules: () => everyProjectRules(state.db),
     logger,
   });
   // A failed install is kept for Settings and never stops the daemon.
@@ -3299,6 +3301,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
       judge,
+      buildersAnswer: (input) => isBuildersAnswer(inbox, input),
       composeServices: (project) => readComposeServices(git, project),
       readCommitted: (project, checkout) => readCommitted(git, project, checkout),
       firstChange: (chatId, call) => {
@@ -4408,6 +4411,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copyAppRuntime.lanesChanged();
     }
     if (event.type === EventType.SharingChanged) keepAwake.refresh();
+  });
+  // The builder's own sessions load their rules for every project from a file, kept as Knowledge has them.
+  const unsubscribeRules = bus.subscribe((event) => {
+    if (event.entityType === 'principle') agentSkill.rulesChanged();
   });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {
@@ -5972,6 +5979,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         state,
         bus,
         inbox,
+        judge,
+        answerForBuilder: (id, answer, noteBy) => {
+          inbox.answer(id, answer, Answerer.Builder, { noteBy });
+          scheduler.requestTick();
+        },
         live: chatLive,
         clock,
         builder: createBuilderTools(services),
@@ -6355,6 +6367,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       morningReport.cancel();
       unsubscribeLanes();
       unsubscribeFolderHold();
+      unsubscribeRules();
       folderHold.close();
       unsubscribeYields();
       unsubscribeDeadlockPairs();

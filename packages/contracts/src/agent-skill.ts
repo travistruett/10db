@@ -109,6 +109,15 @@ export const AgentSkillLink = z.object({
 });
 export type AgentSkillLink = z.infer<typeof AgentSkillLink>;
 
+/**
+ * The rules the builder keeps for every project (the principles that target `you`), as one file under their home
+ * for their own sessions outside 10db. Claude Code loads it from `RULES_LINK`; the builder's MCP server names it to the
+ * tools that load no such file.
+ */
+export const RULES_FILE = '.10db/rules/all-projects.md';
+/** Where `RULES_FILE` is linked under the home: Claude Code loads every file in `~/.claude/rules` in every project. */
+export const RULES_LINK = '.claude/rules/10db.md';
+
 /** The name 10db's MCP server has in an agent tool's own settings; an entry of another command keeps it. */
 export const BUILDER_MCP_SERVER = '10db-builder';
 
@@ -143,6 +152,11 @@ export const AgentSkillStatus = z.object({
   /** The version of the installed copy; null when there is none. */
   installedVersion: z.string().nullable(),
   links: z.array(AgentSkillLink),
+  /** The link to `RULES_FILE`, and whether that file is there; null where this daemon keeps none, or is too old to say. */
+  rules: AgentSkillLink.omit({ tool: true })
+    .extend({ written: z.boolean() })
+    .nullable()
+    .default(null),
   /** 10db's MCP server in each agent tool; empty where this daemon registers none, or is too old to say. */
   servers: z.array(AgentServer).default([]),
   /** The last install's failure, in words; null when it succeeded or never ran. */

@@ -149,7 +149,10 @@ export interface FakeLaneContext {
  * the sequence of its sessions.
  */
 export type ScriptedSessionSpec = AgentSessionCore & {
-  readonly profile: Pick<LaneSessionSpec['profile'], 'sequence' | 'allowedTools'>;
+  readonly profile: Pick<LaneSessionSpec['profile'], 'sequence' | 'allowedTools'> & {
+    /** A chat's, which names the card it was opened about. */
+    readonly systemPrompt?: string;
+  };
 };
 
 /** Stands in for a lane's Claude Code session: the scripted steps drive every event. */
@@ -308,7 +311,7 @@ export function runFakeLaneSession(
     }
   };
 
-  const taskRefs = new FakeTaskRefs(spec.prompt);
+  const taskRefs = new FakeTaskRefs(spec.prompt, spec.profile.systemPrompt);
 
   const callMcp = async (
     tool: string,

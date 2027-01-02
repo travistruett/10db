@@ -448,7 +448,8 @@ export function withdrawPrinciple(
 }
 
 export interface PrincipleFilter {
-  readonly projectId: ProjectId;
+  /** Null for the builder's own alone, which hold in every project. */
+  readonly projectId: ProjectId | null;
   /** Also proposed, superseded, retired and withdrawn principles. */
   readonly history?: boolean;
   /** Only these, in this order. */
@@ -458,7 +459,11 @@ export interface PrincipleFilter {
 /** The project's principles and the builder's own, newest first (or in `ids` order); current ones unless `history`. */
 export function listPrinciples(db: DbReader, filter: PrincipleFilter): PrincipleDto[] {
   if (filter.ids?.length === 0) return [];
-  const where: SQL[] = [sql`(p.project_id = ${filter.projectId} OR p.project_id IS NULL)`];
+  const where: SQL[] = [
+    filter.projectId === null
+      ? sql`p.project_id IS NULL`
+      : sql`(p.project_id = ${filter.projectId} OR p.project_id IS NULL)`,
+  ];
   if (!filter.history) where.push(currentPrincipleSql);
   if (filter.ids)
     where.push(

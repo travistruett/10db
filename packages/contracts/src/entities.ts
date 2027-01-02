@@ -1761,7 +1761,8 @@ export const RecordedAnswer = InboxAnswer.extend({
   /** Set on an agent's answer the builder delegated to it (Settings › Lane Permissions): it counts as theirs. */
   onBehalfOf: z.literal(Answerer.Builder).optional(),
   answeredBy: z.string().optional(),
-  via: z.enum(['inbox', 'slack']).optional(),
+  /** Where it was given; `chat` is the builder's, given by a chat's agent they told to. */
+  via: z.enum(['inbox', 'slack', 'chat']).optional(),
   /** The answerer's own words, when they chose none of the options. */
   words: z.string().max(20000).optional(),
   /** Others in the conversation, by name. */

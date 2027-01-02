@@ -1,5 +1,6 @@
 // The builder's MCP bridge, run by a client over stdio (see docs/builder-mcp.md). Stdout carries
 // the protocol's JSON-RPC and nothing else: a diagnostic goes to stderr, never to stdout.
+import { homedir } from 'node:os';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createBuilderBridge } from './builder-bridge';
 import { EnvError, loadDataDirEnv } from './env';
@@ -15,7 +16,7 @@ try {
   process.exit(1);
 }
 
-const bridge = createBuilderBridge({ dataDir });
+const bridge = createBuilderBridge({ dataDir, home: homedir() });
 // The client closing our stdin is how a session ends.
 process.stdin.on('close', () => {
   process.exit(0);

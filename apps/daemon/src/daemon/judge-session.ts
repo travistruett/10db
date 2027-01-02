@@ -1,4 +1,4 @@
-import { decidesInSession, type ProjectId } from '@10db/contracts';
+import { decidesInSession, Effort, ModelTier, type ProjectId } from '@10db/contracts';
 import { findAccountRow, getAccountRow, getProject, getTask, getWorkstream } from '@10db/db';
 import type { SessionAsker, SessionScope } from '../judge';
 import {
@@ -75,7 +75,10 @@ export function createSessionJudge(
     if (projectId === null) return null;
     const account = getAccountRow(deps.db, getProject(deps.db, projectId).accountId);
     if (!decidesInSession(account.kind)) return null;
-    return prepareProjectQuestion(deps, projectId);
+    return prepareProjectQuestion(deps, projectId, {
+      tier: scope.tier ?? ModelTier.Efficient,
+      effort: Effort.Low,
+    });
   };
   return (scope) => {
     try {

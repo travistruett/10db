@@ -15,6 +15,7 @@ import {
 import classes from './card-actions.module.css';
 import { CardAskSlot } from './card-ask-slot';
 import { CardInTask } from './card-surface';
+import { ANSWERING_ATTRIBUTE } from './use-inbox-keys';
 
 /** The key a primary button names: Enter where the Inbox keys answer the card, ⌘↵ where a field sends it. */
 export const KeyHint = { Enter: '↵', CommandEnter: '⌘↵' } as const;
@@ -116,7 +117,7 @@ export function CardLinkButton({
  * at the pane's foot, so the answers stay in one place however long the card is. Send Back turns it into a
  * composer whose note grows up out of the bar. In the Inbox's content the box to ask about the card stands over the
  * answers, and what was asked ends the card's text just above the bar (`CardAskSlot`). With nothing to offer it draws
- * nothing.
+ * nothing; while the card's chat asks to give it an answer, that one question stands in place of them.
  */
 export function CardActions({
   framed,
@@ -186,20 +187,24 @@ export function CardActions({
   // A way the card lacks is null and takes no room. A holder passes null, never an element that draws nothing,
   // so the bar can tell when it has nothing to show.
   const ways = start.filter((node) => node !== null && node !== undefined && node !== false);
+  const answering = asking?.answering === true;
   if (
-    ways.length === 0 &&
-    note === null &&
-    sendBack === null &&
-    extra === null &&
-    more.length === 0 &&
-    secondary.length === 0 &&
-    primary === null &&
-    error === null
+    answering ||
+    (ways.length === 0 &&
+      note === null &&
+      sendBack === null &&
+      extra === null &&
+      more.length === 0 &&
+      secondary.length === 0 &&
+      primary === null &&
+      error === null)
   )
     return asking === null ? null : (
       <>
         {asking.thread}
-        <div className={classes['bar']}>{asking.ask}</div>
+        <div className={classes['bar']} {...(answering ? { [ANSWERING_ATTRIBUTE]: true } : {})}>
+          {asking.ask}
+        </div>
       </>
     );
 

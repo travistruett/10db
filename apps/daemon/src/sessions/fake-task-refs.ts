@@ -8,6 +8,9 @@ import { FakeStep } from './fake-script';
 const REF = /^\$task:(.+)$/s;
 // The comment 10db built for the last body the script handed it: `$comment.issueId` and `$comment.body`.
 const COMMENT_REF = /^\$comment\.(\w+)$/;
+// The Inbox card a chat was opened to ask about, which its system prompt names: `$card`.
+const CARD_REF = '$card';
+const CARD_ID = /\binb_[0-9a-f-]{36}\b/;
 // What an `each_owed` group's steps call the update they run for.
 const POST = '$post';
 // A line of the brief's owed updates: `- <post id>: <event>, attempt <n>, {detail}`; a recorded one has `comments [` instead.
@@ -22,11 +25,13 @@ export class FakeTaskRefs {
   private readonly ids = new Map<string, string>();
   private readonly owed: string[];
   private readonly linearPrefix: string | undefined;
+  private readonly card: string | undefined;
   private readonly comment: { issueId?: string; body?: string } = {};
 
-  constructor(prompt = '') {
+  constructor(prompt = '', systemPrompt = '') {
     this.owed = [...prompt.matchAll(OWED_LINE)].map((m) => m[1] ?? '');
     this.linearPrefix = LINEAR_PREFIX.exec(prompt)?.[1];
+    this.card = CARD_ID.exec(systemPrompt)?.[0];
   }
 
   /** Remembers each title and id pair in a tool result's JSON; a result that is not JSON teaches nothing. */
@@ -73,6 +78,7 @@ export class FakeTaskRefs {
 
   private swap(value: unknown): unknown {
     if (typeof value === 'string') {
+      if (value === CARD_REF) return this.card ?? value;
       const title = REF.exec(value)?.[1];
       if (title !== undefined) return this.ids.get(title) ?? value;
       const comment = COMMENT_REF.exec(value)?.[1];

@@ -9,6 +9,8 @@ export interface CardAskParts {
   readonly ask: ReactNode;
   /** A button that has the card explained; null once something was asked, which the thread shows. */
   readonly explain: ReactNode;
+  /** The chat asks to give this card an answer, so that one question stands in the place of the card's answers. */
+  readonly answering: boolean;
 }
 
 /** What every card's bar draws of it (`CardActions`); null where there is nothing to ask. */

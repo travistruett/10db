@@ -1504,6 +1504,28 @@
       }
     ]
   ],
+  "Chat: Allow it once.": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "mcp",
+        "tool": "answer_card",
+        "args": {
+          "cardId": "$card",
+          "choice": "allow_once"
+        }
+      },
+      {
+        "do": "say",
+        "text": "Allowed once: the command can run now."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: Which would you pick, and why?": [
     [
       {

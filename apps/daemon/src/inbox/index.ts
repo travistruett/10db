@@ -145,6 +145,7 @@ export {
   rewordCard,
   withdrawCard,
   type FlagInput,
+  type GivenInChat,
   type InboxService,
 } from './service';
 export {

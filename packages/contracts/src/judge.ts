@@ -81,6 +81,8 @@ export const JudgeDecision = {
   CapabilityGap: 'capability_gap',
   /** Sessions: did the builder ask for the push or the pull request the session is about to make? */
   AskedPush: 'asked_push',
+  /** Inbox: which answer did the builder tell a card's chat to give, where it is one only they may give? */
+  ToldAnswer: 'told_answer',
   /**
    * Auto-start: has a pull request merged since the task was filed already done its work? One yes/no question per
    * pull request.
@@ -145,7 +147,7 @@ const CROSSES_LIMIT_DECISION: JudgeDecisionConfig = { ...DEFAULT_DECISION, floor
  */
 export const OPENROUTER_SECOND_OPINION_MODEL = 'anthropic/claude-haiku-5.5';
 
-/** The model the acceptance second call starts on for an OpenRouter account. */
+/** The model the acceptance second call, and what a card's chat was told to answer, start on for an OpenRouter account. */
 export const OPENROUTER_ACCEPTANCE_SECOND_MODEL = 'anthropic/claude-sonnet-5.5';
 
 const SECOND_OPINION_DECISION: JudgeDecisionConfig = {
@@ -166,6 +168,12 @@ const ACCEPTANCE_SECOND_DECISION: JudgeDecisionConfig = {
 const CRITERIA_KIND_DECISION: JudgeDecisionConfig = {
   ...ACCEPTANCE_SECOND_DECISION,
   enabled: true,
+};
+
+/** Its yes gives the builder's own answer, so it starts on the stronger model: small ones read a refusal as a yes. */
+const TOLD_ANSWER_DECISION: JudgeDecisionConfig = {
+  ...DEFAULT_DECISION,
+  model: OPENROUTER_ACCEPTANCE_SECOND_MODEL,
 };
 
 /** A watchpoint's question ships switched off and in shadow: its answer is logged and kept, and acts on nothing. */
@@ -206,6 +214,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.ProposalMatch]: shapeDecision(),
     [JudgeDecision.CapabilityGap]: shapeDecision(),
     [JudgeDecision.AskedPush]: shapeDecision(),
+    [JudgeDecision.ToldAnswer]: JudgeDecisionConfig.default({ ...TOLD_ANSWER_DECISION }),
     [JudgeDecision.AlreadyMerged]: shapeDecision(),
   }),
 });

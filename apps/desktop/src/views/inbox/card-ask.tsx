@@ -1,4 +1,4 @@
-import type { InboxItemDto } from '@10db/contracts';
+import { askedAnswerOf, type InboxItemDto } from '@10db/contracts';
 import { Box, Button } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 import {
@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { pendingAsks, useConversationCards } from '../../conversation/permission-request';
 import { useCardDiscussion, useChatModels, useDiscussCard } from '../../daemon/chat-queries';
 import { useConversationItemsState } from '../../daemon/conversation-queries';
 import { useAskInUse } from '../radar/ask-in-use';
@@ -43,11 +44,16 @@ export function AskAboutCard({
   readonly children: ReactNode;
 }) {
   const [asked, setAsked] = useState(0);
-  const discussed = useCardDiscussion(item.id) !== null;
+  const chat = useCardDiscussion(item.id);
+  const discussed = chat !== null;
+  // Only the oldest ask is docked, so a later one leaves the answers where they are.
+  const docked = pendingAsks(useConversationCards(chat?.conversationId ?? null))[0];
+  const answering = docked !== undefined && askedAnswerOf(docked)?.cardId === item.id;
   const ask = useRef<(question: string) => void>(null);
   return (
     <CardAskSlot
       value={{
+        answering,
         thread: <CardThread item={item} asked={asked} />,
         ask: (
           <CardAsk

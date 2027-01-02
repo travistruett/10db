@@ -560,7 +560,9 @@ function CardOfKind({
   const hiddenHappened =
     brief !== null && sentenceText !== null && sentence === null ? brief.happened : null;
 
-  const answers = hasOptions ? (
+  // While the card's chat asks to give it an answer, that question is the only one on screen (`CardActions`).
+  const offersAnswers = hasOptions && slot?.answering !== true;
+  const answers = offersAnswers ? (
     <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
       <Stack gap="xs">
         {item.options.map((option, index) => (
