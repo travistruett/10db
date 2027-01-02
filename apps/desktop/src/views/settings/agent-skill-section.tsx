@@ -4,6 +4,7 @@ import {
   AgentSkillNotInstallable,
   AgentSkillTool,
   BUILDER_MCP_SERVER,
+  RULES_FILE,
   type AgentServer,
   type AgentSkillStatus,
 } from '@10db/contracts';
@@ -16,10 +17,13 @@ import { SettingRow, SettingsCard } from './setting-row';
 import { StateBadge } from './table-cells';
 
 const LABEL = 'Agents in any repo can use 10db';
-const DESCRIPTION = "Adds 10db's tools and its 10db-task skill to Claude Code and Codex.";
-const HELP = `10db adds its MCP server, ${BUILDER_MCP_SERVER}, to Claude Code's and Codex's own settings and links its 10db-task skill, kept in ~/.10db/skills. Turning this off takes both out. It leaves anything of yours alone.`;
+const DESCRIPTION =
+  "Adds 10db's tools, its 10db-task skill and your rules for every project to Claude Code and Codex.";
+const HELP = `10db adds its MCP server, ${BUILDER_MCP_SERVER}, to Claude Code's and Codex's own settings and links its 10db-task skill, kept in ~/.10db/skills. It keeps your All Projects principles in ~/${RULES_FILE}, which Claude Code loads in every session and Codex is told to read. Turning this off takes all of them out. It leaves anything of yours alone.`;
 
-type Link = AgentSkillStatus['links'][number];
+type Rules = NonNullable<AgentSkillStatus['rules']>;
+/** A link of 10db's: the skill's folder, or the rules file. */
+type Link = Omit<AgentSkillStatus['links'][number], 'tool'> & { readonly to: 'Folder' | 'File' };
 
 const TOOL_NAME: Readonly<Record<AgentSkillTool, string>> = {
   [AgentSkillTool.ClaudeCode]: 'Claude Code',
@@ -45,7 +49,7 @@ function linkBadge(link: Link): { readonly label: string; readonly color: string
     case AgentSkillLinkState.PointsElsewhere:
       return { label: 'Points Elsewhere', color: 'yellow' };
     case AgentSkillLinkState.InTheWay:
-      return { label: 'Folder in the Way', color: 'yellow' };
+      return { label: `${link.to} in the Way`, color: 'yellow' };
   }
 }
 
@@ -55,7 +59,7 @@ function leftAloneNote(link: Link): string | null {
     case AgentSkillLinkState.PointsElsewhere:
       return `Points at ${link.target ?? 'somewhere else'}; left as it is.`;
     case AgentSkillLinkState.InTheWay:
-      return 'A folder of yours is there; left as it is.';
+      return `A ${link.to.toLowerCase()} of yours is there; left as it is.`;
     case AgentSkillLinkState.Linked:
     case AgentSkillLinkState.Missing:
       return null;
@@ -85,6 +89,26 @@ function installBadge(status: AgentSkillStatus): {
   return status.installedVersion === status.version
     ? { label: 'Current', color: 'teal' }
     : { label: 'Out of Date', color: 'yellow' };
+}
+
+/** The rules' link, or that there is no rule to link yet. */
+function RulesRow({ rules, enabled }: { readonly rules: Rules; readonly enabled: boolean }) {
+  const link: Link = { ...rules, to: 'File' };
+  const none = enabled && !rules.written;
+  return (
+    <StatusRow
+      name="Your Rules for Every Project"
+      detail={rules.path}
+      badge={
+        <StateBadge {...(none ? { label: 'No Rules Yet', color: 'gray' } : linkBadge(link))} />
+      }
+      note={
+        none
+          ? 'Write one in Knowledge, under All Projects, and your own sessions get it.'
+          : linkNote(link)
+      }
+    />
+  );
 }
 
 /** What 10db did about its MCP server in one tool, as a badge. */
@@ -213,16 +237,22 @@ export function AgentSkillSection() {
             />
           )}
           {status.installable === true
-            ? status.links.map((link) => (
-                <StatusRow
-                  key={link.tool}
-                  name={TOOL_NAME[link.tool]}
-                  detail={link.path}
-                  badge={<StateBadge {...linkBadge(link)} />}
-                  note={linkNote(link)}
-                />
-              ))
+            ? status.links.map(({ tool, ...at }) => {
+                const link: Link = { ...at, to: 'Folder' };
+                return (
+                  <StatusRow
+                    key={tool}
+                    name={TOOL_NAME[tool]}
+                    detail={link.path}
+                    badge={<StateBadge {...linkBadge(link)} />}
+                    note={linkNote(link)}
+                  />
+                );
+              })
             : null}
+          {status.rules === null ? null : (
+            <RulesRow rules={status.rules} enabled={status.enabled} />
+          )}
           {status.error ? (
             <Text size="xs" c="red" px="md" py="sm">
               {status.error}

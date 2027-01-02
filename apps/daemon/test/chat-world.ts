@@ -22,11 +22,11 @@ import {
   createChatService,
   applyChatWorkAnswer,
   createChatWorkService,
+  type ChatLiveSessions,
   type ChatMoveDeps,
   type ChatWorkService,
   type ChatWorkStateReader,
   type ChatHooksDeps,
-  type ChatLiveSessions,
   type ChatService,
 } from '../src/chat';
 import { createFolderHold, type FolderHold } from '../src/folder-hold';

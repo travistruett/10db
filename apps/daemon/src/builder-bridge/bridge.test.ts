@@ -38,7 +38,7 @@ function closeStub(): Promise<void> {
 
 async function connect(): Promise<void> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createBuilderBridge({ dataDir: dir.path }).connect(serverSide);
+  await createBuilderBridge({ dataDir: dir.path, home: dir.path }).connect(serverSide);
   client = new Client({ name: 'test', version: '0' });
   await client.connect(clientSide);
 }

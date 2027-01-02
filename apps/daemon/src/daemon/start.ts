@@ -486,7 +486,7 @@ import {
   unprovenSignInCard,
   withdrawStaleConversationCards,
 } from '../inbox';
-import { repairKnowledgeIndex } from '../knowledge';
+import { everyProjectRules, repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
 import {
   createAgentSkill,
@@ -1341,6 +1341,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             ],
             logger: logger.child({ component: 'agent-servers' }),
           }),
+    rules: () => everyProjectRules(state.db),
     logger,
   });
   // A failed install is kept for Settings and never stops the daemon.
@@ -4410,6 +4411,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }
     if (event.type === EventType.SharingChanged) keepAwake.refresh();
   });
+  // The builder's own sessions load their rules for every project from a file, kept as Knowledge has them.
+  const unsubscribeRules = bus.subscribe((event) => {
+    if (event.entityType === 'principle') agentSkill.rulesChanged();
+  });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {
     if (event.type === EventType.FolderHoldChanged) createdScheduler.requestTick();
@@ -6349,6 +6354,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       morningReport.cancel();
       unsubscribeLanes();
       unsubscribeFolderHold();
+      unsubscribeRules();
       folderHold.close();
       unsubscribeYields();
       unsubscribeDeadlockPairs();

@@ -52,11 +52,14 @@ describe('a Full access chat on each kind of account', () => {
     ).toMatchObject({ ownSetup: false });
   });
 
-  it("never loads the server 10db adds to the builder's Claude Code, which this chat reads itself", () => {
+  it("never loads the server and the rules 10db adds to the builder's Claude Code, which this chat reads itself", () => {
     const own = fullAccessSettings({ ...base, kind: AccountKind.ClaudeSubscription });
     expect(fullAccessOptions(profile, own)).toMatchObject({
       settingSources: ['user', 'project', 'local'],
-      settings: { deniedMcpServers: [{ serverName: '10db-builder' }] },
+      settings: {
+        deniedMcpServers: [{ serverName: '10db-builder' }],
+        claudeMdExcludes: ['**/.10db/rules/all-projects.md', '**/.claude/rules/10db.md'],
+      },
     });
     // The compaction window is the builder's own unless the chat asks for a longer one, sandboxed or not.
     const longer = { ...profile, contextWindow: 1_000_000 };

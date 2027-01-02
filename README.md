@@ -68,7 +68,7 @@ your branch. **Delivery** in its settings changes that ([how delivery works](doc
 - **UI Workbench.** Click what's wrong in your running app, and the agent gets the component, its file and line.
   Or send a review link to someone who doesn't have 10db.
 - **Knowledge.** Decisions and principles are kept and briefed into every session, so agents start with what's
-  settled.
+  settled. A rule holds for one part of a project, the whole project, or every project you have.
 - **Radar.** Scheduled research on your stack and on agentic coding, checked against your repository.
 - **Evals.** 10db runs the evals in your repository against their bars, and finds the AI features that have none.
 - **Backup accounts.** Near a usage limit, work can move to another account, and back when the limit resets.
