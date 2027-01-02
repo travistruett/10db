@@ -13,7 +13,7 @@ every project.
   the picker offers it on Knowledge alone.
 - Each principle shows, for each project, the share of its runs in the last 30 days whose briefing held it, counted
   since the principle was recorded (`GET /knowledge/reach`). Under a quarter is yellow for a rule with no tags. Background
-  and a rule for work outside tasks say "Not sent to runs".
+  and a rule for work outside tasks say "Not sent to runs". An edit records a new principle, so its count starts again.
 - The count comes from the `context.packed` events each briefing already writes. Nothing new is stored.
 - Proposals stay with the project they came from, and Accept can already raise one to every project.
 - A project's own list still shows these records too, since they apply there.

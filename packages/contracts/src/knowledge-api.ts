@@ -387,8 +387,8 @@ export const PrincipleReach = z.object({
 export type PrincipleReach = z.infer<typeof PrincipleReach>;
 
 /**
- * `GET /knowledge/reach`: for each current principle of every project, how many of the last days' runs had it in
- * a briefing. A project with no run since the principle was recorded is left out.
+ * `GET /knowledge/reach`: for each current principle that targets every project (scope `you`), how many of the last
+ * days' runs had it in a briefing. A project with no run since the principle was recorded is left out.
  */
 export const KnowledgeReachDto = z.object({
   days: z.int().positive(),

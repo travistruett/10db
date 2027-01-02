@@ -197,7 +197,7 @@ why, from the code that writes a briefing. It takes `path=<folder or file>`, or 
 those that reach an agent only by a search or a task's words, `elsewhere` those for other work, and `found` is false for
 a path the repository doesn't have.
 
-`GET /knowledge/reach` says how often each current principle of every project got into runs. `days` is the window
+`GET /knowledge/reach` says how often each current principle that targets every project (scope `you`) got into runs. `days` is the window
 (30), and each of `principles` has its `id` and `projects`: a `projectId`, `runs` (the project's runs briefed in the
 window since the principle was recorded) and `reached` (those with a briefing that held it). A principle with no run
 since it was recorded is left out.

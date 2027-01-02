@@ -1,5 +1,6 @@
 import {
   hasTags,
+  KnowledgeState,
   PrincipleKind,
   WorkStage,
   type PrincipleItem,
@@ -24,28 +25,27 @@ const shareText = ({ runs, reached }: PrincipleReach): string => {
   return share === 100 && reached < runs ? '99%' : `${String(share)}%`;
 };
 
+const Words = ({ children }: { readonly children: string }) => (
+  <Text size="xs" c="dimmed">
+    {children}
+  </Text>
+);
+
 /** How often a principle of every project got into each project's runs, the share in yellow where it rarely does. */
 export function ReachCell({ principle }: { readonly principle: PrincipleItem }) {
-  const reach = useKnowledgeReach().data;
+  const { data: reach, isError } = useKnowledgeReach();
   const projects = useProjects().data;
-  if (!isForRuns(principle))
-    return (
-      <Text size="xs" c="dimmed">
-        Not sent to runs
-      </Text>
-    );
+  // Only current principles are counted, so a past one's missing count says nothing of the runs it was in.
+  if (principle.state !== KnowledgeState.Current) return <Words>No longer sent</Words>;
+  if (!isForRuns(principle)) return <Words>Not sent to runs</Words>;
+  if (isError) return <Words>Could not be counted</Words>;
   if (reach === undefined || projects === undefined) return null;
   const counted = reach.principles.find(({ id }) => id === principle.id)?.projects ?? [];
   const shown = projects.flatMap(({ id, name }) => {
     const of = counted.find(({ projectId }) => projectId === id);
     return of === undefined || of.runs === 0 ? [] : [{ ...of, name }];
   });
-  if (shown.length === 0)
-    return (
-      <Text size="xs" c="dimmed">
-        No runs since it was recorded
-      </Text>
-    );
+  if (shown.length === 0) return <Words>No runs since it was recorded</Words>;
   return (
     <Group gap="xs" style={{ rowGap: 2 }}>
       {shown.map((of) => (

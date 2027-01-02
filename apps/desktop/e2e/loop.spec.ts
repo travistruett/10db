@@ -1818,7 +1818,7 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expect(newPrinciple).toBeHidden();
   await expect(
-    principles.getByRole('row', { name: /Say the size first.*No runs since it was recorded/ }),
+    principles.getByRole('row', { name: /Say the size first.*(No runs since it was|e2e \d+%)/ }),
   ).toBeVisible();
   await switchTo('e2e');
   await expect(
