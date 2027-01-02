@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.21.0](https://github.com/travistruett/10db/compare/v0.20.0...v0.21.0) (2027-01-02)
+
+
+### Features
+
+* a browse and select switch on review links, and picks by tap on an iphone ([#2004](https://github.com/travistruett/10db/issues/2004)) ([2412b54](https://github.com/travistruett/10db/commit/2412b54eefe6952f7c232e5f15bfcb35b5575dcf))
+* a reviewer can drag a box on a review link, and pick text that ignores clicks ([#2013](https://github.com/travistruett/10db/issues/2013)) ([b0519ad](https://github.com/travistruett/10db/commit/b0519ad5f3e456afaf1c10169507ec3f08816d07))
+* **desktop:** dictate a markup note through 10db's own recording ([#2008](https://github.com/travistruett/10db/issues/2008)) ([68bbf6c](https://github.com/travistruett/10db/commit/68bbf6c0144d24b43a62324fe48ae8aab014e338))
+* **desktop:** dictate in every box that takes a sentence ([#2003](https://github.com/travistruett/10db/issues/2003)) ([e48f72d](https://github.com/travistruett/10db/commit/e48f72d9e94676028561c9c4aa8f4cff998f699c))
+* give the rules every project gets a page of their own ([#2022](https://github.com/travistruett/10db/issues/2022)) ([810270f](https://github.com/travistruett/10db/commit/810270f28b9ab1727b1b9132bf362a94453aeb89))
+* give your own sessions the rules for every project ([#2026](https://github.com/travistruett/10db/issues/2026)) ([2ec7660](https://github.com/travistruett/10db/commit/2ec766063548dc2ca73f1f0a24c2632b7066175d))
+* interview the builder for what the code cannot say ([#2030](https://github.com/travistruett/10db/issues/2030)) ([5581107](https://github.com/travistruett/10db/commit/5581107fe2338b1ecd0ddb254ffd4eb7aff09fd2))
+* let a card's chat give the answer the builder says ([#2027](https://github.com/travistruett/10db/issues/2027)) ([7c4e093](https://github.com/travistruett/10db/commit/7c4e093b7d2e2477926ae1283014658e301fbf99))
+* **router:** the send button says what was sent, and each note where it is ([#2011](https://github.com/travistruett/10db/issues/2011)) ([8532b6f](https://github.com/travistruett/10db/commit/8532b6f3b5f74c64b17269c0deced7fe350916b7))
+* say what went wrong before an inbox card asks ([#2018](https://github.com/travistruett/10db/issues/2018)) ([a0228a5](https://github.com/travistruett/10db/commit/a0228a59152f0bc503c3f278e18f0c197638acbb))
+* send www.10db.app to 10db.app ([#2021](https://github.com/travistruett/10db/issues/2021)) ([163b872](https://github.com/travistruett/10db/commit/163b872b0bc7d7339f5d3a7342e55dd1d444dc27))
+* tell search and ai crawlers what 10db is ([#2020](https://github.com/travistruett/10db/issues/2020)) ([e8a4503](https://github.com/travistruett/10db/commit/e8a4503757afb7d6a8608af4e4172cce17f8d1df))
+
+
+### Bug Fixes
+
+* a tap in select picks on an iphone, and the note fits above its keyboard ([#2009](https://github.com/travistruett/10db/issues/2009)) ([5b4885e](https://github.com/travistruett/10db/commit/5b4885e48ff9f2a4b708c8298259083da8f32370))
+* add pages found inside an older page, and polish the running apps card ([#2002](https://github.com/travistruett/10db/issues/2002)) ([33f9ab5](https://github.com/travistruett/10db/commit/33f9ab5219cafd505a641059f2add957cce4b1b0))
+* close the open code scanning alerts ([#2017](https://github.com/travistruett/10db/issues/2017)) ([1342979](https://github.com/travistruett/10db/commit/13429793085379a893ea991ed026460a23a19f6b))
+* **daemon:** a dev login proven in a copy waits for its branch to land ([#2014](https://github.com/travistruett/10db/issues/2014)) ([819c350](https://github.com/travistruett/10db/commit/819c350f4672e13012ce450c922e9e2006883111))
+* **daemon:** check a pass page again when it failed on a busy mac ([#2023](https://github.com/travistruett/10db/issues/2023)) ([9a7af8d](https://github.com/travistruett/10db/commit/9a7af8d406c3e40a2e1ae126a8ca2b031aa10f29))
+* **daemon:** keep copy-only starts out of the folder and retry a preview ([#2015](https://github.com/travistruett/10db/issues/2015)) ([957ab38](https://github.com/travistruett/10db/commit/957ab38ea7bc5603a02e65e84fcc333afc192861))
+* **desktop:** build the dictation helper inside a lane ([#2016](https://github.com/travistruett/10db/issues/2016)) ([67bf480](https://github.com/travistruett/10db/commit/67bf48026263425b27975ef6c60f0d189ad3e7df))
+* **desktop:** the line under a reviewer's notes has no lock ([#2012](https://github.com/travistruett/10db/issues/2012)) ([eda8f98](https://github.com/travistruett/10db/commit/eda8f981caed7cb3d244121eeec8c02ac4796d67))
+
 ## [0.20.0](https://github.com/travistruett/10db/compare/v0.19.1...v0.20.0) (2026-12-31)
 
 
