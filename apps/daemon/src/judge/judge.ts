@@ -629,9 +629,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     if (plan === null) {
       if (config.accountId !== null) return { kind: 'direct' };
       const asker = sessionAskerFor(decision, {
-        taskId: scope.taskId,
-        workstreamId: scope.workstreamId,
-        projectId: scope.projectId,
+        ...scope,
         // Its yes gives the builder's own answer, and small models read a refusal as one.
         ...(decision === JudgeDecision.ToldAnswer ? { tier: ModelTier.Balanced } : {}),
       });

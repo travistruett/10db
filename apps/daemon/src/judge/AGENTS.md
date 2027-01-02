@@ -27,9 +27,10 @@
   message and newest 15, each with what the agent had asked before it and nothing the agent claims. The code says which
   call an answer at the floor lets go on; anything else is the card. It sets `saysWhy`: asked in a one-shot session for
   the bare answer, Haiku once read "don't push yet" as a yes; with a sentence of why first it read 48 of 48 right.
-- `told_answer` is asked by `chat/told-answer.ts` (attended): which of a card's answers did the builder tell its chat to
-  give? It is asked of a Balanced model on every kind of account: Haiku read a refusal as a yes. Its options are neutral
-  keys, since an agent may have written the card's words. A change to its wording is measured again before it ships
+- `told_answer` is asked by `chat/told-answer.ts` (attended): which of a card's answers did the builder tell its chat
+  to give? It starts on a Balanced model on every kind of account (a Decisions account's model is the builder's to
+  change): Haiku read a refusal as a yes. Its options are neutral keys, since an agent may have written the card's
+  words. A change to its wording is measured again before it ships
   (`decisions/2027-01-02-a-cards-chat-gives-the-answer-the-builder-says.md`).
 - `ship_together` is asked by `delivery/ship-together.ts` (unattended budget) when Auto-start has two Ready tasks the
   rules let share a pull request: one yes/no question about that pair. Only a yes at the floor groups them; a builder's

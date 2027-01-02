@@ -20,21 +20,21 @@ The table of what an agent may answer for itself is unchanged. An answer it refu
 
 What always takes that tap, since the judge says only which of the card's answers they chose:
 
-- an answer in other words than the card's;
+- an answer in the agent's own words, on a card that lists none;
 - a note that is acted on: what Always in This Project covers, a question's answer, a note on a Flag or a proposal;
 - hooks picked from a list.
 
-Any other note goes with the answer. It is stored as the builder's when they wrote those words in the chat, else marked
-as an agent's.
+Any other note goes with the answer. It is stored as the builder's when whole clauses of theirs in the chat say it, else
+marked as an agent's.
 
 What keeps an agent from answering for them:
 
 - The judge is shown the card's title and answers, marked as maybe an agent's words, and what the builder wrote, each
-  with what the agent had just asked. It is never shown the card's body or anything else the agent wrote, its note
-  included.
+  with what the agent had just asked. Nothing else the agent wrote is shown to it: not the card's body, its replies or
+  the note it would send.
 - Words from before the card last changed don't count, nor do words in another chat: both are asked.
-- The card, and what the builder said, are read again after the judge answers and after the tap. An answer is never
-  given to a card that changed meanwhile, or after a Stop.
+- The card is read again after the judge answers and after the tap, and what the builder said after the judge answers.
+  An answer is never given to a card that changed meanwhile, or after a Stop.
 - A card's text can't tell the chat to answer: the agent asks, and only the builder's own words or tap let it.
 
 It works the same on a Claude plan, an API key, Bedrock and Codex. With no judge, every such answer takes the tap.

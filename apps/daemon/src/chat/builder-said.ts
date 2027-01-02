@@ -94,8 +94,11 @@ export function builderSaid(
       );
       if (card.answer?.answerer !== Answerer.Builder) return [];
       const { choice, note } = card.answer;
-      const words = (said: string): string => [said, note ?? ''].join('\n').trim();
-      const at = card.updatedAt;
+      // Given from the card's own chat, the answer is the builder's and its note may be the agent's.
+      const own = note === undefined || isFromAgent(note) ? '' : note;
+      const words = (said: string): string => [said, own].join('\n').trim();
+      // When it was asked: the card is written again after its answer, and words never count as newer than they are.
+      const at = item.createdAt;
       if (card.kind === InboxKind.Question) {
         const asked = askedIn(card.body) || card.body;
         return [{ seq: item.seq, at, asked, text: words(choice), no: null }];

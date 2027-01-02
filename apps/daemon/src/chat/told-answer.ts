@@ -50,7 +50,11 @@ const DESCRIPTION = 300;
 
 /** Whether two readings of a card are the same card with the same question, so words about one are about the other. */
 export const sameCard = (a: InboxItemDto, b: InboxItemDto): boolean =>
-  a.updatedAt === b.updatedAt && a.state === b.state;
+  a.updatedAt === b.updatedAt &&
+  a.state === b.state &&
+  a.title === b.title &&
+  a.body === b.body &&
+  JSON.stringify(a.options) === JSON.stringify(b.options);
 
 /**
  * Whether an answer's note is only words for whoever reads it. On any other answer it is acted on, as the target of a
@@ -189,12 +193,29 @@ export function toldQuestion(
   };
 }
 
-const plain = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
+/** What a text says clause by clause, less the word that joins each to the one before it. */
+const clauses = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(/[.,;:!?\n—]+/)
+    .map((clause) =>
+      clause
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^(?:and|but|so|then|because) /, ''),
+    )
+    .filter((clause) => clause !== '');
+
+/** Whether `words` are whole clauses of `text`: a piece of one can say the opposite, as `skip the tests` does of `don't skip the tests`. */
+function saysWhole(text: string, words: string): boolean {
+  const [all, some] = [clauses(text), clauses(words)];
+  return some.length > 0 && all.some((_, at) => some.every((clause, i) => all[at + i] === clause));
+}
 
 export interface ToldAnswer {
   /** What the builder's words say of giving the answer on the card. Never throws. */
   told(card: InboxItemDto, answer: InboxAnswer, signal: AbortSignal): Promise<Told>;
-  /** Whether the builder wrote these very words in the chat. */
+  /** Whether the builder wrote these very words in the chat, as whole clauses. */
   wrote(words: string): boolean;
 }
 
@@ -260,7 +281,6 @@ export function createToldAnswer(
         return Told.Unsure;
       }
     },
-    wrote: (words) =>
-      plain(words) !== '' && spoken().some(({ text }) => plain(text).includes(plain(words))),
+    wrote: (words) => spoken().some(({ text }) => saysWhole(text, words)),
   };
 }

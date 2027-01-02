@@ -340,7 +340,8 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
 
     /**
      * Gives a card the answer that is the builder's alone: when they told this chat to, or once they allow it here.
-     * The card is read again at the end, so an answer is never given to one that changed while they were asked.
+     * The card is read again before they are asked and at the end, so they are asked about the card as it stands and an
+     * answer is never given to one that changed while they were asked.
      */
     const answerForBuilder = async (card: InboxItemDto, answer: InboxAnswer): Promise<unknown> => {
       const done = { done: true, note: `Answered “${answer.choice}”, as the builder said.` };
@@ -357,19 +358,22 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         deps.answerForBuilder(card.id, answer, own ? Answerer.Builder : Answerer.Agent);
         return done;
       }
-      const { title, body, detail } = answerAsk(card, answer);
+      const asIs = getInboxItem(state.db, card.id);
+      if (!deps.inbox.isBuildersToGive(asIs.id, answer.choice))
+        return { done: false, note: CARD_CHANGED };
+      const { title, body, detail } = answerAsk(asIs, answer);
       return asked(
         title,
         body,
         BUILDER_KEPT_CARD,
         () => {
-          if (!sameCard(getInboxItem(state.db, card.id), card))
+          if (!sameCard(getInboxItem(state.db, asIs.id), asIs))
             return Promise.resolve({ done: false, note: CARD_CHANGED });
           // They read the note before they allowed it, so it is theirs.
-          deps.answerForBuilder(card.id, answer, Answerer.Builder);
+          deps.answerForBuilder(asIs.id, answer, Answerer.Builder);
           return Promise.resolve(done);
         },
-        { card, detail },
+        { card: asIs, detail },
       );
     };
 

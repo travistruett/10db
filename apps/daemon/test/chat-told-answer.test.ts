@@ -92,7 +92,7 @@ it.each<Row>([
     judge: sure,
     changes: 'while read',
     press: allow,
-    answered: null,
+    answered: theirs,
   },
   {
     what: 'changed as they are asked',
@@ -114,6 +114,14 @@ it.each<Row>([
     card: PLAN,
     choice: PlanChoice.Approve,
     note: 'skip the tests',
+    judge: sure,
+    answered: { ...theirs, note: 'From an agent, not from the builder.' },
+  },
+  {
+    what: 'with a piece of what the builder wrote as its note',
+    card: PLAN,
+    choice: PlanChoice.Approve,
+    note: 'old column order',
     judge: sure,
     answered: { ...theirs, note: 'From an agent, not from the builder.' },
   },

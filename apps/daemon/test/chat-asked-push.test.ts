@@ -205,7 +205,7 @@ it.each<Row>([
   }
 });
 
-it('shows the judge a no the builder gave on the push’s own card', async () => {
+it('shows the judge a no the builder gave on the push’s own card, and never an agent’s note with it', async () => {
   const asked: JudgeRequest[] = [];
   let ready = false;
   w = chatWorld({
@@ -231,12 +231,19 @@ it('shows the judge a no the builder gave on the push’s own card', async () =>
     }),
   );
   w.adapter.shapeBehaviour = async (turn) => {
-    for (const toolUseId of ['tool-1', 'tool-2']) {
-      const call = { toolName: PUSH, input: {}, toolUseId };
+    const notes = [
+      { note: 'hold it until Friday', noteBy: Answerer.Builder },
+      { note: 'push it today after all', noteBy: Answerer.Agent },
+      { note: 'not yet', noteBy: Answerer.Builder },
+    ];
+    for (const [at, { note, noteBy }] of notes.entries()) {
+      const call = { toolName: PUSH, input: {}, toolUseId: `tool-${String(at)}` };
       turn.guard(call);
       const decision = turn.spec.canUseTool({ ...call, escalated: false, signal: turn.signal });
       const card = await waitFor(() => listInbox(w.state.db, { states: ['OPEN'] })[0]);
-      w.inbox.answer(card.id, { choice: PermissionChoice.Deny, note: 'hold it until Friday' });
+      w.inbox.answer(card.id, { choice: PermissionChoice.Deny, note }, Answerer.Builder, {
+        noteBy,
+      });
       await decision;
       ready = true;
     }
@@ -248,5 +255,9 @@ it('shows the judge a no the builder gave on the push’s own card', async () =>
     Answerer.Builder,
   );
   await w.engine.settled(chat.conversationId);
-  expect(asked.map(({ state }) => state.includes('hold it until Friday'))).toEqual([true]);
+  expect(asked).toHaveLength(2);
+  for (const { state } of asked) {
+    expect(state).toContain('hold it until Friday');
+    expect(state).not.toContain('push it today');
+  }
 });
