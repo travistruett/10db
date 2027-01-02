@@ -1,0 +1,28 @@
+.page {
+  container-type: inline-size;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--mantine-spacing-xl);
+  align-items: start;
+}
+
+/* On a phone what is settled reads below the question. */
+@container (max-width: 800px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settled {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.settled:hover {
+  border-color: var(--mantine-primary-color-filled);
+}

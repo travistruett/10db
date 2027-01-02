@@ -379,6 +379,12 @@ import type {
   ProvenanceDto,
   PassOpenInEditorRequest,
   PassTurnFileDiffDto,
+  InterviewCreate,
+  InterviewDto,
+  InterviewId,
+  InterviewReply,
+  InterviewSave,
+  InterviewsDto,
 } from '@10db/contracts';
 
 /**
@@ -523,8 +529,25 @@ export interface BuilderMessage {
   readonly folder?: FolderWhileHeld;
 }
 
+/** The interview routes' side of the services. */
+export interface InterviewServices {
+  listInterviews(projectId: ProjectId): InterviewsDto;
+  /** Starts reading the project for subjects and returns at once; one read runs at a time. */
+  findInterviews(projectId: ProjectId): InterviewsDto;
+  /** An agent's is marked as its own, and only one of a project's interviews may be waiting when it asks. */
+  createInterview(projectId: ProjectId, body: InterviewCreate, by: Answerer): InterviewDto;
+  /** Starts writing its questions and returns at once. */
+  startInterview(id: InterviewId): InterviewDto;
+  answerInterview(id: InterviewId, body: InterviewReply): InterviewDto;
+  /** Turns the answers into drafts to check: at once for picked options, by a model for the builder's own words. */
+  finishInterview(id: InterviewId): InterviewDto;
+  /** Saves the drafts the builder kept, all or none, and ends the interview. */
+  saveInterview(id: InterviewId, body: InterviewSave): InterviewDto;
+  dismissInterview(id: InterviewId): InterviewDto;
+}
+
 /** What the HTTP layer needs from the daemon. Implemented in the daemon module. */
-export interface ApiServices extends PlanRecordServices {
+export interface ApiServices extends PlanRecordServices, InterviewServices {
   /** The judge's status, the account it runs on, and its call log. */
   judgeStatus(): Promise<JudgeStatusDto>;
   patchJudge(patch: JudgeConfigPatch): Promise<JudgeStatusDto>;

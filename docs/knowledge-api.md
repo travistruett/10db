@@ -221,6 +221,16 @@ one given parts whose area exists again. With `"dryRun": true` it writes nothing
 `search` is `{ "available": false, "message": "Search is unavailable: …" }` and a request with `q` answers an
 empty `items`. A list without `q` still works. Say so to the person rather than reporting "nothing found".
 
+## Interviews
+
+An interview asks the builder what neither the code nor a record says, and its answers become records
+([decision](architecture/decisions/2027-01-01-an-interview-asks-the-builder-what-the-code-cannot-say.md)).
+`GET /projects/:projectId/interviews` lists them, `POST …/interviews/find` looks for subjects and `POST …/interviews`
+with `{ about, parts }` starts one on a subject of its own. The last two answer at once while a model works on the
+project's account: read the list until `finding` is false, or the interview's `busy` is null. `problem` says why one
+came to nothing. Starting, answering, finishing, saving and discarding (`POST /interviews/:id/…`) are
+**Refused to agent-skill-token (403)**: an answer is the builder's word.
+
 ## Decisions
 
 ### Record a decision

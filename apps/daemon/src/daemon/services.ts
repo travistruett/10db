@@ -404,7 +404,7 @@ import { createPlaybookServices } from './playbook-services';
 import type { ShapeApiServices } from './shape-services';
 import type { ConversationApiServices } from './conversation-services';
 import type { ChatApiServices } from './chat-services';
-import type { PlanRecordServices } from '../api';
+import type { InterviewServices, PlanRecordServices } from '../api';
 import { gateCallsDocker } from './docker-need';
 import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
@@ -589,6 +589,7 @@ export function createServices(deps: {
   /** Importing a planning effort into a Plan. */
   readonly planRecord: PlanRecordServices;
   readonly knowledge: KnowledgeApiServices;
+  readonly interviews: InterviewServices;
   readonly tidyDictation: DictationTidy;
   readonly thread: TaskThread;
   /** A task's attached files: kept by their hash and checked for secrets. */
@@ -1934,6 +1935,7 @@ export function createServices(deps: {
     ...deps.chat,
     ...deps.planRecord,
     ...deps.knowledge,
+    ...deps.interviews,
     tidyDictation: deps.tidyDictation,
     ...deps.thread,
     ...deps.attachments,

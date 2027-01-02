@@ -1,5 +1,6 @@
 import {
   Answerer,
+  INTERVIEW_VIA,
   RADAR_VIA,
   KnowledgeScope,
   KnowledgeState,
@@ -93,6 +94,7 @@ const CLAUDE_CODE_VIAS: readonly string[] = ['claude_code', 'builder_mcp'];
 /** A tool that wrote through the API, in the builder's words; an unknown tool keeps its own name. */
 export function viaLabel(via: string): string {
   if (via === RADAR_VIA) return 'From a Radar finding';
+  if (via === INTERVIEW_VIA) return 'Interview';
   return CLAUDE_CODE_VIAS.includes(via) ? 'Claude Code' : via;
 }
 

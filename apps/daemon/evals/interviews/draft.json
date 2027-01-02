@@ -1,0 +1,155 @@
+[
+  {
+    "id": "clinic",
+    "evidence": {
+      "notice": [
+        "said",
+        "Patients may cancel or move an appointment themselves until 24 hours before it starts.",
+        "principle"
+      ],
+      "refund": [
+        "chosen",
+        "When a paid appointment is cancelled, leave its invoice as it is. The clinic refunds by hand.",
+        "principle"
+      ]
+    },
+    "answers": [
+      {
+        "id": "keeps-conditions",
+        "ask": "Who may move an appointment inside the last 24 hours?",
+        "words": "Only reception and the clinic owner. A physio can move their own sessions, but only if the patient has agreed on the phone first.",
+        "expect": {
+          "records": [1, 2],
+          "says": ["reception", "owner", "physio", "agree"]
+        }
+      },
+      {
+        "id": "not-sure",
+        "ask": "Should a clinic be able to set its own notice period?",
+        "words": "No idea yet. Let’s see what the clinics say.",
+        "expect": {
+          "records": [0, 0]
+        }
+      },
+      {
+        "id": "two-things",
+        "ask": "What does the portal show when it is too late to cancel?",
+        "words": "Show the clinic’s phone number there. And something completely different: never text a patient before 8 in the morning.",
+        "expect": {
+          "records": [2, 3],
+          "says": ["phone number", "\\b8\\b|eight"]
+        }
+      },
+      {
+        "id": "a-preference",
+        "ask": "How long should the messages to patients be?",
+        "words": "I usually like the shorter wording, unless a clinic asks for something more formal.",
+        "expect": {
+          "records": [1, 1],
+          "says": ["short", "formal"],
+          "type": "preference"
+        }
+      },
+      {
+        "id": "picked-and-added",
+        "ask": "Who may give a refund?",
+        "options": [
+          {
+            "label": "Only Reception",
+            "type": "rule",
+            "record": "Only the reception desk may give a refund."
+          },
+          {
+            "label": "Anyone at the Clinic",
+            "type": "rule",
+            "record": "Anyone who works at the clinic may give a refund."
+          }
+        ],
+        "option": 0,
+        "words": "plus the clinic owner, and above 200 euros both of them have to agree",
+        "expect": {
+          "records": [1, 2],
+          "says": ["reception", "owner", "200", "both"]
+        }
+      },
+      {
+        "id": "a-new-exception",
+        "ask": "Is 24 hours the right limit for every visit?",
+        "basis": ["notice"],
+        "words": "Same as now, but make it 48 hours for a first visit.",
+        "expect": {
+          "records": [1, 1],
+          "says": ["first", "48"]
+        }
+      },
+      {
+        "id": "a-changed-mind",
+        "ask": "Should the clinic still refund by hand when a paid appointment is cancelled?",
+        "basis": ["refund"],
+        "words": "No, change that. Always refund it automatically on the same day, no matter who cancelled.",
+        "expect": {
+          "records": [1, 1],
+          "says": ["automatic", "same day"],
+          "replaces": "refund"
+        }
+      },
+      {
+        "id": "a-question-back",
+        "ask": "Should the waiting list be fair or fast?",
+        "words": "What do you mean by fair?",
+        "expect": {
+          "records": [0, 0]
+        }
+      }
+    ]
+  },
+  {
+    "id": "photo-sites",
+    "evidence": {
+      "warn": [
+        "chosen",
+        "What happens when a photo has no caption? → The build prints a line and goes on",
+        "decision"
+      ]
+    },
+    "answers": [
+      {
+        "id": "a-short-yes",
+        "ask": "Should a caption keep the line breaks the photographer typed?",
+        "words": "yes, always, exactly as typed",
+        "expect": {
+          "records": [1, 1],
+          "says": ["line breaks?|exactly as"],
+          "type": "rule"
+        }
+      },
+      {
+        "id": "another-matter",
+        "ask": "What should happen when an album folder is empty?",
+        "basis": ["warn"],
+        "words": "Stop the build and say which folder it is.",
+        "expect": {
+          "records": [1, 1],
+          "says": ["stop|halt", "folder|album"]
+        }
+      },
+      {
+        "id": "a-one-off",
+        "ask": "How are themes written?",
+        "words": "We went back and forth on this. It’s plain CSS files, one per theme, no Sass and no Tailwind. Decided, done.",
+        "expect": {
+          "records": [1, 2],
+          "says": ["css", "sass", "tailwind"]
+        }
+      },
+      {
+        "id": "thinking-aloud",
+        "ask": "Should a client be able to download the originals?",
+        "words": "Hmm, some photographers sell them, others give them away. I’d have to think about it.",
+        "expect": {
+          "records": [0, 0]
+        }
+      }
+    ]
+  }
+]

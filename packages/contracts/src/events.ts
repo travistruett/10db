@@ -79,6 +79,8 @@ export const EventType = {
    * `{ records: { kind, id, area }[] }`, each with the area it was in.
    */
   KnowledgeMoved: 'knowledge.moved',
+  /** A Knowledge interview was offered, answered, saved or put away; `entityType: 'interview'`. */
+  InterviewChanged: 'interview.changed',
   /** A session's bootstrap or re-injected context pack: what it used and what it dropped (spec §9). */
   ContextPacked: 'context.packed',
   DeviationRecorded: 'deviation.recorded',

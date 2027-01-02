@@ -45,6 +45,12 @@ const ALLOWED: readonly Allowed[] = [
       'dev-only demo rows the Factory shows; they sit on a paused account, so no run ever starts on these models',
   },
   {
+    file: 'apps/daemon/scripts/eval-interviews/ask-model.ts',
+    names: ['sonnet', 'opus'],
+    reason:
+      'an eval run by hand has no account to read models from: the aliases Claude Code and OpenRouter keep on the newest of a line, one for each tier the steps use, and EVAL_MODELS names any other',
+  },
+  {
     file: 'apps/daemon/src/trust/auto-mode-models.ts',
     names: ['opus', 'fable', 'sonnet', 'haiku'],
     reason:

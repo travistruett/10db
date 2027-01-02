@@ -837,6 +837,7 @@ import { createSessionJudge } from './judge-session';
 import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
 import { createAreaNamer } from './area-namer';
 import { createDictationTidy } from '../dictation';
+import { createInterviews, createReading } from '../interviews';
 import { createTagSuggester } from '../tag-suggestions';
 import { systemListeners } from './listening-ports';
 import { loopbackProbe } from './loopback-probe';
@@ -4883,6 +4884,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       createdScheduler.requestTick();
     },
   });
+  const { stop: stopInterviews, ...interviews } = createInterviews({
+    state,
+    reading: createReading({
+      db: state.db,
+      git,
+      question: (projectId, at) => prepareProjectQuestion(projectQuestions, projectId, at),
+      log: logger.child({ component: 'interviews' }),
+    }),
+    log: logger.child({ component: 'interviews' }),
+  });
   const services = createServices({
     state,
     notesFolderPlaces,
@@ -5080,6 +5091,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       question: (projectId) => prepareProjectQuestion(projectQuestions, projectId),
       log: logger.child({ component: 'dictation' }),
     }),
+    interviews,
     knowledge: createKnowledgeServices({
       state,
       searchAvailable: knowledgeIndex.failed.length === 0,
@@ -6231,6 +6243,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
       await decisionReplay.stop();
+      await stopInterviews();
       // Before the road it connects: a sign-in to Cloudflare is given up while calls can still be made.
       await reviewRoad?.setup.stop();
       reviewRoad?.mailbox.stop();

@@ -49,6 +49,10 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /projects/:projectId/hazard-assessment/additions/:additionId':
     'the path names the addition',
   'DELETE /projects/:projectId/network-hosts/:host': 'the path names the host',
+  'POST /projects/:projectId/interviews/find': 'reads the project the path names',
+  'POST /interviews/:id/start': 'the path names the interview',
+  'POST /interviews/:id/finish': 'the path names the interview',
+  'POST /interviews/:id/dismiss': 'the path names the interview',
   'POST /radar/runs/:id/archive': 'the path names the run',
   'POST /radar/runs/:id/unarchive': 'the path names the run',
   'POST /radar/findings/:id/reopen': 'the path names the finding',
@@ -194,6 +198,7 @@ const ID_OF = {
   '/second-opinions/': 'SecondOpinion',
   '/review-links/': 'ReviewLink',
   '/inbox/': 'InboxItem',
+  '/interviews/': 'Interview',
   '/workstreams/': 'Workstream',
 } as const;
 
