@@ -21,6 +21,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
+import { FakeCamera } from '../../test/fake-camera';
 import { waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
@@ -147,7 +148,7 @@ describe("a pass's copy is ready once its app answers", () => {
     await apps.stopAll();
   });
 
-  it('keeps the sign-in verdict until Try Again, checks the fixed login without a new start and remembers it on restart, tried again when it finds the app down', async () => {
+  it('keeps the sign-in verdict until Try Again, checks the fixed login without a new start and remembers it on restart, tried again when it finds the app down or the page too slow', async () => {
     h = createDeliveryHarness({
       areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
     });
@@ -167,12 +168,19 @@ describe("a pass's copy is ready once its app answers", () => {
     /** Which launches die at once. */
     const dead = new Set<number>();
     let cancelled = false;
+    /** How often a check waited for the Mac to be calm; the page loads from the second time on. */
+    let calms = 0;
+    const camera = new FakeCamera();
     const clock = new ManualClock();
     const serve = () => {
-      const deps = passAppsDeps({ shoot: noPage }, admitted);
+      const deps = passAppsDeps(
+        { shoot: (input) => (calms < 2 ? noPage() : camera.shoot(input)) },
+        admitted,
+      );
       return createPassApps({
         ...deps,
         clock,
+        hold: { untilClear: () => Promise.resolve((calms += 1) > 0) },
         budget: {
           ...deps.budget,
           admitPass: (...args) =>
@@ -234,7 +242,7 @@ describe("a pass's copy is ready once its app answers", () => {
     await waitFor(() => !runs.active(passId));
     // The page check's own throw is still a verdict. The app was not restarted.
     expect(verdictOf()?.failed).toBe(VerifyStep.Picture);
-    expect(verdictOf()?.problem).toBe('The check stopped: boom');
+    expect(verdictOf()?.problem).toBe('The check stopped: boom. Checking again shortly.');
     expect(admitted).toHaveLength(1);
 
     // A daemon that restarts checks every ready pass again.
@@ -245,7 +253,7 @@ describe("a pass's copy is ready once its app answers", () => {
     restarted.verify(passId);
     await waitFor(() => !restarted.active(passId));
     expect(verdictOf()?.failed).toBe(VerifyStep.Picture);
-    expect(verdictOf()?.problem).toBe('The check stopped: boom');
+    expect(verdictOf()?.problem).toBe('The check stopped: boom. Checking again shortly.');
     expect(admitted).toHaveLength(2);
     expect(served).toEqual([served[0], served[0]]);
     expect(getProject(h.store.db, h.project.id).previewCommand).toBe(newer);
@@ -264,6 +272,16 @@ describe("a pass's copy is ready once its app answers", () => {
     await waitFor(() => verdictOf()?.failed === VerifyStep.Picture);
     expect(served).toHaveLength(4);
     expect(notices()).toEqual([]);
+
+    // Its first page failed on a busy Mac: it is checked again with no press, each time once the Mac is calm.
+    const { at } = verdictOf() ?? {};
+    clock.advance(30_000);
+    await waitFor(() => verdictOf()?.at !== at);
+    expect(verdictOf()?.failed).toBe(VerifyStep.Picture);
+    clock.advance(120_000);
+    await waitFor(() => verdictOf()?.failed === null);
+    expect(calms).toBe(2);
+    expect(served).toHaveLength(4);
 
     // The builder's Cancel of a start that does not fit in memory is not undone.
     cancelled = true;

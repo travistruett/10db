@@ -29,13 +29,16 @@ const toEntry = (row: typeof schema.frictionEntries.$inferSelect): FrictionEntry
   lastSeenAt: row.lastSeenAt,
 });
 
-/** What two reports of one problem share: the kind and the words, whatever their case, spacing or full stop. */
+/**
+ * What two reports of one problem share: the kind and the words, whatever their case, spacing or full stop.
+ * The look-behind lets a run of stops match from its first one only, so a long run takes linear time.
+ */
 const fingerprintOf = (kind: FrictionKind, text: string): string =>
   `${kind}:${text
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/[.!]+$/, '')}`;
+    .replace(/(?<![.!])[.!]+$/, '')}`;
 
 /**
  * Whether a repeat sends the entry back to the batch review: one it passed over, one it took as fixed, or one

@@ -2,7 +2,13 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
-import { failingTests, readGateFailures, readStepLog, touchedBy } from './gate-failures';
+import {
+  failingTests,
+  gateTailLines,
+  readGateFailures,
+  readStepLog,
+  touchedBy,
+} from './gate-failures';
 
 /** A vitest run's failure lines as the gate's test log holds them, colours and all. */
 const VITEST_LOG = [
@@ -17,6 +23,17 @@ const VITEST_LOG = [
   // The same failure printed twice (vitest's summary repeats a line) is listed once.
   ' FAIL  src/plain.spec.tsx > renders',
 ].join('\n');
+
+it('quotes the error a gate printed, never a passing test whose name has the word Error in it', () => {
+  const tail = [
+    ' \u001b[32m✓\u001b[39m src/a.test.ts > throws a typed Error when the folder is missing 4ms',
+    ' ✓ src/b.test.ts > marks a run FAILED once 2ms',
+    "Error: EPERM: operation not permitted, scandir '/Applications'",
+  ].join('\n');
+  expect(gateTailLines(tail)).toBe(
+    "Error: EPERM: operation not permitted, scandir '/Applications'",
+  );
+});
 
 describe('failingTests', () => {
   it('reads every failing test from a vitest log, its file and its name, once each, and none from a log naming none', () => {

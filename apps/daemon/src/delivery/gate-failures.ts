@@ -60,6 +60,9 @@ const TAIL_LINES = 10;
 const LIFECYCLE =
   /^\s*(?:Container|Network|Volume)\s+\S+\s+(?:Creating|Created|Starting|Started|Running|Waiting|Healthy|Stopping|Stopped|Removing|Removed)\b|\d+%\||\[[=#>\-\s]{6,}\]/;
 const WORRYING = /FAILED|Error|error:/;
+/** A test that passed, whose own name can hold any of those words. */
+const PASSED = /^\s*[✓✔]/;
+const worries = (line: string): boolean => WORRYING.test(line) && !PASSED.test(line);
 
 /** A gate's output with colour codes, trailing spaces, blank lines and container lifecycle lines dropped. */
 function readableLines(tail: string): string[] {
@@ -75,7 +78,7 @@ function readableLines(tail: string): string[] {
  */
 export function gateTailLines(tail: string): string {
   const lines = readableLines(tail);
-  const worrying = lines.filter((line) => WORRYING.test(line));
+  const worrying = lines.filter(worries);
   return (worrying.length > 0 ? worrying : lines).slice(-TAIL_LINES).join('\n');
 }
 
@@ -84,11 +87,7 @@ export function gateTailLines(tail: string): string {
  * and trimmed; null when none does.
  */
 export function firstWorryingLine(tail: string): string | null {
-  return (
-    readableLines(tail)
-      .find((line) => WORRYING.test(line))
-      ?.trim() ?? null
-  );
+  return readableLines(tail).find(worries)?.trim() ?? null;
 }
 
 const TEST_FILE = /^\S+\.(?:test|spec)\.[cm]?[jt]sx?$/;

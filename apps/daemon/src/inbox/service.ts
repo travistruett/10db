@@ -1,3 +1,4 @@
+import { withCardNote } from './card-note';
 import { fitTitle } from './card-words';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -149,6 +150,7 @@ import {
   acceptPlanReview,
   declaredKinds,
   isProposalYes,
+  ProposalChoice,
   taskFieldsFromProposal,
 } from './proposal-task';
 import { joinedProposalIds } from './proposal-join';
@@ -832,16 +834,20 @@ function applyAttachFiles(ctx: WriteContext, item: InboxItemDto, proposalId: Pro
 /**
  * A proposal keeps its status and the builder's accept/reject rationale; a resolved one is final. Accepting
  * a new-task proposal files its task in the same transaction, so a task that cannot be filed leaves the
- * proposal pending.
+ * proposal pending. Answers the task to start once the write commits.
  */
-function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void {
+function applyProposalVerdict(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): TaskId | null {
   const proposalId = ProposalId.safeParse(item.detail?.['proposalId']);
-  if (!proposalId.success) return;
+  if (!proposalId.success) return null;
   // A principle proposal's choices are verdicts on its principle, which the knowledge module applies.
   const withPrinciple = getProposalDto(ctx.tx, proposalId.data);
   if (withPrinciple.principle) {
     applyPrincipleCard(ctx, withPrinciple, answer);
-    return;
+    return null;
   }
   const proposal = getProposal(ctx.tx, proposalId.data);
   if (proposal.status !== 'pending') {
@@ -849,7 +855,7 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
   }
   if (answer.choice === PROPOSAL_ATTACH_FILES) {
     applyAttachFiles(ctx, item, proposal.id);
-    return;
+    return null;
   }
   const accepted = isProposalYes(answer.choice);
   // Refused while nothing is written when the plan step that asked has ended.
@@ -879,12 +885,14 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
     const all = listKinds(ctx.tx);
     const kinds = declaredKinds(item.detail, all);
     const project = getProject(ctx.tx, proposal.projectId);
-    insertTaskFromProposal(
+    const fields = taskFieldsFromProposal(proposal);
+    const task = insertTaskFromProposal(
       ctx,
       {
         proposalId: proposal.id,
         projectId: proposal.projectId,
-        ...taskFieldsFromProposal(proposal),
+        ...fields,
+        description: withCardNote(fields.description, answer.note),
         kinds,
       },
       proposePlacement(project, {
@@ -892,7 +900,9 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
         kinds: kindsOfTask(kinds, all),
       }),
     );
+    return answer.choice === ProposalChoice.CreateAndStart ? task.id : null;
   }
+  return null;
 }
 
 /**
@@ -979,6 +989,8 @@ export function createInboxService(deps: {
     item: InboxItemDto,
     answer: InboxAnswer,
   ): (() => void) | undefined;
+  /** Starts the task a proposal's Create and Start made, once that write has committed. It must not throw. */
+  startTask?(taskId: TaskId): void;
   /**
    * Runs inside the answer's write for a Feedback card: Make Task or Dismiss. A throw refuses the answer and
    * keeps the card open.
@@ -1451,7 +1463,10 @@ export function createInboxService(deps: {
             by: answerer,
             note: answer.note === undefined ? undefined : agentWordsOf(answer.note),
           });
-        if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
+        if (item.kind === InboxKind.Proposal) {
+          const start = applyProposalVerdict(ctx, updated, answer);
+          if (start !== null) afterCommit = () => deps.startTask?.(start);
+        }
         if (item.kind === InboxKind.Flag) {
           applyMcpApproval(ctx, updated, answer);
           applyHookApproval(ctx, updated, answer);

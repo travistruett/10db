@@ -1,6 +1,7 @@
 # 10db logs its own friction and proposes tasks for it
 
 - **Date:** 2026-12-29
+- **Amended by:** `decisions/2027-01-01-a-card-says-what-went-wrong-before-it-asks.md`, File and Start also starts what it files
 
 ## Decision
 

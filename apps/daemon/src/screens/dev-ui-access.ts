@@ -52,6 +52,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/auto-ceiling',
   '/projects/:projectId/candidates',
   '/projects/:projectId/knowledge',
+  '/knowledge/reach',
   '/projects/:projectId/parts',
   '/projects/:projectId/paths',
   '/projects/:projectId/applies',

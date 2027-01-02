@@ -617,6 +617,34 @@ describe.each(workflowPaths())('%s is hardened', (path) => {
   });
 });
 
+describe('Renovate notices workflow', () => {
+  const { jobs } = readWorkflow('.github/workflows/renovate-notices.yml');
+
+  it('commits with the release bot in a job that runs nothing from the branch', () => {
+    // The branch brings packages nobody has reviewed: code of theirs beside the bot's token could
+    // push anything to any branch but main.
+    const actionsOf = (name: string) =>
+      stepsOf(jobs[name]).flatMap(({ uses }) => (uses === undefined ? [] : [uses.split('@')[0]]));
+    const holders = Object.keys(jobs).filter((name) =>
+      JSON.stringify(jobs[name]).includes('secrets.'),
+    );
+    expect(holders).toEqual(['commit']);
+    expect(actionsOf('commit')).toEqual([
+      'actions/download-artifact',
+      'actions/create-github-app-token',
+    ]);
+    const commands = stepsOf(jobs['commit']).map(({ run }) => run ?? '');
+    expect(commands.join('\n')).not.toMatch(
+      /\b(pnpm|npm|npx|node|mise|cargo|curl|git (clone|fetch))\b/,
+    );
+    // The job that does run them can only read, and runs none of their install scripts.
+    expect(jobs['write']?.permissions).toEqual({ contents: 'read' });
+    const installs = stepsOf(jobs['write']).filter(({ run }) => run?.startsWith('pnpm install'));
+    expect(installs.map(({ run }) => run?.includes('--ignore-scripts'))).toEqual([true]);
+    expect(actionsOf('ask')).toEqual([]);
+  });
+});
+
 describe('the Apple signing secrets', () => {
   const signing = ['release.yml', 'release-dry-run.yml'].map((file) => {
     const { jobs } = readWorkflow(`.github/workflows/${file}`);

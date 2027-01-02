@@ -1,5 +1,6 @@
 import {
   InvalidError,
+  KNOWLEDGE_REACH_DAYS,
   KnowledgeItemKind,
   KnowledgeScope,
   KnowledgeState,
@@ -32,6 +33,7 @@ import {
   listPrinciples,
   listProposals,
   lostIds,
+  principleReach,
   suggestionsKept,
   tagRecords,
   untaggedIds,
@@ -68,6 +70,8 @@ import type { TagChoices, TagSuggester } from '../tag-suggestions';
 /** How many of the latest commits say how busy a part is. */
 const RECENT_CHANGES = 200;
 
+const DAY_MS = 86_400_000;
+
 /** Sure suggestions stop arriving ticked once the builder changed or left out more than 1 in 5 of the last ones. */
 const TRUSTED_SHARE = 0.8;
 const TRUSTED_OVER_SAVES = 5;
@@ -78,6 +82,7 @@ const TRUST_NEEDS = 10;
 export type KnowledgeApiServices = Pick<
   ApiServices,
   | 'listKnowledge'
+  | 'knowledgeReach'
   | 'projectParts'
   | 'repoPaths'
   | 'knowledgeApplying'
@@ -269,6 +274,14 @@ export function createKnowledgeServices(deps: {
 
   return {
     listKnowledge: (projectId, query) => knowledgeList(db, projectId, query, search),
+
+    knowledgeReach: () => ({
+      days: KNOWLEDGE_REACH_DAYS,
+      principles: principleReach(
+        db,
+        new Date(Date.now() - KNOWLEDGE_REACH_DAYS * DAY_MS).toISOString(),
+      ),
+    }),
 
     async projectParts(projectId, signal) {
       const project = getProject(db, projectId);

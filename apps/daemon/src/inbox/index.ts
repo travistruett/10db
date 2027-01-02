@@ -186,6 +186,7 @@ export {
   openFailedCardTitle,
   withdrawFailedCard,
 } from './failed-card';
+export { withCardNote } from './card-note';
 export { firstSentence, fitSentence, fitTitle, lastParts, nameIn, spanWords } from './card-words';
 export {
   baseWords,

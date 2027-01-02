@@ -12,6 +12,8 @@ export const UpdateKind = {
   Radar: 'radar',
   /** A project's questions 10db went ahead on. */
   WentAhead: 'went_ahead',
+  /** What an agent said about a card after the card was answered. */
+  CardReply: 'card_reply',
 } as const;
 export type UpdateKind = (typeof UpdateKind)[keyof typeof UpdateKind];
 
@@ -85,10 +87,21 @@ export const WentAheadUpdate = Row.extend({
 });
 export type WentAheadUpdate = z.infer<typeof WentAheadUpdate>;
 
+export const CardReplyUpdate = Row.extend({
+  kind: z.literal(UpdateKind.CardReply),
+  projectId: ProjectId,
+  /** The closed card, whose chat still takes a reply. */
+  card: InboxItemDto,
+  /** What the agent said last. */
+  reply: z.string(),
+});
+export type CardReplyUpdate = z.infer<typeof CardReplyUpdate>;
+
 export const UpdateDto = z.discriminatedUnion('kind', [
   WatchpointUpdate,
   RadarUpdate,
   WentAheadUpdate,
+  CardReplyUpdate,
 ]);
 export type UpdateDto = z.infer<typeof UpdateDto>;
 

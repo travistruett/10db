@@ -1,0 +1,29 @@
+# 10db
+
+> 10db is a free, open source Mac app that runs AI coding agents on your own repositories, with Claude, ChatGPT, OpenRouter or an API key. You describe a goal; 10db plans it into tasks, builds each one in its own sandboxed git worktree, reviews and tests the work, and delivers commits or a pull request. Only the decisions that are yours reach you, in one inbox.
+
+- Needs macOS 15 or later on Apple silicon.
+- Harness agnostic: each project picks its agent and the account it runs on. Claude Code and Codex are built in today.
+- Runs on a Claude plan, a ChatGPT plan, an Anthropic API key, Amazon Bedrock or an OpenRouter key, which opens any OpenRouter model that supports tools.
+- Runs on your Mac. 10db has no server of its own.
+- Apache-2.0, made by Travis Truett.
+
+## Site
+
+- [Home](https://10db.app/): what 10db does, with the product shown
+- [Field Guide](https://10db.app/guide): the AI coding stack explained, vendor-neutral: models, harnesses, agents, editors, control planes and evals
+- [Why 10db](https://10db.app/why): why Travis built it
+- [Download for Mac](https://10db.app/download): the latest signed release
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/travistruett/10db/main/README.md): overview and how it works
+- [Install and update](https://raw.githubusercontent.com/travistruett/10db/main/docs/install.md)
+- [Accounts](https://raw.githubusercontent.com/travistruett/10db/main/docs/accounts.md): the plans and keys it runs on
+- [Pull requests](https://raw.githubusercontent.com/travistruett/10db/main/docs/delivery.md): how finished work is delivered
+- [Use 10db from Claude Code, Codex or another MCP client](https://raw.githubusercontent.com/travistruett/10db/main/docs/builder-mcp.md)
+- [Security model](https://raw.githubusercontent.com/travistruett/10db/main/docs/security.md)
+
+## Source
+
+- [GitHub](https://github.com/travistruett/10db)

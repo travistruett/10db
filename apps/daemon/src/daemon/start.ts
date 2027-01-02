@@ -478,6 +478,7 @@ import {
   clearUnprovenSignInCard,
   noteSignInSetupTry,
   savedSignInCard,
+  postNotice,
   projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
@@ -1580,6 +1581,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startFollowUps = (): void => undefined;
   // Starts the task Set Up Sign-In made, once the services that start tasks exist.
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
+  // Starts a task the builder filed from a card with an answer that says to start it, once those services exist.
+  let startFromCard: (taskId: TaskId) => void = () => undefined;
   // Starts, and takes back, the task 10db made to repair a repeated sign-in failure, once the services exist.
   let signInRepairs: SignInRepairStarter | null = null;
   // Starts the task of a test file that flaked again, once those services exist.
@@ -1683,13 +1686,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       exploreEngine.refuseAgent(conversationId, Answerer.Agent);
     },
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
+    startTask: (taskId) => {
+      startFromCard(taskId);
+    },
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const held = applyHeldAnswer(runner, ctx, item, answer, logger);
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
       applyIceboxRetireAnswer(ctx, item, answer);
-      applyFrictionAnswer(ctx, item, answer);
+      const filedToStart = applyFrictionAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
@@ -1711,6 +1717,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         if (setUp !== null)
           after = () => {
             startSignInSetup(setUp);
+          };
+        else if (filedToStart.length > 0)
+          after = () => {
+            for (const taskId of filedToStart) startFromCard(taskId);
           };
         else if (chatWorkRef !== null)
           after = applyChatWorkAnswer(chatWorkRef, logger, ctx, item, answer);
@@ -3920,6 +3930,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signIn: passAppSignIn,
     camera: passAppCamera,
     budget: copyAppRuntime,
+    hold: loadGuard,
     git,
     ledgers: processLedgers,
   });
@@ -5186,16 +5197,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     taskId: TaskId,
     what: string,
     opts: { readonly selfStarted?: boolean } = {},
+    refused: (why: string) => void = () => undefined,
   ): void => {
     const attempt = (step: () => void): void => {
       try {
         step();
       } catch (error) {
         // The task stays on the board, where the builder can start it.
-        logger.warn(
-          { taskId, err: error instanceof Error ? error.message : String(error) },
-          `could not start the ${what}`,
-        );
+        const why = error instanceof Error ? error.message : String(error);
+        logger.warn({ taskId, err: why }, `could not start the ${what}`);
+        refused(why);
       }
     };
     attempt(() => {
@@ -5259,6 +5270,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
+  };
+  startFromCard = (taskId) => {
+    // The builder pressed Start, so a refusal is said and not only logged.
+    startOnItsOwn(taskId, 'task its card said to start', {}, (why) => {
+      // The answer is stored by now, so a notice that can't be written never fails it.
+      try {
+        const { projectId, title } = getTask(db, taskId);
+        state.write((ctx) => {
+          postNotice(ctx, {
+            projectId,
+            taskId,
+            key: `card-start:${taskId}`,
+            tone: 'warning',
+            line: `Filed but not started: ${title}`,
+            body: `${why.replace(/\.$/, '')}. Start it from the Board when it can run.`,
+          });
+        });
+      } catch (error) {
+        logger.warn({ taskId, err: error }, 'could not say that a task did not start');
+      }
+    });
   };
   signInRepairs = createSignInRepairStarter({
     state,

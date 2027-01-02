@@ -56,7 +56,7 @@ A session the builder starts outside 10db gets the principles that target `you`,
 
 ## The Knowledge view
 
-A top-level view at `/knowledge` with Principles and Decisions tabs, each with a Pending (principles only), Current and Past shelf, search, a scope select and a provenance drawer; it records, edits, retires, withdraws and decides proposals, and says in one line when search is unavailable. Current and Past are paged where they are read: the list route narrows by shelf, kind, scope, area and search, sorts and pages in one query and answers a page with the total, and the view shows the table's pager; Pending narrows its proposals in the browser. (`decisions/2026-11-03-knowledge-is-a-top-level-view-with-three-tabs.md`, `decisions/2026-11-08-knowledge-is-two-tabs-with-shelves.md`, `decisions/2026-11-08-knowledge-lists-are-paged-where-they-are-read.md`)
+A top-level view at `/knowledge` with Principles and Decisions tabs, each with a Pending (principles only), Current and Past shelf, search, a scope select and a provenance drawer; it records, edits, retires, withdraws and decides proposals, and says in one line when search is unavailable. Current and Past are paged where they are read: the list route narrows by shelf, kind, scope, area and search, sorts and pages in one query and answers a page with the total, and the view shows the table's pager; Pending narrows its proposals in the browser. On this page the project picker also offers All Projects: the records that target `you`, each principle with the share of every project's runs of the last 30 days whose briefing held it (`GET /knowledge/reach`, counted from `context.packed` events), so a rule that is crowded out of the pack shows. (`decisions/2027-01-01-all-projects-is-a-choice-in-knowledges-picker.md`, `decisions/2026-11-03-knowledge-is-a-top-level-view-with-three-tabs.md`, `decisions/2026-11-08-knowledge-is-two-tabs-with-shelves.md`, `decisions/2026-11-08-knowledge-lists-are-paged-where-they-are-read.md`)
 
 ## Invariants
 
@@ -86,4 +86,5 @@ All in [`decisions/`](decisions/):
 - `2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md`
 - `2026-11-03-convert-writes-principles-confirmed-and-stores-questions-under-their-goal-or-task.md`
 - `2026-11-03-knowledge-is-a-top-level-view-with-three-tabs.md`
+- `2027-01-01-all-projects-is-a-choice-in-knowledges-picker.md`
 - `2027-01-01-the-rules-for-every-project-reach-the-builders-own-sessions.md`

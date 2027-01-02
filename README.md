@@ -24,12 +24,13 @@
   <img src="docs/inbox.png" width="900" alt="10db's Inbox: an agent asks how long refund keys should be kept, with two answers and the recommended one marked" />
 </p>
 
-10db is a Mac app that runs Claude Code and Codex on your own repositories. You describe a goal. 10db plans it
-into tasks, builds each one in its own sandboxed copy, reviews and tests the work, and delivers commits or a
-pull request. Only the decisions that are yours reach you, in one inbox. Your phone does all of it too: chat with an
+10db is a Mac app that runs AI coding agents on your own repositories. You describe a goal. 10db plans it into
+tasks, builds each one in its own sandboxed copy, reviews and tests the work, and delivers commits or a pull
+request. Only the decisions that are yours reach you, in one inbox. Your phone does all of it too: chat with an
 agent, plan, file tasks and answer.
 
-It is free and open source, and runs on the Claude or ChatGPT plan you already pay for.
+It is free and open source, and runs on what you already have: a Claude or ChatGPT plan, OpenRouter, Amazon Bedrock
+or an API key. It is harness agnostic: each project picks its agent, Claude Code or Codex today.
 
 > **Early.** One person builds 10db, and it changes daily. It also builds itself: more than half of its first
 > 1,795 merged pull requests came from 10db.

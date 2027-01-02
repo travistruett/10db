@@ -16,6 +16,7 @@ import {
   type Register,
   type RootRoute,
 } from '@tanstack/react-router';
+import { ALL_PROJECTS_SCOPE } from './shell/all-projects-scope';
 import { ViewBoundary } from './shell/view-boundary';
 import { BoardView } from './views/board/board-view';
 import { FactoryMode, FactoryView } from './views/factory/factory-view';
@@ -266,9 +267,15 @@ export function appRoutes(rootRoute: RootRoute<Register>) {
     path: '/knowledge',
     // `principle` opens that principle, whatever its state, so a link from elsewhere (a resolved Inbox card)
     // lands on the record and not on a list it may have left.
-    validateSearch: (search: Record<string, unknown>): { principle?: PrincipleId } => {
+    // `scope=all` shows the records of every project, whichever project is chosen.
+    validateSearch: (
+      search: Record<string, unknown>,
+    ): { principle?: PrincipleId; scope?: typeof ALL_PROJECTS_SCOPE } => {
       const principle = PrincipleId.safeParse(search['principle']);
-      return principle.success ? { principle: principle.data } : {};
+      return {
+        ...(principle.success ? { principle: principle.data } : {}),
+        ...(search['scope'] === ALL_PROJECTS_SCOPE ? { scope: ALL_PROJECTS_SCOPE } : {}),
+      };
     },
     component: KnowledgePage,
   });

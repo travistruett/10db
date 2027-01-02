@@ -374,3 +374,24 @@ export const TagRecordsDryRunDto = z.object({
   wouldTag: z.int().nonnegative(),
 });
 export type TagRecordsDryRunDto = z.infer<typeof TagRecordsDryRunDto>;
+
+/** How many days of runs `GET /knowledge/reach` counts. */
+export const KNOWLEDGE_REACH_DAYS = 30;
+
+/** One project's share of a principle's reach: how many runs were briefed since it was recorded, and how many got it. */
+export const PrincipleReach = z.object({
+  projectId: ProjectId,
+  runs: z.int().nonnegative(),
+  reached: z.int().nonnegative(),
+});
+export type PrincipleReach = z.infer<typeof PrincipleReach>;
+
+/**
+ * `GET /knowledge/reach`: for each current principle that targets every project (scope `you`), how many of the last
+ * days' runs had it in a briefing. A project with no run since the principle was recorded is left out.
+ */
+export const KnowledgeReachDto = z.object({
+  days: z.int().positive(),
+  principles: z.array(z.object({ id: PrincipleId, projects: z.array(PrincipleReach) })),
+});
+export type KnowledgeReachDto = z.infer<typeof KnowledgeReachDto>;

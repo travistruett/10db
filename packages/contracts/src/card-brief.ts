@@ -17,6 +17,32 @@ export const RetryNote = z.strictObject({
 });
 export type RetryNote = z.infer<typeof RetryNote>;
 
+/** The lines of a try-again note after which it lists the failing tests, and quotes what the check printed. */
+export const RETRY_NOTE_TESTS = 'Failing tests:';
+export const RETRY_NOTE_PRINTED = 'What it printed:';
+
+export interface RetryNoteParts {
+  /** The note up to what the check printed: 10db's own words and the names of what failed. */
+  readonly says: string;
+  readonly tests: readonly string[];
+  /** What the check printed, which the note ends with; null for a note that quotes none. */
+  readonly printed: string | null;
+}
+
+/** A try-again note in its parts, so a card can show what failed apart from the words round it. */
+export function readRetryNote(note: string): RetryNoteParts {
+  const lines = note.split('\n');
+  const at = lines.indexOf(RETRY_NOTE_PRINTED);
+  const says = at === -1 ? lines : lines.slice(0, at);
+  const printed = at === -1 ? '' : lines.slice(at + 1).join('\n');
+  const tests = says.indexOf(RETRY_NOTE_TESTS);
+  return {
+    says: says.join('\n'),
+    tests: tests === -1 ? [] : says.slice(tests + 1),
+    printed: printed.trim() === '' ? null : printed,
+  };
+}
+
 /**
  * What a builder card opens with, in 10db's words and never a model's: what happened, why the card is the
  * builder's, what a leftover does, and any facts 10db checked. What each button does is the option's own

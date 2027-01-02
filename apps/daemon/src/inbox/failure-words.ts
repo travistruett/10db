@@ -1,4 +1,10 @@
-import { clipText, WorkstreamFailure, andList } from '@10db/contracts';
+import {
+  andList,
+  clipText,
+  RETRY_NOTE_PRINTED,
+  RETRY_NOTE_TESTS,
+  WorkstreamFailure,
+} from '@10db/contracts';
 import { CARD_SENTENCE_LIMIT } from './card-words';
 
 /**
@@ -71,7 +77,7 @@ export function gateWords(input: {
   if (input.timedOutOnly === true)
     return words(TIMED_OUT, [
       `${TIMED_OUT}. That alone does not show what was slow.`,
-      'What it printed:',
+      RETRY_NOTE_PRINTED,
       input.quote,
     ]);
   const [first] = input.checks;
@@ -94,8 +100,8 @@ export function gateWords(input: {
     ...input.checks.map(
       (c) => `Failing check: ${c.name}${c.command === null ? '' : ` (\`${c.command}\`)`}`,
     ),
-    ...(test.length === 0 ? [] : ['Failing tests:', ...test.slice(0, 10)]),
-    'What it printed:',
+    ...(test.length === 0 ? [] : [RETRY_NOTE_TESTS, ...test.slice(0, 10)]),
+    RETRY_NOTE_PRINTED,
     input.quote,
   ]);
 }

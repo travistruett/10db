@@ -341,7 +341,11 @@ const CARDS: Readonly<Record<string, CardRow>> = {
   'proposed task': {
     kind: InboxKind.Proposal,
     detail: { proposalKind: ProposalKind.NewTask },
-    answers: { [ProposalChoice.CreateTask]: May, [ProposalChoice.NotNow]: May },
+    answers: {
+      [ProposalChoice.CreateTask]: May,
+      [ProposalChoice.CreateAndStart]: May,
+      [ProposalChoice.NotNow]: May,
+    },
   },
   'proposed watchpoint': {
     kind: InboxKind.Proposal,

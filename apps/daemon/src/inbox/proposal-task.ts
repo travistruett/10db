@@ -255,12 +255,20 @@ export const NEEDS_FILES_REASON =
  * The answers on a new-task proposal's card; an older card holds `accept` and `reject`. A card that asks
  * for files also holds Attach Files (`PROPOSAL_ATTACH_FILES`), which files no task.
  */
-export const ProposalChoice = { CreateTask: 'Create Task', NotNow: 'Not Now' } as const;
+export const ProposalChoice = {
+  CreateTask: 'Create Task',
+  CreateAndStart: 'Create and Start',
+  NotNow: 'Not Now',
+} as const;
 export type ProposalChoice = (typeof ProposalChoice)[keyof typeof ProposalChoice];
 
 /** Whether an answer to a proposal card says yes, in the words of either generation of card. */
 export function isProposalYes(choice: string | undefined): boolean {
-  return choice === ProposalChoice.CreateTask || choice === 'accept';
+  return (
+    choice === ProposalChoice.CreateTask ||
+    choice === ProposalChoice.CreateAndStart ||
+    choice === 'accept'
+  );
 }
 
 /**

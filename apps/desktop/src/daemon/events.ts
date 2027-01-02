@@ -2,12 +2,14 @@ import {
   AccountLoginEndedData,
   ConversationDeltaFrame,
   ConversationId,
+  ConversationState,
   DaemonEvent,
   EventsHead,
   EventTicketDto,
   EventType,
   TaskId,
   GithubLoginEndedData,
+  IN_TURN_STATES,
   ProjectId,
   WorkstreamId,
 } from '@10db/contracts';
@@ -316,6 +318,13 @@ function isStateReport(event: DaemonEvent): boolean {
   );
 }
 
+/** Whether a conversation's turn ended, which is when a reply about a card that has closed joins Updates. */
+function endsTurn(event: DaemonEvent): boolean {
+  if (event.type !== EventType.ConversationState) return false;
+  const state = z.enum(ConversationState).safeParse(event.data['state']);
+  return state.success && !IN_TURN_STATES.has(state.data);
+}
+
 /** The queries an event makes stale that are read again as themselves, never with what lies under them. */
 export function exactInvalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   if (!isStateReport(event)) return [];
@@ -337,6 +346,7 @@ export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   return [
     ...(PER_CALL_INVALIDATIONS[event.type] ?? INVALIDATIONS[event.entityType] ?? []),
     ...(EVENT_INVALIDATIONS[event.type] ?? []),
+    ...(endsTurn(event) ? [updatesKeys.all] : []),
     ...(proved !== undefined ? [passKeys.start(proved)] : []),
     ...(changedProject !== undefined
       ? [

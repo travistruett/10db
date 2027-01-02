@@ -28,3 +28,11 @@
 - A tab with lost records (of an area the project no longer has) says so above the list (`lost-records.tsx`), and Choose
   Places opens the same dialog on them, where a question the account can't answer still lists them. A lost record counts
   under All of its kind and no other place of the tree.
+- All Projects (`all-projects-knowledge.tsx`, `/knowledge?scope=all`;
+  `decisions/2027-01-01-all-projects-is-a-choice-in-knowledges-picker.md`) is the same lists narrowed to scope `you`, with
+  no tree, What Applies Here or Pending: a proposal belongs to the project it came from. It is a place in the address and
+  never the selected project (`shell/all-projects-scope.ts`), so the Board and the other pages keep their project, and the
+  picker offers it on Knowledge alone. The lists still read through the selected project's routes, since every project
+  lists the same `you` records.
+- Reaches Runs (`reach-cell.tsx`) turns yellow under a quarter only for a rule with no tags: a rule for some work is
+  meant to miss the other runs, and the count can't tell those from a briefing that was full.
