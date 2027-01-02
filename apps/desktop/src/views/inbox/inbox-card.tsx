@@ -45,7 +45,12 @@ import { CheckCard } from './check-card';
 import { PlanCard } from './plan-card';
 import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { FullReview } from '../review/review-findings';
-import { ReviewRejection, reviewRejection } from '../review/review-rejection';
+import {
+  listsFindings,
+  ReviewRejection,
+  reviewRejection,
+  saysWhy,
+} from '../review/review-rejection';
 import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { AskSomeonePopover } from './ask-someone';
@@ -450,7 +455,8 @@ function CardOfKind({
   const nextRunSays = nextRun === null ? null : readRetryNote(nextRun.note);
   // What stopped a run is what its answers turn on, so it stands above them, with what 10db makes of it.
   const failedCheck = rejection === null ? failedCheckOf(item) : null;
-  const stopped = rejection !== null || failedCheck !== null;
+  const stopped = (rejection !== null && saysWhy(rejection)) || failedCheck !== null;
+  const fullReview = rejection !== null && listsFindings(rejection) ? rejection.summary : null;
   const attachTo = attachTaskOf(item);
   const why = recommendationReasonOf(item);
   const link = cardLink(item);
@@ -737,7 +743,7 @@ function CardOfKind({
           happened={hiddenHappened}
           yoursAbove={yoursAbove !== null}
           more={
-            rejection !== null ||
+            fullReview !== null ||
             nextRun !== null ||
             bodyInDetails ||
             said !== null ||
@@ -758,10 +764,10 @@ function CardOfKind({
               </Quoted>
             </CardSection>
           )}
-          {rejection === null ? null : <FullReview summary={rejection.summary} />}
+          {fullReview === null ? null : <FullReview summary={fullReview} />}
           {splitReasons ? <CardReasonRows item={item} part="consequence" /> : null}
           {bodyInDetails ? (
-            <CardSection label="What 10db recorded">
+            <CardSection label={stopped ? 'What 10db recorded' : 'The card in full'}>
               <CardBody item={item} withDiff={false} />
             </CardSection>
           ) : null}

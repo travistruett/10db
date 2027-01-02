@@ -478,6 +478,7 @@ import {
   clearUnprovenSignInCard,
   noteSignInSetupTry,
   savedSignInCard,
+  postNotice,
   projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
@@ -5190,16 +5191,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     taskId: TaskId,
     what: string,
     opts: { readonly selfStarted?: boolean } = {},
+    refused: (why: string) => void = () => undefined,
   ): void => {
     const attempt = (step: () => void): void => {
       try {
         step();
       } catch (error) {
         // The task stays on the board, where the builder can start it.
-        logger.warn(
-          { taskId, err: error instanceof Error ? error.message : String(error) },
-          `could not start the ${what}`,
-        );
+        const why = error instanceof Error ? error.message : String(error);
+        logger.warn({ taskId, err: why }, `could not start the ${what}`);
+        refused(why);
       }
     };
     attempt(() => {
@@ -5265,7 +5266,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     startOnItsOwn(taskId, 'sign-in setup task');
   };
   startFromCard = (taskId) => {
-    startOnItsOwn(taskId, 'task its card said to start');
+    // The builder pressed Start, so a refusal is said and not only logged.
+    startOnItsOwn(taskId, 'task its card said to start', {}, (why) => {
+      const { projectId, title } = getTask(db, taskId);
+      state.write((ctx) => {
+        postNotice(ctx, {
+          projectId,
+          taskId,
+          key: `card-start:${taskId}`,
+          tone: 'warning',
+          line: `Filed but not started: ${title}`,
+          body: `${why}. Start it from the Board when it can run.`,
+        });
+      });
+    });
   };
   signInRepairs = createSignInRepairStarter({
     state,

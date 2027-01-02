@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { useMarkUpdates } from '../../daemon/updates-queries';
 import { AskAboutCard, type AskHandle } from './card-ask';
 import { CardSection } from './card-section';
+import { optionLabel } from './permission-labels';
 import { UpdatePage } from './update-page';
 
 /**
@@ -15,6 +16,7 @@ export function CardReplyUpdate({ update }: { readonly update: CardReplyUpdateDt
   const ask = useRef<AskHandle>(null);
   const { mutate: mark } = useMarkUpdates();
   const { card, at } = update;
+  const answered = card.options.find(({ label }) => label === card.answer?.choice);
   // A reply that lands while the builder is talking here is read as it lands.
   const seen = useRef(at);
   useEffect(() => {
@@ -36,7 +38,9 @@ export function CardReplyUpdate({ update }: { readonly update: CardReplyUpdateDt
       >
         {card.answer === null ? null : (
           <CardSection label="What you answered">
-            <Text size="sm">{card.answer.choice}</Text>
+            <Text size="sm">
+              {answered === undefined ? card.answer.choice : optionLabel(card, answered)}
+            </Text>
           </CardSection>
         )}
       </UpdatePage>

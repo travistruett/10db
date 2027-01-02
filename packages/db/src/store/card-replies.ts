@@ -11,6 +11,7 @@ import {
 } from '@10db/contracts';
 import { and, asc, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 import * as schema from '../schema';
+import { getItem } from './conversation-items';
 import { toInboxItemDtos } from './inbox';
 import { ofActiveProject } from './projects';
 import type { DbReader } from './store';
@@ -55,7 +56,13 @@ function lateReply(
   inTurn: boolean,
 ): { readonly at: string; readonly text: string } | null {
   const said = db
-    .select()
+    .select({
+      id: conversationItems.id,
+      kind: conversationItems.kind,
+      author: conversationItems.author,
+      createdAt: conversationItems.createdAt,
+      updatedAt: conversationItems.updatedAt,
+    })
     .from(conversationItems)
     .where(
       and(
@@ -83,7 +90,7 @@ function lateReply(
   }
   const newest = finished.findLast((item) => item.kind === ConversationItemKind.AgentMessage);
   if (!late || newest === undefined) return null;
-  const { text } = parseItemBody(ConversationItemKind.AgentMessage, newest.body);
+  const { text } = parseItemBody(ConversationItemKind.AgentMessage, getItem(db, newest.id).body);
   return { at: newest.updatedAt, text };
 }
 

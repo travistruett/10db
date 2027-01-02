@@ -834,9 +834,8 @@ function applyAttachFiles(ctx: WriteContext, item: InboxItemDto, proposalId: Pro
 /**
  * A proposal keeps its status and the builder's accept/reject rationale; a resolved one is final. Accepting
  * a new-task proposal files its task in the same transaction, so a task that cannot be filed leaves the
- * proposal pending.
+ * proposal pending. Answers the task to start once the write commits.
  */
-/** Applies a proposal card's answer in the write that records it. Answers the task to start once that commits. */
 function applyProposalVerdict(
   ctx: WriteContext,
   item: InboxItemDto,

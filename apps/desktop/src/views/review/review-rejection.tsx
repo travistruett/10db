@@ -4,6 +4,8 @@ import {
   ReviewCardDetail,
   type InboxItemDto,
 } from '@10db/contracts';
+import { Text } from '@mantine/core';
+import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
 import { CardSection } from '../inbox/card-section';
 import { FindingsList } from './review-findings';
@@ -17,13 +19,32 @@ export function reviewRejection(item: InboxItemDto): ReviewCardDetail | null {
 /** About ten lines of findings before the rest fold behind Show All. */
 const FINDINGS_FOLD_PX = 220;
 
-/** What the last review found, on the card of the workstream it failed; nothing for a review that listed none. */
+/** Whether the review listed what it found, so its own words are more than the card shows. */
+export const listsFindings = (review: ReviewCardDetail): boolean =>
+  review.findings.length > 0 || review.structured.length > 0;
+
+/** Whether the review leaves the card anything to show for why it failed the work. */
+export const saysWhy = (review: ReviewCardDetail): boolean =>
+  listsFindings(review) || review.summary.trim() !== '';
+
+/**
+ * Why the last review failed the workstream, on its card: what it found, or its own words when it listed nothing.
+ * Nothing for a review that left neither.
+ */
 export function ReviewRejection({ review }: { readonly review: ReviewCardDetail }) {
-  if (review.findings.length === 0 && review.structured.length === 0) return null;
+  if (!saysWhy(review)) return null;
+  const who = review.personaName || ROLE_LABEL[review.role];
+  const listed = listsFindings(review);
   return (
-    <CardSection label={`What ${review.personaName || ROLE_LABEL[review.role]} found`}>
+    <CardSection label={`What ${who} ${listed ? 'found' : 'said'}`}>
       <ShowAllFold maxHeight={FINDINGS_FOLD_PX}>
-        <FindingsList findings={review.findings} structured={review.structured} />
+        {listed ? (
+          <FindingsList findings={review.findings} structured={review.structured} />
+        ) : (
+          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            <CodeSpans text={review.summary.trim()} />
+          </Text>
+        )}
       </ShowAllFold>
     </CardSection>
   );
