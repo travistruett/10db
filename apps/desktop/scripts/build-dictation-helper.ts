@@ -57,11 +57,19 @@ function sdkOf(developerDir?: string): Sdk | undefined {
   }
 }
 
+/** The Xcodes installed beside the selected one; none where a sandbox hides what is installed. */
+function otherXcodes(): string[] {
+  try {
+    return readdirSync('/Applications')
+      .filter((name) => /^Xcode_.*\.app$/.test(name))
+      .map((name) => `/Applications/${name}/Contents/Developer`);
+  } catch {
+    return [];
+  }
+}
+
 function newestSdk(): Sdk | undefined {
-  const xcodes = readdirSync('/Applications')
-    .filter((name) => /^Xcode_.*\.app$/.test(name))
-    .map((name) => `/Applications/${name}/Contents/Developer`);
-  return [sdkOf(), ...xcodes.map((directory) => sdkOf(directory))]
+  return [sdkOf(), ...otherXcodes().map((directory) => sdkOf(directory))]
     .filter((sdk) => sdk !== undefined)
     .filter((sdk) => sdk.version >= OLDEST_SDK)
     .toSorted((a, b) => b.version - a.version)[0];
@@ -82,10 +90,13 @@ function compile(sdk: Sdk): string {
   const stampFile = resolve(out, 'dictation.stamp');
   if (!existsSync(program) || !existsSync(stampFile) || readFileSync(stampFile, 'utf8') !== stamp) {
     mkdirSync(out, { recursive: true });
-    execFileSync('xcrun', ['--sdk', 'macosx', 'swiftc', ...flags, '-o', program, ...files], {
-      env: sdk.env,
-      stdio: 'inherit',
-    });
+    // swiftc's own module cache is outside the repository, where a sandboxed build can't write.
+    const cache = ['-module-cache-path', resolve(out, 'modules')];
+    execFileSync(
+      'xcrun',
+      ['--sdk', 'macosx', 'swiftc', ...flags, ...cache, '-o', program, ...files],
+      { env: sdk.env, stdio: 'inherit' },
+    );
     writeFileSync(stampFile, stamp);
   }
   return program;
