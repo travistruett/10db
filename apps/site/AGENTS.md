@@ -27,6 +27,8 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
   line there.
 - **`/download`** is a redirect in `public/_redirects` to the latest GitHub release's `10db.dmg`, the one name
   every release uses (`.github/workflows/release.yml`). Every download button links to `/download`.
+- **`www.10db.app`** answers every address with a permanent redirect to the same path and query on `10db.app`. It
+  is its own Worker (`www/`), so the site's stays without a script, and the same workflow deploys it.
 - **Run it:** `pnpm --filter @10db/site dev` serves it at `http://localhost:8787` through wrangler's local
   runtime, headers included.
 - **Deploy:** `.github/workflows/site.yml` runs `wrangler deploy` on every push to main, or by hand
