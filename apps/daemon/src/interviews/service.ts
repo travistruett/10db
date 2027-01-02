@@ -11,11 +11,9 @@ import {
   KnowledgeState,
   TopicKey,
   topicKeyFrom,
-  type InterviewCreate,
   type InterviewDto,
   type InterviewId,
   type InterviewQuestion,
-  type InterviewReply,
   type InterviewSave,
   type InterviewsDto,
   type KnowledgeRef,
@@ -34,6 +32,7 @@ import {
   type InterviewRow,
   type WriteContext,
 } from '@10db/db';
+import type { InterviewServices } from '../api';
 import type { StateStore } from '../events';
 import {
   createPrinciple,
@@ -44,23 +43,6 @@ import {
 import type { Logger } from '../log';
 import { answeredInWords, draftsOfPicks } from './draft-question';
 import { InterviewProblem, type Reading } from './reading';
-
-/** The interview routes' side of the services. */
-export interface InterviewServices {
-  listInterviews(projectId: ProjectId): InterviewsDto;
-  /** Starts reading the project for subjects and returns at once; one read runs at a time. */
-  findInterviews(projectId: ProjectId): InterviewsDto;
-  /** An agent's is marked as its own, and only one of a project's interviews may be waiting when it asks. */
-  createInterview(projectId: ProjectId, body: InterviewCreate, by: Answerer): InterviewDto;
-  /** Starts writing its questions and returns at once. */
-  startInterview(id: InterviewId): InterviewDto;
-  answerInterview(id: InterviewId, body: InterviewReply): InterviewDto;
-  /** Turns the answers into drafts to check: at once for picked options, by a model for the builder's own words. */
-  finishInterview(id: InterviewId): InterviewDto;
-  /** Saves the drafts the builder kept, all or none, and ends the interview. */
-  saveInterview(id: InterviewId, body: InterviewSave): InterviewDto;
-  dismissInterview(id: InterviewId): InterviewDto;
-}
 
 export interface Interviews extends InterviewServices {
   /** Ends what is being read or written; each can be started again. */

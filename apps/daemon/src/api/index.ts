@@ -19,6 +19,7 @@ export type {
   ApiServices,
   GoalAdoptResult,
   PlanImportOutcome,
+  InterviewServices,
   PlanRecordServices,
   SelfUpdateServices,
   TaskLookupServices,
