@@ -22,6 +22,11 @@ export const KNOWLEDGE_ACTIONS = {
     who: Who.Agent,
     query: KnowledgeListQuery,
   },
+  'GET /knowledge/reach': {
+    name: 'knowledge.list-reach',
+    says: 'Say how often each principle of every project reached the last 30 days of runs',
+    who: Who.Agent,
+  },
   'GET /projects/:projectId/parts': {
     name: 'knowledge.list-places',
     says: 'List the parts of a project that decisions and principles can apply to',

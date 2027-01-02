@@ -46,6 +46,7 @@ export * from './setting-prefixes';
 export * from './kinds';
 export * from './knowledge';
 export * from './knowledge-list';
+export * from './knowledge-reach';
 export * from './knowledge-search';
 export * from './tagging';
 export * from './principles';

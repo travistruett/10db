@@ -274,6 +274,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/self-update': 'No screen draws a setting.',
   '/settings/codex-features': 'No screen draws a setting.',
   '/projects/:projectId/knowledge': 'Only the Knowledge view draws it, and it is not a screen.',
+  '/knowledge/reach': 'Only the Knowledge view draws it, and it is not a screen.',
   '/projects/:projectId/parts': 'Only the Knowledge view draws it, and it is not a screen.',
   '/projects/:projectId/paths': 'Only the Knowledge view draws it, and it is not a screen.',
   '/projects/:projectId/applies': 'Only the Knowledge view draws it, and it is not a screen.',

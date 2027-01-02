@@ -13,6 +13,9 @@ import { ALL_RECORDS } from './knowledge-places';
 import { isShelf, KnowledgeShelf, SHELF_LABELS } from './knowledge-shelf';
 import { PlaceSelect } from './place-select';
 
+/** Long enough to skip a request per keystroke, short enough to feel live. */
+export const SEARCH_DEBOUNCE_MS = 250;
+
 export interface FilterState {
   /** The chosen node of the tree of parts (`knowledge-places.ts`). */
   readonly place: string;

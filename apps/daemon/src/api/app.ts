@@ -1203,6 +1203,7 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    .get('/knowledge/reach', (c) => c.json(deps.services.knowledgeReach()))
     .get('/projects/:projectId/parts', async (c) =>
       c.json(
         await deps.services.projectParts(

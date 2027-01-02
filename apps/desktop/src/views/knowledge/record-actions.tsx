@@ -10,6 +10,7 @@ import {
   type PrincipleItem,
   type ProjectViewDto,
   type ProposalDto,
+  type ProvenanceDto,
 } from '@10db/contracts';
 import { ActionIcon, Button, Group, Menu } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -26,6 +27,8 @@ import {
 } from '../../daemon/knowledge-queries';
 import { DecisionDialog } from './decision-dialog';
 import { PrincipleDialog, refusedAsTheSaveWouldBe } from './principle-dialog';
+import type { Applies } from './applies-to-field';
+import { itemOf } from './provenance-drawer';
 import { ReasonDialog } from './reason-dialog';
 import { placeOf, recordTarget } from './record-target';
 import { RemoveDialog } from './remove-dialog';
@@ -50,11 +53,11 @@ const inProject = (
 
 export function NewDecisionButton({
   project,
-  part,
+  start,
 }: {
   readonly project: ProjectViewDto;
-  /** The part the builder is looking at, which the new record starts at. */
-  readonly part: string | null;
+  /** Where the new record starts: the part, or every project, that the builder is looking at. */
+  readonly start: Applies;
 }) {
   const [open, setOpen] = useState(false);
   const record = useRecordDecision(project.id);
@@ -76,7 +79,7 @@ export function NewDecisionButton({
         <DecisionDialog
           project={project}
           title="New Decision"
-          part={part}
+          start={start}
           submitLabel="Record"
           pending={record.isPending}
           error={record.error?.message ?? null}
@@ -92,11 +95,11 @@ export function NewDecisionButton({
 
 export function NewPrincipleButton({
   project,
-  part,
+  start,
 }: {
   readonly project: ProjectViewDto;
-  /** The part the builder is looking at, which the new record starts at. */
-  readonly part: string | null;
+  /** Where the new record starts: the part, or every project, that the builder is looking at. */
+  readonly start: Applies;
 }) {
   const [open, setOpen] = useState(false);
   const create = useCreatePrinciple(project.id);
@@ -119,7 +122,7 @@ export function NewPrincipleButton({
         <PrincipleDialog
           project={project}
           title="New Principle"
-          part={part}
+          start={start}
           submitLabel="Save"
           pending={create.isPending}
           error={create.error?.message ?? null}
@@ -293,6 +296,19 @@ export function PrincipleActions({
     />
   );
 }
+
+/** The open record's own menu, for the corner of its drawer; a record the drawer can't read whole has none. */
+export const provenanceActions =
+  (project: ProjectViewDto) =>
+  (provenance: ProvenanceDto): ReactNode => {
+    const item = itemOf(provenance);
+    if (item === null) return null;
+    return item.kind === KnowledgeItemKind.Decision ? (
+      <DecisionActions project={project} decision={item} />
+    ) : (
+      <PrincipleActions project={project} principle={item} />
+    );
+  };
 
 /**
  * Accept and Reject on a pending principle proposal; either closes its Inbox card. Any other
