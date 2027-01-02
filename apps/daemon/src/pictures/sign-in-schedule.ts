@@ -51,9 +51,10 @@ export interface SignInSchedule {
   changed(projectId: ProjectId): void;
   /**
    * Checks a project whose sign-in is failing and has no setup task open, sharing a check under way. Anything
-   * else is left alone, and it never offers a sign-in setup, so Not Now on that offer holds.
+   * else is left alone, and it never offers a sign-in setup, so Not Now on that offer holds. `fresh` replaces a
+   * check under way, which began before what is rechecked for.
    */
-  recheck(projectId: ProjectId): void;
+  recheck(projectId: ProjectId, fresh?: boolean): void;
   stop(): void;
 }
 
@@ -122,10 +123,10 @@ export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
       if (checkable(deps.project(projectId))) void checkOne(projectId, true);
       else deps.nothingToCheck(projectId);
     },
-    recheck(projectId) {
+    recheck(projectId, fresh = false) {
       if (stopped) return;
       const project = deps.project(projectId);
-      if (recheckable(project)) void checkOne(projectId, false);
+      if (recheckable(project)) void checkOne(projectId, fresh);
     },
     stop() {
       stopped = true;
