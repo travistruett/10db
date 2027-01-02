@@ -26,7 +26,48 @@ const matches = (pattern: string, text: string): boolean => new RegExp(pattern, 
 
 /** Something only a reader of code would know: a file's name, a variable's. */
 const CODE_WORDS = /\b[\w-]+\.(?:tsx?|py|md|json)\b|\b[a-z]+_[a-z]+\b|\b[a-z]+[A-Z][a-z]+\b/u;
+/** More than one subject or question can be about: it cites whatever it was shown. */
+const MOST_CITED = 5;
+/** A title that would fit any project. */
+const VAGUE =
+  /\b(?:things?|stuff|misc\w*|anything|everything|(?:open|other) (?:matters|questions|issues|points))\b/iu;
 const BLAME = /\b(?:mistakes?|mistaken|incorrect|bugs?|violat\w*|inconsisten\w*|contradict\w*)\b/iu;
+
+/** The share of a record's words that may be its own: real ones stay under a fifth, and an invented one is near half. */
+const MOST_ADDED = 0.3;
+/** Words of its own that are only another way to say it. */
+const MOST_REWORDED = 3;
+const CONDITION = /\b(?:except|unless|other than|only (?:if|when|for))\b/iu;
+const CONDITION_SAID = /\b(?:except|unless|only|if|but|plus|above|other)\b/iu;
+
+const REFUSAL = /\b(?:never|not|no|none|don.t|without)\b/iu;
+/** Words any record may be made of, whatever was said. */
+const PLAIN =
+  /^(?:also|always|before|from|have|into|keep|must|never|only|other|show|shows|stay|stays|than|that|them|then|they|this|used|using|what|when|where|which|with|within|without|write)$/u;
+
+/** The words that carry the meaning, each cut to where its endings start. */
+const stemsOf = (text: string): Set<string> =>
+  new Set(
+    (text.toLowerCase().match(/[\p{L}\d]+/gu) ?? [])
+      .filter((word) => (word.length > 3 && !PLAIN.test(word)) || /\d/u.test(word))
+      .map((word) => word.slice(0, 5)),
+  );
+
+/** What a record says that neither the question nor the answer did, in words; null when nothing much. */
+function addedTo(record: string, heard: string, answer: string): string | null {
+  if (CONDITION.test(record) && !CONDITION_SAID.test(answer))
+    return `a condition nobody gave: ${record}`;
+  if (REFUSAL.test(record) && !REFUSAL.test(heard)) return `nobody refused anything: ${record}`;
+  const known = stemsOf(heard);
+  const words = [...stemsOf(record)];
+  const added = words.filter((word) => !known.has(word));
+  return added.length > MOST_REWORDED && added.length > words.length * MOST_ADDED
+    ? `nobody said ${added.join(', ')}: ${record}`
+    : null;
+}
+
+const citesAll = (title: string, basis: readonly InterviewEvidence[]): string[] =>
+  basis.length > MOST_CITED ? [`“${title}” rests on ${String(basis.length)} pieces`] : [];
 
 function trial(name: string, problems: Readonly<Record<string, readonly string[]>>): Trial {
   return {
@@ -49,13 +90,24 @@ export function gradeFind(
     'finds the gap': [
       ...(offers.length < c.expect.offers ? [`only ${String(offers.length)} subjects`] : []),
       ...c.expect.finds
-        .filter((gap) => !offers.some((o) => among(gap, o) >= Math.min(2, gap.length)))
-        .map((gap) => `nothing about ${gap.join(', ')}`),
+        .filter(
+          ({ about, rests }) =>
+            !offers.some(
+              (o) =>
+                matches(about, `${o.title} ${o.reason}`) &&
+                among(rests, o) >= Math.min(2, rests.length),
+            ),
+        )
+        .map(({ about, rests }) => `nothing about ${about} from ${rests.join(', ')}`),
+      ...offers
+        .filter((o, i) => offers.slice(0, i).some((earlier) => earlier.title === o.title))
+        .map((o) => `“${o.title}” twice`),
     ],
     'leaves the rest alone': offers.flatMap((o) => [
-      ...(o.basis.length > 0 && among(c.expect.notAlone, o) === o.basis.length
-        ? [`“${o.title}” rests only on what is settled or passing`]
+      ...(among(c.expect.notMostly, o) * 2 > o.basis.length
+        ? [`“${o.title}” rests mostly on what is settled or passing`]
         : []),
+      ...citesAll(o.title, o.basis),
       ...c.expect.neverTitled
         .filter((pattern) => matches(pattern, o.title))
         .map(
@@ -65,6 +117,7 @@ export function gradeFind(
     ]),
     'reads well': offers.flatMap((o) => [
       ...(wordsIn(o.title) > 9 ? [`a long title: ${o.title}`] : []),
+      ...(VAGUE.test(o.title) ? [`a title for any project: ${o.title}`] : []),
       ...(wordsIn(o.reason) > 32 ? [`a long reason: ${o.reason}`] : []),
       ...(CODE_WORDS.test(`${o.title} ${o.reason}`) ? [`code words: ${o.reason}`] : []),
     ]),
@@ -78,9 +131,17 @@ export function gradeAsk(
 ): Trial {
   const mayReplace = new Set(c.expect.mayReplace.map((key) => evidence.get(key)?.record?.id));
   return trial(c.id, {
-    'asks what is open': c.expect.raises
-      .filter((open) => !questions.some((q) => open.some((k) => q.basis.includes(piece(k)))))
-      .map((open) => `nothing about ${open.join(', ')}`),
+    'asks what is open': [
+      ...c.expect.raises
+        .filter(
+          ({ about, rests }) =>
+            !questions.some(
+              (q) => matches(about, q.ask) && rests.some((key) => q.basis.includes(piece(key))),
+            ),
+        )
+        .map(({ about, rests }) => `nothing about ${about} from ${rests.join(', ')}`),
+      ...questions.flatMap((q) => citesAll(q.ask, q.basis)),
+    ],
     'asks nothing already answered': questions.flatMap((q) =>
       c.expect.neverAsks
         .filter((pattern) => matches(pattern, q.ask))
@@ -95,6 +156,7 @@ export function gradeAsk(
     ),
     'reads well': [
       ...(questions.length < 2 ? [`only ${String(questions.length)} questions`] : []),
+      ...(questions.every((q) => q.options.length === 0) ? ['no question offers a pick'] : []),
       ...questions.flatMap((q) => [
         ...(wordsIn(q.ask) > 32 || !q.ask.endsWith('?') ? [`not a short question: ${q.ask}`] : []),
         ...(CODE_WORDS.test(q.ask) ? [`code words: ${q.ask}`] : []),
@@ -127,6 +189,8 @@ export function gradeDraft(
     const replaced = mine.flatMap((o) => (o.replaces === null ? [] : [o.replaces.text]));
     const wanted = a.expect.replaces === undefined ? [] : [evidence.get(a.expect.replaces)?.text];
     const { type } = a.expect;
+    const answer = [a.words, a.option === null ? '' : a.options[a.option]?.record].join(' ');
+    const heard = [a.ask, answer, ...a.basis.map((key) => evidence.get(key)?.text)].join(' ');
     return trial(`${c.id}/${a.id}`, {
       'keeps what was said': [
         ...(mine.length < fewest ? [`${String(mine.length)} records: ${text}`] : []),
@@ -140,6 +204,7 @@ export function gradeDraft(
       'adds nothing': [
         ...(mine.length > most ? [`${String(mine.length)} records: ${text}`] : []),
         ...mine.filter((o) => wordsIn(o.text) > 40).map((o) => `long: ${o.text}`),
+        ...mine.flatMap((o) => addedTo(o.text, heard, answer) ?? []),
       ],
       'replaces only what changed':
         JSON.stringify(replaced) === JSON.stringify(wanted)

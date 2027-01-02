@@ -60,7 +60,22 @@ async function run(command: string, args: readonly string[], prompt: string): Pr
   }
 }
 
+/** What a service printed or sent, read as what it should be; anything else is no answer, in its own words. */
+function readAs<T>(shape: z.ZodType<T>, from: string, text: string): T {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = null;
+  }
+  const read = shape.safeParse(value);
+  if (!read.success) throw new NoAnswer(`${from} sent no answer: ${text.slice(0, 300)}`);
+  return read.data;
+}
+
 const ClaudeReply = z.object({
+  /** True when the result is why there is no answer, such as a limit reached. */
+  is_error: z.literal(false),
   result: z.string(),
   total_cost_usd: z.number().nullish(),
   modelUsage: z.record(z.string(), z.unknown()).default({}),
@@ -76,7 +91,7 @@ async function askClaude(prompt: string, model: string, effort: Effort): Promise
     ],
     prompt,
   );
-  const reply = ClaudeReply.parse(JSON.parse(out));
+  const reply = readAs(ClaudeReply, 'claude', out);
   return {
     text: reply.result,
     // Claude Code may use a small model beside the one asked for.
@@ -123,7 +138,7 @@ async function askOpenRouter(
     throw new NoAnswer(`OpenRouter: ${error instanceof Error ? error.message : 'no answer'}`);
   });
   if (!response.ok) throw new NoAnswer(`OpenRouter answered HTTP ${String(response.status)}`);
-  const reply = OpenRouterReply.parse(await response.json());
+  const reply = readAs(OpenRouterReply, 'OpenRouter', await response.text());
   return {
     text: reply.choices[0]?.message.content ?? '',
     model: reply.model,

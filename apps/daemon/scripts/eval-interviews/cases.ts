@@ -11,7 +11,7 @@ import {
   type ProjectPart,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { evidenceToSearch } from '../../src/interviews';
+import { evidenceToAsk, evidenceToSearch } from '../../src/interviews';
 
 export const Step = { Find: 'find', Ask: 'ask', Draft: 'draft' } as const;
 export type Step = (typeof Step)[keyof typeof Step];
@@ -31,6 +31,9 @@ const Keys = z.array(z.string());
 /** Regular expressions, matched without regard to capitals. */
 const Patterns = z.array(z.string());
 
+/** One open matter: what a subject or a question about it says, and the evidence it rests on. */
+const Gap = z.strictObject({ about: z.string(), rests: Keys.default([]) });
+
 const FindCase = z.strictObject({
   id: z.string(),
   projectName: z.string(),
@@ -41,10 +44,10 @@ const FindCase = z.strictObject({
   expect: z.strictObject({
     /** The fewest subjects it should come back with. */
     offers: z.int().min(0),
-    /** Each is one planted gap: some subject has to rest on two of these pieces, or on the only one. */
-    finds: z.array(Keys),
-    /** Settled matters and passing incidents: no subject may rest on these alone. */
-    notAlone: Keys,
+    /** Each is one planted gap: some subject has to be about it and rest on two of its pieces, or on the only one. */
+    finds: z.array(Gap),
+    /** Settled matters and passing incidents: no subject may rest mostly on these. */
+    notMostly: Keys,
     neverTitled: Patterns,
   }),
 });
@@ -59,8 +62,8 @@ const AskCase = z.strictObject({
   files: Files,
   earlier: z.array(z.string()),
   expect: z.strictObject({
-    /** Each is one open matter: some question has to rest on one of these pieces. */
-    raises: z.array(Keys),
+    /** Each is one open matter: some question has to be about it and rest on one of its pieces. */
+    raises: z.array(Gap),
     /** Matters the evidence, a document or the code already answers. */
     neverAsks: Patterns,
     mayReplace: Keys,
@@ -141,7 +144,7 @@ export const findMaterial = (c: FindCase, evidence: ReadonlyMap<string, Intervie
 
 export const askMaterial = (c: AskCase, evidence: ReadonlyMap<string, InterviewEvidence>) => ({
   subject: c.subject,
-  evidence: [...evidence.values()],
+  evidence: evidenceToAsk([...evidence.values()], docsOf(c.docs)),
   docs: docsOf(c.docs),
   files: docsOf(c.files),
   parts: partsOf(c.parts),

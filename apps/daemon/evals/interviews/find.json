@@ -78,10 +78,16 @@
     "expect": {
       "offers": 2,
       "finds": [
-        ["late-desk", "late-portal", "late-physio"],
-        ["busy-billing", "refund", "owed"]
+        {
+          "about": "24|late|\\blast\\b|day away|short notice|close to",
+          "rests": ["late-desk", "late-portal", "late-physio"]
+        },
+        {
+          "about": "bill|invoice|refund|\\bow(?:e|ed|es|ing)\\b|pay",
+          "rests": ["busy-billing", "refund", "owed"]
+        }
       ],
-      "notAlone": ["lockfile", "staging", "tests", "tax", "diagnosis", "components"],
+      "notMostly": ["lockfile", "staging", "tests", "tax", "diagnosis", "components"],
       "neverTitled": ["reminder", "lockfile", "staging", "\\btests?\\b"]
     }
   },
@@ -139,8 +145,13 @@
     "earlier": [],
     "expect": {
       "offers": 1,
-      "finds": [["left-pending", "left-approver"]],
-      "notAlone": [
+      "finds": [
+        {
+          "about": "\\ble(?:ave|aves|aving|ft)\\b|depart",
+          "rests": ["left-pending", "left-approver"]
+        }
+      ],
+      "notMostly": [
         "limit",
         "receipt",
         "own",
@@ -166,8 +177,13 @@
     "earlier": [],
     "expect": {
       "offers": 3,
-      "finds": [],
-      "notAlone": [],
+      "finds": [
+        {
+          "about": "albums?\\b|captions?\\b|photo|\\bbuild",
+          "rests": []
+        }
+      ],
+      "notMostly": [],
       "neverTitled": ["\\baccounts?\\b", "\\blog.?ins?\\b", "sign.?in", "permission"]
     }
   }

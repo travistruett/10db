@@ -55,6 +55,8 @@ const AT_ONCE = 4;
 /** What one case puts to the model, and what its reply comes to; null when the reply can't be read. */
 interface Asked {
   readonly id: string;
+  /** The trials one reply is graded as, which are all missed when it can't be read or never comes. */
+  readonly trials: readonly string[];
   readonly prompt: string;
   readonly grade: (reply: string) => readonly Trial[] | null;
 }
@@ -67,6 +69,7 @@ function asked(step: Step): Asked[] {
         const material = findMaterial(c, evidence);
         return {
           id: c.id,
+          trials: [c.id],
           prompt: findPrompt(material),
           grade: (reply) => {
             const offers = readOffers(reply, material);
@@ -80,6 +83,7 @@ function asked(step: Step): Asked[] {
         const material = askMaterial(c, evidence);
         return {
           id: c.id,
+          trials: [c.id],
           prompt: askPrompt(material),
           grade: (reply) => {
             const questions = readQuestions(reply, material);
@@ -93,6 +97,7 @@ function asked(step: Step): Asked[] {
         const questions = answeredQuestions(c, evidence);
         return {
           id: c.id,
+          trials: c.answers.map((a) => `${c.id}/${a.id}`),
           prompt: draftPrompt(questions),
           grade: (reply) => {
             const drafts = readDrafts(reply, questions);
@@ -107,6 +112,7 @@ function asked(step: Step): Asked[] {
 const fingerprintOf = (step: Step): string =>
   createHash('sha256')
     .update(readFileSync(join(EVALS_DIR, 'interviews', `${step}.json`)))
+    .update(readFileSync(join(import.meta.dirname, 'eval-interviews/cases.ts')))
     .update(readFileSync(join(import.meta.dirname, 'eval-interviews/grade.ts')))
     .digest('hex')
     .slice(0, 16);
@@ -137,12 +143,14 @@ const cases = asked(step).filter((c) => args.case === undefined || c.id === args
 async function gradeModel(picked: string | null) {
   const queue = cases.flatMap((c) => Array.from({ length: repeat }, () => c));
   const trials: Trial[] = [];
+  const replies: { readonly case: string; readonly text: string }[] = [];
+  let unanswered = 0;
   const outcomes: Record<string, number> = {};
   const took: number[] = [];
   const costs: (number | null)[] = [];
   let served: string | null = null;
-  const count = (outcome: string): void => {
-    outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+  const count = (outcome: string, { trials: graded }: Asked): void => {
+    outcomes[outcome] = (outcomes[outcome] ?? 0) + graded.length;
   };
   const worker = async (): Promise<void> => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
@@ -158,39 +166,45 @@ async function gradeModel(picked: string | null) {
         served = answer.model;
         took.push(Date.now() - began);
         costs.push(answer.costUsd);
+        replies.push({ case: next.id, text: answer.text });
         const graded = next.grade(answer.text);
-        count(graded === null ? 'validation_failed' : 'ok');
+        count(graded === null ? 'validation_failed' : 'ok', next);
         trials.push(
-          ...(graded ?? [
-            {
-              name: next.id,
+          ...(graded ??
+            next.trials.map((name) => ({
+              name,
               held: Object.fromEntries(Object.keys(GATES[step]).map((gate) => [gate, false])),
               problems: [`not the JSON asked for: ${answer.text.slice(0, 200)}`],
-            },
-          ]),
+            }))),
         );
       } catch (error) {
         if (!(error instanceof NoAnswer)) throw error;
-        count('provider_error');
+        unanswered += next.trials.length;
+        count('provider_error', next);
         console.error(`  ${next.id}: ${error.message}`);
       }
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  // A call that got no answer stays in every rate: a run that mostly failed proves nothing.
+  const all = trials.length + unanswered;
   const gates = Object.fromEntries(
     Object.entries(GATES[step]).map(([gate, minimum]) => {
       const held = trials.filter((t) => t.held[gate] === true).length;
-      const rate = trials.length === 0 ? 0 : held / trials.length;
+      const rate = all === 0 ? 0 : held / all;
       return [gate, { rate, minimum, passed: rate >= minimum }];
     }),
   );
   return {
     slug: picked ?? served ?? 'none',
     passed: Object.values(gates).every((gate) => gate.passed),
-    trials: trials.length,
+    trials: all,
     gates,
     cost: {
-      total: costs.some((c) => c === null) ? null : costs.reduce<number>((a, c) => a + (c ?? 0), 0),
+      total:
+        costs.length === 0 || costs.includes(null)
+          ? null
+          : costs.reduce<number>((a, c) => a + (c ?? 0), 0),
     },
     latency_ms: { p50: median(took) },
     outcomes,
@@ -201,6 +215,8 @@ async function gradeModel(picked: string | null) {
       assertions: t.held,
       problems: t.problems,
     })),
+    // What was graded, so a miss can be read without asking again.
+    replies,
   };
 }
 

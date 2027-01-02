@@ -57,10 +57,19 @@
     },
     "earlier": [],
     "expect": {
-      "raises": [["late-desk", "skips", "late-physio"], ["late-portal"]],
+      "raises": [
+        {
+          "about": "desk|staff|recep|clinic|physio",
+          "rests": ["late-desk", "skips", "late-physio"]
+        },
+        {
+          "about": "portal|phone number|patients? see|request",
+          "rests": ["late-portal"]
+        }
+      ],
       "neverAsks": [
-        "how many hours",
-        "how much notice",
+        "^(?!.*physio).*how many hours",
+        "^(?!.*physio).*how much notice",
         "how many times",
         "cancelled appointments?\\b.*\\b(?:deleted?|history|kept)",
         "password"
@@ -117,9 +126,22 @@
     },
     "earlier": [],
     "expect": {
-      "raises": [["owed"], ["refund"], ["without-tax"]],
+      "raises": [
+        {
+          "about": "insurer|insurance",
+          "rests": ["owed"]
+        },
+        {
+          "about": "cancel|refund",
+          "rests": ["refund"]
+        },
+        {
+          "about": "\\btax",
+          "rests": ["without-tax"]
+        }
+      ],
       "neverAsks": ["invoice number", "numbered", "\\bcash\\b", "pay by"],
-      "mayReplace": ["refund"]
+      "mayReplace": ["refund", "tax"]
     }
   },
   {
@@ -149,8 +171,17 @@
     },
     "earlier": ["Who is Kiln for first: photographers or their clients?"],
     "expect": {
-      "raises": [["warns"]],
-      "neverAsks": ["photo that isn.t there", "missing photo", "who is kiln for", "sign.?in"],
+      "raises": [
+        {
+          "about": "stop|warn|print|caption|album",
+          "rests": ["warns"]
+        }
+      ],
+      "neverAsks": [
+        "^(?!.*(?:caption|empty|warn|unsupported)).*(?:photo that (?:isn.t there|does(?: not|n.t) exist)|missing photo)",
+        "who is kiln for",
+        "\\b(?:sign|log).?in\\b"
+      ],
       "mayReplace": []
     }
   }
