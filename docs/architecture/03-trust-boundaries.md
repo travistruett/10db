@@ -913,7 +913,9 @@ they run as Claude Code and Codex run them.
 - **It runs** Actions workflows on the pushed branch, including workflow files a lane changed. A branch in the
   same repository gets the repository's secrets.
   - 10db's repository keeps none at repository level.
-  - `release-bot`'s secrets are limited to `main` by a deployment-branch policy.
+  - `release-bot`'s secrets are limited to `main` by a deployment-branch policy. They reach two jobs:
+    release-please's, and the one that commits the notices file to a `renovate/*` branch, which checks nothing
+    out (`decisions/2027-01-01-ci-writes-the-notices-on-a-renovate-branch.md`).
   - The Apple certificates are in `release` (`v*` tags and `main`, each run approved by the builder) and
     `main-signing` (`main` only). They reach only a job that installs nothing and runs nothing from the build, since
     a runner holds its job's secrets in memory

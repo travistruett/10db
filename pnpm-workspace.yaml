@@ -18,6 +18,9 @@ overrides:
   # miniflare, the Workers simulator behind wrangler and the router's tests, pins a ws with known
   # denial-of-service flaws. Drop this once it depends on 8.23.4 or later.
   'miniflare>ws': 8.23.4
+  # drizzle-kit still installs a retired loader that pins an esbuild whose dev server answers any website
+  # (GHSA-67mh-4wv8-2f99). Drop this once drizzle-kit no longer depends on @esbuild-kit/esm-loader.
+  '@esbuild-kit/core-utils>esbuild': 0.28.2
 strictDepBuilds: true
 allowBuilds:
   # Its install script fetches the platform binary.

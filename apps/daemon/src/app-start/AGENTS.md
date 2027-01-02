@@ -2,7 +2,8 @@
 
 - `app-start/` (`decisions/2026-11-26-10db-brings-the-dev-stack-up-before-a-picture-or-a-sign-in.md`):
   `createAppStart` answers `ensureUp(projectId, signal)` for `pictures/` (a capture, a sign-in, `shootNow`, through
-  `PicturesDeps.ensureApp`). With no app address or no `appStartCommand` it answers up at once; when the address
+  `PicturesDeps.ensureApp`). With no app address, no `appStartCommand` or one only a copy can run (contracts'
+  `folderCommand`) it answers up at once; when the address
   answers (`preview/`'s `appAnswers`) it clears the project's card; otherwise it runs the start command once through
   the unslotted gate runner (no project id; `sandboxDocker` true for a command from Settings, the project's
   switch for one `10db.json` names) and waits for the address. One run per project at a

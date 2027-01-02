@@ -10,8 +10,10 @@ reason or trap that neither the code nor an existing module doc says; a change t
 
 ## What 10db is
 
-A local macOS control plane that runs Claude Code sessions as a software factory. The design is
-`docs/architecture/` (its README and `01`-`05`) and the decisions in `docs/architecture/decisions/`. Say whether something is _built_ or only _designed_.
+A local macOS control plane that runs coding agents as a software factory. It is harness agnostic: never describe
+it as only running Claude Code and Codex, the two built today. It runs on a Claude or ChatGPT plan, OpenRouter,
+Bedrock or an API key. The design is `docs/architecture/` (its README and `01`-`05`) and the decisions in
+`docs/architecture/decisions/`. Say whether something is _built_ or only _designed_.
 
 ## Layout
 
@@ -62,7 +64,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   `apps/daemon/src/sessions/codex-generated/`,
   `apps/desktop/src/views/settings/generated/`, `THIRD-PARTY-NOTICES.txt`. `make gate` fails when
   they drift. A change to a shipped dependency in either lockfile reruns `node scripts/notices.mjs`,
-  on a Mac with cargo, which writes the notices file. The Codex folder is written only by `pnpm --filter @10db/daemon generate:codex`, run on a
+  which needs cargo and writes the notices file; on a `renovate/*` branch CI runs it and commits the file. The Codex folder is written only by `pnpm --filter @10db/daemon generate:codex`, run on a
   Mac, and `make gate` checks its `STAMP`. The exception is a
   `drizzle-kit generate --custom` migration: it is authored by hand once and its SQL never changes.
   Migrations are forward-only: a schema change adds a migration with `pnpm --filter @10db/db generate`

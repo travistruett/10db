@@ -10,11 +10,19 @@ import {
   VerifyStep,
   VerifyThrough,
 } from '@10db/contracts';
-import { getPass, getProject, passCopyFacts, patchPassCopy, patchProject } from '@10db/db';
+import {
+  getPass,
+  getPassProgress,
+  getProject,
+  passCopyFacts,
+  patchPassCopy,
+  patchProject,
+} from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { waitFor } from '../../test/fixtures';
+import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
 import type { PageCamera, SignInDeps } from '../pictures';
 import { createPassApps, type PassStart, type RunningPassApps } from '../preview';
@@ -139,7 +147,7 @@ describe("a pass's copy is ready once its app answers", () => {
     await apps.stopAll();
   });
 
-  it('keeps the sign-in verdict until Try Again, checks the fixed login without a new start and remembers it on restart', async () => {
+  it('keeps the sign-in verdict until Try Again, checks the fixed login without a new start and remembers it on restart, tried again when it finds the app down', async () => {
     h = createDeliveryHarness({
       areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
     });
@@ -156,21 +164,36 @@ describe("a pass's copy is ready once its app answers", () => {
     const admitted: PassStart[] = [];
     const served: string[] = [];
     const newer = 'newer preview # PORT';
+    /** Which launches die at once. */
+    const dead = new Set<number>();
+    let cancelled = false;
+    const clock = new ManualClock();
     const serve = () => {
       const deps = passAppsDeps({ shoot: noPage }, admitted);
       return createPassApps({
         ...deps,
+        clock,
+        budget: {
+          ...deps.budget,
+          admitPass: (...args) =>
+            cancelled
+              ? Promise.resolve({ ok: false, problem: 'Not started', ask: null })
+              : deps.budget.admitPass(...args),
+        },
         gate: {
           run: (request) => {
             served.push(request.command);
-            return deps.gate.run({ ...request, command: 'exec sleep 600' });
+            return deps.gate.run({
+              ...request,
+              command: dead.has(served.length) ? 'exit 2' : 'exec sleep 600',
+            });
           },
         },
         statusAt: () => {
           // Another window saves a preview command between inferring one and seeing it answer.
           if (served.length === 1)
             h.state.write((w) => patchProject(w, h.project.id, { previewCommand: newer }));
-          return Promise.resolve(200);
+          return Promise.resolve(dead.has(served.length) ? null : 200);
         },
       });
     };
@@ -227,6 +250,28 @@ describe("a pass's copy is ready once its app answers", () => {
     expect(served).toEqual([served[0], served[0]]);
     expect(getProject(h.store.db, h.project.id).previewCommand).toBe(newer);
     await again.stopAll();
+
+    // One that starts before what the app needs is up once left the preview stopped for good.
+    dead.add(3);
+    const early = serve();
+    const resumed = copyRuns(early);
+    resumed.verify(passId);
+    await waitFor(() => !resumed.active(passId));
+    const notices = () => getPassProgress(h.store.db, passId).notices.map((n) => n.text);
+    expect(verdictOf()?.failed).toBe(VerifyStep.AppStart);
+    expect(h.only(notices())).toContain('Trying again shortly.');
+    clock.advance(2_000);
+    await waitFor(() => verdictOf()?.failed === VerifyStep.Picture);
+    expect(served).toHaveLength(4);
+    expect(notices()).toEqual([]);
+
+    // The builder's Cancel of a start that does not fit in memory is not undone.
+    cancelled = true;
+    await early.restart(passId);
+    expect(notices()).toEqual(['The preview stopped: Not started.']);
+    clock.advance(120_000);
+    await early.stopAll();
+    expect(served).toHaveLength(4);
   });
 
   it('fails the copy with the sentence of the budget when its start is refused, and never cuts a second copy for a pass page whose app is not up', async () => {
