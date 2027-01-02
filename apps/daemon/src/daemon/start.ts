@@ -3929,6 +3929,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signIn: passAppSignIn,
     camera: passAppCamera,
     budget: copyAppRuntime,
+    hold: loadGuard,
     git,
     ledgers: processLedgers,
   });

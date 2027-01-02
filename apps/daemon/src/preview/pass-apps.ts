@@ -46,6 +46,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { areaMatches } from '../guard';
 import { postNotice } from '../inbox';
+import type { LoadGuard } from '../load';
 import type { Logger } from '../log';
 import {
   firstRoutedPage,
@@ -68,6 +69,7 @@ import { exitedWithin, NO_TIMEOUT_MS } from './preview-process';
 import { statusAt as defaultStatusAt } from './probe';
 import {
   AGAIN_AFTER_MS,
+  CHECK_AGAIN_AFTER_MS,
   RESTART_WINDOW_MS,
   RESTARTS_IN_WINDOW,
   restartsLeft,
@@ -209,6 +211,8 @@ export interface PassAppsDeps {
   readonly camera: Pick<PageCamera, 'shoot'>;
   /** The copy apps' memory budget, which a pass's app starts under. */
   readonly budget: PassBudget;
+  /** Holds a page's further check while the Mac is overloaded; nothing holds it by default. */
+  readonly hold?: Pick<LoadGuard, 'untilClear'>;
   /** Reads the start commit: its files, its manifests and its compose files; a copy's own commit. */
   readonly git: Pick<Git, 'filesAt' | 'fileAt' | 'head'>;
   /** Where its processes are remembered for a later start to reap; null keeps no ledger. */
@@ -328,6 +332,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   let closing = false;
   /** The check of each pass's app that runs now: a newer one ends the older, which then writes nothing. */
   const verifies = new Map<PassId, AbortController>();
+  /** The further check of each pass whose first page failed, from when it is booked until it begins. */
+  const rechecks = new Map<PassId, AbortController>();
   // The verifier records the dev login's run itself, once, with the step it failed at.
   const unrecorded: SignInDeps = { ...deps.signIn, ran: () => undefined };
   const verifierFor = (project: ProjectDto): AppVerifier =>
@@ -1048,9 +1054,64 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     }
   }
 
+  function dropRecheck(passId: PassId): void {
+    rechecks.get(passId)?.abort();
+    rechecks.delete(passId);
+  }
+
+  /**
+   * Books another check of a first page that failed: a busy Mac or a database that is still coming up fails it
+   * for a moment, and its verdict would stay until the builder pressed Recheck Page. False once it has had them
+   * all. Any other check of the pass takes its place.
+   */
+  function bookRecheck(passId: PassId, had: number, verdict: AppVerdict): boolean {
+    const after = CHECK_AGAIN_AFTER_MS[had];
+    if (after === undefined || closing) return false;
+    const own = new AbortController();
+    const timer = deps.clock.setTimeout(() => {
+      recheck(passId, own, had + 1, verdict).catch((error: unknown) => {
+        log.warn({ passId, err: error }, 'a pass page could not be checked again');
+      });
+    }, after);
+    own.signal.addEventListener(
+      'abort',
+      () => {
+        timer.cancel();
+      },
+      { once: true },
+    );
+    rechecks.set(passId, own);
+    return true;
+  }
+
+  async function recheck(
+    passId: PassId,
+    own: AbortController,
+    had: number,
+    verdict: AppVerdict,
+  ): Promise<void> {
+    await deps.hold?.untilClear(own.signal);
+    if (own.signal.aborted) return;
+    rechecks.delete(passId);
+    const { state, copy } = getPass(db, passId);
+    if (state !== PassState.Open || copy.state !== PassCopyState.Ready) return;
+    // An app that went down since is checked once it is up again: its verdict stops promising this check.
+    if (entries.get(passId)?.healthy !== true) {
+      if (copy.verdict?.at === verdict.at) writeVerdict(passId, verdict);
+      return;
+    }
+    const { until, release } = register(passId, new AbortController().signal);
+    try {
+      await check(passId, until, had);
+    } finally {
+      release();
+    }
+  }
+
   /** Ends every start of the pass and its running app at once, without waiting for the chain. */
   function endNow(passId: PassId): void {
     forgetTries(passId);
+    dropRecheck(passId);
     for (const own of wanted.get(passId) ?? []) own.abort();
     entries.get(passId)?.abort.abort();
   }
@@ -1140,7 +1201,17 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     });
   }
 
-  async function verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null> {
+  function verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null> {
+    return check(passId, signal, 0);
+  }
+
+  /** One check of the pass's app, sign-in and first page; `had` is how many it booked itself led to this one. */
+  async function check(
+    passId: PassId,
+    signal: AbortSignal,
+    had: number,
+  ): Promise<AppVerdict | null> {
+    dropRecheck(passId);
     verifies.get(passId)?.abort();
     const mine = new AbortController();
     verifies.set(passId, mine);
@@ -1217,8 +1288,19 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
 
     function settle(verdict: AppVerdict): AppVerdict | null {
       if (!current() || until.aborted) return null;
-      writeVerdict(passId, verdict);
-      return verdict;
+      // A sign-in that failed is not checked again: each failure counts towards its repair.
+      const again =
+        (verdict.failed === VerifyStep.PageFailed || verdict.failed === VerifyStep.Picture) &&
+        bookRecheck(passId, had, verdict);
+      const said =
+        again && verdict.problem !== null
+          ? {
+              ...verdict,
+              problem: `${verdict.problem.replace(/\.$/, '')}. Checking again shortly.`,
+            }
+          : verdict;
+      writeVerdict(passId, said);
+      return said;
     }
   }
 
@@ -1265,7 +1347,13 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     stop,
     async stopAll() {
       closing = true;
-      const held = new Set([...entries.keys(), ...wanted.keys(), ...chains.keys()]);
+      const held = new Set([
+        ...entries.keys(),
+        ...wanted.keys(),
+        ...chains.keys(),
+        ...tries.keys(),
+        ...rechecks.keys(),
+      ]);
       await Promise.all([...held].map((passId) => stop(passId)));
     },
     address(passId) {
