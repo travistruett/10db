@@ -42,10 +42,11 @@ export function findPrompt(m: FindMaterial): string {
   return [
     WHO_IS_WHO,
     '',
-    `Propose 3 to ${String(MAX_OFFERS)} interviews for the project below, the most useful first.`,
+    `Propose up to ${String(MAX_OFFERS)} interviews for the project below, the most useful first. One that matters beats five that fill a list.`,
     '- One subject each, small enough to settle in 4 to 8 questions. “Who can see and record what” is a subject; “Permissions” is a topic and “Backend” is a place.',
     '- Look for what only the builder can say: what the product should do, who it is for, what matters more than what, how they want it built. Leave out anything the repository or a record already answers.',
-    '- The best sign is agents asking, or quietly choosing, several versions of one question. Name the one rule underneath them. Next best is a busy part with nothing recorded about it.',
+    '- The best sign is agents asking, or quietly choosing, several versions of one question. Name the one rule underneath them. Next best is a busy part with little or nothing recorded about it.',
+    '- What the builder settled stays settled. Use it to know them and to leave those matters alone, never as the reason for a subject.',
     '- Passing incidents are not subjects: a broken build, a missing login, one task’s files, a tool that failed, how agents hand work to each other.',
     '- Cite the evidence by its number. Never state a count, a date or a fact that is not in it.',
     '- Evidence marked “not about this project” is a last resort, for a project with little else.',
@@ -75,18 +76,21 @@ const Reply = z.object({
 });
 
 /**
- * The interviews a reply offers. One that cites nothing real is dropped; so is one that rests only on what most
- * projects settle, when this project has evidence of its own. Null when it is not the JSON asked for.
+ * The interviews a reply offers that cite something still open in this project, or what most projects settle when
+ * nothing here is. What the builder already settled is no reason for one. Null when it is not the JSON asked for.
  */
 export function readOffers(reply: string, m: FindMaterial): Offer[] | null {
   const said = objectsIn(reply, Reply);
   if (said === null) return null;
-  const own = (e: InterviewEvidence): boolean => e.kind !== BasisKind.Usual;
-  const hasOwn = m.evidence.some(own);
+  const open = (e: InterviewEvidence): boolean =>
+    e.kind !== BasisKind.Usual && e.kind !== BasisKind.Said;
+  const counts = m.evidence.some(open)
+    ? open
+    : (e: InterviewEvidence): boolean => e.kind === BasisKind.Usual;
   return said
     .flatMap((offer): Offer[] => {
       const basis = byNumber(offer.evidence, m.evidence);
-      if (!(hasOwn ? basis.some(own) : basis.length > 0)) return [];
+      if (!basis.some(counts)) return [];
       const parts = byNumber(offer.parts, m.parts).map((p) => p.path);
       return [
         {

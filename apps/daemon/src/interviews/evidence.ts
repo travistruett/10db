@@ -22,6 +22,9 @@ const TEXT_MAX = 420;
 /** A part that fewer of the recent changes than this touched says nothing about where the work is. */
 const BUSY_SHARE = 0.04;
 
+/** A part with this many records is one the builder has settled, however busy it is. */
+const SETTLED_RECORDS = 3;
+
 const oneLine = (text: string): string =>
   clipText(text.replace(/[\p{Cc}\s]+/gu, ' ').trim(), TEXT_MAX);
 
@@ -72,7 +75,7 @@ export function recordedEvidence(db: DbReader, projectId: ProjectId): InterviewE
   ];
 }
 
-/** Where the recent work was, and how much is recorded about each of those parts; the ones with nothing lead. */
+/** Where the recent work was with little recorded about it; the parts with nothing lead. */
 export function busyEvidence(
   parts: readonly ProjectPart[],
   recentChanges: number,
@@ -85,6 +88,7 @@ export function busyEvidence(
       part: p,
       records: recorded.filter((named) => named.some((path) => partsRelate(path, p.path))).length,
     }))
+    .filter(({ records }) => records < SETTLED_RECORDS)
     .toSorted(
       (a, b) =>
         Number(a.records > 0) - Number(b.records > 0) ||
@@ -103,7 +107,7 @@ export function busyEvidence(
 }
 
 /** What projects usually settle, for one with little of its own to go on. */
-export const USUAL_EVIDENCE: readonly InterviewEvidence[] = [
+const USUAL_EVIDENCE: readonly InterviewEvidence[] = [
   'Who may see, change and delete what, and what someone without access is told.',
   'What happens to data when it is deleted: gone, hidden or kept for a while.',
   'What a screen says when it is empty, loading or has failed.',
@@ -121,3 +125,12 @@ export const USUAL_EVIDENCE: readonly InterviewEvidence[] = [
   text: `Most projects settle: ${text}`,
   record: null,
 }));
+
+/** Fewer pieces than this that are still open, and a project is also shown what most projects settle. */
+const LITTLE = 12;
+
+/** What subjects are looked for in: the project's own evidence, and what most projects settle when it has little. */
+export const evidenceToSearch = (own: readonly InterviewEvidence[]): InterviewEvidence[] =>
+  own.filter((e) => e.kind !== BasisKind.Said).length < LITTLE
+    ? [...own, ...USUAL_EVIDENCE]
+    : [...own];

@@ -17,6 +17,9 @@ export const InterviewState = {
 } as const;
 export type InterviewState = (typeof InterviewState)[keyof typeof InterviewState];
 
+/** The tool a record names as its source when it came of an interview; its session is the interview. */
+export const INTERVIEW_VIA = 'interview';
+
 /** What an interview was made from: what the builder said, what agents asked or chose, and what the repository shows. */
 export const BasisKind = {
   Said: 'said',

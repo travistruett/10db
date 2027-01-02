@@ -2,6 +2,7 @@ import {
   Answerer,
   clipText,
   ConflictError,
+  INTERVIEW_VIA,
   InterviewRecordType,
   InterviewState,
   InvalidError,
@@ -181,7 +182,7 @@ export function createInterviews(deps: {
     const picked = answer.option === null ? null : (question.options[answer.option]?.label ?? null);
     const words = answer.words === '' ? null : answer.words;
     const said = [...(picked === null ? [] : [`“${picked}”`]), ...(words === null ? [] : [words])];
-    const source = { via: 'interview', sessionId: row.id };
+    const source = { via: INTERVIEW_VIA, sessionId: row.id };
     const { text, tags, type, replaces } = record;
     if (type === InterviewRecordType.Decision) {
       const body = {
@@ -204,7 +205,8 @@ export function createInterviews(deps: {
       scope: KnowledgeScope.Project,
       statement: text,
       kind: type,
-      rationale: `Answered in an interview: “${question.ask}” ${said.join(' ')}`,
+      // The builder's own words are its quote.
+      rationale: `Answered in an interview: “${question.ask}”${picked === null ? '' : ` “${picked}”`}`,
       tags,
       source,
       ...(words === null ? {} : { quote: words }),

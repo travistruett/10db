@@ -1,5 +1,4 @@
 import {
-  BasisKind,
   clipText,
   Effort,
   InterviewState,
@@ -14,7 +13,7 @@ import { taggedRecords } from '../knowledge';
 import type { Logger } from '../log';
 import { askPrompt, readQuestions } from './ask-question';
 import { answeredInWords, draftPrompt, draftsOfPicks, readDrafts } from './draft-question';
-import { busyEvidence, recordedEvidence, USUAL_EVIDENCE } from './evidence';
+import { busyEvidence, evidenceToSearch, recordedEvidence } from './evidence';
 import { findPrompt, readOffers, type Offer } from './find-question';
 import { lookPrompt, readLook, type Look, type Subject } from './look-question';
 import {
@@ -56,16 +55,15 @@ export class InterviewProblem extends Error {
 
 // What each question needs: the questions themselves are the product, so they get the best model; choosing what to
 // read and wording an answer are routine.
-const FIND = { tier: ModelTier.Balanced, effort: Effort.Medium };
-const LOOK = { tier: ModelTier.Balanced, effort: Effort.Low };
-const ASK = { tier: ModelTier.Capable, effort: Effort.Medium };
-const DRAFT = { tier: ModelTier.Balanced, effort: Effort.Low };
+export const STEP_MODELS = {
+  find: { tier: ModelTier.Balanced, effort: Effort.Medium },
+  look: { tier: ModelTier.Balanced, effort: Effort.Low },
+  ask: { tier: ModelTier.Capable, effort: Effort.Medium },
+  draft: { tier: ModelTier.Balanced, effort: Effort.Low },
+} as const;
 
 /** The longest of these takes a model a minute or two; past this it is not coming. */
 const ASK_MS = 240_000;
-
-/** Fewer pieces of its own evidence than this, and a project is also shown what most projects settle. */
-const LITTLE = 12;
 
 const MAX_PARTS_LISTED = 150;
 
@@ -89,14 +87,13 @@ export function createReading(deps: ReadingDeps): Reading {
   const { db, git, log } = deps;
 
   async function put<T>(
-    step: string,
+    step: keyof typeof STEP_MODELS,
     projectId: ProjectId,
-    at: { readonly tier: ModelTier; readonly effort: Effort },
     prompt: string,
     read: (reply: string) => T | null,
     signal: AbortSignal,
   ): Promise<T | null> {
-    const question = deps.question(projectId, at);
+    const question = deps.question(projectId, STEP_MODELS[step]);
     if (question.kind === 'declined')
       throw new InterviewProblem(
         question.reason === 'no_account'
@@ -143,7 +140,6 @@ export function createReading(deps: ReadingDeps): Reading {
     const found = await put(
       'look',
       projectId,
-      LOOK,
       lookPrompt(subject, evidence, paths),
       (reply) => readLook(reply, new Set(paths)),
       signal,
@@ -159,10 +155,7 @@ export function createReading(deps: ReadingDeps): Reading {
       const own = [...recorded, ...busyEvidence(repo.parts, repo.commits.length, records)];
       const material = {
         projectName: getProject(db, projectId).name,
-        evidence:
-          own.filter((e) => e.kind !== BasisKind.Said).length < LITTLE
-            ? [...own, ...USUAL_EVIDENCE]
-            : own,
+        evidence: evidenceToSearch(own),
         docs: await readDocs(git, repo, [], signal),
         parts: busiestFirst(repo),
         earlier: earlierSubjects(projectId),
@@ -170,7 +163,6 @@ export function createReading(deps: ReadingDeps): Reading {
       const offers = await put(
         'find',
         projectId,
-        FIND,
         findPrompt(material),
         (reply) => readOffers(reply, material),
         signal,
@@ -203,7 +195,6 @@ export function createReading(deps: ReadingDeps): Reading {
       const questions = await put(
         'ask',
         projectId,
-        ASK,
         askPrompt(material),
         (reply) => readQuestions(reply, material),
         signal,
@@ -219,7 +210,6 @@ export function createReading(deps: ReadingDeps): Reading {
       const worded = await put(
         'draft',
         projectId,
-        DRAFT,
         draftPrompt(questions),
         (reply) => readDrafts(reply, questions),
         signal,

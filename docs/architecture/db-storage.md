@@ -398,6 +398,19 @@ Built (migration 0195, generated, additive: one new table and its index; `decisi
 - The switch is the app setting `friction.log.<projectId>`, on with no row (`store/friction-log.ts`).
 - Neither write appends an event: no screen lists entries, and the review's card is an Inbox item.
 
+## Interviews
+
+Built (migration 0198, generated, additive: one new table and its index;
+`decisions/2027-01-01-an-interview-asks-the-builder-what-the-code-cannot-say.md`).
+
+- `interviews` holds one row per interview: `state` (`InterviewState`), `title`, `reason`, and as JSON `parts`, `basis`
+  (the evidence it was offered on), `questions` with their answers (null until written) and `drafts` (null until the
+  builder asks to see them, and again after any answer changes). `saved` counts the records it made. The project
+  cascades. `store/interviews.ts` reads each JSON column through zod, and every write emits `interview.changed`.
+- A dismissed interview stays, so its subject isn't offered again. Finding subjects deletes only the offers nobody
+  started. What a model is doing is never stored.
+- A record made by an interview has a `builder` source whose `via` is `interview` and whose `sessionId` is its id.
+
 ## A project's notes folder
 
 Built, no migration (`decisions/2026-12-29-a-session-writes-the-projects-notes-folder.md`).
