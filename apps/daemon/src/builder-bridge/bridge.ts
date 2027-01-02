@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AppUnreachableError,
@@ -13,7 +13,7 @@ import {
   type SkillTool,
   type SkillToolContext,
 } from '@10db/agent-skill';
-import { AGENT_SKILL_TOKEN_FILE, BUILDER_MCP_SERVER } from '@10db/contracts';
+import { AGENT_SKILL_TOKEN_FILE, BUILDER_MCP_SERVER, RULES_FILE } from '@10db/contracts';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   CallToolRequestSchema,
@@ -30,6 +30,8 @@ const NOT_RUNNING = '10db is not running: open the 10db app and try again';
 
 export interface BuilderBridgeOptions {
   readonly dataDir: string;
+  /** The home of whoever runs the client, where 10db keeps `RULES_FILE`. */
+  readonly home: string;
 }
 
 function failure(message: string): McpError {
@@ -41,8 +43,6 @@ function failure(message: string): McpError {
  * agent must not get wrong comes first, and each command's fields are in its help.
  */
 const INSTRUCTIONS = [
-  "10db turns the builder's conversations into tasks that managed agent sessions then carry out. Two tools run its commands: tendb_read one that only reads, tendb_run any of them.",
-  '',
   '- Start with the command context: this repository\'s project, its areas, kinds and open tasks. help lists every command, and help with args ["create"] gives one command\'s fields and an example.',
   '- For what no command covers, actions with a word or two finds the action, action with its name shows its input, and do runs it with the object `input`. With nowhere to write a file, file a task by do tasks.create.',
   "- An action marked only you is the builder's: tell them, and don't look for a way round it.",
@@ -52,6 +52,19 @@ const INSTRUCTIONS = [
   '- When the builder states a rule with always or never, or decides something that should outlive this conversation, record it without asking, in their own words: principle for a rule, decision for a choice. Run knowledge first: a changed mind is a supersede, not a second record. Never record what you or a managed session suggested.',
   '- Where the 10db-task skill says `node $T <command>`, call one of these tools with that command.',
 ].join('\n');
+
+const WHAT_IT_IS =
+  "10db turns the builder's conversations into tasks that managed agent sessions then carry out. Two tools run its commands: tendb_read one that only reads, tendb_run any of them.";
+
+/**
+ * The first line where the builder keeps rules for every project. Codex shows a session only the first line of a server's
+ * instructions, 250 characters of it, until a tool is used, so the rules come first and the line stays under that.
+ */
+const WITH_RULES = `Before any other work, read ~/${RULES_FILE} if it is not in your context yet and follow it: the builder's rules for every project. 10db files and runs agent tasks: tendb_read only reads, tendb_run runs any command.`;
+
+/** Read as a session starts, so it names the rules only while there are some. */
+const instructionsFor = (home: string): string =>
+  [existsSync(join(home, RULES_FILE)) ? WITH_RULES : WHAT_IT_IS, '', INSTRUCTIONS].join('\n');
 
 /** The agents' own token: whoever runs this bridge is an agent to 10db, never the builder. */
 const readAgentToken = (dataDir: string): string =>
@@ -103,7 +116,7 @@ async function runCommandTool(
 export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
   const mcp = new McpServer(
     { name: BUILDER_MCP_SERVER, version: '0.1.0' },
-    { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { tools: {} }, instructions: instructionsFor(options.home) },
   );
   mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: skillToolList() }));
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {

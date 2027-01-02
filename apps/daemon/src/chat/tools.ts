@@ -10,6 +10,7 @@ import {
   DecisionId,
   InboxState,
   isTerminal,
+  KnowledgeScope,
   PermissionChoice,
   PrincipleId,
   QuestionCategory,
@@ -97,6 +98,9 @@ export interface ChatToolsDeps {
 /** What a tool says when the builder kept their work. */
 export const BUILDER_KEPT_TASK = 'The builder kept this task.';
 export const BUILDER_KEPT_RECORD = 'The builder kept this record as it is.';
+/** What a chat is told when the builder didn't want its rule in every project. */
+export const BUILDER_KEPT_TO_PROJECT =
+  'The builder did not make it a rule for every project. Record it for this project if it holds here.';
 /** What a tool waiting on a card says once the turn was stopped or the session ended. */
 export const BUILDER_STOPPED = 'The builder stopped the turn.';
 /** What a tool says once its card waited out the project's human wait and was withdrawn. */
@@ -435,15 +439,36 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         run(BuilderToolName.SearchKnowledge, inProject(args, projectId)),
       [ChatToolName.SaveDecision]: (args) =>
         run(BuilderToolName.SaveDecision, inProject(args, projectId)),
-      [ChatToolName.SavePrinciple]: (args) =>
-        run(BuilderToolName.SavePrinciple, inProject(args, projectId)),
-      [ChatToolName.SupersedeKnowledge]: async (args) =>
-        asked(
+      // A rule for every project also reaches the builder's own sessions, which no sandbox of 10db's holds, so a chat
+      // that read a hostile page can't write one alone.
+      [ChatToolName.SavePrinciple]: async (args) => {
+        const { scope, statement } = ChatToolInputs.save_principle.parse(args);
+        const save = (by?: Answerer) =>
+          run(BuilderToolName.SavePrinciple, inProject(args, projectId), by);
+        if (scope !== KnowledgeScope.You) return save();
+        return asked(
+          'Make this a rule for every project?',
+          `“${statement}” Agents get it in every project, and so do your own Claude Code and Codex sessions.`,
+          BUILDER_KEPT_TO_PROJECT,
+          () => save(Answerer.Builder),
+        );
+      },
+      [ChatToolName.SupersedeKnowledge]: async (args) => {
+        const { id, scope, statement, question, choice } =
+          ChatToolInputs.supersede_knowledge.parse(args);
+        const words = [statement, question, choice].filter((text) => text !== undefined).join(' ');
+        return asked(
           'Change a recorded decision or principle?',
-          `${named(ChatToolInputs.supersede_knowledge.parse(args).id)} The chat asks to supersede this record. The old one stays in history.`,
+          [
+            named(id),
+            'The chat asks to supersede this record. The old one stays in history.',
+            ...(words === '' ? [] : [`It would say: “${words}”`]),
+            ...(scope === KnowledgeScope.You ? ['It would apply in every project.'] : []),
+          ].join(' '),
           BUILDER_KEPT_RECORD,
           () => run(BuilderToolName.SupersedeKnowledge, args, Answerer.Builder),
-        ),
+        );
+      },
       [ChatToolName.RetireKnowledge]: async (args) =>
         asked(
           'Retire a principle?',

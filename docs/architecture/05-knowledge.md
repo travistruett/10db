@@ -1,7 +1,7 @@
 # 05 Knowledge
 
 - **Status:** Locked
-- **Scope:** Decisions and principles, the context pack, the capture flows and the Knowledge view (factory spec §4, §6, §9 and §10 Knowledge), as built. Not built, and not described as if they were: facts, the override review, "answered from a decision", the legacy harness import, PDF intake, embeddings and the `SessionStart` hook for terminal sessions (`docs/open-items.md`).
+- **Scope:** Decisions and principles, the context pack, the capture flows and the Knowledge view (factory spec §4, §6, §9 and §10 Knowledge), as built. Not built, and not described as if they were: facts, the override review, "answered from a decision", the legacy harness import, PDF intake and embeddings (`docs/open-items.md`).
 - **Summary:** Decisions and principles target you, a project or an area; their state is derived on read; agents only propose principles; supersession is by a fixed key (a principle's topic key and target, a decision's explicit link); every write has a source and nothing is deleted. Each session is briefed with a small deterministic pack of the policies, heuristics and decisions that apply to its task. The builder reaches the same records through the Knowledge view, the HTTP routes (`docs/knowledge-api.md`) and the builder's MCP tools (`docs/builder-mcp.md`). The decisions are the 2026-11-03 files listed at the end.
 
 ## Where it lives
@@ -41,13 +41,17 @@ Below the parts, any tracked folder or file can be a record's place; they are re
 
 `renderRules` and `renderDecisions` word the pack, one bullet per record with its id and scope so an agent can cite it, and the bootstrap prompt, the post-compaction re-injection and the Plan sessions' principles brief use the same functions. Every session's bootstrap prompt carries the pack, so every start is an injection, and each one appends a `context.packed` event (entity `session`) with the reason (`start`, `resume` for a conversation that continues, `compaction`), the budget, tokens used, dropped counts and the ids packed. A lane's `find_knowledge` is wider than the pack: it searches the whole project's current decisions and confirmed principles plus the builder's own, labels each hit with its scope and area, and never returns history. (`decisions/2026-11-03-the-context-pack-is-budgeted-in-tokens-by-shelf.md`, `decisions/2026-11-03-lanes-propose-and-find-principles-and-inbox-answers-become-knowledge.md`)
 
+## The builder's own sessions
+
+A session the builder starts outside 10db gets the principles that target `you`, in a lane's order and budget, without their keys and ids (`everyProjectRules` in `knowledge/brief.ts`). While "Agents in any repo can use 10db" is on, the installed app keeps them in `~/.10db/rules/all-projects.md`, links that file into `~/.claude/rules`, where Claude Code loads it in every project, and has `10db-builder`'s instructions tell Codex to read it first. It writes the file again at each start and at every change to a principle. A session 10db runs never loads it. (`decisions/2027-01-01-the-rules-for-every-project-reach-the-builders-own-sessions.md`)
+
 ## Capture
 
 - **A lane proposes.** `propose` with kind `principle` stores a `proposed` principle, a pending proposal linked to it and one Inbox card whose options are `accept_project`, `accept_you`, `accept_area` (only when the draft names an area) and `reject`. A proposed principle reaches no agent and no search until the builder confirms it. A second verdict on a decided proposal is a 409.
 - **The builder decides**, from the card or the Knowledge view; both run one function. Accepting confirms the principle at the chosen target; rejecting withdraws it.
 - **An answer records a decision.** An answered question in a product, design or engineering category is recorded at project scope, as the answer's `record` says otherwise: `null` records nothing, `{ scope, area }` records at that target for any category. It runs in the answer's transaction.
 - **Always and never.** Until a PM agent exists, each sentence of the builder's answer note containing the whole word _always_ or _never_ (three words or more) becomes a principle proposal (kind `policy`, scope `project`, the sentence as the quote), at most three per answer. An agent's note proposes none, even when it answers for the builder (`decisions/2026-12-13-only-a-builders-answer-proposes-a-standing-rule.md`).
-- **The builder writes directly** through the Knowledge view, the routes and a chat's tools, and Shape's Convert writes a confirmed principle (`decisions/2026-11-03-convert-writes-principles-confirmed-and-stores-questions-under-their-goal-or-task.md`).
+- **The builder writes directly** through the Knowledge view, the routes and a chat's tools (a chat asks before a principle that targets `you`), and Shape's Convert writes a confirmed principle (`decisions/2026-11-03-convert-writes-principles-confirmed-and-stores-questions-under-their-goal-or-task.md`).
 - **Every write takes a source.** A record made by a lane, an answer or a proposal keeps that origin as its source; a builder's write through the routes takes `{ via, sessionId?, cwd?, quote? }`, stored as a `builder` source in the write's own transaction. A retire, a withdrawal and a verdict keep their own source apart from the record's (`retired_source_id`, `withdrawn_source_id`, `confirmed_source_id`). Routes: [`docs/knowledge-api.md`](../knowledge-api.md); the commands over them: [`docs/builder-mcp.md`](../builder-mcp.md). (`decisions/2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md`)
 
 ## The Knowledge view
@@ -68,7 +72,7 @@ A top-level view at `/knowledge` with Principles and Decisions tabs, each with a
 - **Facts**: the table, the builder's writes, a Knowledge tab and the pack's facts shelf.
 - **The override review**: `report_deviation` takes no principle key, and nothing raises a "review this principle?" card after two signed overrides. Deviations are recorded as before.
 - **"Answered from D-n"** before a question reaches the Inbox: it needs a fixed-key match, not similarity.
-- **The legacy harness import** with bulk confirm, PDF intake, embeddings, and the `SessionStart` hook for a terminal session.
+- **The legacy harness import** with bulk confirm, PDF intake, and embeddings.
 - A `find_knowledge` result does not say which records are in the pack already.
 
 ## Decisions
@@ -82,3 +86,4 @@ All in [`decisions/`](decisions/):
 - `2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md`
 - `2026-11-03-convert-writes-principles-confirmed-and-stores-questions-under-their-goal-or-task.md`
 - `2026-11-03-knowledge-is-a-top-level-view-with-three-tabs.md`
+- `2027-01-01-the-rules-for-every-project-reach-the-builders-own-sessions.md`

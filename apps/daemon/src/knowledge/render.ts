@@ -55,6 +55,9 @@ const cite = (r: Cited): string => `{${[r.id, scopeLabel(r), ...meantFor(r.tags)
 export const principleBullet = (p: RenderedPrinciple): string =>
   `- [${oneLine(p.topicKey)}] ${oneLine(p.statement)} ${cite(p)}`;
 
+/** One policy or heuristic as a bullet with no reference, for a reader that looks a record up when it needs its id. */
+export const ruleBullet = (p: RenderedPrinciple): string => `- ${oneLine(ruleWords(p))}`;
+
 /** One decision as a bullet an agent can cite by its id. */
 export const decisionBullet = (d: RenderedDecision): string =>
   `- ${oneLine(d.question)} -> ${oneLine(d.choice)} (${oneLine(d.rationale)}) ${cite(d)}`;

@@ -1,5 +1,5 @@
 export { whatApplies } from './applies';
-export { principlesBrief } from './brief';
+export { everyProjectRules, principlesBrief } from './brief';
 export { proposeStandingRules, recordAnswerDecision } from './capture';
 export { decisionHit, principleHit } from './hits';
 export { repairKnowledgeIndex } from './index-health';

@@ -24,7 +24,7 @@
 - [ ] M3: the legacy harness import, with bulk confirm in the Knowledge view and the uncommitted pilot acceptance script (its own plan; spec §4, §10, §12).
 - [ ] Knowledge: PDF intake as proposals with page references, reusing sources and proposals (spec §1.4, §13 fast-follow). Nothing reads a PDF yet.
 - [ ] Knowledge: embeddings. The pack and `find_knowledge` use FTS5 keyword search only (spec decision 10 chose no embeddings); revisit only if keyword recall proves too weak.
-- [ ] Knowledge: the `SessionStart` hook that injects the context pack into a terminal session (spec §9). Managed sessions get the pack in the bootstrap prompt; a terminal session gets none.
+- [x] Knowledge: the `SessionStart` hook that injects the context pack into a terminal session (spec §9). Built another way, for the rules of every project: a file Claude Code loads and Codex is told to read (`decisions/2027-01-01-the-rules-for-every-project-reach-the-builders-own-sessions.md`). A project's own rules reach a terminal session only by a search.
 - [ ] Knowledge: the PM agent proposes principles through `propose`, replacing the always/never word detector.
 - [ ] Knowledge: a `find_knowledge` result can't yet say which records are in the pack already; agents may re-read them.
 - [x] Spec §12: the fake adapter is typed at the `SessionEvent` seam, not with the SDK's message types; M1b's scripted query covers the SDK level.
