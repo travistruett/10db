@@ -2,6 +2,8 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import {
   BUILDER_MCP_SERVER,
   isPlainObject,
+  RULES_FILE,
+  RULES_LINK,
   TENDB_CLAUDE_ENV_NAMES,
   TENDB_CLAUDE_LANE_DEFAULTS,
   TENDB_CLAUDE_HOOK_EVENTS,
@@ -353,6 +355,8 @@ export function fullAccessOptions(
       // The builder's settings hold the server 10db adds for their own sessions; a chat has 10db's tools already.
       // Claude Code joins this list with theirs.
       deniedMcpServers: [{ serverName: BUILDER_MCP_SERVER }],
+      // So has it the rules file 10db keeps for those sessions: this chat's prompt holds the same rules already.
+      claudeMdExcludes: [`**/${RULES_FILE}`, `**/${RULES_LINK}`],
       ...(full.apiKeyHelper === null ? {} : { apiKeyHelper: full.apiKeyHelper }),
     },
     systemPrompt: {

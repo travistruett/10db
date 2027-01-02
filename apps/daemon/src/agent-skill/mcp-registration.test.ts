@@ -305,6 +305,7 @@ describe("10db's MCP server in the builder's agent tools", () => {
         placement,
         home,
         servers: registration(),
+        rules: () => null,
         logger: silentLogger,
       });
       skill.onceServing();

@@ -41,3 +41,10 @@ Installs the `10db-task` skill the app ships into `<builderHome>/.10db/skills/10
 - Nothing in the watcher's callback may throw: an uncaught error there ends the daemon. Removal goes through
   `remove`, and a request that can't be removed is not answered, or it would run again on every event.
 - No mailbox is made in a shared temp root (`SYSTEM_TEMP_ROOTS`); the daemon then runs with the port only.
+- `rules-file.ts` keeps the builder's rules for every project in `~/.10db/rules/all-projects.md`, linked at
+  `~/.claude/rules/10db.md`, under the same switch, placement and link rules as the skill
+  (`docs/architecture/decisions/2027-01-01-the-rules-for-every-project-reach-the-builders-own-sessions.md`).
+  `fullAccessOptions` excludes both paths, since a chat's prompt holds those rules already. Claude Code lists a linked file
+  by its real path, and matches an exclusion against either.
+- To see what Claude Code loads, run `claude -p "/context"` with `HOME` on a throwaway folder and none of a session's own
+  `CLAUDE_*` variables; it calls no model. It loads no rules while it runs in a session's scratchpad.

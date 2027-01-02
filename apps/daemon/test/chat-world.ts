@@ -21,6 +21,7 @@ import {
   createChatService,
   applyChatWorkAnswer,
   createChatWorkService,
+  type ChatLiveSessions,
   type ChatMoveDeps,
   type ChatWorkService,
   type ChatWorkStateReader,
@@ -29,7 +30,13 @@ import {
 } from '../src/chat';
 import { createFolderHold, type FolderHold } from '../src/folder-hold';
 import { createExploreEngine, pictureLimitsFor, type ExploreEngine } from '../src/conversation';
-import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../src/events';
+import {
+  createEventBus,
+  createLiveFrames,
+  createStateStore,
+  type EventBus,
+  type StateStore,
+} from '../src/events';
 import { createInboxService, type InboxService } from '../src/inbox';
 import type { Judge } from '../src/judge';
 import { silentLogger } from '../src/log';
@@ -68,6 +75,9 @@ export interface ChatWorld {
   readonly work: ChatWorkService;
   readonly folderHold: FolderHold;
   readonly inbox: InboxService;
+  readonly bus: EventBus;
+  /** The chats' open sessions, which a tool's card needs. */
+  readonly live: ChatLiveSessions;
   readonly project: ProjectDto;
   readonly dataDir: string;
   readonly events: DaemonEvent[];
@@ -212,10 +222,11 @@ export function chatWorld(
     now: () => clock.now(),
   });
   workRef = work;
+  const live = createChatLiveSessions();
   engine.register(
     'chat',
     chatHooks({
-      live: createChatLiveSessions(),
+      live,
       state,
       folderHold,
       checkoutState: () => Promise.resolve('unchanged'),
@@ -273,6 +284,8 @@ export function chatWorld(
     work,
     folderHold,
     inbox,
+    bus,
+    live,
     project,
     dataDir: dir.path,
     events,

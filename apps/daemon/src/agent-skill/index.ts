@@ -1,4 +1,9 @@
-import { AgentSkillNotInstallable, EventType, type AgentSkillStatus } from '@10db/contracts';
+import {
+  AgentSkillNotInstallable,
+  errorText,
+  EventType,
+  type AgentSkillStatus,
+} from '@10db/contracts';
 import { readAppSetting, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
@@ -10,6 +15,7 @@ import {
   uninstallAgentSkill,
 } from './install';
 import type { McpRegistration } from './mcp-registration';
+import { inspectRules, installRules, uninstallRules } from './rules-file';
 
 export { installedSkillDir } from './install';
 export { openSkillMailbox, type SkillMailbox } from './mailbox';
@@ -50,6 +56,8 @@ export interface AgentSkill {
   atStart(): void;
   /** Settles 10db's MCP server in each agent tool, in the background; called once the daemon serves. */
   onceServing(): void;
+  /** Writes the builder's rules for every project again, after one changed. */
+  rulesChanged(): void;
   /** Waits a short while for a change to an agent tool's settings that is under way. */
   stop(): Promise<void>;
   /** The version the app ships; null when it ships none. */
@@ -64,12 +72,15 @@ export function createAgentSkill(deps: {
   readonly home: string;
   /** Null where the app's bridge or its agent CLIs are missing: from source, in a test, on fake sessions. */
   readonly servers: McpRegistration | null;
+  /** The builder's rules for every project, as the file their own sessions load; null when there are none. */
+  readonly rules: () => string | null;
   readonly logger: Logger;
 }): AgentSkill {
   const { placement, home } = deps;
   // Under the skill's own placement rule: a throwaway daemon must not write into the builder's tools either.
   const servers = placement.kind === 'installable' ? deps.servers : null;
   let lastError: string | null = null;
+  let rulesError: string | null = null;
 
   const enabled = (): boolean => {
     return readAppSetting(deps.state.db, AGENT_SKILL_SETTING, StoredEnabled, true);
@@ -78,7 +89,20 @@ export function createAgentSkill(deps: {
   const version = placement.shippedDir === null ? null : readSkillVersion(placement.shippedDir);
   const shippedVersion = (): string | null => version;
 
-  const apply = (): void => {
+  const applyRules = (): void => {
+    if (placement.kind !== 'installable') return;
+    try {
+      const text = enabled() ? deps.rules() : null;
+      if (text === null) uninstallRules(home);
+      else installRules(home, text);
+      rulesError = null;
+    } catch (error) {
+      rulesError = `The rules for your own sessions: ${errorText(error)}`;
+      deps.logger.warn({ error: rulesError }, 'rules file failed');
+    }
+  };
+
+  const applySkill = (): void => {
     if (placement.kind !== 'installable') return;
     try {
       if (enabled()) {
@@ -100,6 +124,11 @@ export function createAgentSkill(deps: {
     }
   };
 
+  const apply = (): void => {
+    applySkill();
+    applyRules();
+  };
+
   const status = (): AgentSkillStatus => {
     const found = inspectAgentSkill(home);
     return {
@@ -108,8 +137,9 @@ export function createAgentSkill(deps: {
       version: shippedVersion(),
       installedVersion: found.installedVersion,
       links: found.links,
+      rules: placement.kind === 'installable' ? inspectRules(home) : null,
       servers: servers?.servers() ?? [],
-      error: lastError,
+      error: lastError ?? rulesError,
     };
   };
 
@@ -130,6 +160,7 @@ export function createAgentSkill(deps: {
       return status();
     },
     atStart: apply,
+    rulesChanged: applyRules,
     onceServing() {
       servers?.apply(enabled());
     },

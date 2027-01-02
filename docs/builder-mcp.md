@@ -83,6 +83,20 @@ asking.
 for Claude Code and Codex. It is a guide to the same commands and a command line that runs them, for scripts, unattended use and
 a session with no MCP server. 10db writes and links it itself, so leave `~/.claude/skills/10db-task` as it is.
 
+## Your rules for every project
+
+The principles you keep under Knowledge › All Projects reach your own sessions too. 10db keeps them in
+`~/.10db/rules/all-projects.md` and writes the file again whenever one changes; a session that is already running keeps what it
+loaded.
+
+- **Claude Code** loads the file itself, through a link at `~/.claude/rules/10db.md`. `/context` lists it.
+- **Codex** has no such folder, so the server's instructions tell it to read the file before other work.
+- **Any other client** is told the same by the server.
+
+Background principles are left out, and when the rules outgrow the budget a lane gets (about 1,500 tokens), the file names
+the ones it left out. A file or link of your own at `~/.claude/rules/10db.md` is left as it is, and then Claude Code loads
+yours. The same switch takes the file and the link out.
+
 ## When it fails
 
 | Error                                                       | Meaning                                                                           |

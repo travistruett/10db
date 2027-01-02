@@ -1,26 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import {
-  cpSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-} from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import {
-  AgentSkillLinkState,
-  AgentSkillTool,
-  type AgentSkillLink,
-  errorText,
-} from '@10db/contracts';
+import { AgentSkillTool, type AgentSkillLink, errorText } from '@10db/contracts';
 import { z } from 'zod';
 
-import { realPathOrNull } from '../guard';
+import { inspectLink, kindOf, makeLink, removeLink } from './links';
 
 const SKILL_NAME = '10db-task';
 
@@ -56,65 +40,6 @@ export function readSkillVersion(dir: string): string | null {
   }
 }
 
-/**
- * Where a link leads. Only a target that does not exist is `dangling`; one that cannot be read (a folder
- * macOS privacy or its mode refuses) is `unknown` and is the builder's, never replaced.
- */
-function resolveLink(path: string): 'dangling' | 'unknown' | { readonly real: string } {
-  try {
-    return { real: realpathSync.native(path) };
-  } catch (error) {
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    return code === 'ENOENT' || code === 'ENOTDIR' ? 'dangling' : 'unknown';
-  }
-}
-
-type PathKind =
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'link'; readonly text: string }
-  | { readonly kind: 'other' };
-
-function kindOf(path: string): PathKind {
-  try {
-    const stat = lstatSync(path);
-    return stat.isSymbolicLink() ? { kind: 'link', text: readlinkSync(path) } : { kind: 'other' };
-  } catch {
-    return { kind: 'missing' };
-  }
-}
-
-/**
- * What a link path holds, judged by where a link resolves rather than by its text, so a relative link
- * to the installed copy counts as ours. A link to nothing is `dangling`: 10db may replace it.
- */
-function judgeLink(
-  path: string,
-  home: string,
-): { state: AgentSkillLinkState; target: string | null; dangling: boolean } {
-  const found = kindOf(path);
-  if (found.kind === 'missing')
-    return { state: AgentSkillLinkState.Missing, target: null, dangling: false };
-  if (found.kind === 'other')
-    return { state: AgentSkillLinkState.InTheWay, target: null, dangling: false };
-  // The link itself is resolved, so a relative text is read against its real parent, as the system does.
-  const resolved = resolveLink(path);
-  if (resolved === 'dangling')
-    return { state: AgentSkillLinkState.Missing, target: null, dangling: true };
-  if (typeof resolved === 'object' && resolved.real === realPathOrNull(installedSkillDir(home)))
-    return { state: AgentSkillLinkState.Linked, target: null, dangling: false };
-  return { state: AgentSkillLinkState.PointsElsewhere, target: found.text, dangling: false };
-}
-
-/** Where a link path's parent folder really is when that folder is itself a link; null otherwise. */
-function symlinkedParent(path: string): string | null {
-  try {
-    const parent = dirname(path);
-    return lstatSync(parent).isSymbolicLink() ? realpathSync.native(parent) : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The installed copy's version and where each link stands; changes nothing. */
 export function inspectAgentSkill(home: string): {
   installedVersion: string | null;
@@ -122,20 +47,11 @@ export function inspectAgentSkill(home: string): {
 } {
   return {
     installedVersion: readSkillVersion(installedSkillDir(home)),
-    links: skillLinkPaths(home).map(({ tool, path }) => {
-      const { state, target } = judgeLink(path, home);
-      return { tool, path, state, target, parentLink: symlinkedParent(path) };
-    }),
+    links: skillLinkPaths(home).map(({ tool, path }) => ({
+      tool,
+      ...inspectLink(path, installedSkillDir(home)),
+    })),
   };
-}
-
-/** Links the installed copy at `path` where nothing is, or where a link leads nowhere. */
-function linkPath(home: string, path: string): void {
-  const judged = judgeLink(path, home);
-  if (judged.state !== AgentSkillLinkState.Missing) return;
-  if (judged.dangling) rmSync(path);
-  mkdirSync(dirname(path), { recursive: true });
-  symlinkSync(installedSkillDir(home), path);
 }
 
 const LEFTOVER_PREFIX = `.${SKILL_NAME}-`;
@@ -195,7 +111,7 @@ export function installAgentSkill(home: string, shippedDir: string): AgentSkillI
   let failed: AgentSkillInstallError | null = null;
   for (const { path } of skillLinkPaths(home)) {
     try {
-      linkPath(home, path);
+      makeLink(path, installedSkillDir(home));
     } catch (error) {
       failed ??= new AgentSkillInstallError(`${path}: ${errorText(error)}`);
     }
@@ -206,14 +122,7 @@ export function installAgentSkill(home: string, shippedDir: string): AgentSkillI
 /** Removes the links that resolve to 10db's copy, then the copy; what the builder put at a path stays. */
 export function uninstallAgentSkill(home: string): void {
   try {
-    for (const { path } of skillLinkPaths(home)) {
-      const judged = judgeLink(path, home);
-      const found = kindOf(path);
-      // A link written as the copy's own path stays ours after the copy is gone.
-      const oursDangling =
-        judged.dangling && found.kind === 'link' && found.text === installedSkillDir(home);
-      if (judged.state === AgentSkillLinkState.Linked || oursDangling) rmSync(path);
-    }
+    for (const { path } of skillLinkPaths(home)) removeLink(path, installedSkillDir(home));
     // oxlint-disable-next-line 10db/no-sync-tree-removal -- a copy of the shipped skill, a few files
     rmSync(installedSkillDir(home), { recursive: true, force: true });
     const skillsDir = dirname(installedSkillDir(home));
