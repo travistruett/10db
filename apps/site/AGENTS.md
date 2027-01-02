@@ -20,12 +20,13 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
   went before and the heading is the belief; the badge names the feature it became, so a renamed or removed
   feature changes here too. It links the same `site.css`. `travis.webp` is the hedcut portrait on it,
   recoloured to the site's ink and paper.
-- **Search and AI crawlers** read `robots.txt` (every crawler welcome, AI training included), `sitemap.xml`
-  and `llms.txt`, all written by hand: a new page goes in the sitemap and `llms.txt`. The home page's title,
-  description and JSON-LD say in plain words that 10db is a Mac app that runs Claude Code and Codex, because the
-  headline doesn't; its social card keeps the headline. What 10db runs on and needs is stated there, in `llms.txt`
-  and in the README, so a change to one changes all three. The guide's JSON-LD `dateModified` moves with its
-  "Updated" line. No rating goes in the JSON-LD until real ones exist.
+- **Search and AI crawlers** read `robots.txt` (every crawler welcome, AI training included), `sitemap.xml` and
+  `llms.txt`, all written by hand: a new page goes in the sitemap and `llms.txt`. The home page's title,
+  description and JSON-LD say in plain words that 10db is a Mac app that runs AI coding agents, because the
+  headline doesn't; its social card keeps the headline. 10db is harness agnostic: the site never defines it by the
+  harnesses it has today, and names a harness as built only once it is. What 10db runs on and needs is stated
+  there, in `llms.txt` and in the README, so a change to one changes all three. The guide's JSON-LD `dateModified`
+  moves with its "Updated" line. No rating goes in the JSON-LD until real ones exist.
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its
   cookieless beacon script and the endpoint it reports to) and YouTube's player, which only the home page's

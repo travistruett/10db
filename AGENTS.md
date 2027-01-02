@@ -10,8 +10,10 @@ reason or trap that neither the code nor an existing module doc says; a change t
 
 ## What 10db is
 
-A local macOS control plane that runs Claude Code sessions as a software factory. The design is
-`docs/architecture/` (its README and `01`-`05`) and the decisions in `docs/architecture/decisions/`. Say whether something is _built_ or only _designed_.
+A local macOS control plane that runs coding agents as a software factory. It is harness agnostic: never describe
+it as only running Claude Code and Codex, the two built today. It runs on a Claude or ChatGPT plan, OpenRouter,
+Bedrock or an API key. The design is `docs/architecture/` (its README and `01`-`05`) and the decisions in
+`docs/architecture/decisions/`. Say whether something is _built_ or only _designed_.
 
 ## Layout
 

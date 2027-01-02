@@ -1,9 +1,10 @@
 # 10db
 
-> 10db is a free, open source Mac app that runs Claude Code and Codex on your own repositories. You describe a goal; 10db plans it into tasks, builds each one in its own sandboxed git worktree, reviews and tests the work, and delivers commits or a pull request. Only the decisions that are yours reach you, in one inbox.
+> 10db is a free, open source Mac app that runs AI coding agents on your own repositories, with Claude, ChatGPT, OpenRouter or an API key. You describe a goal; 10db plans it into tasks, builds each one in its own sandboxed git worktree, reviews and tests the work, and delivers commits or a pull request. Only the decisions that are yours reach you, in one inbox.
 
 - Needs macOS 15 or later on Apple silicon.
-- Runs on an account you already have: a Claude plan, a ChatGPT plan, an Anthropic API key, Amazon Bedrock or OpenRouter.
+- Harness agnostic: each project picks its agent and the account it runs on. Claude Code and Codex are built in today.
+- Runs on a Claude plan, a ChatGPT plan, an Anthropic API key, Amazon Bedrock or an OpenRouter key, which opens any OpenRouter model that supports tools.
 - Runs on your Mac. 10db has no server of its own.
 - Apache-2.0, made by Travis Truett.
 
