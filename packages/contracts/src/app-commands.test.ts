@@ -15,6 +15,7 @@ it("keeps a command that needs a copy's name out of the folder, and only that", 
   for (const adapts of [
     'make up',
     'PORT="$PORT" pnpm dev',
+    '# a copy is told $TENDB_COPY_NAME\nmake up',
     'docker compose -p "${TENDB_COPY_NAME:-app}" up -d',
     'if [ -n "$TENDB_COPY_ID" ]; then docker compose -p "$TENDB_COPY_NAME" up -d; else make up; fi',
     '[ -z "$TENDB_COPY_ID" ] && make up || make copy-up NAME="$TENDB_COPY_NAME"',

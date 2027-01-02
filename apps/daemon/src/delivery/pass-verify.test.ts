@@ -166,12 +166,20 @@ describe("a pass's copy is ready once its app answers", () => {
     const newer = 'newer preview # PORT';
     /** Which launches die at once. */
     const dead = new Set<number>();
+    let cancelled = false;
     const clock = new ManualClock();
     const serve = () => {
       const deps = passAppsDeps({ shoot: noPage }, admitted);
       return createPassApps({
         ...deps,
         clock,
+        budget: {
+          ...deps.budget,
+          admitPass: (...args) =>
+            cancelled
+              ? Promise.resolve({ ok: false, problem: 'Not started', ask: null })
+              : deps.budget.admitPass(...args),
+        },
         gate: {
           run: (request) => {
             served.push(request.command);
@@ -256,7 +264,14 @@ describe("a pass's copy is ready once its app answers", () => {
     await waitFor(() => verdictOf()?.failed === VerifyStep.Picture);
     expect(served).toHaveLength(4);
     expect(notices()).toEqual([]);
+
+    // The builder's Cancel of a start that does not fit in memory is not undone.
+    cancelled = true;
+    await early.restart(passId);
+    expect(notices()).toEqual(['The preview stopped: Not started.']);
+    clock.advance(120_000);
     await early.stopAll();
+    expect(served).toHaveLength(4);
   });
 
   it('fails the copy with the sentence of the budget when its start is refused, and never cuts a second copy for a pass page whose app is not up', async () => {

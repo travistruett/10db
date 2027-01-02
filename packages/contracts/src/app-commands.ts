@@ -161,6 +161,8 @@ export const COPY_ONLY_HEADER = '# 10db: only a copy runs this';
 const NAMES_A_COPY = `(?:${COPY_ID_VARIABLE}|${COPY_NAME_VARIABLE}|${COMPOSE_PROJECT_VARIABLE})`;
 /** Such a name read with nothing to use in its place: empty, or an error, in the folder. */
 const NEEDS_A_COPY = new RegExp(`\\$(?:${NAMES_A_COPY}\\b|\\{${NAMES_A_COPY}(?::?\\?[^}]*)?\\})`);
+/** What a shell skips, which reads no name. */
+const SHELL_COMMENT = /(^|\s)#.*$/gm;
 /** A way for a command to tell the folder from a copy, or to do without a copy's name there. */
 const ADAPTS = new RegExp(
   `\\b${PLACE_VARIABLE}\\b|\\$\\{${NAMES_A_COPY}:?[-+=]|(?:^|[\\s;&|(])(?:if|case|test|\\[\\[?)\\s`,
@@ -169,11 +171,12 @@ const ADAPTS = new RegExp(
 /**
  * Whether only a copy can run a command, so the folder has no command of this kind: 10db wrote it that
  * way, or it reads a copy's name in a straight line, with no branch and nothing to use in the name's place.
+ * One whose script copes with an empty name says so with `${…:-}`, or by naming `PLACE_VARIABLE`.
  */
 export function isCopyOnlyCommand(command: string): boolean {
   return (
     command.startsWith(`${COPY_ONLY_HEADER}\n`) ||
-    (NEEDS_A_COPY.test(command) && !ADAPTS.test(command))
+    (NEEDS_A_COPY.test(command.replace(SHELL_COMMENT, '$1')) && !ADAPTS.test(command))
   );
 }
 

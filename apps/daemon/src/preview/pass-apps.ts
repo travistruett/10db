@@ -125,6 +125,8 @@ export type PassAppUp =
       readonly ask?: AppBudgetAsk;
       /** The 10db.json setup action failed, so the app was never started. */
       readonly setupAction?: true;
+      /** The app was run and did not come up: what it needs may only be late, so another start may work. */
+      readonly ran?: true;
     };
 
 /** What a pass's app asks of the copy apps' memory budget before it starts (the app runtime's). */
@@ -322,6 +324,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const now = (): number => deps.clock.now().getTime();
   /** The starts in a row that left each pass's app down, and the next one's timer while one is booked. */
   const tries = new Map<PassId, { readonly failed: number; readonly next: Timer | null }>();
+  /** Set at shutdown: a start that ends after it books nothing. */
+  let closing = false;
   /** The check of each pass's app that runs now: a newer one ends the older, which then writes nothing. */
   const verifies = new Map<PassId, AbortController>();
   // The verifier records the dev login's run itself, once, with the step it failed at.
@@ -945,6 +949,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
           problem: ran.problem,
           tried: [plan.tried],
           tail: ran.output,
+          ran: true,
         };
       }
       appUrl = ran.appUrl;
@@ -965,6 +970,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         problem: problemOf(project, health),
         tried: [plan.tried],
         tail: health.tail,
+        ran: true,
       };
     }
     if (stopped.aborted) {
@@ -1000,42 +1006,43 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     tries.delete(passId);
   }
 
-  /** Books the next start of an app that did not come up; false once it has had them all. */
+  /**
+   * Books the next start of an app that did not come up; false once it has had them all. One that is booked
+   * stays as it is: another caller's failure meanwhile takes none of the tries.
+   */
   function bookNextTry(passId: PassId): boolean {
     const earlier = tries.get(passId);
-    earlier?.next?.cancel();
-    const failed = earlier?.failed ?? 0;
-    const after = AGAIN_AFTER_MS[failed];
-    const next =
-      after === undefined
-        ? null
-        : deps.clock.setTimeout(() => {
-            const { state, copy } = getPass(db, passId);
-            if (state !== PassState.Open || copy.state !== PassCopyState.Ready) return;
-            if (entries.get(passId)?.healthy === true) return;
-            startAgain(passId, false).catch((error: unknown) => {
-              log.warn({ passId, err: error }, 'a pass app could not be tried again');
-            });
-          }, after);
-    tries.set(passId, { failed: failed + 1, next });
-    return next !== null;
+    if (earlier?.next != null) return true;
+    const failed = (earlier?.failed ?? 0) + 1;
+    const after = AGAIN_AFTER_MS[failed - 1];
+    if (after === undefined || closing) return false;
+    const next = deps.clock.setTimeout(() => {
+      tries.set(passId, { failed, next: null });
+      startAgain(passId, false).catch((error: unknown) => {
+        log.warn({ passId, err: error }, 'a pass app could not be tried again');
+      });
+    }, after);
+    tries.set(passId, { failed, next });
+    return true;
   }
 
   /**
-   * Starts the app of a pass whose copy has been ready, a running one ended first when `fresh`. Once it
-   * answers, what lies after it is checked again: the last check may have found the app down.
+   * Starts the app of a pass whose copy is ready, a running one ended first when `fresh` and else left as it is.
+   * Once it answers, what lies after it is checked again: the last check may have found the app down.
    */
   async function startAgain(passId: PassId, fresh: boolean): Promise<void> {
+    const { state, copy } = getPass(db, passId);
+    if (state !== PassState.Open || copy.state !== PassCopyState.Ready) return;
     const { until, release } = register(passId, new AbortController().signal);
     try {
       const up = await inChain(passId, async () => {
         if (fresh) {
           await drop(passId);
           clearNotice(passId);
-        }
+        } else if (entries.get(passId)?.healthy === true) return null;
         return bringUp(passId, until);
       });
-      if (up.up && !until.aborted) await verify(passId, until);
+      if (up?.up === true && !until.aborted) await verify(passId, until);
     } finally {
       release();
     }
@@ -1089,15 +1096,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return up;
     }
     // Once the copy has been ready, nothing writes its state again: a failure is the header's notice, and
-    // a start that waits for memory is the header's ask. The app came up before, so what it needs may only
-    // be late (Docker and a database after an update or a login): it is tried again.
+    // a start that waits for memory is the header's ask. An app that came up before and ran now may only miss
+    // what comes up late (Docker and a database after an update or a login), so it is tried again; a start that
+    // was refused, such as the builder's Cancel of a memory ask, is not.
     if (
       up !== STOPPED &&
       up.ask === undefined &&
       !isStopped(until) &&
       passCopyFacts(db, passId).everReady
     ) {
-      const again = bookNextTry(passId) ? ' Trying again shortly.' : '';
+      const again = up.ran === true && bookNextTry(passId) ? ' Trying again shortly.' : '';
       notice(
         passId,
         PassNoticeKind.PreviewStopped,
@@ -1256,6 +1264,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     },
     stop,
     async stopAll() {
+      closing = true;
       const held = new Set([...entries.keys(), ...wanted.keys(), ...chains.keys()]);
       await Promise.all([...held].map((passId) => stop(passId)));
     },
