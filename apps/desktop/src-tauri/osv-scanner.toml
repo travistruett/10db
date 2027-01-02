@@ -1,0 +1,14 @@
+# Advisories Scorecard leaves out when it reads Cargo.lock. Each is a notice that a crate is
+# unmaintained, not a flaw, and the crate is in the lock file only for Linux, which 10db doesn't ship.
+# cargo-deny (deny.toml) is the check that blocks a merge.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant is unmaintained; it is zbus's, in no macOS build, and Tauri's to replace."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names is unmaintained; it is zbus's, in no macOS build, and Tauri's to replace."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive is unmaintained; it is zbus's, in no macOS build, and Tauri's to replace."
