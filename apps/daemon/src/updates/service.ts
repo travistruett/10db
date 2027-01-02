@@ -3,6 +3,7 @@ import {
   ResearchTrigger,
   TellMe,
   UpdateKind,
+  type CardReplyUpdate,
   type InboxItemDto,
   type RadarUpdate,
   type ResearchRunDto,
@@ -14,6 +15,7 @@ import {
   type WentAheadUpdate,
 } from '@10db/contracts';
 import {
+  cardRepliesAfterClose,
   getRadarSettings,
   getResearchTopic,
   getWorkstreamRow,
@@ -24,6 +26,7 @@ import {
   readUpdateMarks,
   readWatchedRuns,
   writeUpdateMarks,
+  type CardReply,
   type DbReader,
 } from '@10db/db';
 import type { Clock } from '../clock';
@@ -36,11 +39,17 @@ const DAY_MS = 86_400_000;
 const WATCHED_DAYS = 14;
 /** How far back a Radar report with something left in it stays an update; Radar itself keeps it. */
 const RADAR_DAYS = 30;
+/** How far back a reply to a card that had closed stays an update; its chat is kept. */
+const REPLY_DAYS = 14;
 /** How long a read mark is kept for a row that is not listed: longer than any row that ages out reaches back. */
 const MARK_DAYS = 45;
 
 type Unmarked<T> = Omit<T, 'unread'>;
-type UpdateRow = WatchpointRow | Unmarked<RadarUpdate> | Unmarked<WentAheadUpdate>;
+type UpdateRow =
+  | WatchpointRow
+  | Unmarked<RadarUpdate>
+  | Unmarked<WentAheadUpdate>
+  | Unmarked<CardReplyUpdate>;
 
 export interface UpdatesService {
   updates(): UpdatesDto;
@@ -106,6 +115,15 @@ function wentAheadRows(questions: readonly InboxItemDto[]): Unmarked<WentAheadUp
   }));
 }
 
+const replyRow = ({ card, at, text }: CardReply): Unmarked<CardReplyUpdate> => ({
+  kind: UpdateKind.CardReply,
+  key: `${UpdateKind.CardReply}:${card.id}`,
+  at,
+  projectId: card.projectId,
+  card,
+  reply: text,
+});
+
 export function createUpdatesService(deps: UpdatesDeps): UpdatesService {
   const { state, clock } = deps;
 
@@ -117,6 +135,7 @@ export function createUpdatesService(deps: UpdatesDeps): UpdatesService {
       ...watchpointRows(readWatchedRuns(db, watched), watched),
       ...radarRows(db, daysAgo(RADAR_DAYS)),
       ...wentAheadRows(openAssumedQuestions(db, { connectedTeams: deps.connectedTeams() })),
+      ...cardRepliesAfterClose(db, daysAgo(REPLY_DAYS)).map(replyRow),
     ].sort((a, b) => b.at.localeCompare(a.at) || a.key.localeCompare(b.key));
   };
 

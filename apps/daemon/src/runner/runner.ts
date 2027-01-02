@@ -2270,7 +2270,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           : askedByJudge
             ? {
                 yours:
-                  'The judge read the failed check and chose to ask you before another try, so only you can say what happens next.',
+                  "10db read the failure and doesn't expect another run to fix it by itself: something may be missing or blocked, or the task may need a decision from you.",
               }
             : stoppedBy === undefined
               ? {}
@@ -9112,9 +9112,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const ran = timedOutOnly
         ? 'The gate ran past its time limit and was stopped'
         : `The gate failed (exit ${String(result.exitCode)})`;
-      const failed = askBuilder
-        ? `${ran}, and the judge chose to ask you rather than try again`
-        : ran;
+      const failed = askBuilder ? `${ran}, and 10db chose to ask you rather than try again` : ran;
       fail(
         id,
         ctl.fence,
@@ -9124,7 +9122,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           words: gateWords({
             exitCode: result.exitCode,
             checks,
-            quote: gateTailLines(printed),
+            // The card and the next run both read paths from the checkout, and a long one hides the error.
+            quote: gateTailLines(printed).replaceAll(`${checkout}/`, ''),
             timedOutOnly,
           }),
           ...(askBuilder ? { askedByJudge: true as const } : {}),

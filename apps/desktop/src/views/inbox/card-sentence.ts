@@ -24,6 +24,18 @@ export function cardSentence(item: Pick<InboxItemDto, 'body' | 'detail'>): strin
   return briefOf(item)?.happened ?? firstSentenceOf(item.body);
 }
 
+/** A card's body without the sentence the card already says above it, whether it opens the body or is a line of it. */
+export function bodyAfter(sentence: string | null, body: string): string {
+  if (sentence === null) return body.trim();
+  if (body.startsWith(sentence)) return body.slice(sentence.length).trim();
+  return body
+    .split('\n')
+    .filter((line) => line.trim() !== sentence)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** The words of four letters or more (and the short ones that flip a meaning), case-folded, with a path or a dotted name as one word. */
 function wordsOf(text: string): string[] {
   return text

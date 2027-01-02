@@ -229,13 +229,14 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A lane's proposal is routed in `proposal-task.ts` (`decisions/2026-11-27-a-lanes-proposal-is-routed-by-rule.md`):
   `planReviewRoute` turns `plan_review` on Core work into a step, `proposalFiling` always files a new-task
   `prerequisite`, and `fileProposalByItself` files it once. Each move posts a rule notice; a proposal that still cards
-  says why the builder is asked (`proposalCardBody`), and a new-task card's answers are Create Task and Not Now
-  (`ProposalChoice`). Accepting a `plan_review` card marks the lane's Plan step as the automatic route does
+  says why the builder is asked (`proposalCardBody`), and a new-task card's answers are Create Task, Create and Start
+  and Not Now (`ProposalChoice`). Create and Start starts the task once the answer's write commits (`startTask`), and a
+  note goes onto the task (`withCardNote`, which a friction card's answers use too). Accepting a `plan_review` card marks the lane's Plan step as the automatic route does
   (`acceptPlanReview`); once that step has ended the answer is refused, since a yes could add nothing.
 - Another lane's proposal for the same work joins a waiting proposal's card (`proposal-join.ts`, called by `propose`):
   it stays pending, and `applyProposalVerdict` resolves every joined proposal still pending with the card's verdict.
 - A new-task proposal with `needsFiles` (the lane asks for an input) always cards, before `proposalFiling`, with
-  Attach Files, Create Task and Not Now. Attach Files (`applyAttachFiles`) is refused while that task carries no file
+  Attach Files before those answers. Attach Files (`applyAttachFiles`) is refused while that task carries no file
   or link; otherwise it resolves the proposal, and the joined ones, as accepted and files no task. Card text and
   details: `docs/architecture/module-notes/inbox.md`.
 - A lane park that keeps its claims because Your folder is off the base leaves one status card per project

@@ -1486,6 +1486,24 @@
       }
     ]
   ],
+  "Chat: Start this one now?": [
+    [
+      {
+        "do": "await_message",
+        "contains": "the card is answered"
+      },
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "I did not start it: the task names the wrong cause."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: Which would you pick, and why?": [
     [
       {

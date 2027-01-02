@@ -1,6 +1,7 @@
 # An Inbox card is asked about under its own text
 
 - **Date:** 2026-12-24
+- **Amended by:** `decisions/2027-01-01-a-card-says-what-went-wrong-before-it-asks.md`, a reply that comes after the card closed is an update
 
 ## Decision
 

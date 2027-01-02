@@ -49,6 +49,16 @@ async function openTotal(request: APIRequestContext): Promise<number> {
   return PageTotal.parse(await response.json()).total;
 }
 
+/** The id of the spec project's open card with this title. */
+async function openCardId(request: APIRequestContext, title: string): Promise<string> {
+  const open = OpenCards.parse(
+    await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
+  );
+  const card = open.find((c) => c.projectId === projectId && c.title === title);
+  if (card === undefined) throw new Error(`no open card is titled "${title}"`);
+  return card.id;
+}
+
 const rowsOf = (page: Page) => page.locator('[data-inbox-row]');
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
 
@@ -131,6 +141,37 @@ test('answering a question with a digit and Enter selects the next row and lower
   await expect(rowsOf(page).first()).toContainText('Retry the sync?');
   await expect.poll(count).toBe(before - 1);
 
+  // A reply still on its way when its card is answered is not lost: the card says where it will be, and it comes to
+  // Updates with what was asked.
+  const cardId = await openCardId(request, 'Retry the sync?');
+  await page.keyboard.press('a');
+  await main.getByRole('textbox', { name: 'Ask about this card' }).fill('Start this one now?');
+  await page.keyboard.press('Enter');
+  await expect(exchange).toContainText('Start this one now?');
+  await expect(exchange).toContainText('Working');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('1');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('The reply to your question will be in Updates.')).toBeVisible();
+  await expect(rowsOf(page)).toHaveCount(1);
+  const asked = z
+    .looseObject({ chat: z.looseObject({ conversationId: z.string() }) })
+    .parse(
+      await (
+        await request.get(`${daemonUrl}/inbox/${cardId}/discussion`, { headers: auth })
+      ).json(),
+    );
+  const released = await request.post(
+    `${daemonUrl}/conversations/${asked.chat.conversationId}/messages`,
+    { headers: auth, data: { text: 'Go on, the card is answered.' } },
+  );
+  expect(released.ok()).toBe(true);
+  await page.goto(inboxUrl('&state=updates'));
+  const reply = rowsOf(page).filter({ hasText: 'Reply about "Retry the sync?"' });
+  await reply.click();
+  await expect(main.getByText('What you answered')).toBeVisible();
+  await expect(exchange).toContainText('I did not start it: the task names the wrong cause.');
+
   // Three identical flags are one row, and one in the daemon's total and the badge.
   const totalBefore = await openTotal(request);
   runSeed('seed-inbox-cards', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ projectId }));
@@ -139,13 +180,13 @@ test('answering a question with a digit and Enter selects the next row and lower
   const grouped = rowsOf(page).filter({ hasText: 'repeated' });
   await expect(grouped).toHaveCount(1);
   await expect(grouped).toContainText('×3');
-  await expect.poll(count).toBe(before);
+  await expect.poll(count).toBe(before - 1);
   // 10db's own card is a row above the daemon's and one more in the badge.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await toolsAreInstalled(page, ToolName.Git);
   await page.goto(inboxUrl(''));
   await expect(rowsOf(page).first()).toContainText(`${ToolName.Git} was not found`);
-  await expect.poll(count).toBe(before + 1);
+  await expect.poll(count).toBe(before);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -394,13 +435,9 @@ test('an agent answers an acceptance card for the builder only once they let it 
       },
     }),
   );
-  const open = OpenCards.parse(
-    await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
-  );
-  const cardId = open.find((card) => card.projectId === projectId && card.title === title)?.id;
-  expect(cardId).toBeDefined();
+  const cardId = await openCardId(request, title);
   const agentDrops = () =>
-    request.post(`${daemonUrl}/inbox/${cardId ?? ''}/answer`, {
+    request.post(`${daemonUrl}/inbox/${cardId}/answer`, {
       headers: { ...auth, [ANSWERER_HEADER]: Answerer.Agent },
       data: { choice: 'drop', record: null },
     });
@@ -702,11 +739,10 @@ test('a run that stalled again asks to restart it, restart it with a note or can
   await page.goto(inboxUrl(''));
   const row = rowsOf(page).filter({ hasText: 'A task stalled again after a restart' });
   await row.click();
-  // The card opens with its brief; what 10db found folds under Details.
-  await page.getByRole('button', { name: 'Details' }).click();
-  // The card body is one block of paragraphs, so each line is a substring of it, not an element of its own.
+  // What 10db found is above the answers, with no Details to open. The body is one block of paragraphs, so each
+  // line is a substring of it, not an element of its own.
   await expect(
-    page.getByRole('region', { name: 'Details' }).getByText('even after 10db restarted it once.'),
+    page.getByRole('main').getByText('even after 10db restarted it once.').first(),
   ).toBeVisible();
   await expect(
     page.getByText('This looks like a 10db defect; the report could not be filed here.'),
@@ -735,7 +771,6 @@ test('a gate that crashed in two runs is one card with both lines, its first ans
   });
   await expect(row).toHaveCount(1);
   await row.click();
-  await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('"Greet in the e2e": server conn crashed?')).toBeVisible();
   await expect(page.getByText('"Wave in the e2e": server conn crashed?')).toBeVisible();
   // The recommended answer is the first button. Scoped to the card's answers: the Open and Done filter
@@ -784,7 +819,6 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
     .filter({ hasText: 'A task stopped and is waiting on you' })
     .filter({ hasText: title });
   await row.click();
-  await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('curl -s https://example.com')).toBeVisible();
   await page.getByRole('radio', { name: /Run the Skipped Calls/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();

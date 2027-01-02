@@ -7,6 +7,7 @@ import { useFrameSlots } from '../../shell/frame-slots';
 import { ProjectLabel } from '../../shell/project-label';
 import { useNow } from '../../shell/relative';
 import { shortAgo } from '../factory/short-ago';
+import { CardReplyUpdate } from './card-reply-update';
 import { InboxEmpty } from './inbox-empty';
 import { Lines } from './inbox-row-item';
 import { InboxRowList } from './inbox-row-list';
@@ -61,6 +62,8 @@ function UpdateContent({ update }: { readonly update: UpdateDto }) {
       return <RadarUpdate update={update} />;
     case UpdateKind.WentAhead:
       return <WentAheadUpdate update={update} />;
+    case UpdateKind.CardReply:
+      return <CardReplyUpdate update={update} />;
   }
 }
 
@@ -91,7 +94,7 @@ function ReadAll({ updates }: { readonly updates: readonly UpdateDto[] }) {
 
 /**
  * Updates: what the builder asked to be told of and need not answer, one row per watchpoint in each project, per
- * Radar report and per project's questions 10db went ahead on. Opening a row reads it. A row read while it is open
+ * Radar report, per project's questions 10db went ahead on and per reply that came after its card was answered. Opening a row reads it. A row read while it is open
  * stays as it is when more lands in it, so news that comes while the builder is away is still unread when they look.
  */
 export function UpdatesInbox({

@@ -8,6 +8,7 @@ import {
   type InboxItemDto,
   type ProjectDto,
   type ProjectId,
+  type TaskId,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -28,7 +29,7 @@ import {
 import { z } from 'zod';
 import { tenDbProject } from '../defects';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, nameIn } from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, nameIn, withCardNote } from '../inbox';
 import { fenced, modelJson } from '../judge';
 import type { Logger } from '../log';
 import { secretIn } from './observe';
@@ -49,7 +50,11 @@ const LISTED_TITLE_ROOM = 100;
 const ASK_MS = 5 * 60_000;
 
 const DETAIL = 'frictionProposals';
-const FrictionChoice = { File: 'File to Icebox', NotNow: 'Not Now' } as const;
+const FrictionChoice = {
+  File: 'File to Icebox',
+  FileAndStart: 'File and Start',
+  NotNow: 'Not Now',
+} as const;
 const foldKey = (projectId: ProjectId): string => `friction:${projectId}`;
 
 /** One question to the project's own account with no tool; declined while the account can't take one. */
@@ -141,6 +146,7 @@ function prompt(
 function raiseCard(ctx: WriteContext, projectId: ProjectId, proposals: readonly Proposal[]): void {
   const one = proposals.length === 1;
   const many = String(proposals.length);
+  const them = one ? 'it' : 'them';
   flagCard(ctx, {
     projectId,
     workstreamId: null,
@@ -161,10 +167,14 @@ function raiseCard(ctx: WriteContext, projectId: ProjectId, proposals: readonly 
       ifLeft: 'Nothing is filed until you answer.',
     },
     options: [
-      { label: FrictionChoice.File, description: 'Adds them to the Icebox; none of them starts' },
+      {
+        label: FrictionChoice.File,
+        description: `Parks ${them} in the Icebox; nothing starts`,
+      },
+      { label: FrictionChoice.FileAndStart, description: `Files ${them} and starts work now` },
       {
         label: FrictionChoice.NotNow,
-        description: 'Drops them, and 10db does not propose them again',
+        description: `Drops ${them}, and 10db does not propose ${them} again`,
       },
     ],
     recommendation: FrictionChoice.File,
@@ -274,30 +284,37 @@ export async function reviewFriction(deps: FrictionReviewDeps): Promise<void> {
 }
 
 /**
- * Acts on the card's answer inside the write that records it: File to Icebox makes each proposal a parked task.
- * Not Now, and any other card, changes nothing.
+ * Acts on the card's answer inside the write that records it: each proposal becomes a task with the note the answer
+ * carries, parked by File to Icebox and in the Backlog by File and Start. Not Now, and any other card, changes
+ * nothing. Answers the tasks to start once the write commits.
  */
 export function applyFrictionAnswer(
   ctx: WriteContext,
   item: InboxItemDto,
-  answer: Pick<InboxAnswer, 'choice'>,
-): void {
+  answer: Pick<InboxAnswer, 'choice' | 'note'>,
+): readonly TaskId[] {
   const proposals = z.array(Proposal).safeParse(item.detail?.[DETAIL]);
-  if (!proposals.success || answer.choice !== FrictionChoice.File) return;
+  const starts = answer.choice === FrictionChoice.FileAndStart;
+  if (!proposals.success || (answer.choice !== FrictionChoice.File && !starts)) return [];
   const { areas } = getProject(ctx.tx, item.projectId);
   const area = (areas.find((a) => a.catchAll === true) ?? areas[0])?.name;
-  if (area === undefined) return;
-  // A board whose columns were all removed gets its Icebox back: a task with no column could start.
-  const column =
-    iceboxColumnId(ctx.tx, item.projectId) ??
-    insertBoardColumn(ctx, item.projectId, { name: DEFAULT_BOARD_COLUMN }).id;
-  for (const proposal of proposals.data) {
+  if (area === undefined) return [];
+  // A parked task can't start, so one to start takes no column. A board whose columns were all removed gets its Icebox
+  // back for the others.
+  const column = starts
+    ? null
+    : (iceboxColumnId(ctx.tx, item.projectId) ??
+      insertBoardColumn(ctx, item.projectId, { name: DEFAULT_BOARD_COLUMN }).id);
+  const filed = proposals.data.map((proposal) => {
     const task = insertTask(
       ctx,
       item.projectId,
       {
         title: proposal.title,
-        description: `${proposal.description}\n\n10db logged this problem. ${proposal.happened}`,
+        description: withCardNote(
+          `${proposal.description}\n\n10db logged this problem. ${proposal.happened}`,
+          answer.note,
+        ),
         acceptanceCriteria: ['This problem no longer happens.'],
         areas: [area],
       },
@@ -306,5 +323,7 @@ export function applyFrictionAnswer(
       column,
     );
     setFrictionVerdict(ctx, proposal.entryIds, FrictionVerdict.Filed, task.id);
-  }
+    return task.id;
+  });
+  return starts ? filed : [];
 }

@@ -193,6 +193,7 @@ describe('code layout', () => {
     const notACardsButtons: Readonly<Record<string, string>> = {
       'card-actions.tsx': 'the bar itself',
       'ask-someone.tsx': "Ask Someone's popover: its trigger rides in a bar or the route line",
+      'card-ask.tsx': 'Explain This, which asks in the chat of the card whose text it stands under',
       'inbox-empty.tsx': "an empty list's Clear Filters",
       'inbox-row-item.tsx': "a list row's Dismiss, over the row",
       'pass-ready-row.tsx': "a pass's pages, each with its own Commit on its line",

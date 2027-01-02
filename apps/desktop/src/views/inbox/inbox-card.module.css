@@ -3,3 +3,11 @@
   width: 100%;
   max-width: var(--tendb-width-reading);
 }
+
+/* Words meant for someone else: an edge down the side, as a finding has. */
+.quoted {
+  border-left: 2px solid var(--mantine-color-default-border);
+  padding-left: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
