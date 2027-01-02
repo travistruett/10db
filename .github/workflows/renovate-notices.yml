@@ -1,0 +1,139 @@
+name: renovate-notices
+
+# Writes THIRD-PARTY-NOTICES.txt on a Renovate branch. Renovate can't run scripts/notices.mjs, so its pull
+# request fails gate-static's drift check whenever it changes a shipped dependency
+# (decisions/2027-01-01-ci-writes-the-notices-on-a-renovate-branch.md).
+#
+# A push to the branch writes the file, in a job with a read-only token because it runs the branch's
+# code and packages. When the file was stale, it starts this workflow again on main, the only ref that gets
+# the release bot's key, and that run commits the file. The bot's commit, unlike GITHUB_TOKEN's, starts the
+# pull request's required checks; it also starts this workflow, which then finds the file current.
+#
+# renovate.json lists the bot in gitIgnoredAuthors, or Renovate would stop updating the branch.
+
+on:
+  push:
+    branches: ['renovate/**']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The run of this workflow on a Renovate branch whose notices are committed to it
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: renovate-notices-${{ inputs.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  write:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      written: ${{ steps.notices.outputs.written }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.12
+          install_args: node pnpm rust
+      # The packages of the Mac the app is built for, whose licenses the script reads. It only reads
+      # files, so no install script runs.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --os=darwin --cpu=arm64
+      - id: notices
+        run: |
+          if node scripts/notices.mjs --check; then exit 0; fi
+          node scripts/notices.mjs
+          echo "written=true" >> "$GITHUB_OUTPUT"
+      - if: steps.notices.outputs.written == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # A job of its own, so the token that can start a workflow never meets the branch's code.
+  ask:
+    needs: write
+    if: needs.write.outputs.written == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run renovate-notices.yml --ref main -f run_id="$GITHUB_RUN_ID"
+
+  # Holds the release bot's token, so it checks nothing out and installs nothing: the file is data to it.
+  commit:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-bot
+    permissions:
+      actions: read
+    steps:
+      - id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be a number"; exit 1; }
+          facts="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
+            --jq '"\(.path) \(.event) \(.head_repository.full_name) \(.head_branch) \(.head_sha)"')"
+          read -r path event repository branch sha <<< "$facts"
+          case "${path%%@*} $event $repository $branch" in
+            ".github/workflows/renovate-notices.yml push $GH_REPO renovate/"*) ;;
+            *) echo "Run $RUN_ID is not this workflow on a Renovate branch"; exit 1 ;;
+          esac
+          { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/notices
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Commit the file to the branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.run.outputs.branch }}
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          file="$RUNNER_TEMP/notices/THIRD-PARTY-NOTICES.txt"
+          # A link in the artifact would commit what it points to.
+          if [ -L "$file" ] || [ ! -f "$file" ]; then echo "The run left no notices file"; exit 1; fi
+          base64 -w0 "$file" > "$RUNNER_TEMP/contents"
+          # GitHub refuses the commit unless the branch is still at the commit the file was written for.
+          jq -n --rawfile contents "$RUNNER_TEMP/contents" '{
+            query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { url } } }",
+            variables: { input: {
+              branch: { repositoryNameWithOwner: env.GH_REPO, branchName: env.BRANCH },
+              expectedHeadOid: env.SHA,
+              message: { headline: "chore(deps): write the third-party notices" },
+              fileChanges: { additions: [{ path: "THIRD-PARTY-NOTICES.txt", contents: $contents }] }
+            } }
+          }' > "$RUNNER_TEMP/commit.json"
+          if gh api graphql --input "$RUNNER_TEMP/commit.json" --jq '.data.createCommitOnBranch.commit.url'; then exit 0; fi
+          head="$(gh api "repos/$GH_REPO/git/matching-refs/heads/$BRANCH" \
+            --jq '.[] | select(.ref == "refs/heads/" + env.BRANCH) | .object.sha')"
+          if [ "$head" = "$SHA" ]; then echo "The commit failed"; exit 1; fi
+          echo "::notice::$BRANCH moved on or is gone; a newer push writes the file in a run of its own."

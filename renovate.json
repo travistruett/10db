@@ -10,6 +10,7 @@
   "schedule": ["on monday"],
   "minimumReleaseAge": "3 days",
   "rangeStrategy": "pin",
+  "gitIgnoredAuthors": ["343314011+10db-release-bot[bot]@users.noreply.github.com"],
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 6am on the first day of the month"]
@@ -102,7 +103,7 @@
       "defaultRegistryUrlTemplate": "https://registry.npmjs.org/@openai%2Fcodex",
       "format": "json",
       "transformTemplates": [
-        "{ \"releases\": $keys(versions)[$not($contains($, \"-\"))].{ \"version\": $, \"releaseTimestamp\": $lookup($$.time, $), \"newDigest\": $lookup($$.versions, $ & \"-darwin-arm64\").dist.integrity } }"
+        "{ \"releases\": $keys(versions)[$not($contains($, \"-\"))].{ \"version\": $, \"releaseTimestamp\": $lookup($$.time, $), \"digest\": $lookup($$.versions, $ & \"-darwin-arm64\").dist.integrity } }"
       ]
     },
     "claude-code-darwin-arm64": {
@@ -110,7 +111,7 @@
       "defaultRegistryUrlTemplate": "https://registry.npmjs.org/@anthropic-ai%2Fclaude-code-darwin-arm64",
       "format": "json",
       "transformTemplates": [
-        "{ \"releases\": $keys(versions).{ \"version\": $, \"releaseTimestamp\": $lookup($$.time, $), \"newDigest\": $lookup($$.versions, $).dist.integrity } }"
+        "{ \"releases\": $keys(versions).{ \"version\": $, \"releaseTimestamp\": $lookup($$.time, $), \"digest\": $lookup($$.versions, $).dist.integrity } }"
       ]
     }
   },
