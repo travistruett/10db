@@ -10,7 +10,7 @@
 by what each may do:
 
 - `write` runs the branch's code and packages, with a read-only token and no install scripts.
-- `ask` starts the same workflow on `main`, with a token that can start workflows and nothing else.
+- `ask` starts the same workflow on `main`. Its token can manage workflow runs, so it runs nothing from the branch.
 - `commit`, that second run, holds the release bot's token. It checks nothing out and installs nothing. It
   takes the branch and commit from GitHub's record of the first run, and GitHub refuses the commit when the
   branch has moved since.
