@@ -61,6 +61,7 @@ import {
 } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useRenderMode } from '../screens/render-context';
+import { tellOfComingReply } from './coming-reply';
 import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 import { patchRuns, RUN_LISTS_KEY, writeRun } from './run-live';
@@ -907,8 +908,9 @@ export function useAnswerInbox() {
         await client.inbox[':id'].answer.$post({ param: { id }, json: answer }),
         InboxItemDto,
       ),
-    onSuccess: () => {
+    onSuccess: (_, { id }) => {
       refetchInBackground(queryClient, [queryKeys.inbox]);
+      tellOfComingReply(queryClient, id);
     },
   });
 }

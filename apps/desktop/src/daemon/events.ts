@@ -282,8 +282,8 @@ export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly Qu
   // A notice that asks nothing joined Activity, and its task's drawer lists it.
   'notice.posted': [activityKeys.all],
   // A turn began or ended: what streams is read again, so an item that finished leaves it, and what the turn
-  // changed in the session's worktree is read again.
-  'conversation.state': [liveKeys.all, chatWorkKeys.all],
+  // changed in the session's worktree is read again. A reply about a card that has closed joins Updates.
+  'conversation.state': [liveKeys.all, chatWorkKeys.all, updatesKeys.all],
 };
 
 /**

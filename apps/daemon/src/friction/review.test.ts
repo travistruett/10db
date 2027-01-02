@@ -97,7 +97,13 @@ describe('the nightly review of the friction log', () => {
     expect(listTasks(store.db, project.id)).toEqual([]);
 
     state.write((ctx) => {
-      applyFrictionAnswer(ctx, card, { choice: 'File to Icebox' });
+      // Only File and Start answers the tasks to start.
+      expect(
+        applyFrictionAnswer(ctx, card, {
+          choice: 'File to Icebox',
+          note: 'Check the cache first.',
+        }),
+      ).toEqual([]);
     });
     const [task, ...more] = listTasks(store.db, project.id);
     expect(more).toEqual([]);
@@ -105,6 +111,17 @@ describe('the nightly review of the friction log', () => {
       title: 'Start the dev server faster',
       status: TaskStatus.Open,
       boardColumnId: iceboxColumnId(store.db, project.id),
+    });
+    expect(task?.description).toContain(
+      "The builder's note when filing it:\nCheck the cache first.",
+    );
+    // One to start is not parked, since a parked task is refused a start.
+    const started = state.write((ctx) =>
+      applyFrictionAnswer(ctx, card, { choice: 'File and Start' }),
+    );
+    expect(listTasks(store.db, project.id).find((t) => t.id === started[0])).toMatchObject({
+      title: 'Start the dev server faster',
+      boardColumnId: null,
     });
     // Filed and not yet done: a repeat counts up without going back to the review.
     note('The dev server takes a minute to start');

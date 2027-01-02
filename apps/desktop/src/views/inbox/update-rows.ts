@@ -9,6 +9,8 @@ export function updateTitle(update: UpdateDto): string {
       return update.name;
     case UpdateKind.WentAhead:
       return assumedQuestionsTitle(update.questions.length);
+    case UpdateKind.CardReply:
+      return `Reply about "${update.card.title}"`;
   }
 }
 
@@ -39,6 +41,8 @@ export function updateLine(update: UpdateDto): UpdateLine {
       const [first] = update.questions;
       return { text: first === undefined ? '' : assumptionOf(first).question, warns: false };
     }
+    case UpdateKind.CardReply:
+      return { text: update.reply, warns: false };
   }
 }
 
@@ -55,6 +59,8 @@ function wordsOf(update: UpdateDto): string[] {
       return own;
     case UpdateKind.WentAhead:
       return [...own, ...update.questions.flatMap((q) => [q.title, q.body])];
+    case UpdateKind.CardReply:
+      return [...own, update.card.body];
   }
 }
 

@@ -251,10 +251,8 @@ test('a Standard task 10db cannot finish reaches the builder as one card with th
   // That 10db stopped trying is no reason to the builder, so the card gives none.
   await expect(main.getByTestId('card-why')).toHaveCount(0);
   await expect(main.getByText(/out of moves/i)).toHaveCount(0);
-  // What the review found waits in Details until it is needed to answer.
+  // What the review found is above the answers, with nothing to open.
   const finding = main.getByText('The empty state still has no test.').first();
-  await expect(finding).toBeHidden();
-  await page.getByRole('button', { name: 'Details · 1 finding' }).click();
   await expect(finding).toBeVisible();
   await expect(main.getByText(/It has run 3 times/).first()).toBeVisible();
   // Trying again as it stands is not recommended, and waits for the answer: 10db did that twice.

@@ -1,5 +1,6 @@
 import type { InboxItemDto } from '@10db/contracts';
-import { Box } from '@mantine/core';
+import { Box, Button } from '@mantine/core';
+import { IconHelpCircle } from '@tabler/icons-react';
 import {
   useImperativeHandle,
   useRef,
@@ -17,6 +18,10 @@ import { CardAskSlot } from './card-ask-slot';
 import { cardQuestions } from './card-questions';
 import { CardThread } from './card-thread';
 import { KEYS_IGNORE_ATTRIBUTE } from './use-inbox-keys';
+
+/** What the card's Explain button asks. */
+const EXPLAIN =
+  'In plain words: what is this about, what would each answer do here, and which one would you pick and why?';
 
 /** What the Inbox does with the box from outside, such as its `a` key. */
 export interface AskHandle {
@@ -38,6 +43,8 @@ export function AskAboutCard({
   readonly children: ReactNode;
 }) {
   const [asked, setAsked] = useState(0);
+  const discussed = useCardDiscussion(item.id) !== null;
+  const ask = useRef<(question: string) => void>(null);
   return (
     <CardAskSlot
       value={{
@@ -46,11 +53,26 @@ export function AskAboutCard({
           <CardAsk
             item={item}
             askRef={askRef}
+            sendRef={ask}
             onAsk={() => {
               setAsked((count) => count + 1);
             }}
           />
         ),
+        explain:
+          discussed || asked > 0 ? null : (
+            <Button
+              variant="default"
+              size="compact-sm"
+              leftSection={<IconHelpCircle size={14} stroke={1.5} aria-hidden />}
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => {
+                ask.current?.(EXPLAIN);
+              }}
+            >
+              Explain This
+            </Button>
+          ),
       }}
     >
       {children}
@@ -62,10 +84,13 @@ export function AskAboutCard({
 function CardAsk({
   item,
   askRef,
+  sendRef,
   onAsk,
 }: {
   readonly item: InboxItemDto;
   readonly askRef: Ref<AskHandle>;
+  /** Asks a question for a button on the card. */
+  readonly sendRef: Ref<(question: string) => void>;
   readonly onAsk: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -101,6 +126,7 @@ function CardAsk({
         scope={{ projectId: item.projectId }}
         start={async () => (await discuss.mutateAsync()).id}
         onAsk={onAsk}
+        askRef={sendRef}
         quiet={!inUse}
         suggestions={inUse && !asked ? cardQuestions(item) : []}
         disabledReason={models.error?.message ?? null}

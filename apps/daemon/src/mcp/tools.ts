@@ -1396,6 +1396,10 @@ export function createToolHandlers(
                       label: ProposalChoice.CreateTask,
                       description: 'Add it to the Board as a task',
                     },
+                    {
+                      label: ProposalChoice.CreateAndStart,
+                      description: 'Add it to the Board and start work on it now',
+                    },
                     { label: ProposalChoice.NotNow, description: 'Leave it out' },
                   ]
                 : proposalOptions(input.kind);

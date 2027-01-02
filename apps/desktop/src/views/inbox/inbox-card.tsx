@@ -11,8 +11,8 @@ import {
   isParkChoice,
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
+  readRetryNote,
   RECOMMENDATION_REASON_DETAIL,
-  SHIP_ANYWAY_CHOICE,
   TaskId,
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
@@ -22,7 +22,7 @@ import {
 import { Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
-import { Fragment, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useContext, useState, type ReactNode, type RefObject } from 'react';
 import { z } from 'zod';
 import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
@@ -44,6 +44,7 @@ import { FeedbackCard } from './feedback-card';
 import { CheckCard } from './check-card';
 import { PlanCard } from './plan-card';
 import { isPrecedentCard, PrecedentCard } from './precedent-card';
+import { FullReview } from '../review/review-findings';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
@@ -56,9 +57,12 @@ import {
   type NoteHandle,
 } from './card-actions';
 import { startingNote } from './card-answer';
+import { CardAskSlot } from './card-ask-slot';
 import { marks } from './card-brief';
 import { CardDetails, YoursLine } from './card-details';
-import { cardSentence, repeatsTitle } from './card-sentence';
+import { FailedCheck, failedCheckOf } from './card-failure';
+import { CardSection, Quoted } from './card-section';
+import { bodyAfter, cardSentence, repeatsTitle } from './card-sentence';
 import { CardSource } from './card-source';
 import { CardHeader } from './card-header';
 import { decisionLine } from './decision-line';
@@ -130,10 +134,13 @@ export interface InboxCardProps {
 export function CardBody({
   item,
   withDiff = true,
+  fold = BODY_FOLD_PX,
 }: {
   readonly item: InboxItemDto;
   /** Whether a guardrail flag's diff follows the words; false where the card draws it elsewhere. */
   readonly withDiff?: boolean;
+  /** How much of a long body shows before the rest folds. */
+  readonly fold?: number;
 }) {
   // A chat's command outside the sandbox is its summary, in a block of its own above what Claude says and
   // 10db's warning, so no line of the command reads as either.
@@ -178,7 +185,7 @@ export function CardBody({
   }
   // A long body folds to its first lines, so the answer sits near the top of the card.
   const body = (
-    <ShowAllFold maxHeight={BODY_FOLD_PX}>
+    <ShowAllFold maxHeight={fold}>
       <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
         <CodeSpans text={item.body} />
       </Text>
@@ -234,6 +241,9 @@ function laneQuestionOf(item: InboxItemDto): { question: string; context: string
 /** About twelve lines of a card's body before the rest folds behind Show All. */
 const BODY_FOLD_PX = 260;
 
+/** About six lines, for a body that follows the card's own sentence, so the answers stay in reach. */
+const CONTEXT_FOLD_PX = 130;
+
 /** The pages the desktop app's opener may open, as its capability (`opener:allow-open-url`) says. */
 const GITHUB_PAGE = 'https://github.com/';
 
@@ -277,12 +287,6 @@ function retryNoteOf(
     : { choice: optionLabel(item, option, null), note: startingNote(item, option.label) };
 }
 
-/** The recommended answer's own words on the card, "this" when the card names none. */
-function optionLabelOf(item: InboxItemDto, area: string | null): string {
-  const option = item.options.find((o) => o.label === item.recommendation);
-  return option === undefined ? 'this' : optionLabel(item, option, area);
-}
-
 function cardLink(item: InboxItemDto): string | null {
   if (item.kind !== InboxKind.Flag) return null;
   const link = item.detail?.['link'];
@@ -319,7 +323,7 @@ function CardOfKind({
   onDismiss,
   framed = true,
   inTask = false,
-  context = null,
+  context: said = null,
   shortcuts: shortcutsWanted = true,
   answeringMyself = false,
   onAnswerMyself = () => undefined,
@@ -351,6 +355,7 @@ function CardOfKind({
   const batch = useBatchActions(item, onDismiss);
   const openSession = useOpenSessionNotice();
   const [asking, setAsking] = useState(false);
+  const slot = useContext(CardAskSlot);
   const header = (
     extra: ReactNode = null,
     sentence: { readonly text: string; readonly testId: string } | null = null,
@@ -440,12 +445,12 @@ function CardOfKind({
   // The chosen answer asks for the builder's note: the field says so, and Send Answer waits for it.
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
   const noteMissing = noteRequired && note.trim() === '';
-  // What a review found opens by itself for an answer that rests on it: one that ships the work as it stands, or
-  // one that says what to do differently.
-  const findingsOpen = rejection !== null && (choice === SHIP_ANYWAY_CHOICE || noteRequired);
-  const findingCount = rejection === null || findingsOpen ? 0 : rejection.findings.length;
   // A review's findings are what its note repeats, so only another kind of stop shows the note.
   const nextRun = rejection === null ? retryNoteOf(item) : null;
+  const nextRunSays = nextRun === null ? null : readRetryNote(nextRun.note);
+  // What stopped a run is what its answers turn on, so it stands above them, with what 10db makes of it.
+  const failedCheck = rejection === null ? failedCheckOf(item) : null;
+  const stopped = rejection !== null || failedCheck !== null;
   const attachTo = attachTaskOf(item);
   const why = recommendationReasonOf(item);
   const link = cardLink(item);
@@ -523,17 +528,24 @@ function CardOfKind({
   const guardrailDiff =
     item.kind === InboxKind.Flag && item.detail?.[GUARDRAIL_DIFF_DETAIL] !== undefined;
   // A card's block (what an answer allows or deletes, whole) is always above the answers, whether or not the
-  // card also has a brief that folds its body under Details.
+  // card also has a brief.
   const blockAbove =
     !replacesBody && !wholeAbove && lane === null && hasOptions && blockRowsOf(item) !== null;
-  const bodyAbove = wholeAbove || (!replacesBody && lane !== null);
-  const bodyInDetails = !replacesBody && !bodyAbove && item.body !== '';
-  // Where the body is already in full above (or is an MCP listing), its first sentence adds nothing.
-  const sentenceText = (bodyAbove || review !== null) && brief === null ? null : cardSentence(item);
+  // Any other body is what the builder has to know before answering, so its first lines are above the answers
+  // too. Only a body the card says better another way (a block, or what stopped the run) waits in Details.
+  const contextAbove = !replacesBody && !wholeAbove && lane === null && !blockAbove && !stopped;
+  const bodyInDetails =
+    (blockAbove || (stopped && !wholeAbove && !replacesBody)) && item.body !== '';
+  // Where the body is above with no brief (or is an MCP listing), its first sentence adds nothing.
+  const sentenceText =
+    brief === null && (wholeAbove || contextAbove || lane !== null || review !== null)
+      ? null
+      : cardSentence(item);
+  const context = contextAbove ? bodyAfter(brief?.happened ?? null, item.body) : '';
   const laneContext = lane === null || lane.context === '' ? null : { ...item, body: lane.context };
-  // What running a hook reaches is said only in why the card is yours, so it is read before answering. A
-  // permission's line folds under Details like every other card's.
-  const yoursAbove = brief !== null && hooks !== null ? brief.yours : null;
+  // What running a hook reaches is said only in why the card is yours, so it is read before answering, as is
+  // what a stopped run needs to go on. Every other card's line folds under Details.
+  const yoursAbove = brief !== null && (hooks !== null || stopped) ? brief.yours : null;
   const sentence =
     sentenceText === null || repeatsTitle(sentenceText, item.title)
       ? null
@@ -587,6 +599,11 @@ function CardOfKind({
                       {marks(option)}
                     </Text>
                   )}
+                  {why !== null && item.recommendation === option.label ? (
+                    <Text size="xs" mt={4} data-testid="recommendation-reason">
+                      {why}
+                    </Text>
+                  ) : null}
                 </div>
               </Group>
             </Radio.Card>
@@ -595,6 +612,9 @@ function CardOfKind({
       </Stack>
     </Radio.Group>
   ) : null;
+  // Where 10db recommends nothing, the card offers to have its answers explained.
+  const explainable =
+    hasOptions && item.recommendation === null && item.kind !== InboxKind.Permission;
   // On a phone a permission card's answers are held at the foot with Send Answer, on screen however long the
   // call is; the card's text scrolls behind them. A wider or shorter screen keeps them in the card's own column,
   // which the bar's `margin-top: auto` would otherwise pull apart.
@@ -613,6 +633,13 @@ function CardOfKind({
           </>,
           sentence,
         )}
+        {yoursAbove === null || hooks !== null ? null : (
+          <Text size="sm" data-testid="brief-yours">
+            {yoursAbove}
+          </Text>
+        )}
+        {rejection === null ? null : <ReviewRejection review={rejection} />}
+        {failedCheck === null ? null : <FailedCheck failed={failedCheck} />}
         {review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
@@ -637,16 +664,23 @@ function CardOfKind({
         ) : blockAbove ? (
           <CallBlock item={item} />
         ) : lane !== null ? (
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            <CodeSpans text={lane.question} />
-          </Text>
+          <>
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              <CodeSpans text={lane.question} />
+            </Text>
+            {laneContext === null ? null : <CardBody item={laneContext} fold={CONTEXT_FOLD_PX} />}
+          </>
+        ) : contextAbove && context !== '' ? (
+          <CardBody item={{ ...item, body: context }} withDiff={false} fold={CONTEXT_FOLD_PX} />
         ) : null}
-        {yoursAbove === null ? null : <YoursLine item={item} yours={yoursAbove} />}
+        {yoursAbove === null || hooks === null ? null : (
+          <YoursLine item={item} yours={yoursAbove} />
+        )}
         {guardrailDiff && !wholeAbove && !replacesBody ? (
           <GuardrailDiffBlock detail={item.detail} />
         ) : null}
+        {explainable ? slot?.explain : null}
         {holdAnswers ? null : answers}
-        {rejection !== null && findingsOpen ? <ReviewRejection review={rejection} /> : null}
         {attachTo === null ? null : (
           // A lane asked for files: they are attached here, to its task, and the first to land picks the answer.
           <TaskAttachments
@@ -702,46 +736,36 @@ function CardOfKind({
           item={item}
           happened={hiddenHappened}
           yoursAbove={yoursAbove !== null}
-          holds={
-            findingCount === 0
-              ? null
-              : `${String(findingCount)} ${findingCount === 1 ? 'finding' : 'findings'}`
-          }
           more={
-            (rejection !== null && !findingsOpen) ||
-            why !== null ||
+            rejection !== null ||
             nextRun !== null ||
             bodyInDetails ||
-            laneContext !== null ||
-            context !== null ||
+            said !== null ||
             (splitReasons && hasConsequence(item))
           }
         >
-          {why === null ? null : (
-            <Text size="sm">
-              <Text span fw={600}>
-                {`Why ${optionLabelOf(item, principle?.area ?? null)}: `}
-              </Text>
-              {why}
-            </Text>
+          {nextRun === null || nextRunSays === null ? null : (
+            <CardSection label={`What ${nextRun.choice} tells the next run`}>
+              <Quoted>
+                <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+                  <CodeSpans text={nextRunSays.says} />
+                </Text>
+                {nextRunSays.printed === null ? null : (
+                  <Text size="sm" c="dimmed">
+                    Then the output above, word for word.
+                  </Text>
+                )}
+              </Quoted>
+            </CardSection>
           )}
-          {rejection !== null && !findingsOpen ? <ReviewRejection review={rejection} /> : null}
-          {nextRun === null ? null : (
-            <Stack gap={4}>
-              <Text size="sm" fw={600}>{`What ${nextRun.choice} tells the next run`}</Text>
-              <Text
-                size="xs"
-                c="dimmed"
-                style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-              >
-                {nextRun.note}
-              </Text>
-            </Stack>
-          )}
+          {rejection === null ? null : <FullReview summary={rejection.summary} />}
           {splitReasons ? <CardReasonRows item={item} part="consequence" /> : null}
-          {bodyInDetails ? <CardBody item={item} withDiff={false} /> : null}
-          {laneContext === null ? null : <CardBody item={laneContext} />}
-          {context}
+          {bodyInDetails ? (
+            <CardSection label="What 10db recorded">
+              <CardBody item={item} withDiff={false} />
+            </CardSection>
+          ) : null}
+          {said}
         </CardDetails>
         {openSession.notice}
       </Stack>
