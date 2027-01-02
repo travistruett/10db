@@ -74,7 +74,8 @@ export const isJudgedBrowserTool = (toolName: string): boolean =>
 /**
  * The chat tools that throw work away, send it or speak for the builder, which the session's judge reads. They
  * are not asked about on a card: the hook allows them bare, so auto mode's classifier still sees each one when it
- * is left out of `allowedTools`, and 10db's judge sees it because the fast path settles none of them.
+ * is left out of `allowedTools`, and 10db's judge sees it because the fast path settles none of them. Only an
+ * `answer_card` that gives the builder's own answer is not: its tool checks it with them (`told-answer.ts`).
  */
 export const JUDGE_READ_CHAT_TOOLS: ReadonlySet<string> = new Set([
   ChatToolName.CancelRun,

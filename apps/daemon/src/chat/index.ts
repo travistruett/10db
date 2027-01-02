@@ -11,7 +11,7 @@ export {
 } from './confinement';
 export { createConversationFiles } from './conversation-files';
 export { chatFolder, chatHooks, type ChatHooksDeps } from './hooks';
-export { createChatLiveSessions } from './live-sessions';
+export { createChatLiveSessions, type ChatLiveSessions } from './live-sessions';
 export { readPullRequestChecks } from './pull-request-checks';
 export {
   CHAT_ARCHIVED,
@@ -34,5 +34,6 @@ export { chatRoot } from './work-root';
 export { createChatWorkStateReader, type ChatWorkStateReader } from './work-state';
 export { createTitleRowGit, type TitleRowGit } from './title-row-git';
 export { patchSessionsSettings, sessionsSettings } from './settings';
-export { createChatTools } from './tools';
+export { createChatTools, type ChatToolsDeps } from './tools';
+export { isBuildersAnswer } from './told-answer';
 export { taskSession } from './task-session';

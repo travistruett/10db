@@ -197,7 +197,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   some kinds over (`delegation.ts`, Settings › Lane Permissions): while `readDelegation` covers the answer's kind, an
   agent's answer is applied and stored with `onBehalfOf: builder`, and the same write posts a
   `delegated-answer:<cardId>` notice. A Read card is delegable only when plain, and Allow once only on a call the broker
-  marked `PLAIN_CALL_DETAIL`.
+  marked `PLAIN_CALL_DETAIL`. A card's chat gives the builder's own answer when they tell it to: `isBuildersToGive` says
+  which answers are only theirs, and `answer`'s `chat` stores one as the builder's with `via: 'chat'`
+  (`decisions/2027-01-02-a-cards-chat-gives-the-answer-the-builder-says.md`).
   The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). `applyWatchpointAnswer` refuses a held Look card's Merge from anyone but the builder in the answering write as well (`watchpoints/AGENTS.md`).
 - A stray-write card could still be owned by a Failed run whose task is open (Retry), so it stays until the task finishes or is abandoned.
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, led by its name, and 10db's warning; the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card so the desktop shows it in its own block, where it can't pass for 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` ends with the session and is never a rule or a decision. `mayRun` is read before the card; every yes, a remembered one included, calls `enter`, which takes the checkout where the chat's turn has not. A refusal from either denies. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts. Wording and denial text: `docs/architecture/module-notes/inbox.md`.

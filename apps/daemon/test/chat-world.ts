@@ -18,6 +18,7 @@ import { ManualClock } from '../src/clock';
 import {
   chatHooks,
   createChatLiveSessions,
+  isBuildersAnswer,
   createChatService,
   applyChatWorkAnswer,
   createChatWorkService,
@@ -25,11 +26,18 @@ import {
   type ChatWorkService,
   type ChatWorkStateReader,
   type ChatHooksDeps,
+  type ChatLiveSessions,
   type ChatService,
 } from '../src/chat';
 import { createFolderHold, type FolderHold } from '../src/folder-hold';
 import { createExploreEngine, pictureLimitsFor, type ExploreEngine } from '../src/conversation';
-import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../src/events';
+import {
+  createEventBus,
+  createLiveFrames,
+  createStateStore,
+  type EventBus,
+  type StateStore,
+} from '../src/events';
 import { createInboxService, type InboxService } from '../src/inbox';
 import type { Judge } from '../src/judge';
 import { silentLogger } from '../src/log';
@@ -68,6 +76,11 @@ export interface ChatWorld {
   readonly work: ChatWorkService;
   readonly folderHold: FolderHold;
   readonly inbox: InboxService;
+  readonly bus: EventBus;
+  /** The sessions open now, as the chat's tools find them. */
+  readonly live: ChatLiveSessions;
+  /** What `opts.judge` made. */
+  readonly judge: Judge | undefined;
   readonly project: ProjectDto;
   readonly dataDir: string;
   readonly events: DaemonEvent[];
@@ -128,6 +141,8 @@ export function chatWorld(
     opts.over === undefined
       ? tempDir('chat')
       : { path: opts.over.dataDir, cleanup: () => undefined };
+  const live = createChatLiveSessions();
+  const judge = opts.judge?.({ state, clock });
   let workRef: ChatWorkService | null = null;
   const inbox = createInboxService({
     state,
@@ -215,7 +230,7 @@ export function chatWorld(
   engine.register(
     'chat',
     chatHooks({
-      live: createChatLiveSessions(),
+      live,
       state,
       folderHold,
       checkoutState: () => Promise.resolve('unchanged'),
@@ -233,7 +248,8 @@ export function chatWorld(
       limitsFor: pictureLimitsFor,
       judgeOf: () =>
         opts.judgeKind ?? (opts.judge === undefined ? JudgeKind.Native : JudgeKind.Tendb),
-      ...(opts.judge === undefined ? {} : { judge: opts.judge({ state, clock }) }),
+      ...(judge === undefined ? {} : { judge }),
+      buildersAnswer: (input) => isBuildersAnswer(inbox, input),
       webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
@@ -273,6 +289,9 @@ export function chatWorld(
     work,
     folderHold,
     inbox,
+    bus,
+    live,
+    judge,
     project,
     dataDir: dir.path,
     events,

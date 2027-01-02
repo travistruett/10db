@@ -198,6 +198,16 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'It is shown what you wrote and answered in the session, with the end of the reply before each. A merge always asks you.',
   },
+  [JudgeDecision.ToldAnswer]: {
+    group: DecisionGroup.Trust,
+    label: 'Whether You Told a Card’s Chat to Answer It',
+    asks: 'When a card’s own chat is about to give an answer only you may give: which answer did you tell it to give?',
+    onAnswer: 'That one: it is given as yours. Another, or none: the chat asks you with a button.',
+    whenUnsure: 'The chat asks you with a button.',
+    fellBack: 'the chat asked you',
+    mode: DecisionMode.Acting,
+    note: 'It is shown what you wrote and answered in the chat, what the agent had asked before it, and the card’s title and answers. Off, the chat always asks you with a button.',
+  },
   [JudgeDecision.TaskRigor]: {
     group: DecisionGroup.Sizing,
     label: 'How Much Process a Task Needs',

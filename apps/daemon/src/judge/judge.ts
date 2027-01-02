@@ -9,6 +9,7 @@ import {
   type AccountId,
   type AskedDecision,
   JudgeDecision,
+  ModelTier,
   isAskedDecision,
   isReplayDecision,
   type InboxItemId,
@@ -94,6 +95,8 @@ export interface SessionScope {
   readonly workstreamId?: WorkstreamId | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly account?: { readonly id: AccountId; readonly model: string } | undefined;
+  /** The tier the project's own account answers on; absent, Efficient. */
+  readonly tier?: ModelTier | undefined;
 }
 
 /** A one-shot, tool-less question on a project's own account. */
@@ -625,7 +628,13 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     const plan = planDecisionsAccount(config.accountId);
     if (plan === null) {
       if (config.accountId !== null) return { kind: 'direct' };
-      const asker = sessionAskerFor(decision, scope);
+      const asker = sessionAskerFor(decision, {
+        taskId: scope.taskId,
+        workstreamId: scope.workstreamId,
+        projectId: scope.projectId,
+        // Its yes gives the builder's own answer, and small models read a refusal as one.
+        ...(decision === JudgeDecision.ToldAnswer ? { tier: ModelTier.Balanced } : {}),
+      });
       if (asker !== null) return { kind: 'session', asker, plan: null };
       // A project on a plan login that can't be asked now has no key to fall back to: say so, not "no key".
       return deps.sessionJudge !== undefined &&

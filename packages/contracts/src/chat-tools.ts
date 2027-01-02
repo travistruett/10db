@@ -163,7 +163,7 @@ export const ChatToolInputs = {
   [ChatToolName.AbandonBatch]: z.object({ taskId: TaskId }),
   [ChatToolName.AnswerCard]: z.object({
     cardId: InboxItemId,
-    ...InboxAnswer.pick({ choice: true, note: true }).shape,
+    ...InboxAnswer.pick({ choice: true, note: true, picks: true }).shape,
   }),
   [ChatToolName.GetTask]: z.object({ taskId: TaskId }),
   [ChatToolName.GetInboxCard]: z.object({ cardId: InboxItemId }),
