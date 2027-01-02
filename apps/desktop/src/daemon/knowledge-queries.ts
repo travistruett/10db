@@ -4,6 +4,7 @@ import {
   KnowledgeDryRunDto,
   KnowledgeItemKind,
   KnowledgeListDto,
+  KnowledgeReachDto,
   KnowledgeState,
   isSearch,
   PrincipleItem,
@@ -20,6 +21,7 @@ import {
   type DecisionWrite,
   type KnowledgeItemDto,
   type KnowledgeListShelf,
+  type KnowledgeScope,
   type KnowledgeSort,
   type PrincipleEdit,
   type PrincipleId,
@@ -54,6 +56,8 @@ export interface KnowledgeFilter {
   readonly part: string | null;
   /** Only the records of no part. */
   readonly everywhere: boolean;
+  /** Only the records at this scope; null is any. */
+  readonly scope: KnowledgeScope | null;
   readonly q: string;
   readonly shelf: KnowledgeListShelf;
 }
@@ -77,6 +81,7 @@ export const knowledgeKeys = {
     ['knowledge', 'paths', projectId, query] as const,
   applies: (projectId: ProjectId, query: AppliesQuery | null) =>
     ['knowledge', 'applies', projectId, query] as const,
+  reach: ['knowledge', 'reach'],
   proposals: (projectId: ProjectId) => ['proposals', projectId] as const,
   provenance: (id: DecisionId | PrincipleId) => ['provenance', id] as const,
   /** Apart from `knowledge`: an answer costs a question, so a changed record never asks it again. */
@@ -116,7 +121,7 @@ function useKnowledge(kind: KnowledgeItemKind, f: KnowledgeFilter, page: Knowled
             // The route's type asks for a direction always; it applies only beside a sort.
             dir: page.sort?.dir ?? SortDirection.Asc,
             ...(page.sort ? { sort: page.sort.by } : {}),
-            scope: [],
+            scope: f.scope === null ? [] : [f.scope],
             area: [],
             part: f.part === null ? [] : [f.part],
             ...(f.everywhere ? { everywhere: 'true' } : {}),
@@ -134,6 +139,15 @@ export const useKnowledgePrinciples = (f: KnowledgeFilter, page: KnowledgePageRe
   useKnowledge(KnowledgeItemKind.Principle, f, page);
 export const useKnowledgeDecisions = (f: KnowledgeFilter, page: KnowledgePageRequest) =>
   useKnowledge(KnowledgeItemKind.Decision, f, page);
+
+/** How often each principle of every project reached the last days' runs, by project. */
+export function useKnowledgeReach() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.reach,
+    queryFn: async () => readJson(await client.knowledge.reach.$get(), KnowledgeReachDto),
+  });
+}
 
 /** The parts of the project's repository, and the parts each current record names. */
 export function useProjectParts(projectId: ProjectId) {

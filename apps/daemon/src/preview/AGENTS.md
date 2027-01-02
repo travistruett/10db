@@ -16,7 +16,10 @@
   `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. A start that fails
   once the copy was ready says so at once and is tried again after 2, 30 and 120 s (`AGAIN_AFTER_MS`, as a review
   link's app is): after an update or a login, Docker or a database may come up later than 10db. Only an app that was
-  run is (`PassAppUp.ran`): not a start that waits for memory, was refused, or never got to the app. A retry or Restart Preview that gets the app up runs `verify` again. Once the copy was
+  run is (`PassAppUp.ran`): not a start that waits for memory, was refused, or never got to the app. A retry or Restart Preview that gets the app up runs `verify` again.
+  A first page that failed or took no picture is checked again after 30 and 120 s (`CHECK_AGAIN_AFTER_MS`), each time once
+  the Mac is not overloaded: after an update every app starts at once, and the load guard declares an overload later than
+  a page runs out of time. A failed sign-in is not, since each failure counts towards its repair. Once the copy was
   ready nothing here writes a copy state. Words carry no command. It stops at a retry, a restart, `retiring` and
   shutdown; a started daemon runs `ensure` again for each ready pass. Shutdown calls `stopAll`, which ends every app and start it holds, not only a live pass's: an abandoned pass's app is not stopped by its row.
 - Startup and verification resolve the pass-app record directly. There is no in-memory draft cache.

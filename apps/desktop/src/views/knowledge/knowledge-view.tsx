@@ -17,13 +17,21 @@ import {
   type RecordRef,
   type TracedRecord,
 } from '../../daemon/knowledge-queries';
-import { PageIntro, PageTabs } from '../../shell/page-intro';
+import { PageTabs } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
-import { TitleRow } from '../../shell/title-row';
+import { ALL_PROJECTS_SCOPE } from '../../shell/all-projects-scope';
 import { useSelectedProject } from '../../shell/selected-project';
+import { AllProjectsKnowledge } from './all-projects-knowledge';
+import { newApplies } from './applies-to-field';
 import { DecisionList } from './decision-list';
 import { KnowledgeBanner } from './knowledge-banner';
-import { NO_FILTERS, type FilterState, type ListControls } from './knowledge-filters';
+import {
+  NO_FILTERS,
+  SEARCH_DEBOUNCE_MS,
+  type FilterState,
+  type ListControls,
+} from './knowledge-filters';
+import { KnowledgeHeader } from './knowledge-header';
 import { isPast, KnowledgeShelf, listShelf } from './knowledge-shelf';
 import { PrincipleList } from './principle-list';
 import { pendingPrinciples, ProposalList } from './proposal-list';
@@ -33,8 +41,9 @@ import {
   NewPrincipleButton,
   PrincipleActions,
   ProposalActions,
+  provenanceActions,
 } from './record-actions';
-import { itemOf, ProvenanceDrawer } from './provenance-drawer';
+import { ProvenanceDrawer } from './provenance-drawer';
 import {
   ALL_RECORDS,
   anyNamesPart,
@@ -48,9 +57,6 @@ import { PartsCard, PartsLoading, PartsPanel } from './parts-panel';
 import { SuggestTagsButton } from './suggest-tags-dialog';
 import { WhatApplies, type AskedTask } from './what-applies';
 import { ContentWidth } from '../../shell/content-width';
-
-/** Long enough to skip a request per keystroke, short enough to feel live. */
-const SEARCH_DEBOUNCE_MS = 250;
 
 /** The width at which the tree fits beside the list and leaves its words room; under it the list's filter holds the tree. */
 const TREE_FROM_PX = 900;
@@ -140,31 +146,6 @@ function AlsoReaches({
   );
 }
 
-/** The view's header; once a project is chosen its tabs and create button sit on the toolbar under the byline. */
-function KnowledgeHeader({
-  project,
-  tabs,
-  actions,
-}: {
-  readonly project?: string;
-  readonly tabs?: ReactNode;
-  readonly actions?: ReactNode;
-}) {
-  return (
-    <>
-      <TitleRow
-        title="Knowledge"
-        {...(project === undefined ? {} : { meta: <ScopeBadge name={project} /> })}
-      />
-      <PageIntro
-        description="What you, your agents and 10db have recorded for this project."
-        {...(tabs === undefined ? {} : { tabs })}
-        {...(actions === undefined ? {} : { actions })}
-      />
-    </>
-  );
-}
-
 /** An element's width, known before its first paint, which `useElementSize` alone learns a frame late. */
 function useMountedWidth() {
   const { ref: sized, width } = useElementSize();
@@ -228,6 +209,7 @@ function ProjectKnowledge({
     projectId: project.id,
     part,
     everywhere: filters.place === EVERYWHERE,
+    scope: null,
     q,
     shelf: listShelf(shelf),
   });
@@ -278,7 +260,7 @@ function ProjectKnowledge({
   return (
     <>
       <KnowledgeHeader
-        project={project.name}
+        badge={<ScopeBadge name={project.name} />}
         tabs={
           <PageTabs
             label="Knowledge"
@@ -308,9 +290,9 @@ function ProjectKnowledge({
                     records={records}
                   />
                   {listed === KnowledgeItemKind.Principle ? (
-                    <NewPrincipleButton project={project} part={newAt} />
+                    <NewPrincipleButton project={project} start={newApplies(project, newAt)} />
                   ) : (
-                    <NewDecisionButton project={project} part={newAt} />
+                    <NewDecisionButton project={project} start={newApplies(project, newAt)} />
                   )}
                 </>
               ),
@@ -385,15 +367,7 @@ function ProjectKnowledge({
         project={project}
         record={traced}
         onTrace={setTraced}
-        actions={(provenance) => {
-          const item = itemOf(provenance);
-          if (item === null) return null;
-          return item.kind === KnowledgeItemKind.Decision ? (
-            <DecisionActions project={project} decision={item} />
-          ) : (
-            <PrincipleActions project={project} principle={item} />
-          );
-        }}
+        actions={provenanceActions(project)}
         onClose={() => {
           setTraced(null);
           // The id must not reopen the drawer, least of all in another project once the switcher moves.
@@ -406,16 +380,18 @@ function ProjectKnowledge({
 
 /**
  * Knowledge: the decisions and principles recorded for the project chosen in the switcher, and the
- * proposals waiting on the builder. These are recorded decisions; 10db's own judgement settings are
+ * proposals waiting on the builder; or, with `scope=all` in the address, those of every project. These are recorded decisions; 10db's own judgement settings are
  * Settings › Decisions.
  */
 export function KnowledgeView() {
   const { project } = useSelectedProject();
-  const { principle } = useSearch({ from: '/knowledge' });
+  const { principle, scope } = useSearch({ from: '/knowledge' });
   return (
     <Container size={ContentWidth.Page} w="100%">
       <Stack>
-        {project ? (
+        {project && scope === ALL_PROJECTS_SCOPE ? (
+          <AllProjectsKnowledge project={project} />
+        ) : project ? (
           // Keyed by project so filters, tab and an open provenance never carry into another one.
           <ProjectKnowledge
             key={project.id}

@@ -364,6 +364,7 @@ import type {
   DictationTidyInput,
   KnowledgeDryRunDto,
   KnowledgeListDto,
+  KnowledgeReachDto,
   KnowledgeListQuery,
   KnowledgeReason,
   PrincipleEdit,
@@ -1691,6 +1692,8 @@ export interface ApiServices extends PlanRecordServices {
    * project and InvalidError for an area it lacks.
    */
   listKnowledge(projectId: ProjectId, query: KnowledgeListQuery): KnowledgeListDto;
+  /** How often each principle of every project reached the last days' runs, by project. */
+  knowledgeReach(): KnowledgeReachDto;
   /** The parts of the project's repository, and the current records each could hold. */
   projectParts(projectId: ProjectId, signal?: AbortSignal): Promise<ProjectPartsDto>;
   /** The folders and files below a part that the tree leaves out, or the ones whose path holds some words. */

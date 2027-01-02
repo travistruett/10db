@@ -1,0 +1,10 @@
+// Sends www.10db.app to 10db.app. It is its own Worker because `_redirects` can't match a hostname, and a
+// script on the site's Worker would run on every visit to redirect these few.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "10db-site-www",
+  "main": "./redirect.js",
+  "compatibility_date": "2026-11-27",
+  "workers_dev": false,
+  "routes": [{ "pattern": "www.10db.app", "custom_domain": true }],
+}

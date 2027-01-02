@@ -49,7 +49,7 @@ export function PrincipleDialog({
   title,
   submitLabel,
   initial,
-  part = null,
+  start,
   fixedTarget,
   suggestAtOnce = false,
   kinds = Object.values(PrincipleKind),
@@ -63,8 +63,8 @@ export function PrincipleDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: PrincipleFields;
-  /** The part a new record starts at; none is the whole project. */
-  readonly part?: string | null;
+  /** Where a new record starts; the whole project when absent. */
+  readonly start?: Applies;
   /** Where the principle goes, said as a line in place of the scope choice, for a caller that decides it. */
   readonly fixedTarget?: string;
   /** Whether the words the form opens with are asked about, because nobody has tagged them. */
@@ -82,7 +82,7 @@ export function PrincipleDialog({
   const [statement, setStatement] = useState(initial?.statement ?? '');
   const [kind, setKind] = useState<PrincipleKind>(initial?.kind ?? PrincipleKind.Heuristic);
   const [applies, setApplies] = useState<Applies>(
-    initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
+    initial ? { target: initial.target, tags: initial.tags } : (start ?? newApplies(project)),
   );
   // A new record's words are asked about once they are written; a proposal's, which come with no tags, at once.
   const [about, setAbout] = useState(suggestAtOnce ? statement : '');
