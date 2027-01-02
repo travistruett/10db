@@ -11,9 +11,11 @@ on:
 
 permissions: {}
 
+# A scan that has started finishes: CodeQL reports a cancelled one to GitHub as an error, which the security
+# page shows until the next scan. Of the pushes that arrive meanwhile, only the newest waits.
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   analyze:
