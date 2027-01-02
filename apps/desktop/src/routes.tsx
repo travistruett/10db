@@ -1,5 +1,6 @@
 import {
   GoalId,
+  InterviewId,
   PrincipleId,
   ProjectId,
   ResearchRunId,
@@ -17,6 +18,7 @@ import {
   type RootRoute,
 } from '@tanstack/react-router';
 import { ALL_PROJECTS_SCOPE } from './shell/all-projects-scope';
+import { INTERVIEWS_TAB } from './views/knowledge/interviews-tab';
 import { ViewBoundary } from './shell/view-boundary';
 import { BoardView } from './views/board/board-view';
 import { FactoryMode, FactoryView } from './views/factory/factory-view';
@@ -268,12 +270,21 @@ export function appRoutes(rootRoute: RootRoute<Register>) {
     // `principle` opens that principle, whatever its state, so a link from elsewhere (a resolved Inbox card)
     // lands on the record and not on a list it may have left.
     // `scope=all` shows the records of every project, whichever project is chosen.
+    // `tab=interviews` opens on the interviews, and `interview` holds that one.
     validateSearch: (
       search: Record<string, unknown>,
-    ): { principle?: PrincipleId; scope?: typeof ALL_PROJECTS_SCOPE } => {
+    ): {
+      principle?: PrincipleId;
+      scope?: typeof ALL_PROJECTS_SCOPE;
+      tab?: typeof INTERVIEWS_TAB;
+      interview?: InterviewId;
+    } => {
       const principle = PrincipleId.safeParse(search['principle']);
+      const interview = InterviewId.safeParse(search['interview']);
       return {
         ...(principle.success ? { principle: principle.data } : {}),
+        ...(interview.success ? { interview: interview.data } : {}),
+        ...(search['tab'] === INTERVIEWS_TAB ? { tab: INTERVIEWS_TAB } : {}),
         ...(search['scope'] === ALL_PROJECTS_SCOPE ? { scope: ALL_PROJECTS_SCOPE } : {}),
       };
     },

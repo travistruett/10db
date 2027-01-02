@@ -1,3 +1,4 @@
+import { interviewKeys } from './interview-queries';
 import {
   AccountLoginEndedData,
   ConversationDeltaFrame,
@@ -144,6 +145,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   proposal: KNOWLEDGE,
   // Records were tagged in place.
   knowledge: KNOWLEDGE,
+  interview: [interviewKeys.all],
   // A conversation's transcript, proposals, round and turn all change under this one event, and a
   // round changes how many rows wait in the sidebar.
   shape: [shapeKeys.all, chatKeys.all],

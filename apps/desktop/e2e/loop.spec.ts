@@ -1802,6 +1802,32 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(decisions.getByRole('row', { name: /Who sets the eval bar.*Evals/ })).toBeVisible();
   await tree.getByText('All Decisions', { exact: true }).click();
 
+  // An interview asks what the code can't say: a subject is found, its questions are answered with an option and in the
+  // builder's own words, and what is kept of the drafts is saved as records.
+  await page.getByRole('tab', { name: 'Interviews' }).click();
+  await page.getByRole('button', { name: 'Find Interviews' }).first().click();
+  const offered = page.getByRole('region', { name: 'How Greetings Are Written' });
+  await offered.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('radio', { name: 'Always' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'When is an exclamation mark fine?' }),
+  ).toBeVisible();
+  await page.getByLabel('Your answer in your own words').fill('Only when the news is good');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('In your words: “Only when the news is good”')).toBeVisible();
+  await page
+    .getByRole('region', { name: 'A greeting uses the person’s first name' })
+    .getByRole('checkbox')
+    .first()
+    .uncheck();
+  await page.getByRole('button', { name: 'Save 1' }).click();
+  await expect(page.getByText(/^Saved 1 record from “How Greetings Are Written”/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Finished interviews' })).toContainText('1 saved');
+  await page.getByRole('tab', { name: 'Principles' }).click();
+  await expect(principles.getByText('Exclamation marks are kept for good news')).toBeVisible();
+  await expect(principles.getByText('A greeting uses the person’s first name')).toBeHidden();
+
   // All Projects is a choice in the picker here: a rule written there starts as every project's, and the project's
   // own list has it too once the picker is back on the project.
   const switchTo = async (name: string): Promise<void> => {

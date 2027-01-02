@@ -52,6 +52,9 @@ import {
   partAt,
   partName,
 } from './knowledge-places';
+import { InterviewAbout, InterviewActions, InterviewList } from './interview-list';
+import { InterviewPage } from './interview-page';
+import { INTERVIEWS_TAB } from './interviews-tab';
 import { LostRecords } from './lost-records';
 import { PartsCard, PartsLoading, PartsPanel } from './parts-panel';
 import { SuggestTagsButton } from './suggest-tags-dialog';
@@ -65,14 +68,16 @@ const KnowledgeTab = {
   Principles: 'principles',
   Decisions: 'decisions',
   Applies: 'applies',
+  Interviews: INTERVIEWS_TAB,
 } as const;
 type KnowledgeTab = (typeof KnowledgeTab)[keyof typeof KnowledgeTab];
 
-/** The one kind of record a tab lists; What Applies Here answers with both. */
+/** The one kind of record a tab lists; What Applies Here answers with both, and Interviews lists none. */
 const LISTED: Readonly<Record<KnowledgeTab, KnowledgeItemKind | null>> = {
   [KnowledgeTab.Principles]: KnowledgeItemKind.Principle,
   [KnowledgeTab.Decisions]: KnowledgeItemKind.Decision,
   [KnowledgeTab.Applies]: null,
+  [KnowledgeTab.Interviews]: null,
 };
 
 /** The number of proposals waiting under Pending, after the Principles tab's label. */
@@ -159,17 +164,22 @@ function useMountedWidth() {
 function ProjectKnowledge({
   project,
   linkedPrinciple,
+  onInterviews,
 }: {
   readonly project: ProjectViewDto;
   /** A principle a link opened this view on (a resolved Inbox card). */
   readonly linkedPrinciple: PrincipleId | null;
+  /** Whether the address asks for the Interviews tab. */
+  readonly onInterviews: boolean;
 }) {
   const navigate = useNavigate();
   // State, not the prop: closing the drawer drops the id from the URL, and the shelf must stay.
   const [linked] = useState<RecordRef | null>(
     linkedPrinciple ? { kind: KnowledgeItemKind.Principle, id: linkedPrinciple } : null,
   );
-  const [tab, setTab] = useState<KnowledgeTab>(KnowledgeTab.Principles);
+  const [tab, setTab] = useState<KnowledgeTab>(
+    onInterviews ? KnowledgeTab.Interviews : KnowledgeTab.Principles,
+  );
   const [chosenShelf, setChosenShelf] = useState<KnowledgeShelf | null>(null);
   const [decisionShelf, setDecisionShelf] = useState<KnowledgeShelf>(KnowledgeShelf.Current);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
@@ -218,8 +228,15 @@ function ProjectKnowledge({
   const forAll = countAt(EVERYWHERE, records);
   // Only what is current reaches work.
   const alsoFor = (shelf: KnowledgeShelf): ReactNode =>
-    part === null || forAll === 0 || shelf !== KnowledgeShelf.Current ? null : (
-      <AlsoReaches what={what} count={forAll} records={records} onPlace={setPlace} />
+    part === null || shelf !== KnowledgeShelf.Current ? null : (
+      <>
+        {forAll === 0 ? null : (
+          <AlsoReaches what={what} count={forAll} records={records} onPlace={setPlace} />
+        )}
+        {newAt !== null && countAt(part, records) === 0 ? (
+          <InterviewAbout project={project} part={newAt} />
+        ) : null}
+      </>
     );
   const placing = {
     placeName:
@@ -261,6 +278,12 @@ function ProjectKnowledge({
     <>
       <KnowledgeHeader
         badge={<ScopeBadge name={project.name} />}
+        {...(tab === KnowledgeTab.Interviews
+          ? {
+              description:
+                '10db asks only what it can’t work out. Each answer becomes a principle or a decision, already placed.',
+            }
+          : {})}
         tabs={
           <PageTabs
             label="Knowledge"
@@ -271,32 +294,35 @@ function ProjectKnowledge({
                 ...(pending > 0 ? { rightSection: <PendingCount pending={pending} /> } : {}),
               },
               { value: KnowledgeTab.Decisions, label: 'Decisions' },
+              { value: KnowledgeTab.Interviews, label: 'Interviews' },
               { value: KnowledgeTab.Applies, label: 'What Applies Here' },
             ]}
             value={tab}
             onChange={setTab}
           />
         }
-        {...(listed === null
-          ? {}
-          : {
-              actions: (
-                <>
-                  <SuggestTagsButton
-                    key={listed}
-                    project={project}
-                    kind={listed}
-                    what={what}
-                    records={records}
-                  />
-                  {listed === KnowledgeItemKind.Principle ? (
-                    <NewPrincipleButton project={project} start={newApplies(project, newAt)} />
-                  ) : (
-                    <NewDecisionButton project={project} start={newApplies(project, newAt)} />
-                  )}
-                </>
-              ),
-            })}
+        {...(tab === KnowledgeTab.Interviews
+          ? { actions: <InterviewActions project={project} /> }
+          : listed === null
+            ? {}
+            : {
+                actions: (
+                  <>
+                    <SuggestTagsButton
+                      key={listed}
+                      project={project}
+                      kind={listed}
+                      what={what}
+                      records={records}
+                    />
+                    {listed === KnowledgeItemKind.Principle ? (
+                      <NewPrincipleButton project={project} start={newApplies(project, newAt)} />
+                    ) : (
+                      <NewDecisionButton project={project} start={newApplies(project, newAt)} />
+                    )}
+                  </>
+                ),
+              })}
       />
       <Stack gap="sm" ref={ref}>
         {tab === KnowledgeTab.Principles ? (
@@ -305,63 +331,69 @@ function ProjectKnowledge({
         {listed === null ? null : (
           <LostRecords key={listed} project={project} kind={listed} what={what} records={records} />
         )}
-        <PartsCard
-          tree={
-            !treeBeside ? null : tree.data === undefined ? (
-              <PartsLoading />
-            ) : (
-              <PartsPanel
+        {tab === KnowledgeTab.Interviews ? (
+          <InterviewList project={project} />
+        ) : (
+          <PartsCard
+            tree={
+              !treeBeside ? null : tree.data === undefined ? (
+                <PartsLoading />
+              ) : (
+                <PartsPanel
+                  project={project}
+                  tree={tree.data}
+                  records={records}
+                  what={what}
+                  place={
+                    tab === KnowledgeTab.Applies && askedTask !== null ? ALL_RECORDS : filters.place
+                  }
+                  onPlace={setPlace}
+                />
+              )
+            }
+          >
+            {tab === KnowledgeTab.Applies ? (
+              <WhatApplies
                 project={project}
-                tree={tree.data}
-                records={records}
-                what={what}
-                place={
-                  tab === KnowledgeTab.Applies && askedTask !== null ? ALL_RECORDS : filters.place
-                }
+                tree={tree.data ?? null}
+                place={filters.place}
                 onPlace={setPlace}
+                task={askedTask}
+                onTask={setAskedTask}
+                onTrace={setTraced}
+                openId={traced?.id ?? null}
               />
-            )
-          }
-        >
-          {tab === KnowledgeTab.Applies ? (
-            <WhatApplies
-              project={project}
-              tree={tree.data ?? null}
-              place={filters.place}
-              onPlace={setPlace}
-              task={askedTask}
-              onTask={setAskedTask}
-              onTrace={setTraced}
-              openId={traced?.id ?? null}
-            />
-          ) : tab === KnowledgeTab.Decisions ? (
-            <DecisionList
-              project={project}
-              filter={filterFor(decisionShelf)}
-              controls={decisionControls}
-              onTrace={setTraced}
-              openId={traced?.id ?? null}
-              actions={(decision) => <DecisionActions project={project} decision={decision} />}
-            />
-          ) : principleShelf === KnowledgeShelf.Pending ? (
-            <ProposalList
-              project={project}
-              filter={{ ...filters, q }}
-              controls={principleControls}
-              onTrace={setTraced}
-              actions={(proposal) => <ProposalActions project={project} proposal={proposal} />}
-            />
-          ) : (
-            <PrincipleList
-              project={project}
-              filter={filterFor(principleShelf)}
-              controls={principleControls}
-              onTrace={setTraced}
-              openId={traced?.id ?? null}
-              actions={(principle) => <PrincipleActions project={project} principle={principle} />}
-            />
-          )}
-        </PartsCard>
+            ) : tab === KnowledgeTab.Decisions ? (
+              <DecisionList
+                project={project}
+                filter={filterFor(decisionShelf)}
+                controls={decisionControls}
+                onTrace={setTraced}
+                openId={traced?.id ?? null}
+                actions={(decision) => <DecisionActions project={project} decision={decision} />}
+              />
+            ) : principleShelf === KnowledgeShelf.Pending ? (
+              <ProposalList
+                project={project}
+                filter={{ ...filters, q }}
+                controls={principleControls}
+                onTrace={setTraced}
+                actions={(proposal) => <ProposalActions project={project} proposal={proposal} />}
+              />
+            ) : (
+              <PrincipleList
+                project={project}
+                filter={filterFor(principleShelf)}
+                controls={principleControls}
+                onTrace={setTraced}
+                openId={traced?.id ?? null}
+                actions={(principle) => (
+                  <PrincipleActions project={project} principle={principle} />
+                )}
+              />
+            )}
+          </PartsCard>
+        )}
       </Stack>
       <ProvenanceDrawer
         project={project}
@@ -385,7 +417,9 @@ function ProjectKnowledge({
  */
 export function KnowledgeView() {
   const { project } = useSelectedProject();
-  const { principle, scope } = useSearch({ from: '/knowledge' });
+  const { principle, scope, tab, interview } = useSearch({ from: '/knowledge' });
+  if (project && interview !== undefined)
+    return <InterviewPage key={interview} project={project} id={interview} />;
   return (
     <Container size={ContentWidth.Page} w="100%">
       <Stack>
@@ -397,6 +431,7 @@ export function KnowledgeView() {
             key={project.id}
             project={project}
             linkedPrinciple={principle ?? null}
+            onInterviews={tab === INTERVIEWS_TAB}
           />
         ) : (
           <KnowledgeHeader />

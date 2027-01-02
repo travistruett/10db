@@ -38,6 +38,7 @@ export {
   scriptedStopAnswer,
   scriptedShapeBehaviour,
 } from './fake-plan-script';
+export { scriptedInterviewAnswer } from './fake-interview-script';
 export { fakeFigmaFetch } from './fake-figma-fetch';
 export { recordingUrlOpener } from './recording-url-opener';
 export { codexFeaturesDto, createCodexFeaturesReader } from './codex-features';
