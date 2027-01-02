@@ -90,6 +90,7 @@ const ID_SCHEMAS = {
   ResearchTopic: idSchema(['rtp'], 'ResearchTopicId'),
   QaChecklistItem: idSchema(['qci'], 'QaChecklistItemId'),
   FrictionEntry: idSchema(['frc'], 'FrictionEntryId'),
+  Interview: idSchema(['itv'], 'InterviewId'),
 } as const;
 
 export type IdKind = keyof typeof ID_SCHEMAS;
@@ -256,6 +257,8 @@ export const QaChecklistItemId = ID_SCHEMAS.QaChecklistItem;
 export type QaChecklistItemId = IdOf<'QaChecklistItem'>;
 export const FrictionEntryId = ID_SCHEMAS.FrictionEntry;
 export type FrictionEntryId = IdOf<'FrictionEntry'>;
+export const InterviewId = ID_SCHEMAS.Interview;
+export type InterviewId = IdOf<'Interview'>;
 /** A task's thread message is a conversation item. @alias */
 export const TaskMessageId = ConversationItemId;
 export type TaskMessageId = ConversationItemId;

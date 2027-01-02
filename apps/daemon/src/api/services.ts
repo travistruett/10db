@@ -380,6 +380,7 @@ import type {
   PassOpenInEditorRequest,
   PassTurnFileDiffDto,
 } from '@10db/contracts';
+import type { InterviewServices } from '../interviews';
 
 /**
  * Who made a start, when it was not the builder: the team module's `RunOrigin`, spelled out because
@@ -524,7 +525,7 @@ export interface BuilderMessage {
 }
 
 /** What the HTTP layer needs from the daemon. Implemented in the daemon module. */
-export interface ApiServices extends PlanRecordServices {
+export interface ApiServices extends PlanRecordServices, InterviewServices {
   /** The judge's status, the account it runs on, and its call log. */
   judgeStatus(): Promise<JudgeStatusDto>;
   patchJudge(patch: JudgeConfigPatch): Promise<JudgeStatusDto>;

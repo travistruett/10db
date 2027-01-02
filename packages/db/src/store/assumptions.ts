@@ -13,7 +13,7 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, gte, inArray, isNotNull, isNull, notExists } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, notExists } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -137,6 +137,22 @@ export function settleAssumption(
     .get();
   changed(ctx, row);
   return dtoOf(row);
+}
+
+/** A project's latest questions from its agents, newest first, however each ended. */
+export function latestAssumptions(
+  db: DbReader,
+  projectId: ProjectId,
+  limit: number,
+): AssumptionDto[] {
+  return db
+    .select()
+    .from(schema.assumptions)
+    .where(eq(schema.assumptions.projectId, projectId))
+    .orderBy(desc(schema.assumptions.id))
+    .limit(limit)
+    .all()
+    .map(dtoOf);
 }
 
 /**

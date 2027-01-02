@@ -90,6 +90,7 @@ export * from './gate-check';
 export * from './gate-verdicts';
 export * from './landing-record';
 export * from './github';
+export * from './interviews';
 export * from './judge';
 export * from './judge-replay';
 export * from './pictures-need';

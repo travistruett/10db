@@ -398,6 +398,7 @@ import type { StakeholderApiServices } from './stakeholder-services';
 import type { KnowledgeApiServices } from './knowledge-services';
 import type { ServiceConnector } from './connect-service';
 import type { PrecedentService } from '../inbox';
+import type { InterviewServices } from '../interviews';
 import type { TrustServices } from './trust-services';
 import type { ProjectTrustServices } from './project-trust-services';
 import { createPlaybookServices } from './playbook-services';
@@ -589,6 +590,7 @@ export function createServices(deps: {
   /** Importing a planning effort into a Plan. */
   readonly planRecord: PlanRecordServices;
   readonly knowledge: KnowledgeApiServices;
+  readonly interviews: InterviewServices;
   readonly tidyDictation: DictationTidy;
   readonly thread: TaskThread;
   /** A task's attached files: kept by their hash and checked for secrets. */
@@ -1934,6 +1936,7 @@ export function createServices(deps: {
     ...deps.chat,
     ...deps.planRecord,
     ...deps.knowledge,
+    ...deps.interviews,
     tidyDictation: deps.tidyDictation,
     ...deps.thread,
     ...deps.attachments,

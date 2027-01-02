@@ -268,6 +268,10 @@ import {
   StartResearchRunBody,
   RunRenameBody,
   PassOpenInEditorRequest,
+  InterviewCreate,
+  InterviewId,
+  InterviewReply,
+  InterviewSave,
 } from '@10db/contracts';
 import {
   accountPatchYours,
@@ -1267,6 +1271,49 @@ export function createApp(deps: ApiDeps) {
         c.json(
           deps.services.tagRecords(ProjectId.parse(c.req.param('projectId')), c.req.valid('json')),
         ),
+    )
+    .get('/projects/:projectId/interviews', (c) =>
+      c.json(deps.services.listInterviews(ProjectId.parse(c.req.param('projectId')))),
+    )
+    .post('/projects/:projectId/interviews/find', (c) =>
+      c.json(deps.services.findInterviews(ProjectId.parse(c.req.param('projectId'))), 202),
+    )
+    .post(
+      '/projects/:projectId/interviews',
+      validator('json', (value): InterviewCreate => InterviewCreate.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.createInterview(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
+          201,
+        ),
+    )
+    .post('/interviews/:id/start', (c) =>
+      c.json(deps.services.startInterview(InterviewId.parse(c.req.param('id'))), 202),
+    )
+    .post(
+      '/interviews/:id/answer',
+      validator('json', (value): InterviewReply => InterviewReply.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.answerInterview(InterviewId.parse(c.req.param('id')), c.req.valid('json')),
+        ),
+    )
+    .post('/interviews/:id/finish', (c) =>
+      c.json(deps.services.finishInterview(InterviewId.parse(c.req.param('id'))), 202),
+    )
+    .post(
+      '/interviews/:id/save',
+      validator('json', (value): InterviewSave => InterviewSave.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.saveInterview(InterviewId.parse(c.req.param('id')), c.req.valid('json')),
+        ),
+    )
+    .post('/interviews/:id/dismiss', (c) =>
+      c.json(deps.services.dismissInterview(InterviewId.parse(c.req.param('id')))),
     )
     .post(
       '/projects/:projectId/decisions',

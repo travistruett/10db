@@ -252,6 +252,11 @@ import type {
   FrictionEntryId,
   FrictionKind,
   FrictionVerdict,
+  InterviewDraft,
+  InterviewEvidence,
+  InterviewId,
+  InterviewQuestion,
+  InterviewState,
 } from '@10db/contracts';
 import { ConversationItemKind, EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -3631,6 +3636,35 @@ export const frictionEntries = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('friction_entries_fingerprint_idx').on(t.projectId, t.fingerprint)],
+);
+
+/**
+ * A Knowledge interview: its subject, what it was made from, and its questions with their answers, so that one left
+ * half done is there after a restart. What it saves are ordinary principles and decisions.
+ */
+export const interviews = sqliteTable(
+  'interviews',
+  {
+    id: text('id').$type<InterviewId>().primaryKey(),
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    state: text('state').$type<InterviewState>().notNull(),
+    title: text('title').notNull(),
+    reason: text('reason').notNull(),
+    parts: text('parts', { mode: 'json' }).$type<string[]>().notNull(),
+    basis: text('basis', { mode: 'json' }).$type<InterviewEvidence[]>().notNull(),
+    /** Null until it is started and its questions are written. */
+    questions: text('questions', { mode: 'json' }).$type<InterviewQuestion[]>(),
+    /** What the answers would become, for the builder to check; null while any answer may still change. */
+    drafts: text('drafts', { mode: 'json' }).$type<InterviewDraft[]>(),
+    /** How many records it saved. */
+    saved: integer('saved').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('interviews_project_idx').on(t.projectId, t.state)],
 );
 
 /**
