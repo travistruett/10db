@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>10db: the control plane for modern product engineering</title>
+    <title>10db: the control plane for AI coding agents</title>
     <meta
       name="description"
-      content="10db runs your coding agents with the right process, saved decisions, and evals. When the work needs your judgment, you step in to make the calls, steer the code, and finish the product."
+      content="10db is a free, open source Mac app that runs AI coding agents on your own repositories, with Claude, ChatGPT, OpenRouter or an API key. It plans, builds, reviews and tests each task, and brings you only the decisions that need you."
     />
     <link rel="canonical" href="https://10db.app/" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -32,6 +32,41 @@
       href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
     />
     <link rel="stylesheet" href="/site.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "10db",
+            "url": "https://10db.app/"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "10db",
+            "url": "https://10db.app/",
+            "description": "10db is a free, open source Mac app that runs AI coding agents on your own repositories, with Claude, ChatGPT, OpenRouter or an API key. It plans, builds, reviews and tests each task, and brings you only the decisions that need you.",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "macOS 15 or later, Apple silicon",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "downloadUrl": "https://10db.app/download",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "image": "https://10db.app/og.png",
+            "sameAs": ["https://github.com/travistruett/10db"],
+            "author": {
+              "@type": "Person",
+              "name": "Travis Truett",
+              "url": "https://travistruett.com",
+              "sameAs": ["https://github.com/travistruett"]
+            }
+          }
+        ]
+      }
+    </script>
     <script>
       document.documentElement.className = 'js';
     </script>
@@ -2056,7 +2091,8 @@
               >
             </div>
             <p class="fine">
-              Free, for Apple silicon Macs on macOS 15 or later. Runs on the plans you already use.
+              Free, for Apple silicon Macs on macOS 15+. Runs on Claude, ChatGPT, OpenRouter or an
+              API key.
             </p>
           </div>
 
@@ -2944,8 +2980,8 @@
             >
           </div>
           <p class="fine">
-            Needs macOS 15 or later on Apple silicon, and a Claude plan, a ChatGPT plan or an API
-            key. Read
+            Needs macOS 15 or later on Apple silicon, and a Claude plan, a ChatGPT plan, OpenRouter
+            or an API key. Read
             <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
               >our security model</a
             >.
