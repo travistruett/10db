@@ -1064,12 +1064,12 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
    * for a moment, and its verdict would stay until the builder pressed Recheck Page. False once it has had them
    * all. Any other check of the pass takes its place.
    */
-  function bookRecheck(passId: PassId, had: number): boolean {
+  function bookRecheck(passId: PassId, had: number, verdict: AppVerdict): boolean {
     const after = CHECK_AGAIN_AFTER_MS[had];
     if (after === undefined || closing) return false;
     const own = new AbortController();
     const timer = deps.clock.setTimeout(() => {
-      recheck(passId, own, had + 1).catch((error: unknown) => {
+      recheck(passId, own, had + 1, verdict).catch((error: unknown) => {
         log.warn({ passId, err: error }, 'a pass page could not be checked again');
       });
     }, after);
@@ -1084,12 +1084,22 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     return true;
   }
 
-  async function recheck(passId: PassId, own: AbortController, had: number): Promise<void> {
+  async function recheck(
+    passId: PassId,
+    own: AbortController,
+    had: number,
+    verdict: AppVerdict,
+  ): Promise<void> {
     await deps.hold?.untilClear(own.signal);
     if (own.signal.aborted) return;
     rechecks.delete(passId);
-    // An app that went down since is checked once it is up again.
-    if (entries.get(passId)?.healthy !== true) return;
+    const { state, copy } = getPass(db, passId);
+    if (state !== PassState.Open || copy.state !== PassCopyState.Ready) return;
+    // An app that went down since is checked once it is up again: its verdict stops promising this check.
+    if (entries.get(passId)?.healthy !== true) {
+      if (copy.verdict?.at === verdict.at) writeVerdict(passId, verdict);
+      return;
+    }
     const { until, release } = register(passId, new AbortController().signal);
     try {
       await check(passId, until, had);
@@ -1281,10 +1291,13 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       // A sign-in that failed is not checked again: each failure counts towards its repair.
       const again =
         (verdict.failed === VerifyStep.PageFailed || verdict.failed === VerifyStep.Picture) &&
-        bookRecheck(passId, had);
+        bookRecheck(passId, had, verdict);
       const said =
         again && verdict.problem !== null
-          ? { ...verdict, problem: `${verdict.problem}. Checking again shortly.` }
+          ? {
+              ...verdict,
+              problem: `${verdict.problem.replace(/\.$/, '')}. Checking again shortly.`,
+            }
           : verdict;
       writeVerdict(passId, said);
       return said;
