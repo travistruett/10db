@@ -7,6 +7,7 @@ import {
   CommandRunPlace,
   copySignInCommand,
   copyStartCommand,
+  folderCommand,
   type ProjectCommandsDto,
   type ProjectDto,
   type ProjectId,
@@ -104,8 +105,8 @@ const laterOf = (a: CommandRunDto | null, b: CommandRunDto | null): CommandRunDt
 
 /**
  * Each intent's last run of the command as it is saved now, or as a copy runs it (a copy profile builds its
- * own); null when that command has not run. The setup's proof of the project's 10db.json counts as a run of the
- * commands it names.
+ * own); null when that command has not run. A run in the folder says nothing of a command only a copy can run.
+ * The setup's proof of the project's 10db.json counts as a run of the commands it names.
  */
 export function lastCommandRuns(
   db: TendbDatabase,
@@ -129,7 +130,9 @@ export function lastCommandRuns(
       !stored.success ||
       !commands.some(
         (command) =>
-          command !== null && stored.data.commandHash === hashOf(intent, command, project.appUrl),
+          command !== null &&
+          stored.data.commandHash === hashOf(intent, command, project.appUrl) &&
+          (stored.data.where === CommandRunPlace.Copy || folderCommand(command) !== null),
       )
     )
       return null;

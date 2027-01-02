@@ -1866,6 +1866,27 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /**
+   * `appUp` before a dev login. A start command only a copy can run brings nothing up in the folder, and a login
+   * run there while the app is down fails for that alone: the app not answering is the answer.
+   */
+  async function appForSignIn(
+    projectId: ProjectId,
+    signal: AbortSignal,
+    site?: PictureSite,
+  ): ReturnType<typeof appUp> {
+    const up = await appUp(projectId, signal, site);
+    if (!up.up || (site !== undefined && site.copy !== null)) return up;
+    const { appUrl, appStartCommand } = getProject(db, projectId);
+    if (appUrl === null || appStartCommand === null || folderCommand(appStartCommand) !== null)
+      return up;
+    if ((await deps.appAnswers?.(appUrl)) ?? true) return up;
+    return {
+      up: false,
+      why: 'nothing answers at its address, and its start command runs only in a copy',
+    };
+  }
+
+  /**
    * Runs the dev login once, the app brought up first, and, unless it is a command not saved yet
    * (`record` false), records it as the project's last sign-in; null when it was stopped or the app
    * did not start. The shared app's logins (no copy site) run one at a time per project, so a capture,
@@ -1921,7 +1942,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       appUrl: project.appUrl,
       devLoginCommand: project.devLoginCommand,
     });
-    const up = await appUp(project.id, signal, site);
+    const up = await appForSignIn(project.id, signal, site);
     if (stopped()) return null;
     if (!up.up) {
       const problem = `The app did not start: ${up.why}`;
