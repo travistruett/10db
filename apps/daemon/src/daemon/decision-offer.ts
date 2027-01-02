@@ -35,16 +35,18 @@ export function defaultDecisionModel(
   return tierModel(db, account, ModelTier.Efficient);
 }
 
-/** The decisions that are a stronger second read of an earlier one. */
+/** The decisions a stronger model reads: a second read of an earlier one, and the one that gives the builder's own answer. */
 type SecondOpinionDecision =
   | typeof JudgeDecision.CrossesLimitSecond
   | typeof JudgeDecision.AcceptanceSecond
-  | typeof JudgeDecision.CriteriaKind;
+  | typeof JudgeDecision.CriteriaKind
+  | typeof JudgeDecision.ToldAnswer;
 
 const SECOND_OPINIONS: readonly SecondOpinionDecision[] = [
   JudgeDecision.CrossesLimitSecond,
   JudgeDecision.AcceptanceSecond,
   JudgeDecision.CriteriaKind,
+  JudgeDecision.ToldAnswer,
 ];
 
 function isSecondOpinion(decision: string): decision is SecondOpinionDecision {

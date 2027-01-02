@@ -96,7 +96,7 @@ export function buildContextPack(
           answer: answered.answer.choice,
           note: answered.answer.note ?? null,
           answeredBy: agentAnswererOf(answered.answer) ?? answerer(db, answered.answer.answeredBy),
-          via: answered.answer.via ?? 'inbox',
+          via: answered.answer.via === 'slack' ? 'slack' : 'inbox',
           words: answered.answer.words ?? null,
           conversation: answered.answer.conversation ?? [],
         }

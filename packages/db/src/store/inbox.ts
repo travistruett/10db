@@ -698,7 +698,7 @@ export function answeredCardsForTask(db: DbReader, taskId: TaskId): AnsweredCard
                 row.answer.answeredBy === undefined
                   ? null
                   : (findPersonByHandle(db, row.answer.answeredBy)?.name ?? row.answer.answeredBy),
-              via: row.answer.via ?? 'inbox',
+              via: row.answer.via === 'slack' ? 'slack' : 'inbox',
               given: givenBy(row.answer),
             },
           ]

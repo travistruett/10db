@@ -23,6 +23,9 @@ export const SELECTED_CARD_ATTRIBUTE = 'data-inbox-selected';
 /** Marks a region that handles its own keys, such as a scrolling diff; the Inbox keys skip it. */
 export const KEYS_IGNORE_ATTRIBUTE = 'data-inbox-keys-ignore';
 
+/** Marks a card whose chat asks to give it an answer: its own answers are out of view, so no key gives one. */
+export const ANSWERING_ATTRIBUTE = 'data-inbox-answering';
+
 /** Marks the panel's list of rows, which the keys move between. */
 export const LIST_ATTRIBUTE = 'data-inbox-list';
 
@@ -65,6 +68,10 @@ export function useInboxKeys(keys: InboxKeys): void {
       event.preventDefault();
       act();
     };
+  const answers = (act: () => void) =>
+    scoped(() => {
+      if (document.querySelector(`[${ANSWERING_ATTRIBUTE}]`) === null) act();
+    });
   const move = (delta: 1 | -1) =>
     scoped(() => {
       if (keys.count > 0) keys.onMove(delta);
@@ -84,14 +91,14 @@ export function useInboxKeys(keys: InboxKeys): void {
     ['shift+?', scoped(keys.onHelp), { preventDefault: false }],
     ...DIGITS.map((digit, index): HotkeyItem => [
       digit,
-      scoped(() => {
+      answers(() => {
         if (index < keys.optionCount) keys.onChoose(index);
       }),
       { preventDefault: false },
     ]),
     [
       'n',
-      scoped(() => {
+      answers(() => {
         if (keys.count > 0) keys.onNote();
       }),
       { preventDefault: false },
@@ -105,14 +112,14 @@ export function useInboxKeys(keys: InboxKeys): void {
     ],
     [
       'e',
-      scoped(() => {
+      answers(() => {
         if (keys.count > 0) keys.onDismiss();
       }),
       { preventDefault: false },
     ],
     [
       'Enter',
-      scoped(() => {
+      answers(() => {
         if (keys.count > 0) keys.onSubmit();
       }),
       { preventDefault: false },

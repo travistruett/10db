@@ -1,13 +1,15 @@
 import {
+  askedAnswerOf,
   commandParagraph,
   PermissionChoice,
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
 import { Button, Divider, Group, Kbd, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
-import { useAnswerInbox } from '../daemon/queries';
+import { useAnswerInbox, useInbox } from '../daemon/queries';
 import { CardCall } from '../views/inbox/card-call';
 import { cardCallOf, CardReasonRows, detailLine, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
@@ -40,6 +42,20 @@ function bodyWithoutCall(body: string, call: string | null): string {
   return after.endsWith(labelled) ? after.slice(0, -labelled.length) : after;
 }
 
+/**
+ * The ask's title; an ask to answer an Inbox card names the answer as that card's own button does, which the daemon's
+ * title can't.
+ */
+function useAskTitle(item: InboxItemDto): string {
+  const inbox = useInbox();
+  const asked = askedAnswerOf(item);
+  const card = asked === null ? undefined : inbox.data?.find(({ id }) => id === asked.cardId);
+  const option = card?.options.find(({ label }) => label === asked?.choice);
+  return card === undefined || option === undefined
+    ? item.title
+    : `Answer “${optionLabel(card, option)}”?`;
+}
+
 export function AskCard({
   item,
   queued,
@@ -51,6 +67,9 @@ export function AskCard({
   /** Other cards waiting behind this one. */
   readonly queued: number;
 }) {
+  const title = useAskTitle(item);
+  // A phone has no Esc key, and the hint would cut the line beside it short.
+  const keyHint = !useMediaQuery('(pointer: coarse), (max-width: 600px)', false);
   const answer = useAnswerInbox();
   const field = useRef<HTMLInputElement>(null);
   // The card swaps in for the composer, so a key typed as it does lands here and not on a button.
@@ -103,7 +122,7 @@ export function AskCard({
     <Paper
       {...{ [WAITING_CARD_ATTRIBUTE]: true }}
       role="group"
-      aria-label={item.title}
+      aria-label={title}
       radius="md"
       p="md"
       onKeyDown={onKeyDown}
@@ -116,7 +135,7 @@ export function AskCard({
         <Group gap="xs" wrap="nowrap" align="flex-start">
           <Text fw={700} size="sm" style={{ flex: 1, overflowWrap: 'anywhere' }}>
             <WaitingDot />
-            {item.title}
+            {title}
           </Text>
           {queued > 0 ? (
             <Text size="xs" c="dimmed">
@@ -182,12 +201,16 @@ export function AskCard({
               deny(note);
             }
           }}
-          rightSectionWidth={90}
-          rightSection={
-            <Text size="xs" c="dimmed" component="span">
-              esc to say no
-            </Text>
-          }
+          {...(keyHint
+            ? {
+                rightSectionWidth: 90,
+                rightSection: (
+                  <Text size="xs" c="dimmed" component="span">
+                    esc to say no
+                  </Text>
+                ),
+              }
+            : {})}
         />
         {error === null ? null : (
           <Text size="xs" c="red" role="alert">

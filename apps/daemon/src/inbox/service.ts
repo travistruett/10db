@@ -32,6 +32,7 @@ import {
   CheckChoice,
   PlanChoice,
   ConflictError,
+  ForbiddenError,
   DomainError,
   FeedbackChoice,
   InboxAnswer,
@@ -302,6 +303,11 @@ export interface SlackAnswerInput {
 const NOTE_LIMIT = 4000;
 const WORDS_LIMIT = 20_000;
 
+/** The builder's answer, given by a chat's agent: whose words its note is. An agent's keep their mark. */
+export interface GivenInChat {
+  readonly noteBy: typeof Answerer.Builder | typeof Answerer.Agent;
+}
+
 export interface InboxService {
   /** Folds into an open identical card; the returned promise never causes an unhandled rejection. */
   ask(input: AskInput): { item: InboxItemDto; answer: Promise<RecordedAnswer> };
@@ -317,9 +323,17 @@ export interface InboxService {
   /**
    * Answers an open card and stores who gave the answer. The in-process callers act for the builder
    * (their own Settings pages), so that is the default; the API names the caller's, and 10db's own rules
-   * name `rule`.
+   * name `rule`. `chat` is the builder's answer given by a chat's agent they told to, and says whose words its
+   * note is.
    */
-  answer(id: InboxItemId, answer: InboxAnswer, answerer?: Answerer): InboxItemDto;
+  answer(
+    id: InboxItemId,
+    answer: InboxAnswer,
+    answerer?: Answerer,
+    chat?: GivenInChat,
+  ): InboxItemDto;
+  /** Whether an open card takes this answer from the builder alone: no agent may give it, by the table or for them. */
+  isBuildersToGive(id: InboxItemId, choice: string): boolean;
   /**
    * Answers a question as a stakeholder who replied in Slack (spec §8.3). It refuses a park choice and a
    * person who is not a recipient of the card's send, accepts words that match no option, and stores who
@@ -1337,10 +1351,10 @@ export function createInboxService(deps: {
       return { item, answer };
     },
 
-    answer(id, raw, answerer = Answerer.Builder) {
+    answer(id, raw, answerer = Answerer.Builder, chat) {
       const sent = InboxAnswer.parse(raw);
       const current = getInboxItem(deps.state.db, id);
-      const { answer, context } = ownWords(current, sent, answerer);
+      const { answer, context } = ownWords(current, sent, chat?.noteBy ?? answerer);
       const flagActed = current.kind === InboxKind.Flag && current.state === InboxState.Open;
       if (
         flagActed &&
@@ -1432,7 +1446,12 @@ export function createInboxService(deps: {
           parks || (item.kind !== InboxKind.Question && item.kind !== InboxKind.Permission);
         let updated = updateInboxItem(ctx, id, {
           state: closesDirectly ? InboxState.Resolved : InboxState.Answered,
-          answer: { ...answer, answerer, ...(onBehalf ? { onBehalfOf: Answerer.Builder } : {}) },
+          answer: {
+            ...answer,
+            answerer,
+            ...(onBehalf ? { onBehalfOf: Answerer.Builder } : {}),
+            ...(chat === undefined ? {} : { via: 'chat' as const }),
+          },
         });
         if (item.kind === InboxKind.Question) {
           // The stored answer carries who gave it, so the settling quotes anyone's words but the builder's.
@@ -1503,6 +1522,27 @@ export function createInboxService(deps: {
         closeCoveredReadCards(answered, answer.choice);
       }
       return delivered;
+    },
+
+    isBuildersToGive(id, choice) {
+      const { db } = deps.state;
+      const item = getInboxItem(db, id);
+      const offered = item.options.length === 0 || item.options.some((o) => o.label === choice);
+      if (item.state !== InboxState.Open || !offered) return false;
+      if (
+        !agentAnswerOf(item, choice).may &&
+        !delegationCovers(readDelegation(db, deps.state.now()), item, choice)
+      )
+        return true;
+      const asker = ConversationId.safeParse(item.detail?.[CONVERSATION_CARD_KEY]);
+      if (!asker.success) return false;
+      try {
+        deps.refuseAgentTurn?.(asker.data);
+        return false;
+      } catch (error) {
+        if (error instanceof ForbiddenError) return true;
+        throw error;
+      }
     },
 
     answerAs(id, input, by, inTx) {

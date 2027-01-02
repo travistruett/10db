@@ -18,6 +18,7 @@ import { ManualClock } from '../src/clock';
 import {
   chatHooks,
   createChatLiveSessions,
+  isBuildersAnswer,
   createChatService,
   applyChatWorkAnswer,
   createChatWorkService,
@@ -76,8 +77,10 @@ export interface ChatWorld {
   readonly folderHold: FolderHold;
   readonly inbox: InboxService;
   readonly bus: EventBus;
-  /** The chats' open sessions, which a tool's card needs. */
+  /** The sessions open now, as the chat's tools find them. */
   readonly live: ChatLiveSessions;
+  /** What `opts.judge` made. */
+  readonly judge: Judge | undefined;
   readonly project: ProjectDto;
   readonly dataDir: string;
   readonly events: DaemonEvent[];
@@ -138,6 +141,8 @@ export function chatWorld(
     opts.over === undefined
       ? tempDir('chat')
       : { path: opts.over.dataDir, cleanup: () => undefined };
+  const live = createChatLiveSessions();
+  const judge = opts.judge?.({ state, clock });
   let workRef: ChatWorkService | null = null;
   const inbox = createInboxService({
     state,
@@ -222,7 +227,6 @@ export function chatWorld(
     now: () => clock.now(),
   });
   workRef = work;
-  const live = createChatLiveSessions();
   engine.register(
     'chat',
     chatHooks({
@@ -244,7 +248,8 @@ export function chatWorld(
       limitsFor: pictureLimitsFor,
       judgeOf: () =>
         opts.judgeKind ?? (opts.judge === undefined ? JudgeKind.Native : JudgeKind.Tendb),
-      ...(opts.judge === undefined ? {} : { judge: opts.judge({ state, clock }) }),
+      ...(judge === undefined ? {} : { judge }),
+      buildersAnswer: (input) => isBuildersAnswer(inbox, input),
       webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
@@ -286,6 +291,7 @@ export function chatWorld(
     inbox,
     bus,
     live,
+    judge,
     project,
     dataDir: dir.path,
     events,

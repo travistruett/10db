@@ -64,6 +64,10 @@
   lets a push or a pull request go on with no card when the builder asked for it: a question (`asked_push`) that shows the judge what the builder wrote and answered,
   since the session's own judge never sees that. It is asked only for the branch the session's move made, while the worktree is on it, and never for a subagent's call; a merge
   is always a card (`decisions/2026-12-28-a-push-the-builder-asked-for-does-not-ask-again.md`).
+- `answer_card` gives an answer no agent may give when the builder told the card's chat to, or taps Yes on the chat's own
+  ask (`told-answer.ts`; `decisions/2027-01-02-a-cards-chat-gives-the-answer-the-builder-says.md`). The hook asks for such a call and
+  `canUseTool` lets it on, so no judge of the session's reads it first: the tool checks it. `builder-said.ts` is what the
+  builder said, for this and for a push: never add to it anything an agent or 10db wrote.
 - The folder routes (sessions spec §7.3): `GET /projects/:projectId/folder` (`FolderDto`, built by `folderView` in
   `folder-hold/view.ts` with each holder's words and whether it keeps a chat out; the branch is `symbolic-ref`, null
   when detached or unreadable), `folder` (`wait`) in the message and redo bodies (JSON and multipart),

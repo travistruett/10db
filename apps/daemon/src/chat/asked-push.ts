@@ -1,28 +1,10 @@
-import {
-  Answerer,
-  ConversationItemAuthor,
-  ConversationItemKind,
-  InboxKind,
-  JudgeDecision,
-  PermissionChoice,
-  WorkPlace,
-  cutWhole,
-  isFromAgent,
-  parseItemBody,
-  type ChatId,
-} from '@10db/contracts';
-import {
-  getChat,
-  getInboxItem,
-  getJudgeConfig,
-  listItemsOfKind,
-  type ChatRow,
-  type DbReader,
-} from '@10db/db';
+import { JudgeDecision, WorkPlace, type ChatId, type InboxItemDto } from '@10db/contracts';
+import { getChat, getJudgeConfig } from '@10db/db';
 import type { StateStore } from '../events';
 import { fenced, type Judge } from '../judge';
 import type { Logger } from '../log';
 import type { ToolRequest } from '../sessions';
+import { builderSaid, type Said } from './builder-said';
 
 /**
  * Whether the builder asked for the push or the pull request a session is about to make. The session's own judge is
@@ -31,13 +13,6 @@ import type { ToolRequest } from '../sessions';
  * the branch the session's move made while its worktree is on it: no answer, an unsure one, a merge and a
  * subagent's call are the builder's to allow on a card.
  */
-
-/** The builder's messages the judge is shown: the first, which says what the session is for, and the newest. */
-const NEWEST = 15;
-/** How much of each it is shown, both ends kept: a request is as often at the end as at the start. */
-const SAID = 1200;
-/** How much of what the agent asked in the reply before it, which a bare "yes" answers. */
-const REPLY = 600;
 
 /** What the builder asked for the work, as the judge sorts it. */
 const Asked = { PullRequest: 'pull_request', Push: 'push', Neither: 'neither' } as const;
@@ -72,76 +47,10 @@ const CRITERIA: Readonly<Record<Asked, string>> = {
     'Only the work itself or a commit, a question about how something works, doing it some other time, or other work; or, whatever they asked before, they have since said to wait or not to',
 };
 
-/** The last `max` UTF-16 code units of `text`, never starting in the second half of a surrogate pair. */
-const endOf = (text: string, max: number): string =>
-  text.length <= max ? text : `…${text.slice(-max).replace(/^[\uDC00-\uDFFF]/, '')}`;
-
-/** The questions in the end of a reply: what a short answer answers. What the agent claims is never shown. */
-const askedIn = (reply: string): string =>
-  endOf(reply, REPLY)
-    .split(/\n+|(?<=[.!?])\s+(?=\p{Lu})/u)
-    .filter((sentence) => sentence.trimEnd().endsWith('?'))
-    .join(' ');
-
-const bothEnds = (text: string): string =>
-  text.length <= SAID ? text : `${cutWhole(text, SAID / 2)}\n${endOf(text, SAID / 2)}`;
-
-/** What the builder wrote or answered, and what the agent had asked before it. */
-interface Said {
-  readonly agent_asked?: string;
-  readonly person_said: string;
-}
-
-/** What the builder wrote and answered in the conversation, oldest first. */
-function builderSaid(db: DbReader, conversationId: ChatRow['conversationId']): Said[] {
-  const of = (kind: ConversationItemKind) => listItemsOfKind(db, conversationId, kind);
-  const said = [
-    ...of(ConversationItemKind.Message).flatMap((item) => {
-      const body = parseItemBody(ConversationItemKind.Message, item.body);
-      // 10db's own lines and another agent's are stored as messages too; neither is the builder's word.
-      const builders =
-        item.author === ConversationItemAuthor.Builder &&
-        body.purpose === undefined &&
-        body.ours === undefined &&
-        body.askedBy === undefined &&
-        !isFromAgent(body.text) &&
-        body.text.trim() !== '';
-      return builders ? [{ seq: item.seq, asked: null, text: body.text }] : [];
-    }),
-    ...of(ConversationItemKind.Card).flatMap((item) => {
-      const card = getInboxItem(
-        db,
-        parseItemBody(ConversationItemKind.Card, item.body).inboxItemId,
-      );
-      if (card.answer?.answerer !== Answerer.Builder) return [];
-      const { choice, note } = card.answer;
-      const words = (said: string): string => [said, note ?? ''].join('\n').trim();
-      if (card.kind === InboxKind.Question)
-        return [{ seq: item.seq, asked: askedIn(card.body) || card.body, text: words(choice) }];
-      // A no on the card of a push or a pull request takes the ask back; a yes there is about that one call.
-      const tool = card.detail?.['toolName'];
-      const denied =
-        card.kind === InboxKind.Permission &&
-        choice === PermissionChoice.Deny &&
-        typeof tool === 'string' &&
-        isAskedTool(tool);
-      return denied ? [{ seq: item.seq, asked: MAY_I[tool] ?? tool, text: words('No.') }] : [];
-    }),
-  ].sort((a, b) => a.seq - b.seq);
-  const replies = of(ConversationItemKind.AgentMessage);
-  const shown = said.length <= NEWEST + 1 ? said : [...said.slice(0, 1), ...said.slice(-NEWEST)];
-  return shown.map(({ seq, asked, text }) => {
-    const reply = replies.findLast((item) => item.seq < seq);
-    const before =
-      asked ??
-      (reply === undefined
-        ? ''
-        : askedIn(parseItemBody(ConversationItemKind.AgentMessage, reply.body).text));
-    return {
-      ...(before === '' ? {} : { agent_asked: endOf(before, REPLY) }),
-      person_said: bothEnds(text),
-    };
-  });
+/** What a Deny on the card of a push or a pull request was a no to: it takes the ask back. A yes there is about that one call. */
+function pushOf(card: InboxItemDto): string | null {
+  const tool = card.detail?.['toolName'];
+  return typeof tool === 'string' && isAskedTool(tool) ? (MAY_I[tool] ?? tool) : null;
 }
 
 export interface AskedPush {
@@ -210,7 +119,8 @@ export function createAskedPush(
       const { conversationId } = getChat(state.db, chatId);
       try {
         if (!(await onOwnBranch())) return false;
-        const said = builderSaid(state.db, conversationId);
+        const words = () => builderSaid(state.db, conversationId, pushOf).map(({ shown }) => shown);
+        const said = words();
         if (said.length === 0) return false;
         const asked = await sureOf(said, signal);
         // The answer takes a while: the worktree may have changed branch meanwhile, or the builder said more.
@@ -218,7 +128,7 @@ export function createAskedPush(
           asked !== null &&
           allowedBy.includes(asked) &&
           (await onOwnBranch()) &&
-          JSON.stringify(builderSaid(state.db, conversationId)) === JSON.stringify(said) &&
+          JSON.stringify(words()) === JSON.stringify(said) &&
           !signal.aborted
         );
       } catch (error) {

@@ -323,6 +323,10 @@ interface SessionJobs {
   readonly commandsHold: boolean;
 }
 
+const ANSWER_CARD = `mcp__10db__${ChatToolName.AnswerCard}`;
+/** Why the hook stops a call that gives the builder's own answer: what follows lets it on to the tool. */
+const BUILDERS_ANSWER_ASK = 'This answer is the builder’s, so 10db checks it with them.';
+
 export interface ChatHooksDeps {
   readonly state: StateStore;
   /** Who holds Your folder: a chat's turn takes it, and writes only while it holds it. */
@@ -384,6 +388,11 @@ export interface ChatHooksDeps {
   readonly fetchOnlyOf?: (account: AccountAgent, model: string) => boolean;
   /** 10db's judge, asked whether it is ready as each session starts; absent, a `tendb` chat is on the rules. */
   readonly judge?: Judge;
+  /**
+   * Whether a call to `answer_card` gives an answer that is the builder's alone. Its tool checks that with them, so no
+   * judge of the session's reads it too; absent, one reads every answer.
+   */
+  readonly buildersAnswer?: (input: unknown) => boolean;
   /** Where a chat's judge reports a standing approval it paused or found changed; absent, none is raised. */
   readonly precedents?: Pick<PrecedentEvents, 'paused' | 'changed'>;
   readonly clock: Clock;
@@ -1376,14 +1385,21 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       };
       // What the chat's rules say of one call, by its own judge: a native session's call outside auto mode
       // has no classifier behind it.
-      const confine = (req: ShapeToolRequest): ShapeVerdict =>
-        full !== null || fullOwn
-          ? judgeFullAccessCall(chatCallOf(req), root, folder)
-          : judgeChatCall(
-              chatCallOf(req),
-              { ...access, judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady) },
-              folder,
-            );
+      const buildersAnswer = (req: { readonly toolName: string; readonly input: unknown }) =>
+        req.toolName === ANSWER_CARD && deps.buildersAnswer?.(req.input) === true;
+      const confine = (req: ShapeToolRequest): ShapeVerdict => {
+        const verdict =
+          full !== null || fullOwn
+            ? judgeFullAccessCall(chatCallOf(req), root, folder)
+            : judgeChatCall(
+                chatCallOf(req),
+                { ...access, judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady) },
+                folder,
+              );
+        return verdict.decision === 'allow' && buildersAnswer(req)
+          ? { decision: 'ask', reason: BUILDERS_ANSWER_ASK }
+          : verdict;
+      };
       if (plan !== undefined && planRules !== null) {
         owed = owedPlanningRules(plan.systemPrompt(launch.agentModels, subagents, web));
         owedRules.set(conv.id, { sessionId: start.sessionId, ...planRules });
@@ -1500,6 +1516,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               (await askedPush.allows(req))
             )
               return { behavior: 'allow' };
+            // The tool asks them itself when it must.
+            if (buildersAnswer(req)) return { behavior: 'allow' };
             // A card for a push or a pull request names the branch it leaves from, and a merge's card says
             // where the checks stand: the call says neither.
             const branch = leavesFromABranch(req.toolName) ? await deps.currentBranch(root) : null;

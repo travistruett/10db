@@ -363,8 +363,7 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
   expect((await answered).ok()).toBe(true);
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
 
-  // A permission card keeps the call it allows in view beside its brief, with no Details to open. Spec
-  // teardown answers it.
+  // A permission card keeps the call it allows in view beside its brief, with no Details to open.
   const folder = '/Users/builder/Projects/other-project/docs';
   runSeed(
     'seed-question-card',
@@ -409,6 +408,23 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     await expect(page.getByTestId('brief-yours')).toBeVisible();
     await expect(page.getByTestId('brief-if-left')).toContainText('The task pauses');
   }
+
+  // Told the answer in the card's chat, the agent gives it: one tap here, where no judge reads the builder's
+  // words. That one question stands in place of the card's answers, named as the card names them.
+  await toolsAreInstalled(page);
+  const main = page.getByRole('main');
+  await main.getByRole('textbox', { name: 'Ask about this card' }).fill('Allow it once.');
+  await page.keyboard.press('Enter');
+  const ask = main.getByRole('group', { name: 'Answer “Allow Once”?' });
+  await expect(ask).toContainText('The card: Allow Read?');
+  await expect(main.getByRole('radio')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: /^Send Answer/ })).toHaveCount(0);
+  await ask.getByRole('button', { name: /^Yes/ }).click();
+  await expect(ask).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(inboxUrl('&state=resolved'));
+  await rowsOf(page).filter({ hasText: 'Allow Read?' }).click();
+  await expect(main.getByText('Answered by you, in its chat: Allow Once')).toBeVisible();
 });
 
 test('an agent answers an acceptance card for the builder only once they let it in Settings', async ({

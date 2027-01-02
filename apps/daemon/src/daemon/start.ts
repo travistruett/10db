@@ -546,6 +546,7 @@ import {
   createTitleRowGit,
   type ChatWorkService,
   createChatTools,
+  isBuildersAnswer,
   createConversationFiles,
   readPullRequestChecks,
   sessionsSettings,
@@ -3299,6 +3300,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
       judge,
+      buildersAnswer: (input) => isBuildersAnswer(inbox, input),
       composeServices: (project) => readComposeServices(git, project),
       readCommitted: (project, checkout) => readCommitted(git, project, checkout),
       firstChange: (chatId, call) => {
@@ -5965,6 +5967,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         state,
         bus,
         inbox,
+        judge,
+        answerForBuilder: (id, answer, noteBy) => {
+          inbox.answer(id, answer, Answerer.Builder, { noteBy });
+          scheduler.requestTick();
+        },
         live: chatLive,
         clock,
         builder: createBuilderTools(services),

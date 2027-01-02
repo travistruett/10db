@@ -157,6 +157,7 @@ it('a switch whose default model fails the test is refused and changes nothing; 
     crosses_limit_second: second,
     acceptance_second: acceptanceSecond,
     criteria_kind: criteriaKind,
+    told_answer: toldAnswer,
     ...rest
   } = after.decisions;
   expect(new Set(Object.values(rest).map((d) => d.model))).toEqual(new Set(['claude-haiku-5-5']));
@@ -164,10 +165,12 @@ it('a switch whose default model fails the test is refused and changes nothing; 
   expect(second.model).toBe('claude-sonnet-5-5');
   expect(acceptanceSecond.model).toBe('claude-sonnet-5-5');
   expect(criteriaKind.model).toBe('claude-sonnet-5-5');
-  // Haiku answers a choice and a yes/no question (it runs crosses_limit); Sonnet answers yes/no questions.
-  expect(calledModels.slice(-3).sort()).toEqual([
+  expect(toldAnswer.model).toBe('claude-sonnet-5-5');
+  // Haiku answers a choice and a yes/no question (it runs crosses_limit), and so does Sonnet (it runs told_answer).
+  expect(calledModels.slice(-4).sort()).toEqual([
     'claude-haiku-5-5',
     'claude-haiku-5-5',
+    'claude-sonnet-5-5',
     'claude-sonnet-5-5',
   ]);
 });

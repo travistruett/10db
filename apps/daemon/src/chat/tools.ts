@@ -6,8 +6,10 @@ import {
   ChatToolName,
   ChatTitleSource,
   ConflictError,
+  ConversationState,
   cutTitle,
   DecisionId,
+  IN_TURN_STATES,
   InboxState,
   isTerminal,
   KnowledgeScope,
@@ -21,6 +23,7 @@ import {
   WorkstreamState,
   type BatchId,
   type ChatToolResult,
+  type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
   type InboxOption,
@@ -32,6 +35,7 @@ import {
   chatMadeTask,
   chatView,
   dependencyWaits,
+  getConversation,
   getDecision,
   getGoal,
   getInboxItem,
@@ -51,7 +55,8 @@ import { createTopicDraftTools, untrustedFindingBlock, untrustedReportBlock } fr
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import { noteFriction } from '../friction';
-import { ParkedError, type InboxService } from '../inbox';
+import { ParkedError, type GivenInChat, type InboxService } from '../inbox';
+import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import type { ChatToolHandlers, ChatToolsFor } from '../mcp';
 import { z } from 'zod';
@@ -60,6 +65,7 @@ import type { ChatLiveSessions } from './live-sessions';
 import { chatGitTools, type ChatGitToolsDeps } from './git-tools';
 import { cardForChat } from './card-view';
 import { taskForChat } from './task-view';
+import { answerAsk, createToldAnswer, sameCard, Told } from './told-answer';
 
 // Sessions spec §6.6: a chat's tools. Each is the builder's own tool held to the chat's project.
 // Removing a task the chat didn't file, and retiring, withdrawing or superseding a record, ask the
@@ -86,7 +92,15 @@ export interface ChatToolsDeps {
   readonly services: ChatServices;
   readonly state: StateStore;
   readonly bus: Pick<EventBus, 'subscribe'>;
-  readonly inbox: Pick<InboxService, 'ask' | 'withdraw'>;
+  readonly inbox: Pick<InboxService, 'ask' | 'withdraw' | 'isBuildersToGive'>;
+  /** Answers a card as the builder, who told the chat to or allowed it here; the note is theirs or the agent's. */
+  readonly answerForBuilder: (
+    id: InboxItemId,
+    answer: InboxAnswer,
+    noteBy: GivenInChat['noteBy'],
+  ) => void;
+  /** Reads whether the builder told a card's chat to give an answer; absent, they are always asked. */
+  readonly judge?: Judge | undefined;
   readonly clock: Clock;
   readonly live: ChatLiveSessions;
   readonly builder: BuilderTools;
@@ -101,6 +115,12 @@ export interface ChatToolsDeps {
 /** What a tool says when the builder kept their work. */
 export const BUILDER_KEPT_TASK = 'The builder kept this task.';
 export const BUILDER_KEPT_RECORD = 'The builder kept this record as it is.';
+export const BUILDER_KEPT_CARD = 'The builder said no, so the card still waits for their answer.';
+/** What `answer_card` says while a no to that answer is the builder's last word. */
+const BUILDER_SAID_NO =
+  'The builder was just asked for this answer and said no. Ask them what they want instead.';
+const CARD_CHANGED =
+  'The card changed or closed while the builder was asked, so nothing was answered. Read it again with get_inbox_card.';
 /** What a chat is told when the builder didn't want its rule in every project. */
 export const BUILDER_KEPT_TO_PROJECT =
   'The builder did not make it a rule for every project. Record it for this project if it holds here.';
@@ -117,6 +137,20 @@ const KIND_CHANGE: Readonly<Record<PrincipleKind, string>> = {
 export const BUILDER_STOPPED = 'The builder stopped the turn.';
 /** What a tool says once its card waited out the project's human wait and was withdrawn. */
 export const BUILDER_NO_ANSWER = 'The builder did not answer in time, so nothing changed.';
+
+const STOPPING = ConversationState.Stopping;
+
+/** The Inbox card an ask is for: the ask goes once that card changes or is answered some other way. */
+interface AskedAbout {
+  readonly card: InboxItemDto;
+  readonly detail: InboxItemDto['detail'];
+}
+
+/** What came of asking the builder on a card, and what a Deny's note said. */
+interface Asked {
+  readonly verdict: 'allow' | 'deny' | 'stopped' | 'timed_out' | 'changed';
+  readonly note?: string | undefined;
+}
 
 /** A card a chat's tool raises can be allowed once or denied. */
 const ASK_OPTIONS: readonly InboxOption[] = [
@@ -245,8 +279,11 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       by: Answerer = Answerer.Agent,
     ): Promise<unknown> => Promise.resolve(builder[name](args, by));
 
+    const toldAnswer = createToldAnswer({ state, judge: deps.judge, log: deps.logger }, chatId);
+
     /**
-     * Asks the builder on a card owned by the conversation; answers whether they allowed it. The card
+     * Asks the builder on a card owned by the conversation; answers whether they allowed it, and the note a Deny
+     * carried, which the card says the agent is given. The card
      * waits the project's human wait, inside the call's own timeout of that wait plus 5 minutes
      * (`hooks.ts`), so it is withdrawn before the agent is told the call timed out and a late Allow
      * finds it closed.
@@ -254,9 +291,10 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
     const ask = async (
       title: string,
       body: string,
-    ): Promise<'allow' | 'deny' | 'stopped' | 'timed_out'> => {
+      about: AskedAbout | null = null,
+    ): Promise<Asked> => {
       const live = deps.live.get(conversationId, sessionId);
-      if (live === null) return 'stopped';
+      if (live === null) return { verdict: 'stopped' };
       const waitMs = getProject(state.db, projectId).humanWaitMinutes * 60_000;
       const { item, answer } = deps.inbox.ask({
         workstreamId: null,
@@ -270,16 +308,24 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         recommendation: null,
         category: QuestionCategory.Access,
         urgency: 'normal',
-        detail: null,
+        detail: about?.detail ?? null,
         signal: live.signal,
       });
       let off: () => void = () => undefined;
-      let settle: (why: 'stopped' | 'timed_out') => void = () => undefined;
-      // A card withdrawn (a Stop, an archive, the wait passing) answers the call: nothing waits on it any
-      // more. The first reason given wins.
-      const withdrawn = new Promise<'stopped' | 'timed_out'>((resolve) => {
+      let settle: (why: 'stopped' | 'timed_out' | 'changed') => void = () => undefined;
+      // A card withdrawn (a Stop, an archive, the wait passing, the card it is about changing) answers the call:
+      // nothing waits on it any more. The first reason given wins.
+      const withdrawn = new Promise<'stopped' | 'timed_out' | 'changed'>((resolve) => {
         settle = resolve;
         off = deps.bus.subscribe((event) => {
+          if (
+            about !== null &&
+            event.entityId === about.card.id &&
+            !sameCard(getInboxItem(state.db, about.card.id), about.card)
+          ) {
+            resolve('changed');
+            deps.inbox.withdraw(item.id);
+          }
           if (event.entityId !== item.id) return;
           if (getInboxItem(state.db, item.id).state === InboxState.Cancelled) resolve('stopped');
         });
@@ -291,10 +337,11 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       try {
         live.observer.onWaitStart(item);
         const answered = await Promise.race([answer, withdrawn]);
-        if (answered === 'stopped' || answered === 'timed_out') return answered;
-        return answered.choice === PermissionChoice.AllowOnce ? 'allow' : 'deny';
+        if (typeof answered === 'string') return { verdict: answered };
+        if (answered.choice === PermissionChoice.AllowOnce) return { verdict: 'allow' };
+        return { verdict: 'deny', note: answered.note };
       } catch (error) {
-        if (error instanceof ParkedError) return 'stopped';
+        if (error instanceof ParkedError) return { verdict: 'stopped' };
         throw error;
       } finally {
         deadline.cancel();
@@ -303,17 +350,63 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       }
     };
 
-    /** A tool that takes the builder's work away runs once they allow it. */
+    /** A tool that takes the builder's work away, or answers for them, runs once they allow it. */
     const asked = async (
       title: string,
       body: string,
       kept: string,
       act: () => Promise<unknown>,
+      about: AskedAbout | null = null,
     ): Promise<unknown> => {
-      const verdict = await ask(title, body);
+      const { verdict, note = '' } = await ask(title, body, about);
       if (verdict === 'allow') return act();
-      const notes = { deny: kept, stopped: BUILDER_STOPPED, timed_out: BUILDER_NO_ANSWER } as const;
-      return { done: false, note: notes[verdict] };
+      const notes = {
+        deny: kept,
+        stopped: BUILDER_STOPPED,
+        timed_out: BUILDER_NO_ANSWER,
+        changed: CARD_CHANGED,
+      } as const;
+      const said = note.trim() === '' ? '' : ` They said: ${note}`;
+      return { done: false, note: `${notes[verdict]}${said}` };
+    };
+
+    /**
+     * Gives a card the answer that is the builder's alone: when they told this chat to, or once they allow it here.
+     * The card is read again before they are asked and at the end, so they are asked about the card as it stands and an
+     * answer is never given to one that changed while they were asked.
+     */
+    const answerForBuilder = async (card: InboxItemDto, answer: InboxAnswer): Promise<unknown> => {
+      const done = { done: true, note: `Answered “${answer.choice}”, as the builder said.` };
+      const signal = deps.live.get(conversationId, sessionId)?.signal;
+      if (signal === undefined) return { done: false, note: BUILDER_STOPPED };
+      const told = await toldAnswer.told(card, answer, signal);
+      // A Stop ends the turn and may leave the session open, so nothing is given or asked for after one.
+      const now = getConversation(state.db, conversationId).state;
+      if (signal.aborted || now === null || !IN_TURN_STATES.has(now) || now === STOPPING)
+        return { done: false, note: BUILDER_STOPPED };
+      if (told === Told.No) return { done: false, note: BUILDER_SAID_NO };
+      if (told === Told.Yes) {
+        const own = answer.note !== undefined && toldAnswer.wrote(answer.note);
+        deps.answerForBuilder(card.id, answer, own ? Answerer.Builder : Answerer.Agent);
+        return done;
+      }
+      const asIs = getInboxItem(state.db, card.id);
+      if (!deps.inbox.isBuildersToGive(asIs.id, answer.choice))
+        return { done: false, note: CARD_CHANGED };
+      const { title, body, detail } = answerAsk(asIs, answer);
+      return asked(
+        title,
+        body,
+        BUILDER_KEPT_CARD,
+        () => {
+          if (!sameCard(getInboxItem(state.db, asIs.id), asIs))
+            return Promise.resolve({ done: false, note: CARD_CHANGED });
+          // They read the note before they allowed it, so it is theirs.
+          deps.answerForBuilder(asIs.id, answer, Answerer.Builder);
+          return Promise.resolve(done);
+        },
+        { card: asIs, detail },
+      );
     };
 
     const handlers: Record<ChatToolName, (input: unknown) => Promise<unknown>> = {
@@ -441,14 +534,12 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         return Promise.resolve({ done: true, note: `Abandoned the batch of “${task.title}”.` });
       },
       [ChatToolName.AnswerCard]: (args) => {
-        const { cardId, choice, note } = ChatToolInputs.answer_card.parse(args);
-        ownCard(cardId);
-        services.answerInbox(
-          cardId,
-          { choice, ...(note === undefined ? {} : { note }) },
-          Answerer.Agent,
-        );
-        return Promise.resolve({ done: true, note: `Answered “${choice}”.` });
+        const { cardId, ...answer } = ChatToolInputs.answer_card.parse(args);
+        const card = ownCard(cardId);
+        if (deps.inbox.isBuildersToGive(cardId, answer.choice))
+          return answerForBuilder(card, answer);
+        services.answerInbox(cardId, answer, Answerer.Agent);
+        return Promise.resolve({ done: true, note: `Answered “${answer.choice}”.` });
       },
       [ChatToolName.MoveTask]: (args) => {
         ownTask(ChatToolInputs.move_task.parse(args).taskId);
