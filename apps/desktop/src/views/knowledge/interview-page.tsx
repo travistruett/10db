@@ -28,6 +28,7 @@ import { InterviewReview } from './interview-review';
 import { INTERVIEWS_TAB } from './interviews-tab';
 import { QuestionForm } from './question-form';
 import { SettledPane } from './settled-pane';
+import { dropInterview, dropTyped } from './unsent-answers';
 
 /** One thing at a time in the middle of the page: what is being waited for, or what went wrong and the way on. */
 function Waiting({
@@ -92,12 +93,20 @@ function Questions({
     // Drafts stand until an answer changes, and wording them costs a question.
     if (interview.drafts === null) finish.mutate();
   };
+  const leave = (): void => {
+    if (at !== null) dropTyped(interview.id, at);
+    setChosen(null);
+    if (nextQuestion(questions) === null) check();
+  };
   const reply = (body: InterviewReply['answer']): void => {
     if (at === null) return;
+    finish.reset();
     answer.mutate(
       { question: at, answer: body },
       {
         onSuccess: (next) => {
+          // What was typed before a skip is there when the question comes round again.
+          if (body.kind !== 'skip') dropTyped(interview.id, at);
           setChosen(null);
           onCheck();
           // The last answer leads straight to what they all become.
@@ -126,12 +135,14 @@ function Questions({
           <QuestionForm
             // Each question starts from its own answer.
             key={at}
+            interview={interview.id}
             question={question}
             at={at}
             of={questions.length}
             pending={answer.isPending}
             error={answer.error?.message ?? null}
             onReply={reply}
+            onLeave={leave}
           />
         )}
         <SettledPane
@@ -140,6 +151,7 @@ function Questions({
           at={at}
           onQuestion={wording ? null : setChosen}
           onFinish={wording || at === null ? null : check}
+          problem={finish.error?.message ?? interview.problem}
         />
       </div>
     </div>
@@ -164,7 +176,8 @@ export function InterviewPage({
   // Saved from here and not from the drafts, which leave the page with the save and would take what follows it along.
   const keep = (kept: InterviewSave): void => {
     save.mutate(kept, {
-      onSuccess: ({ saved, title }) => {
+      onSuccess: ({ saved, title, questions: asked }) => {
+        dropInterview(id, asked ?? []);
         notifications.show({
           message:
             saved === 0
@@ -186,6 +199,9 @@ export function InterviewPage({
       ) : (
         <Loader size="sm" />
       )
+    ) : interview?.state === InterviewState.Done && !save.isIdle ? (
+      // Saved from here, and on the way back to the list.
+      <Loader size="sm" />
     ) : interview === undefined || interview.state === InterviewState.Done ? (
       <EmptyState
         icon={IconMessageQuestion}
@@ -211,6 +227,7 @@ export function InterviewPage({
       </Waiting>
     ) : drafts !== null && !asking ? (
       <InterviewReview
+        id={id}
         project={project}
         questions={questions}
         drafts={drafts}

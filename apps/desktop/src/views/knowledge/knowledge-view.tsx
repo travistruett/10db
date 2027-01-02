@@ -227,17 +227,19 @@ function ProjectKnowledge({
   const treeBeside = !tree.isError && (width === 0 || width >= TREE_FROM_PX);
   const forAll = countAt(EVERYWHERE, records);
   // Only what is current reaches work.
-  const alsoFor = (shelf: KnowledgeShelf): ReactNode =>
-    part === null || shelf !== KnowledgeShelf.Current ? null : (
+  const alsoFor = (shelf: KnowledgeShelf): ReactNode => {
+    if (part === null || shelf !== KnowledgeShelf.Current) return null;
+    const unsettled = newAt !== null && countAt(part, records) === 0;
+    if (forAll === 0 && !unsettled) return null;
+    return (
       <>
         {forAll === 0 ? null : (
           <AlsoReaches what={what} count={forAll} records={records} onPlace={setPlace} />
         )}
-        {newAt !== null && countAt(part, records) === 0 ? (
-          <InterviewAbout project={project} part={newAt} />
-        ) : null}
+        {unsettled ? <InterviewAbout project={project} part={newAt} /> : null}
       </>
     );
+  };
   const placing = {
     placeName:
       part !== null
@@ -298,7 +300,15 @@ function ProjectKnowledge({
               { value: KnowledgeTab.Applies, label: 'What Applies Here' },
             ]}
             value={tab}
-            onChange={setTab}
+            onChange={(next) => {
+              setTab(next);
+              // The address names this tab alone, and a reload opens what it names.
+              void navigate({
+                to: '/knowledge',
+                search: next === KnowledgeTab.Interviews ? { tab: INTERVIEWS_TAB } : {},
+                replace: true,
+              });
+            }}
           />
         }
         {...(tab === KnowledgeTab.Interviews

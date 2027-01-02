@@ -40,4 +40,5 @@
   one in place of the lists). The page polls while a model is working, since nothing tells it that one failed. The save
   is held by `interview-page.tsx` and not by the drafts' own component: the saved interview leaves the drafts at once,
   and a callback of a component that is gone never runs. `question-form.tsx` is keyed by its question, so each starts
-  from its own answer.
+  from its own answer. What is typed and not sent lives in `unsent-answers.ts`, outside the components, because every
+  step of an interview replaces the one before it. An edited draft is kept until the answer it was worded from changes.

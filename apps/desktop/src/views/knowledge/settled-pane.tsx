@@ -4,7 +4,7 @@ import {
   type InterviewQuestion,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { Badge, Button, Group, Paper, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { TagBadges } from './applies-to';
 import classes from './interview-page.module.css';
 import { RECORD_TYPE_COLORS, RECORD_TYPE_LABELS } from './interview-words';
@@ -54,6 +54,7 @@ export function SettledPane({
   at,
   onQuestion,
   onFinish,
+  problem,
 }: {
   readonly project: ProjectViewDto;
   readonly questions: readonly InterviewQuestion[];
@@ -63,6 +64,8 @@ export function SettledPane({
   readonly onQuestion: ((index: number) => void) | null;
   /** Stops asking and goes to the drafts; null when there is no question left to stop at. */
   readonly onFinish: (() => void) | null;
+  /** Why the answers couldn't be worded, in words. */
+  readonly problem: string | null;
 }) {
   const answered = questions.flatMap((question, index) =>
     question.answer === null ? [] : [{ question, index }],
@@ -96,9 +99,16 @@ export function SettledPane({
           : 'You check these at the end. Nothing is saved until you do.'}
       </Text>
       {onFinish === null || answered.length === 0 ? null : (
-        <Button size="compact-sm" variant="default" onClick={onFinish}>
-          Stop Here and Check
-        </Button>
+        <>
+          {problem === null ? null : (
+            <Alert color="yellow" variant="light">
+              {problem}
+            </Alert>
+          )}
+          <Button size="compact-sm" variant="default" onClick={onFinish}>
+            Stop Here and Check
+          </Button>
+        </>
       )}
     </Stack>
   );

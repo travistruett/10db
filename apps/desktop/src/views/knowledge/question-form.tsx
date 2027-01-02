@@ -1,35 +1,55 @@
-import { INTERVIEW_WORDS_MAX, type InterviewQuestion, type InterviewReply } from '@10db/contracts';
+import {
+  INTERVIEW_WORDS_MAX,
+  type InterviewId,
+  type InterviewQuestion,
+  type InterviewReply,
+} from '@10db/contracts';
 import { Button, Group, Progress, Radio, Stack, Text, Title } from '@mantine/core';
 import { IconArrowRight } from '@tabler/icons-react';
 import { useState } from 'react';
 import { DictatedTextarea } from '../../conversation/dictated-field';
 import { BasisList } from './basis-list';
+import { keepTyped, typedAnswer, type TypedAnswer } from './unsent-answers';
 
 /** One question: an option, the builder's own words or both, or a way past it. */
 export function QuestionForm({
+  interview,
   question,
   at,
   of,
   pending,
   error,
   onReply,
+  onLeave,
 }: {
+  readonly interview: InterviewId;
   readonly question: InterviewQuestion;
   readonly at: number;
   readonly of: number;
   readonly pending: boolean;
   readonly error: string | null;
   readonly onReply: (reply: InterviewReply['answer']) => void;
+  /** Goes on with a question's answer as it was. */
+  readonly onLeave: () => void;
 }) {
   const said = question.answer?.kind === 'said' ? question.answer : null;
-  const [option, setOption] = useState<number | null>(said?.option ?? null);
-  const [words, setWords] = useState(said?.words ?? '');
+  const [{ option, words }, setTyped] = useState<TypedAnswer>(
+    () => typedAnswer(interview, at) ?? { option: said?.option ?? null, words: said?.words ?? '' },
+  );
+  const type = (change: Partial<TypedAnswer>): void => {
+    const next = { option, words, ...change };
+    setTyped(next);
+    keepTyped(interview, at, next);
+  };
   const picked = option === null ? undefined : question.options[option];
   // An option such as "It depends" puts nothing on record until the builder says what on.
   const needsWords = picked?.outcome === null && words.trim() === '';
   const ready = (option !== null || words.trim() !== '') && !needsWords;
   const submit = (): void => {
-    if (ready && !pending) onReply({ kind: 'said', option, words: words.trim() });
+    if (!ready || pending) return;
+    // The same answer again would throw its drafts away for nothing.
+    if (said !== null && said.option === option && said.words === words.trim()) onLeave();
+    else onReply({ kind: 'said', option, words: words.trim() });
   };
   return (
     <form
@@ -61,7 +81,7 @@ export function QuestionForm({
             value={option === null ? null : String(option)}
             onChange={(value) => {
               // A second press takes the pick back, for an answer in words alone.
-              setOption(option === Number(value) ? null : Number(value));
+              type({ option: option === Number(value) ? null : Number(value) });
             }}
             aria-label={question.ask}
           >
@@ -101,7 +121,7 @@ export function QuestionForm({
           maxLength={INTERVIEW_WORDS_MAX}
           value={words}
           onChange={(e) => {
-            setWords(e.currentTarget.value);
+            type({ words: e.currentTarget.value });
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -123,10 +143,12 @@ export function QuestionForm({
               px="xs"
               disabled={pending}
               onClick={() => {
-                onReply({ kind: 'skip' });
+                // Skipping what is already answered would take the answer away.
+                if (question.answer === null) onReply({ kind: 'skip' });
+                else onLeave();
               }}
             >
-              Skip
+              {question.answer === null ? 'Skip' : 'Keep This Answer'}
             </Button>
             <Button
               variant="subtle"

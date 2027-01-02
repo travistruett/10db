@@ -7,6 +7,7 @@ import {
   type ProjectViewDto,
 } from '@10db/contracts';
 import { Alert, Button, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconMessageQuestion } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -30,6 +31,11 @@ export function useOpenInterview(): (id: InterviewId) => void {
   return (interview) => void navigate({ to: '/knowledge', search: { interview } });
 }
 
+/** Says why an interview couldn't be looked for or made, where the page has no place for it. */
+const sayWhy = (error: Error): void => {
+  notifications.show({ color: 'red', message: error.message });
+};
+
 /** The tab's controls: read the project for subjects again, or name one. */
 export function InterviewActions({ project }: { readonly project: ProjectViewDto }) {
   const interviews = useInterviews(project.id).data;
@@ -44,7 +50,7 @@ export function InterviewActions({ project }: { readonly project: ProjectViewDto
         variant="default"
         loading={interviews?.finding === true || find.isPending}
         onClick={() => {
-          find.mutate();
+          find.mutate(undefined, { onError: sayWhy });
         }}
       >
         Find Interviews
@@ -70,6 +76,7 @@ export function InterviewActions({ project }: { readonly project: ProjectViewDto
             });
           }}
           onClose={() => {
+            create.reset();
             setNaming(false);
           }}
         />
@@ -102,6 +109,7 @@ export function InterviewAbout({
             onSuccess: ({ id }) => {
               open(id);
             },
+            onError: sayWhy,
           },
         );
       }}
@@ -208,7 +216,12 @@ function InterviewCard({
         destructive
         loading={dismiss.isPending}
         onConfirm={() => {
-          dismiss.mutate(id);
+          // Why it failed shows on the card, under this.
+          dismiss.mutate(id, {
+            onSettled: () => {
+              setConfirming(false);
+            },
+          });
         }}
         onCancel={() => {
           setConfirming(false);

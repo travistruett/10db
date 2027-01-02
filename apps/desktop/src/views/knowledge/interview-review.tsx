@@ -4,9 +4,9 @@ import {
   KnowledgeScope,
   PrincipleStatement,
   type InterviewDraft,
+  type InterviewId,
   type InterviewQuestion,
   type InterviewSave,
-  type KnowledgeTags,
   type ProjectViewDto,
 } from '@10db/contracts';
 import {
@@ -25,21 +25,12 @@ import { DictatedTextarea } from '../../conversation/dictated-field';
 import { TagBadges } from './applies-to';
 import { AppliesToField } from './applies-to-field';
 import { RECORD_TYPE_LABELS } from './interview-words';
-
-/** A draft as the builder is leaving it. */
-interface Edited {
-  readonly draft: InterviewDraft;
-  readonly kept: boolean;
-  readonly type: InterviewRecordType;
-  readonly text: string;
-  readonly tags: KnowledgeTags;
-  readonly replacing: boolean;
-}
+import { keepReview, reviewOf, type EditedDraft } from './unsent-answers';
 
 const TYPES = Object.values(InterviewRecordType);
 
 /** Whether the record a draft would replace is of the sort it is being saved as: a rule can't replace a decision. */
-const canReplace = ({ draft, type }: Edited): boolean =>
+const canReplace = ({ draft, type }: EditedDraft): boolean =>
   (draft.outcome.replaces?.record.kind === KnowledgeItemKind.Decision) ===
   (type === InterviewRecordType.Decision);
 
@@ -51,8 +42,8 @@ function DraftCard({
 }: {
   readonly project: ProjectViewDto;
   readonly question: InterviewQuestion | undefined;
-  readonly edited: Edited;
-  readonly onChange: (patch: Partial<Edited>) => void;
+  readonly edited: EditedDraft;
+  readonly onChange: (patch: Partial<EditedDraft>) => void;
 }) {
   const [placing, setPlacing] = useState(false);
   const { draft, kept, type, text, tags, replacing } = edited;
@@ -141,6 +132,7 @@ function DraftCard({
 
 /** Every record the interview would make, to keep, reword, place or leave out. Only Save writes any. */
 export function InterviewReview({
+  id,
   project,
   questions,
   drafts,
@@ -149,6 +141,7 @@ export function InterviewReview({
   onBack,
   onSave,
 }: {
+  readonly id: InterviewId;
   readonly project: ProjectViewDto;
   readonly questions: readonly InterviewQuestion[];
   readonly drafts: readonly InterviewDraft[];
@@ -158,15 +151,8 @@ export function InterviewReview({
   readonly onBack: () => void;
   readonly onSave: (kept: InterviewSave) => void;
 }) {
-  const [records, setRecords] = useState<readonly Edited[]>(() =>
-    drafts.map((draft) => ({
-      draft,
-      kept: true,
-      type: draft.outcome.type,
-      text: draft.outcome.text,
-      tags: draft.tags,
-      replacing: true,
-    })),
+  const [records, setRecords] = useState<readonly EditedDraft[]>(() =>
+    reviewOf(id, questions, drafts),
   );
   const kept = records.filter((r) => r.kept);
   const valid = kept.every((r) => PrincipleStatement.safeParse(r.text).success);
@@ -204,7 +190,9 @@ export function InterviewReview({
           question={questions[edited.draft.question]}
           edited={edited}
           onChange={(patch) => {
-            setRecords((held) => held.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+            const next = records.map((r, i) => (i === index ? { ...r, ...patch } : r));
+            setRecords(next);
+            keepReview(id, questions, next);
           }}
         />
       ))}
