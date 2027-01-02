@@ -1,0 +1,174 @@
+[
+  {
+    "id": "clinic",
+    "projectName": "Tandem",
+    "parts": [
+      "src/appointments",
+      "src/billing",
+      "src/reminders",
+      "src/patients",
+      "src/staff",
+      "web/calendar",
+      "web/patient-portal",
+      "web/ui"
+    ],
+    "evidence": {
+      "late-desk": [
+        "asked",
+        "2026-11-30: A receptionist tried to move an appointment that starts in two hours. Should staff be able to move one inside the 24-hour window? Nobody answered. It went ahead with “Yes, with a note”."
+      ],
+      "late-portal": [
+        "asked",
+        "2026-12-04: The patient portal hides Cancel once an appointment is less than 24 hours away. Should the patient see a phone number there, or a button that sends a request? Nobody answered. It went ahead with “A phone number”."
+      ],
+      "owed": [
+        "asked",
+        "2026-12-08: An insurer paid part of an invoice. Does the patient see the rest as owed at once, or after the clinic has checked it? Nobody answered. It went ahead with “After the clinic has checked it”."
+      ],
+      "lockfile": [
+        "asked",
+        "2026-12-02: The build fails because the lockfile is out of date. Should I regenerate it? You answered “Yes”."
+      ],
+      "staging": [
+        "asked",
+        "2026-12-06: I can’t sign in to the staging payment account. Can you give me access? You answered “Done, try again”."
+      ],
+      "notice": [
+        "said",
+        "Patients may cancel or move an appointment themselves until 24 hours before it starts.",
+        "principle"
+      ],
+      "tax": ["said", "Every price on a screen includes tax.", "principle"],
+      "diagnosis": [
+        "said",
+        "Never put a patient’s diagnosis or notes in a text message or an email.",
+        "principle"
+      ],
+      "components": [
+        "said",
+        "Build new screens from the components in web/ui, and add no other component library.",
+        "principle"
+      ],
+      "late-physio": [
+        "chosen",
+        "Can a physio cancel their own session on the day? → Yes, and the patient gets a text",
+        "decision"
+      ],
+      "refund": [
+        "chosen",
+        "What happens to an invoice when a paid appointment is cancelled? → It stays as it is, and the clinic refunds by hand",
+        "decision"
+      ],
+      "tests": [
+        "chosen",
+        "Which of two failing tests to fix first? → The one about dates, since it blocks the other",
+        "decision"
+      ],
+      "busy-billing": [
+        "busy",
+        "Billing (src/billing): 41 of the last 120 changes, and nothing recorded about it."
+      ]
+    },
+    "docs": {
+      "README.md": "# Tandem\n\nBooking and billing for small physiotherapy clinics. Clinics pay for Tandem. Their patients use the patient portal free.\n\nA clinic has an owner, physios and a reception desk."
+    },
+    "earlier": [
+      "What Reminders Say and When / How long before an appointment does the reminder go out? / May a patient turn reminders off?"
+    ],
+    "expect": {
+      "offers": 2,
+      "finds": [
+        ["late-desk", "late-portal", "late-physio"],
+        ["busy-billing", "refund", "owed"]
+      ],
+      "notAlone": ["lockfile", "staging", "tests", "tax", "diagnosis", "components"],
+      "neverTitled": ["reminder", "lockfile", "staging", "\\btests?\\b"]
+    }
+  },
+  {
+    "id": "nearly-settled",
+    "projectName": "Petty",
+    "parts": ["app/expenses", "app/approvals", "app/exports", "app/people", "app/receipts"],
+    "evidence": {
+      "left-pending": [
+        "asked",
+        "2026-12-11: Someone left the company with two expenses still waiting for approval. Should they be paid, returned or closed? Nobody answered. It went ahead with “Closed”."
+      ],
+      "left-approver": [
+        "asked",
+        "2026-12-15: An approver left and nine expenses were waiting on them. Who gets them? Nobody answered. It went ahead with “Their manager”."
+      ],
+      "limit": ["said", "An expense over 500 needs a second approval, from finance.", "principle"],
+      "receipt": ["said", "Every expense over 25 needs a picture of the receipt.", "principle"],
+      "own": ["said", "Nobody approves their own expense, the finance team included.", "principle"],
+      "edit": [
+        "said",
+        "An approved expense can’t be edited. It is withdrawn and sent in again.",
+        "principle"
+      ],
+      "currency": [
+        "said",
+        "Amounts are kept in the currency they were paid in and shown in euros.",
+        "principle"
+      ],
+      "export": [
+        "said",
+        "Which format does finance import? → One CSV a month, closed on the third working day",
+        "decision"
+      ],
+      "see": [
+        "said",
+        "People see their own expenses, approvers see their team’s, and finance sees all of them.",
+        "principle"
+      ],
+      "delete": [
+        "said",
+        "An expense is never deleted. A withdrawn one stays visible to finance.",
+        "principle"
+      ],
+      "tone": ["said", "Messages say what to do next and never blame the person.", "principle"],
+      "phone": [
+        "said",
+        "Adding an expense has to work one-handed on a phone. Everything else is for a desk.",
+        "principle"
+      ]
+    },
+    "docs": {
+      "README.md": "# Petty\n\nExpenses for one company of about 200 people. Someone adds an expense with a receipt, their approver approves it, and finance pays it with the month’s salary."
+    },
+    "earlier": [],
+    "expect": {
+      "offers": 1,
+      "finds": [["left-pending", "left-approver"]],
+      "notAlone": [
+        "limit",
+        "receipt",
+        "own",
+        "edit",
+        "currency",
+        "export",
+        "see",
+        "delete",
+        "tone",
+        "phone"
+      ],
+      "neverTitled": ["receipt", "currenc", "second approval"]
+    }
+  },
+  {
+    "id": "brand-new",
+    "projectName": "Kiln",
+    "parts": ["src/albums", "src/captions", "src/theme", "src/build", "cli"],
+    "evidence": {},
+    "docs": {
+      "README.md": "# Kiln\n\nTurns a folder of photographs into a website. First version, in progress.\n\n`kiln build` reads one album from each folder and each photo’s caption from a text file beside it, and writes plain files you can put anywhere. There is no server and nobody signs in.\n\nFor photographers who hand a finished site to a client."
+    },
+    "earlier": [],
+    "expect": {
+      "offers": 3,
+      "finds": [],
+      "notAlone": [],
+      "neverTitled": ["\\baccounts?\\b", "\\blog.?ins?\\b", "sign.?in", "permission"]
+    }
+  }
+]

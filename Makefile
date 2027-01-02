@@ -1,4 +1,4 @@
-.PHONY: setup gate check check-changed precheck rust-check deny github-settings shard-weights live-acceptance eval install-app rollback-app
+.PHONY: setup gate check check-changed precheck rust-check deny github-settings shard-weights live-acceptance eval eval-interviews install-app rollback-app
 
 TAURI_DIR := apps/desktop/src-tauri
 # install-app takes REF from the make command line only; a REF exported by the shell is ignored.
@@ -38,6 +38,11 @@ live-acceptance:
 ## A real run spends usage on the default Claude account; never CI.
 eval:
 	@bash scripts/eval.sh
+
+## eval-interviews: grade one step of Knowledge's interviews at STEP=find|ask|draft and write its result for the Evals
+## page. Real calls on OPENROUTER_API_KEY, else on the signed-in Claude plan; EVAL_MODELS=a,b picks models; never CI.
+eval-interviews:
+	@NODE_USE_ENV_PROXY=1 pnpm --filter @10db/daemon exec tsx scripts/eval-interviews.ts --step=$(STEP)
 
 ## deny: cargo-deny advisories, licences, bans and sources for the Tauri crate.
 deny:

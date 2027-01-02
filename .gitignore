@@ -31,6 +31,8 @@ apps/desktop/dist-app/
 .wrangler/
 coverage/
 .gate/
+# What an eval run found, read by the Evals page from this folder.
+apps/daemon/evals/reports/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 *.tsbuildinfo
